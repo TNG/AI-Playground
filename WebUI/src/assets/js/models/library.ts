@@ -144,12 +144,13 @@ export type ModelPreferencesInput = {
 }
 
 /**
- * A Hybrid Cloud model as the library consumes it: the provider's id plus the
- * capabilities the chat store already resolved for it. Structurally an
- * `LlmModel` of type 'cloud', so the store can pass those through unchanged.
+ * A remote provider's model, as the management view lists it: an id, never a
+ * file, with the capabilities the provider advertised (the user's per-model
+ * overrides are applied by `buildEntries` like for any other row).
  */
-export type CloudModelInput = ModelCapabilityValues & {
+export type CloudModelInput = {
   name: string
+  capabilities: ModelCapabilityValues
 }
 
 export type BuildEntriesInput = {
@@ -161,8 +162,8 @@ export type BuildEntriesInput = {
   requiredModels: RequiredModelInput[]
   /** The speech models the STT/TTS features load. */
   speechModels: SpeechModelInput[]
-  /** Hybrid Cloud models from the chat store — remote, so never on disk. */
-  cloudModels: CloudModelInput[]
+  /** The selected Hybrid Cloud provider's models, when Cloud Mode is on. */
+  cloudModels?: CloudModelInput[]
   /** User preferences keyed by `ModelEntry.id`. */
   preferences: Record<string, ModelPreferencesInput>
 }
@@ -277,7 +278,7 @@ export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
       serviceBackend: 'cloud',
       // 'catalog' in the sense that the app did not add these by hand; it also
       // keeps "remove from list" away, which has no meaning for a provider's id.
-      source: 'catalog',
+      source: 'cloud',
       downloaded: true,
       sizeBytes: 0,
       baseCapabilities: mergeCapabilities(model),

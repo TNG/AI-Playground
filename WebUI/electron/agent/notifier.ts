@@ -24,7 +24,12 @@ import { recordChannelMessage } from '../persist/channelMessageMap.ts'
 import { sessionOfHarnessSession } from '../session/sessionHarness.ts'
 import { readReachableSession } from '../session/sessionChannels.ts'
 import { liveTrialRunOf } from './trialRuns.ts'
-import { channelMediaOf, readAttachments, type ChannelMedia } from './notificationAttachments.ts'
+import {
+  channelMediaOf,
+  readAttachments,
+  turnFilesToSend,
+  type ChannelMedia,
+} from './notificationAttachments.ts'
 import { agentFileRoot, type AgentFiles } from './workspaceAttachments.ts'
 import { appLoggerInstance } from '../observability/logger.ts'
 import { tellDroppedQueues } from './queueQuitNotice.ts'
@@ -559,8 +564,13 @@ function laidOut(
 
 const REPLY_MAX_CHARS = 3800
 
-/** A reported turn's result: its last text, settling its draft. */
-async function sendTurnResult(sessionId: string, turn: ReportedTurn, reply: string | undefined) {
+/** A reported turn's result: its last text, settling its draft, then the files it created. */
+async function sendTurnResult(
+  sessionId: string,
+  turn: ReportedTurn,
+  reply: string | undefined,
+  createdFiles: readonly string[] = [],
+) {
   await turn.started
   await turn.sending
   const draft = await closeReply(turn)
@@ -568,6 +578,9 @@ async function sendTurnResult(sessionId: string, turn: ReportedTurn, reply: stri
   if (text) {
     await deliverOrWarn({ text: clipped(text), ...(draft ? { draft } : {}) }, sessionId)
   }
+  const files = await turnFilesToSend(turn.workspaceDir, createdFiles, turn.attached)
+  for (const file of files) turn.attached.add(file)
+  await sendMedia(sessionId, files)
   if (reply && turn.answer && turn.speaks) await speakReply(sessionId, turn.answer, reply)
 }
 
@@ -702,7 +715,7 @@ export function startAutoNotifications(): () => void {
     if (reported) typing.stop(end.turnId)
     const sending =
       end.outcome === 'completed' && reported
-        ? sendTurnResult(end.sessionId, reported, end.reply)
+        ? sendTurnResult(end.sessionId, reported, end.reply, end.createdFiles)
         : (reported ? settleStreamed(end.sessionId, reported) : Promise.resolve()).then(() =>
             end.outcome === 'failed'
               ? notifyFailed(end.sessionId, end.turnId, end.error, end.missingWorkspace)

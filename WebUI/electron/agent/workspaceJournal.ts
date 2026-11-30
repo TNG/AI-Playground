@@ -219,9 +219,19 @@ export function beginTurnJournal(info: {
   if (info.unsandboxed) persistManifest(journal)
 }
 
-/** Close the journal when the turn settles; the manifest is already on disk. */
-export function endTurnJournal(sessionId: string): void {
+/** Close the journal when the turn settles; returns the files the turn created that still exist. */
+export function endTurnJournal(sessionId: string): string[] {
+  const journal = journals.get(sessionId)
   journals.delete(sessionId)
+  if (!journal) return []
+  return journal.manifest.entries.flatMap((entry) => {
+    if (entry.kind !== 'created' || entry.isDir) return []
+    try {
+      return fs.lstatSync(entry.path).isFile() ? [entry.path] : []
+    } catch {
+      return []
+    }
+  })
 }
 
 /**

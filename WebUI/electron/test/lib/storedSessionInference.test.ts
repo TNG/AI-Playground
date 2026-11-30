@@ -262,7 +262,8 @@ describe('storedSessionInference', () => {
         ],
       }),
     )
-    // A model nobody ruled out carries no flags: the gate stays open for it.
+    // A model nobody marked carries no flags — for cloud, the run gate reads
+    // that as not agentic, since no provider advertises the mark.
     expect(quiet.inference.activeLlmModel).toEqual({})
   })
 

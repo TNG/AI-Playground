@@ -65,13 +65,38 @@ describe('agentRunModelGap', () => {
   const capable = { supportsToolCalling: true, supportsAgentic: true }
   const toolsy = { capabilities: ['media', 'web'], presetOwnsPrompt: true }
 
-  it('passes a capable model, and a cloud model nobody ruled out', () => {
+  it('passes a capable model, and an Assistant turn on any model', () => {
     expect(agentRunModelGap({ backend: 'llamaCPP', activeLlmModel: capable, ...toolsy })).toBeNull()
-    // Cloud stays assumed capable: no flags, no gap.
-    expect(agentRunModelGap({ backend: 'cloud', activeLlmModel: null, ...toolsy })).toBeNull()
+    // Assistant is chat with tools on the harness: it degrades, never refuses.
+    expect(
+      agentRunModelGap({
+        backend: 'llamaCPP',
+        activeLlmModel: { supportsToolCalling: true, supportsAgentic: false },
+        ...toolsy,
+        assistantTurn: true,
+      }),
+    ).toBeNull()
+    expect(
+      agentRunModelGap({
+        backend: 'cloud',
+        activeLlmModel: null,
+        ...toolsy,
+        assistantTurn: true,
+      }),
+    ).toBeNull()
   })
 
-  it('gates a cloud model the provider or the user ruled out', () => {
+  it('refuses a cloud model nobody marked agentic — only an explicit mark passes', () => {
+    // No provider advertises agentic fitness, and a lookup miss must refuse.
+    expect(agentRunModelGap({ backend: 'cloud', activeLlmModel: null, ...toolsy })).toBe('agentic')
+    expect(agentRunModelGap({ backend: 'cloud', activeLlmModel: {}, ...toolsy })).toBe('agentic')
+    expect(
+      agentRunModelGap({
+        backend: 'cloud',
+        activeLlmModel: { supportsToolCalling: true, supportsAgentic: true },
+        ...toolsy,
+      }),
+    ).toBeNull()
     expect(
       agentRunModelGap({
         backend: 'cloud',
@@ -117,7 +142,8 @@ describe('agentRunModelGap', () => {
     expect(agentRunModelGap({ backend: 'llamaCPP', activeLlmModel: null, ...toolsy })).toBe(
       'toolCalling',
     )
-    // Toolless owned-prompt session (memory only): the gap is not relevant.
+    // Toolless owned-prompt session (memory only): tool calling stops mattering,
+    // but an agent run still needs an agentic model.
     expect(
       agentRunModelGap({
         backend: 'llamaCPP',
@@ -125,7 +151,7 @@ describe('agentRunModelGap', () => {
         capabilities: ['memory'],
         presetOwnsPrompt: true,
       }),
-    ).toBeNull()
+    ).toBe('agentic')
   })
 
   it('treats every attached MCP server as tools', () => {

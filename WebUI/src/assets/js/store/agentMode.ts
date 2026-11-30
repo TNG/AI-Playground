@@ -54,7 +54,7 @@ import {
   updateSessionSettingsFromBag,
   usesSessionSettings,
 } from '@/lib/agentSessionSettings'
-import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
+import { HARNESS_CHAT_PRESET, isHarnessChatPreset } from '@/lib/harnessChatPreset'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { runPrompt, stepPrompts } from '@/lib/taskSteps'
 import { harnessInstructions } from '@/lib/presetPrompt'
@@ -435,9 +435,10 @@ export const useAgentMode = defineStore(
     }
 
     /**
-     * The run-start model gate: refuse a turn whose model lacks what the session
+     * The run-start model gate: refuse a turn whose model lacks what agent work
      * needs. Every entry point calls it before a message is sent — drafts
-     * included, so a run never starts silently hobbled.
+     * included, so a run never starts silently hobbled. Assistant turns are
+     * exempt: they run on any model, degraded by capability gating.
      */
     function liveModelCapabilityGap(): AgentRunModelGap | null {
       return agentRunModelGap({
@@ -445,6 +446,7 @@ export const useAgentMode = defineStore(
         activeLlmModel: textInference.activeLlmModel,
         capabilities: capabilities.value,
         presetOwnsPrompt: activeAgentPreset.value?.agentOwnsPrompt === true,
+        assistantTurn: isHarnessChatPreset(agentPresetName.value),
       })
     }
 
@@ -480,11 +482,17 @@ export const useAgentMode = defineStore(
       forgetNotRun(sessionId)
     }
 
-    /** The same gate for a stored turn: its own inference, capabilities and preset. */
+    /**
+     * The same gate for a stored turn: its own inference, capabilities and preset.
+     * `assistantTurn` is the caller's call — library-agent machinery (runs, steps,
+     * follow-ups) runs on the Assistant preset but is agent work, so it must not
+     * claim the exemption.
+     */
     function storedModelCapabilityRefusal(
       presetName: string | undefined,
       settings: AgentSessionSettings | undefined,
       capabilities: readonly string[],
+      assistantTurn: boolean,
     ): string | null {
       const { inference } = textInference.inferenceForSettings(
         presetName ?? HARNESS_CHAT_PRESET,
@@ -497,6 +505,7 @@ export const useAgentMode = defineStore(
         activeLlmModel: inference.activeLlmModel,
         capabilities,
         presetOwnsPrompt: chatPreset?.agentOwnsPrompt === true,
+        assistantTurn,
       })
       return gap ? agentRunModelGapMessage(gap, inference.activeModel ?? '', i18n.state) : null
     }
@@ -2501,10 +2510,20 @@ export const useAgentMode = defineStore(
             problems,
           )
         }
+        // Library-agent machinery that runs on the Assistant preset (Task Runs,
+        // trial runs, Follow-ups, old agent chats) is agent work, not Assistant.
+        const assistantTurn =
+          isHarnessChatPreset(context.presetName) &&
+          !options.taskRun &&
+          !options.followUp &&
+          !record.taskRun &&
+          !record.agentChat &&
+          !record.taskId
         const modelRefusal = storedModelCapabilityRefusal(
           context.presetName,
           context.settings,
           context.capabilities,
+          assistantTurn,
         )
         if (modelRefusal) return refuseSend('model-capability', modelRefusal)
       }

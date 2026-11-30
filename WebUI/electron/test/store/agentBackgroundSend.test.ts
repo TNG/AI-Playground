@@ -22,8 +22,18 @@ const AGENT: ChatPreset = {
 
 const GAME_AGENT: ChatPreset = { ...AGENT, name: 'Game Agent', agentWorkspace: 'games' }
 
+const ASSISTANT: ChatPreset = {
+  ...AGENT,
+  name: 'Assistant',
+  agentOwnsPrompt: true,
+  systemPrompt: 'You are the Assistant.',
+}
+
 vi.mock('@/assets/js/store/presets', () => ({
-  usePresets: () => ({ presets: [AGENT, GAME_AGENT], activePresetWithVariant: AGENT }),
+  usePresets: () => ({
+    presets: [AGENT, GAME_AGENT, ASSISTANT],
+    activePresetWithVariant: AGENT,
+  }),
 }))
 
 vi.mock('@/assets/js/store/presetSwitching', () => ({
@@ -43,7 +53,11 @@ const inference = vi.hoisted(() => {
     effectiveContextWindow: 8192,
     getCurrentDeviceId: () => '0',
     getCurrentDeviceName: () => 'Arc B580',
-    activeLlmModel: { supportsVision: false, supportsToolCalling: true, supportsAgentic: true },
+    activeLlmModel: {
+      supportsVision: false,
+      supportsToolCalling: true,
+      supportsAgentic: true,
+    } as { supportsVision?: boolean; supportsToolCalling?: boolean; supportsAgentic?: boolean },
     embeddingBackend: 'llamaCPP' as const,
   }
   const live = { ...base, backend: 'llamaCPP', activeModel: 'Live-9B', contextSize: 8192 }
@@ -51,6 +65,7 @@ const inference = vi.hoisted(() => {
     base,
     live,
     catalog: [] as { name: string; type: string }[],
+    cloudProviderIds: [] as string[],
   }
 })
 
@@ -69,8 +84,8 @@ vi.mock('@/assets/js/store/textInference', () => ({
         models: inference.catalog,
         embeddingModels: [],
         services: [],
-        cloudEnabled: false,
-        cloudProviderIds: [],
+        cloudEnabled: inference.cloudProviderIds.length > 0,
+        cloudProviderIds: inference.cloudProviderIds,
         embeddingBackend: 'llamaCPP',
       }
     },
@@ -181,6 +196,7 @@ beforeEach(() => {
   runningSessions.clear()
   inference.live.activeModel = 'Live-9B'
   inference.catalog = []
+  inference.cloudProviderIds = []
   startTurn.mockImplementation(
     async (_turnId: string, _prompt: string, config: AgentModeTurnConfig) => {
       runningSessions.add(config.sessionId)
@@ -1060,5 +1076,82 @@ describe('how a turn settled', () => {
     await finishTurn(id, 0)
     await vi.waitFor(() => expect(store.anyTurnOpen).toBe(false))
     expect(seen).toEqual([])
+  })
+})
+
+describe('the stored run-start model gate', () => {
+  const nonAgentic = { supportsVision: false, supportsToolCalling: true, supportsAgentic: false }
+
+  it('refuses a stored turn on a non-agentic model outside the Assistant preset', async () => {
+    const store = await readyStore()
+    const id = createTaskSession(store)
+    const capable = inference.base.activeLlmModel
+    inference.base.activeLlmModel = nonAgentic
+
+    const refused = await store.sendToSession(id, 'go')
+
+    inference.base.activeLlmModel = capable
+    expect(refused).toMatchObject({ ok: false, reason: 'model-capability' })
+    if (!refused.ok) expect(refused.message).toContain('not agentic')
+    expect(startTurn).not.toHaveBeenCalled()
+  })
+
+  it('runs an Assistant session on a non-agentic model, degraded rather than refused', async () => {
+    const store = await readyStore()
+    const id = store.createSession({
+      workspaceDir: '/work/assistant',
+      settings: { ...STORED },
+      presetName: 'Assistant',
+      title: 'a chat',
+    })
+    const capable = inference.base.activeLlmModel
+    inference.base.activeLlmModel = nonAgentic
+
+    const result = await store.sendToSession(id, 'go')
+
+    inference.base.activeLlmModel = capable
+    expect(result).toEqual({ ok: true })
+    await turnIdOf(0)
+  })
+
+  it('refuses agent machinery on the Assistant preset, a Task Run session included', async () => {
+    const store = await readyStore()
+    const id = store.createSession({
+      workspaceDir: '/work/run',
+      settings: { ...STORED },
+      presetName: 'Assistant',
+      title: 'a run',
+      taskRun: { taskName: 'Nightly cleanup', startedAt: 1, trigger: 'manual' },
+    })
+    const capable = inference.base.activeLlmModel
+    inference.base.activeLlmModel = nonAgentic
+
+    const refused = await store.sendToSession(id, 'go')
+
+    inference.base.activeLlmModel = capable
+    expect(refused).toMatchObject({ ok: false, reason: 'model-capability' })
+    if (!refused.ok) expect(refused.message).toContain('not agentic')
+    expect(startTurn).not.toHaveBeenCalled()
+  })
+
+  it('refuses a cloud model nobody marked agentic — only an explicit mark would run', async () => {
+    inference.cloudProviderIds = ['custom']
+    const store = await readyStore()
+    const id = store.createSession({
+      workspaceDir: '/work/cloud',
+      settings: { ...STORED, backend: 'cloud', cloudProviderId: 'custom' },
+      presetName: 'Agent',
+      title: 'a run',
+    })
+    const capable = inference.base.activeLlmModel
+    // Unmarked: cloud has no provider signal for agentic fitness.
+    inference.base.activeLlmModel = { supportsVision: false, supportsToolCalling: true }
+
+    const refused = await store.sendToSession(id, 'go')
+
+    inference.base.activeLlmModel = capable
+    expect(refused).toMatchObject({ ok: false, reason: 'model-capability' })
+    if (!refused.ok) expect(refused.message).toContain('not agentic')
+    expect(startTurn).not.toHaveBeenCalled()
   })
 })

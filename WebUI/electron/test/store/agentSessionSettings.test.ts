@@ -958,8 +958,13 @@ describe('Agent Session Settings', () => {
     })
   })
 
-  describe('the run-start model gate', () => {
-    it('answers even a Draft turn on a non-agentic model, saying where to switch', async () => {
+  describe('the run-start model gate on Assistant turns', () => {
+    // Assistant is chat with tools on the harness: a model that falls short runs
+    // degraded (the turn carries the limitation announcement) instead of refused.
+    // The refusals for agent work — Game Agent, Quick Coder, Agent Library runs —
+    // are pinned in modelToolUse, agentTaskRuns and agentBackgroundSend tests.
+
+    it('runs a Draft turn on a non-agentic model, degraded rather than refused', async () => {
       chat.state.catalog = [
         {
           name: 'Default-9B',
@@ -975,29 +980,13 @@ describe('Agent Session Settings', () => {
       const started = await store.generate('build it')
 
       expect(started).toBe(true)
-      expect(store.chat.messages).toHaveLength(sent + 2)
-      const prompt = store.chat.messages.at(sent) as {
-        role: string
-        parts: { text?: string }[]
-      }
-      const answer = store.chat.messages.at(-1) as {
-        role: string
-        parts: { text?: string }[]
-        metadata?: { agentTurn?: { harnessSessionId?: string } }
-      }
-      expect(prompt.role).toBe('user')
-      expect(prompt.parts[0]?.text).toBe('build it')
-      expect(answer.role).toBe('assistant')
-      expect(answer.parts[0]?.text).toContain('not agentic')
-      expect(answer.parts[0]?.text).toContain(
-        'Switch to an agentic-capable model in the session’s model settings',
-      )
-      expect(answer.parts[0]?.text).not.toContain('Not started')
-      expect(answer.metadata?.agentTurn?.harnessSessionId).toBe(store.openSessionId)
-      expect(errorsReport).not.toHaveBeenCalled()
+      expect(store.chat.messages).toHaveLength(sent + 1)
+      const last = store.chat.messages.at(-1) as { role: string; parts: { text?: string }[] }
+      expect(last.role).toBe('user')
+      expect(last.parts[0]?.text).toBe('build it')
     })
 
-    it('answers a model without tool calling only while the session has tools', async () => {
+    it('runs an Assistant turn on a model that cannot call tools', async () => {
       chat.state.catalog = [
         {
           name: 'Default-9B',
@@ -1010,22 +999,13 @@ describe('Agent Session Settings', () => {
       const store = await startedStore()
       const sent = store.chat.messages.length
 
-      await store.generate('build it')
-      expect(store.chat.messages).toHaveLength(sent + 2)
-      const answer = store.chat.messages.at(-1) as {
-        role: string
-        parts: { text?: string }[]
-      }
-      expect(answer.role).toBe('assistant')
-      expect(answer.parts[0]?.text).toContain('cannot call tools')
+      const started = await store.generate('build it')
 
-      // A toolless session loses nothing: the turn runs.
-      for (const id of [...store.capabilities]) store.setCapabilityEnabled(id, false)
-      await store.generate('build it')
-      expect(store.chat.messages).toHaveLength(sent + 3)
+      expect(started).toBe(true)
+      expect(store.chat.messages).toHaveLength(sent + 1)
     })
 
-    it('answers a Hybrid Cloud turn when the user marked the model non-agentic', async () => {
+    it('runs a Hybrid Cloud turn the user marked non-agentic', async () => {
       chat.state.catalog = [
         {
           name: 'Hosted-9B',
@@ -1042,15 +1022,7 @@ describe('Agent Session Settings', () => {
       const started = await store.generate('build it')
 
       expect(started).toBe(true)
-      expect(store.chat.messages).toHaveLength(sent + 2)
-      const answer = store.chat.messages.at(-1) as {
-        role: string
-        parts: { text?: string }[]
-      }
-      expect(answer.role).toBe('assistant')
-      expect(answer.parts[0]?.text).toContain('Hosted-9B')
-      expect(answer.parts[0]?.text).toContain('not agentic')
-      expect(errorsReport).not.toHaveBeenCalled()
+      expect(store.chat.messages).toHaveLength(sent + 1)
     })
   })
 })

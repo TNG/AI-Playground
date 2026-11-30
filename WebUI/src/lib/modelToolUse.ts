@@ -101,22 +101,34 @@ export function agentSessionNeedsTools(
 export type AgentRunModelGap = 'toolCalling' | 'agentic'
 
 /**
- * The run-start gate for every Agent Mode turn. Tool calling is only relevant
- * when the session would actually have tools; the agentic gate is unconditional
- * — an Agent Mode run is multi-step tool use by definition.
+ * The run-start gate for agent work — Game Agent, Quick Coder and Agent Library
+ * runs. Assistant is exempt (`assistantTurn`): it is chat with tools on the
+ * harness, so a model that falls short runs degraded — the session build strips
+ * capabilities and the availability block says so — rather than refused. Tool
+ * calling is only relevant when the session would actually have tools; the
+ * agentic gate is unconditional — an agent run is multi-step tool use by
+ * definition.
  */
 export function agentRunModelGap(input: {
   backend: string
   activeLlmModel: ModelFlags | null | undefined
   capabilities: readonly string[]
   presetOwnsPrompt: boolean
+  /** An Assistant turn runs on any model, degraded by capability gating. */
+  assistantTurn?: boolean
 }): AgentRunModelGap | null {
+  if (input.assistantTurn) return null
   const use = catalogModelToolUse(input.backend, input.activeLlmModel)
-  if (use.toolCalling && use.agentic) return null
-  if (!use.toolCalling) {
-    return agentSessionNeedsTools(input.capabilities, input.presetOwnsPrompt) ? 'toolCalling' : null
+  // No provider advertises agentic fitness, so only the user's Edit
+  // Capabilities mark can pass a cloud model — a missing flag or a lookup miss
+  // refuses rather than runs.
+  const agentic =
+    input.backend === 'cloud' ? input.activeLlmModel?.supportsAgentic === true : use.agentic
+  if (use.toolCalling && agentic) return null
+  if (!use.toolCalling && agentSessionNeedsTools(input.capabilities, input.presetOwnsPrompt)) {
+    return 'toolCalling'
   }
-  return 'agentic'
+  return agentic ? null : 'agentic'
 }
 
 /** The refusal message for a run the gate blocks, in the active locale. */

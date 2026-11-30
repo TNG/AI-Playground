@@ -26,6 +26,7 @@ import {
   type TurnOutcome,
 } from './agentMode'
 import { HARNESS_CHAT_PRESET, isHarnessChatPreset } from '@/lib/harnessChatPreset'
+import { applyEnableToSettings, type EnableToolPlan } from '@/lib/enableToolTargets'
 import {
   agentRunModelGap,
   agentRunModelGapAnswer,
@@ -539,6 +540,24 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       )
       return { reason: 'download-failed', error: technical, message }
     }
+  }
+
+  /**
+   * An Enable accepted during one of this Agent's runs, written into its Settings Template:
+   * the run's harness record is never read again, while the next run (and every
+   * follow-up) is seeded from the template.
+   */
+  function applyEnableToTemplate(taskId: string, plan: EnableToolPlan): void {
+    const task = tasks.value.find((entry) => entry.id === taskId)
+    if (!task) return
+    const settings = applyEnableToSettings(
+      task.settingsTemplate,
+      plan,
+      task.settingsTemplate.capabilities ?? AGENT_TEMPLATE_CAPABILITY_IDS,
+    )
+    // Not an author edit: no updatedAt bump, so the Library does not nudge
+    // "re-run to pick up your changes" for a change the run itself caused.
+    void persistTask(replaceTask({ ...task, settingsTemplate: settings }))
   }
 
   /** Upsert one Task into the tasks file; a failure is toasted. */
@@ -1776,6 +1795,8 @@ export const useAgentTasks = defineStore('agentTasks', () => {
 
   agentMode.setTaskSettingsLookup((harnessSessionId) => followUpOf(harnessSessionId)?.settings)
 
+  agentMode.setTaskTemplateEnabler(applyEnableToTemplate)
+
   /** The open Harness Session's run uses its Agent's Settings Template: its own are locked. */
   const openSessionSettingsReadOnly = computed(() => isSessionLockedByTask(agentMode.openSessionId))
 
@@ -1929,6 +1950,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     tasks,
     drafts,
     libraryAgents,
+    applyEnableToTemplate,
     createAgentDraft,
     editDraft,
     editDraftSettings,

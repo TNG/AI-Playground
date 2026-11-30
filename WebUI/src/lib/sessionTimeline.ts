@@ -967,7 +967,10 @@ function markLiveAgentTurns(
       ...(error ? { error } : {}),
       ...(errorLine ? { errorLine } : {}),
     }
-    if (agent.open) last.questionKey = id
+    // The render side self-gates on the confirmations store, so marking every
+    // harness is safe — and required: a Task Run's harness is never the open
+    // one, yet its enable prompt must show as a card on its turn.
+    last.questionKey = id
   }
 }
 

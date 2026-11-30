@@ -94,7 +94,12 @@ import { ragEmbeddingPrepFailure } from '@/lib/ragEmbeddingPrep'
 import type { OverviewChrome } from '@/types/overviewChrome'
 import { requestDownload } from '@/assets/js/permissions/permissions'
 import { remoteTurnPort } from '@/assets/js/permissions/remoteTurnPort'
-import { applyEnableToSettings, enablePlanIsNoop, resolveEnableTool } from '@/lib/enableToolTargets'
+import {
+  applyEnableToSettings,
+  enablePlanIsNoop,
+  resolveEnableTool,
+  type EnableToolPlan,
+} from '@/lib/enableToolTargets'
 import {
   DEFAULT_CAPABILITY_IDS,
   MCP_CAPABILITY_PREFIX,
@@ -1483,7 +1488,6 @@ export const useAgentMode = defineStore(
               : undefined,
           notRunMessageId: notRunMessages.value[id],
           canResend: canResendNotRun.value,
-          open: true,
           ...(chat.value.error ? { error: chat.value.error.message } : {}),
         })
       }
@@ -2046,8 +2050,9 @@ export const useAgentMode = defineStore(
      * tool the availability block listed as one click away is offered to the
      * user as an Enable card, and their answer is the tool's result. A live turn
      * writes the live controls; a stored turn (a Task Run, a Channel Answer into
-     * another session) patches that session record's settings — never the saved
-     * Agent's template, which stays whatever its author left it.
+     * another session) patches that session record's settings — and a Task Run
+     * also patches its Agent's Settings Template, because the run's harness
+     * record is one-shot while the next run is seeded from the template.
      */
     async function enableUnavailableTool(
       input: Record<string, unknown>,
@@ -2080,17 +2085,21 @@ export const useAgentMode = defineStore(
       const plan = resolution.plan
       const context = turnContexts[sessionId]
       const record = sessions.value[sessionId]
-      const state =
+      const storedMedia =
         context?.stored === true
+          ? turnMediaToolSettings(
+              textInference.inferenceForSettings(context.presetName, context.settings ?? {}).tools,
+            )
+          : undefined
+      const state =
+        context?.stored === true && storedMedia
           ? {
               capabilities: context.capabilities,
-              isToolEnabled: turnMediaToolSettings(
-                textInference.inferenceForSettings(context.presetName, context.settings ?? {})
-                  .tools,
-              ).isToolEnabled,
-              // Left out of the map means enabled, like everywhere else.
-              isWorkflowEnabled: (workflowName: string) =>
-                context.settings?.builtinToolPresetEnablement?.[workflowName] ?? true,
+              // Both readers must see the same merged settings the availability
+              // block saw, or a disable that lives only in the preset defaults
+              // reads as "already enabled" here.
+              isToolEnabled: storedMedia.isToolEnabled,
+              isWorkflowEnabled: storedMedia.isWorkflowEnabled,
             }
           : {
               capabilities: [...capabilities.value],
@@ -2140,6 +2149,9 @@ export const useAgentMode = defineStore(
             ),
           })
         }
+        // The record is the honest history (and the deleted-Agent regenerate
+        // fallback); the template is the only thing a future run reads.
+        if (record?.taskId) templateEnable?.(record.taskId, plan)
       } else {
         for (const capability of plan.capabilities) setCapabilityEnabled(capability, true)
         for (const tool of plan.tools) textInference.setBuiltinToolEnabled(tool, true)
@@ -2639,6 +2651,18 @@ export const useAgentMode = defineStore(
       taskSettingsOf = lookup
     }
 
+    let templateEnable: ((taskId: string, plan: EnableToolPlan) => void) | undefined
+
+    /**
+     * An enable accepted during a Task Run must outlive that run: the run's harness record is
+     * never read again, while the next run (and every follow-up) is seeded from the Agent's
+     * saved Settings Template. The Tasks store owns that file and registers the writer here,
+     * same cycle-avoidance as the lookups above.
+     */
+    function setTaskTemplateEnabler(write: (taskId: string, plan: EnableToolPlan) => void): void {
+      templateEnable = write
+    }
+
     function taskLockRefusal(
       sessionId: string,
       signal: AbortSignal | undefined,
@@ -3094,6 +3118,7 @@ export const useAgentMode = defineStore(
       setTaskLockLookup,
       setTaskStepsLookup,
       setTaskSettingsLookup,
+      setTaskTemplateEnabler,
       quietSessionErrors,
       onTurnSettled,
       stopSession,

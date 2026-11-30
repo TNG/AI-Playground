@@ -792,6 +792,12 @@ and the next llama.cpp request still overflows `n_ctx`. We pass window-scaled se
 capped so the post-compact tail plus generation still fits. A 32k session that did not auto-compact,
 or compacted a split Game Agent turn to "No prior history.", is this mismatch — not dropped context.
 
+**pi-ai starves small windows of output.** It clamps each request's `max_tokens` to
+`window − estimated prompt − 4096`, floored at 1, so at 8k any prompt past ~4k gets one token: the
+step ends empty, with no error anywhere, long before compaction fires. `electron/agent/piOutputBudget.ts`
+re-sizes it per request (local models only) with the window-scaled slack of `piCompaction.ts`. An
+agent turn that "just stops" right after a capability activation at 8k is this.
+
 ### Error & generation state architecture
 
 Errors and long-running operations converge on a few shared primitives instead of being handled

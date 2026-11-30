@@ -95,6 +95,9 @@ function configKeyOf(config: AgentModeTurnConfig, folders: TurnFolders): string 
     config.instructions ?? '',
     config.ownsPrompt ?? false,
     enabledCapabilityIds(config),
+    // Ghosts are registered at session construction like every other tool, so
+    // a changed ghost set needs a rebuild even when nothing else moved.
+    config.ghostTools ?? [],
     config.unsandboxed ?? false,
     folders,
     config.planningThinkingOnly ?? false,

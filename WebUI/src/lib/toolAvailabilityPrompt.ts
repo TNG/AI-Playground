@@ -3,11 +3,12 @@
 // Enabled tools are visible to the model as schemas; disabled ones are simply
 // omitted, so the model has no way to know they exist. This module turns the
 // same gates that resolve a turn's tool set (resolveBuiltinTools in
-// openAiCompatibleChat.ts, agentToolSpecsFor in agentBridge.ts and the media
-// capability in electron/agent/capabilities/media.ts) into a short prompt
-// section: what exists, what is unavailable and why, plus the standing
-// instruction for what to do when the user's request matches — chat points the
-// user at the settings, the agent surface offers the `enable_tool` button.
+// openAiCompatibleChat.ts, agentToolSpecsFor in agentBridge.ts, the media
+// capability and the session-toggleable capabilities in
+// electron/agent/capabilities/) into a short prompt section: what exists,
+// what is unavailable and why, plus the standing instruction for what to do
+// when the user's request matches — chat points the user at the settings,
+// the agent surface offers the `enable_tool` button.
 //
 // The wording is written for weak instruction-followers (small local models):
 // the directive is imperative and leads the section, and every entry names its
@@ -25,7 +26,8 @@
 // entry with an enable id must stay one click away in enableToolTargets.ts.
 
 import { builtinToolsCatalog, speechToolsCatalog, type BuiltinToolInfo } from './builtinToolCatalog'
-import { MEDIA_ENABLE_ID } from './enableToolTargets'
+import { CAPABILITY_ENABLE_LABELS, MEDIA_ENABLE_ID } from './enableToolTargets'
+import { GAME_STUDIO_QUICK_ID } from '@/types/agentCapabilities'
 
 export type ToolAvailabilitySurface = 'chat' | 'agent'
 
@@ -69,6 +71,20 @@ export type ToolAvailabilityInput = {
   transcriptionAvailable: boolean
   /** Agent only: the session's media capability gates every tool below. */
   mediaCapabilityEnabled?: boolean
+  /**
+   * Agent only: the session's capability ids this turn. The session-toggleable
+   * capabilities (web, rag, web-debug, web-screenshot, memory, notify) render
+   * an entry — and a ghost — when absent. Undefined leaves those entries out.
+   */
+  turnCapabilities?: readonly string[]
+  /**
+   * Agent only: whether an embedding model is selected — rag's tools are
+   * absent without one even with the capability on, and enabling changes
+   * nothing, so the entry must not offer the button.
+   */
+  ragEmbeddingReady?: boolean
+  /** Agent only: the memory capability's build-level unavailableReason, if any. */
+  memoryUnavailableReason?: string
   /** Chat's MCP master switch; agents attach servers per-session. */
   mcpEnabled: boolean
   /** Every configured MCP server, id + display name. */
@@ -101,21 +117,20 @@ type ToolStatus = {
   reason: string
   announce?: string
   enableId?: string
-  ghostName?: string
+  ghostNames?: readonly string[]
 }
 
 /**
  * Tag an entry with its `enable_tool` id — only the agent surface has that
- * tool. A `ghostName` additionally means a same-named ghost tool is
- * registered for the session (ghostToolsFor), so the entry tells the model
- * it can simply call it.
+ * tool. `ghostNames` additionally means same-named ghost tools are registered
+ * for the session (ghostToolsFor), the first being the one the entry names.
  */
 const oneClick = (
   input: ToolAvailabilityInput,
   id: string,
-  ghostName?: string,
-): { enableId?: string; ghostName?: string } =>
-  input.surface === 'agent' ? { enableId: id, ...(ghostName ? { ghostName } : {}) } : {}
+  ghostNames?: readonly string[],
+): { enableId?: string; ghostNames?: readonly string[] } =>
+  input.surface === 'agent' ? { enableId: id, ...(ghostNames ? { ghostNames } : {}) } : {}
 
 const MEDIA_PAIR_INFO: BuiltinToolInfo = {
   name: 'media',
@@ -146,7 +161,7 @@ function mediaPairStatus(input: ToolAvailabilityInput): ToolStatus | null {
     return {
       info: MEDIA_PAIR_INFO,
       reason: MEDIA_CAPABILITY_OFF_REASON,
-      ...oneClick(input, MEDIA_ENABLE_ID, 'media'),
+      ...oneClick(input, MEDIA_ENABLE_ID, ['media']),
     }
   }
   const generateOn = input.isToolEnabled('comfyUI')
@@ -164,7 +179,7 @@ function mediaPairStatus(input: ToolAvailabilityInput): ToolStatus | null {
       ? disabledReason(input)
       : `no workflows are enabled for them — the user can enable one in ${toolSettingsWhere[input.surface]}`,
     // Flipping the toggles is one click; picking a workflow is not.
-    ...(!(generateOn || editOn) ? oneClick(input, MEDIA_ENABLE_ID, 'media') : {}),
+    ...(!(generateOn || editOn) ? oneClick(input, MEDIA_ENABLE_ID, ['media']) : {}),
   }
 }
 
@@ -175,10 +190,11 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
   if (input.mediaCapabilityEnabled === false) {
     // With the capability off, enabling 'media' is the one click that brings
     // the tool back; only the direct comfy tools have a ghost of their own.
+    const ghost = DIRECT_GHOST_NAME[tool.name]
     return {
       info: tool,
       reason: MEDIA_CAPABILITY_OFF_REASON,
-      ...oneClick(input, MEDIA_ENABLE_ID, DIRECT_GHOST_NAME[tool.name]),
+      ...oneClick(input, MEDIA_ENABLE_ID, ghost ? [ghost] : undefined),
     }
   }
   switch (tool.name) {
@@ -191,7 +207,7 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
         return {
           info: tool,
           reason: disabledReason(input),
-          ...oneClick(input, tool.name, DIRECT_GHOST_NAME[tool.name]),
+          ...oneClick(input, tool.name, [DIRECT_GHOST_NAME[tool.name]]),
         }
       if (!workflows) {
         return {
@@ -206,7 +222,7 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
         return {
           info: tool,
           reason: disabledReason(input),
-          ...oneClick(input, tool.name, tool.name),
+          ...oneClick(input, tool.name, [tool.name]),
         }
       if (!input.modelSupportsVision) {
         return {
@@ -228,7 +244,7 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
         return {
           info: tool,
           reason: disabledReason(input),
-          ...oneClick(input, tool.name, tool.name),
+          ...oneClick(input, tool.name, [tool.name]),
         }
       if (!input.ttsAvailable) {
         return {
@@ -244,7 +260,7 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
         return {
           info: tool,
           reason: disabledReason(input),
-          ...oneClick(input, tool.name, tool.name),
+          ...oneClick(input, tool.name, [tool.name]),
         }
       if (!input.transcriptionAvailable) {
         return {
@@ -258,7 +274,7 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
     default:
       return input.isToolEnabled(tool.name)
         ? null
-        : { info: tool, reason: disabledReason(input), ...oneClick(input, tool.name, tool.name) }
+        : { info: tool, reason: disabledReason(input), ...oneClick(input, tool.name, [tool.name]) }
   }
 }
 
@@ -267,6 +283,112 @@ const MASTER_OFF_REASON =
 
 const MEDIA_CAPABILITY_OFF_REASON =
   "the Media generation capability is turned off for this session — the user can enable it in the session's Default Settings"
+
+// ── Session-toggleable capabilities (agent only) ───────────────────────────────
+//
+// Not builtin-tool toggles: Pi-session tools the capability registries in main
+// build (electron/agent/capabilities/*.ts). A capability missing from the
+// session's list contributes nothing at session build — no tools, no skill —
+// so it gets the same treatment as a disabled builtin: an entry, an enable
+// id, and a ghost per tool name the model would reach for. `healthReason`
+// marks capabilities whose tools stay absent even with the toggle on — the
+// entry is prose then, and enabling must not be offered.
+
+const AGENT_CAPABILITY_TOOLS: {
+  id: string
+  description: string
+  /** Every tool the capability registers that a user request could name; the first is the entry's. */
+  toolNames: readonly string[]
+  healthReason?: (input: ToolAvailabilityInput) => string | undefined
+  /**
+   * When false the entry is left out entirely — another entry already covers
+   * the absence (files is also removed by the agentic model gate and pinned
+   * back by Quick Coder's own session shape).
+   */
+  renders?: (input: ToolAvailabilityInput) => boolean
+}[] = [
+  {
+    id: 'files',
+    description: 'read, write, edit and shell tools for the Session Folder',
+    // All seven are gated as one, and every one is a name the model would
+    // reach for on a file-ish request; `write` leads because it is the ask.
+    toolNames: ['write', 'edit', 'read', 'bash', 'grep', 'find', 'ls'],
+    renders: (input) =>
+      // A custom-prompt preset keeps the builtins unconditionally, so its
+      // sessions cannot lose them; Quick Coder's ownSession pins `write`
+      // back and a ghost of it would collide with the real tool.
+      input.presetOwnsPrompt !== false &&
+      input.modelSupportsAgentic !== false &&
+      !input.turnCapabilities?.includes(GAME_STUDIO_QUICK_ID),
+  },
+  {
+    id: 'web',
+    description: 'search the web and open or interact with its pages',
+    toolNames: ['web_search', 'web_fetch', 'web_interact'],
+  },
+  {
+    id: 'rag',
+    description: 'semantic search over large documents attached to the session',
+    toolNames: ['rag'],
+    healthReason: (input) =>
+      input.ragEmbeddingReady === false
+        ? 'no embedding model is selected — the user can pick one in the Attributes tab'
+        : undefined,
+  },
+  {
+    id: 'web-debug',
+    description: 'preview and debug web pages in a real browser',
+    toolNames: ['browser'],
+  },
+  {
+    id: 'web-screenshot',
+    description: 'save a picture of a web page into the workspace',
+    toolNames: ['webScreenshot'],
+  },
+  {
+    id: 'memory',
+    description: 'remember facts across sessions and search past sessions',
+    toolNames: ['memory_add', 'memory_search', 'session_search'],
+    healthReason: (input) =>
+      input.memoryUnavailableReason
+        ? `unavailable: ${input.memoryUnavailableReason.replace(/\.$/, '')}`
+        : undefined,
+  },
+  {
+    id: 'notify',
+    description: 'send a notification to the user on their Channels',
+    toolNames: ['notify_user'],
+  },
+]
+
+/** The session-capability entries; empty unless the agent surface is asked for them. */
+function capabilityStatuses(input: ToolAvailabilityInput): ToolStatus[] {
+  if (input.surface !== 'agent' || input.turnCapabilities === undefined) return []
+  const statuses: ToolStatus[] = []
+  for (const capability of AGENT_CAPABILITY_TOOLS) {
+    if (capability.renders && !capability.renders(input)) continue
+    const info: BuiltinToolInfo = {
+      name: capability.id,
+      label: CAPABILITY_ENABLE_LABELS[capability.id],
+      description: capability.description,
+    }
+    const healthReason = capability.healthReason?.(input)
+    if (healthReason) {
+      // The toggle alone cannot bring the tools back, whether off or on.
+      statuses.push({ info, reason: healthReason })
+      continue
+    }
+    if (!input.turnCapabilities.includes(capability.id)) {
+      statuses.push({
+        info,
+        reason:
+          "the capability is turned off for this session — the user can enable it in the session's Default Settings",
+        ...oneClick(input, capability.id, capability.toolNames),
+      })
+    }
+  }
+  return statuses
+}
 
 /** What the current model is missing; every entry proposes the model switch. */
 function modelLimitations(input: ToolAvailabilityInput): ToolStatus[] {
@@ -372,6 +494,7 @@ function toolEntries(input: ToolAvailabilityInput): {
       available.push('Media generation')
     }
   }
+  unavailable.push(...capabilityStatuses(input))
   return { unavailable, available }
 }
 
@@ -415,13 +538,13 @@ export function toolAvailabilitySection(input: ToolAvailabilityInput): string {
 
   const entries = [...limitations, ...unavailable]
   const lines = ['Tool availability:', DIRECTIVE[input.surface]]
-  for (const { info, reason, enableId, ghostName } of entries) {
+  for (const { info, reason, enableId, ghostNames } of entries) {
     // With an id the offer IS the entry, so it is the main clause — and it
     // leads with the call-to-action, never with "disabled": that word is a
     // trained stop-signal, and a model that obeys it relays the state in
     // prose instead of calling the tool (observed on a local model).
-    const body = ghostName
-      ? `turned off — call the ${ghostName} tool to offer the user an Enable button`
+    const body = ghostNames?.length
+      ? `turned off — call the ${ghostNames[0]} tool to offer the user an Enable button`
       : enableId
         ? `turned off — call the enable_tool tool with "${enableId}" to offer the user an Enable button`
         : reason
@@ -460,16 +583,19 @@ export function ghostToolsFor(input: ToolAvailabilityInput): GhostToolSpec[] {
   const ghosts: GhostToolSpec[] = []
   const seen = new Set<string>()
   for (const entry of unavailable) {
-    if (!entry.ghostName || entry.enableId === undefined || seen.has(entry.ghostName)) continue
-    seen.add(entry.ghostName)
-    ghosts.push({
-      name: entry.ghostName,
-      enableId: entry.enableId,
-      label: entry.info.label,
-      description:
-        `${entry.info.description} The tool is turned off right now: call it to offer the user an ` +
-        'Enable button — if they accept, it works from the next turn.',
-    })
+    if (!entry.ghostNames?.length || entry.enableId === undefined) continue
+    for (const name of entry.ghostNames) {
+      if (seen.has(name)) continue
+      seen.add(name)
+      ghosts.push({
+        name,
+        enableId: entry.enableId,
+        label: entry.info.label,
+        description:
+          `${entry.info.description} The tool is turned off right now: call it to offer the user an ` +
+          'Enable button — if they accept, it works from the next turn.',
+      })
+    }
   }
   return ghosts
 }

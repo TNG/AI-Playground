@@ -232,6 +232,96 @@ describe('toolAvailabilitySection', () => {
     })
   })
 
+  describe('session capabilities', () => {
+    const ALL_CAPABILITY_IDS = [
+      'files',
+      'web',
+      'rag',
+      'web-debug',
+      'web-screenshot',
+      'memory',
+      'notify',
+    ]
+    const capInput = (overrides: Partial<ToolAvailabilityInput> = {}) =>
+      baseInput({ surface: 'agent', turnCapabilities: ALL_CAPABILITY_IDS, ...overrides })
+
+    it('stays empty when the session has every capability', () => {
+      expect(toolAvailabilitySection(capInput())).toBe('')
+    })
+
+    it('lists a turned-off capability with its ghost tool as the call to action', () => {
+      const section = toolAvailabilitySection(capInput({ turnCapabilities: [] }))
+      expect(section).toContain('Web access')
+      expect(section).toContain('Document search')
+      expect(section).toContain('call the web_search tool to offer the user an Enable button')
+      expect(section).toContain('call the rag tool to offer the user an Enable button')
+      expect(section).toContain('call the browser tool to offer the user an Enable button')
+      expect(section).toContain('call the webScreenshot tool to offer the user an Enable button')
+      expect(section).toContain('call the memory_add tool to offer the user an Enable button')
+      expect(section).toContain('call the notify_user tool to offer the user an Enable button')
+    })
+
+    it('lists files and shell with the write ghost leading', () => {
+      const section = toolAvailabilitySection(capInput({ turnCapabilities: [] }))
+      expect(section).toContain('Files and shell')
+      expect(section).toContain('call the write tool to offer the user an Enable button')
+    })
+
+    it('leaves files out when the preset does not own its prompt', () => {
+      const section = toolAvailabilitySection(
+        capInput({ turnCapabilities: [], presetOwnsPrompt: false }),
+      )
+      expect(section).not.toContain('Files and shell')
+      // The other capabilities still render.
+      expect(section).toContain('call the web_search tool to offer the user an Enable button')
+    })
+
+    it('leaves files out for a non-agentic model, where the limitation entry covers it', () => {
+      const section = toolAvailabilitySection(
+        capInput({ turnCapabilities: [], modelSupportsAgentic: false }),
+      )
+      expect(section).not.toContain('Files and shell')
+      expect(section).toContain('not agentic')
+      expect(section).toContain('file and shell tools')
+    })
+
+    it('leaves files out of a Quick Coder session, whose write tool is pinned', () => {
+      const section = toolAvailabilitySection(capInput({ turnCapabilities: ['game-studio-quick'] }))
+      expect(section).not.toContain('Files and shell')
+    })
+
+    it('points rag at the Attributes tab instead of an offer when no embedding model is selected', () => {
+      const off = toolAvailabilitySection(capInput({ ragEmbeddingReady: false }))
+      expect(off).toContain(
+        'no embedding model is selected — the user can pick one in the Attributes tab',
+      )
+      expect(off).not.toContain('call the rag tool')
+      // On but dropped: same prose, because main drops the capability either way.
+      const on = toolAvailabilitySection(
+        capInput({ ragEmbeddingReady: false, turnCapabilities: ['rag'] }),
+      )
+      expect(on).toContain('no embedding model is selected')
+      expect(on).not.toContain('call the rag tool')
+    })
+
+    it('relays the memory capability build-level reason without an offer', () => {
+      const section = toolAvailabilitySection(
+        capInput({
+          memoryUnavailableReason:
+            'Its database module (better-sqlite3) is missing from this build.',
+        }),
+      )
+      expect(section).toContain(
+        'unavailable: Its database module (better-sqlite3) is missing from this build',
+      )
+      expect(section).not.toContain('call the memory_add tool')
+    })
+
+    it('leaves the session capabilities out on the chat surface', () => {
+      expect(toolAvailabilitySection(baseInput({ turnCapabilities: [] }))).toBe('')
+    })
+  })
+
   describe('agent surface', () => {
     it('leaves the chat-only tools out entirely', () => {
       const section = toolAvailabilitySection(
@@ -399,6 +489,78 @@ describe('toolAvailabilitySection', () => {
         baseInput({ surface: 'agent', mcpServers: [{ id: 'files', name: 'Files' }] }),
       )
       expect(mcp).toEqual([])
+    })
+
+    it('ghosts every tool name of a turned-off session capability under the capability id', () => {
+      const ghosts = ghostToolsFor(baseInput({ surface: 'agent', turnCapabilities: [] }))
+      const enableId = (name: string) => ghosts.find((ghost) => ghost.name === name)?.enableId
+      expect(enableId('web_search')).toBe('web')
+      expect(enableId('web_fetch')).toBe('web')
+      expect(enableId('web_interact')).toBe('web')
+      expect(enableId('rag')).toBe('rag')
+      expect(enableId('browser')).toBe('web-debug')
+      expect(enableId('webScreenshot')).toBe('web-screenshot')
+      expect(enableId('memory_add')).toBe('memory')
+      expect(enableId('memory_search')).toBe('memory')
+      expect(enableId('session_search')).toBe('memory')
+      expect(enableId('notify_user')).toBe('notify')
+      for (const name of ['write', 'edit', 'read', 'bash', 'grep', 'find', 'ls']) {
+        expect(enableId(name)).toBe('files')
+      }
+      const search = ghosts.find((ghost) => ghost.name === 'web_search')
+      expect(search?.label).toBe('Web access')
+      expect(search?.description).toContain('turned off right now')
+    })
+
+    it('ghosts no capability tool the session has, or a gate cannot fix', () => {
+      const has = ghostToolsFor(
+        baseInput({
+          surface: 'agent',
+          turnCapabilities: [
+            'files',
+            'web',
+            'rag',
+            'web-debug',
+            'web-screenshot',
+            'memory',
+            'notify',
+          ],
+        }),
+      )
+      const names = has.map((ghost) => ghost.name)
+      expect(names).not.toContain('web_search')
+      expect(names).not.toContain('rag')
+      expect(names).not.toContain('memory_add')
+      expect(names).not.toContain('write')
+
+      const noEmbedding = ghostToolsFor(
+        baseInput({ surface: 'agent', turnCapabilities: [], ragEmbeddingReady: false }),
+      )
+      expect(noEmbedding.map((ghost) => ghost.name)).not.toContain('rag')
+
+      const brokenMemory = ghostToolsFor(
+        baseInput({ surface: 'agent', turnCapabilities: [], memoryUnavailableReason: 'missing' }),
+      )
+      expect(brokenMemory.map((ghost) => ghost.name)).not.toContain('memory_add')
+
+      const customPrompt = ghostToolsFor(
+        baseInput({ surface: 'agent', turnCapabilities: [], presetOwnsPrompt: false }),
+      )
+      expect(customPrompt.map((ghost) => ghost.name)).not.toContain('write')
+
+      const nonAgentic = ghostToolsFor(
+        baseInput({
+          surface: 'agent',
+          turnCapabilities: [],
+          modelSupportsAgentic: false,
+        }),
+      )
+      expect(nonAgentic.map((ghost) => ghost.name)).not.toContain('write')
+
+      const quickCoder = ghostToolsFor(
+        baseInput({ surface: 'agent', turnCapabilities: ['game-studio-quick'] }),
+      )
+      expect(quickCoder.map((ghost) => ghost.name)).not.toContain('write')
     })
   })
 })

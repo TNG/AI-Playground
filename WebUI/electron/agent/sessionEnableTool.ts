@@ -16,7 +16,7 @@ const ENABLE_TOOL_SCHEMA = {
     tool: {
       type: 'string',
       description:
-        'The enable id from the Tool availability list, e.g. "media", "captureScreenshot" ' +
+        'The enable id from the Tool availability list, e.g. "media", "web", "rag" ' +
         'or "mcp:<server id>". Only ids the list shows can be enabled.',
     },
     reason: {

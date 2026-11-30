@@ -1121,19 +1121,45 @@ export const useAgentMode = defineStore(
       return harnessSessionRefs[harnessSessionId] ?? sessions.value[harnessSessionId]?.sessionRef
     }
 
+    // The memory capability's build-level health (its native sqlite module),
+    // pulled once from main's capability listing: stable for a running build,
+    // so cached and read at turn time instead of awaited.
+    const memoryUnavailableReason = ref<string | undefined>(undefined)
+    let memoryHealthLoaded = false
+    function refreshMemoryHealth(): void {
+      if (memoryHealthLoaded) return
+      memoryHealthLoaded = true
+      try {
+        void window.electronAPI.agentMode
+          .listCapabilities({})
+          .then((capabilities) => {
+            memoryUnavailableReason.value = capabilities.find(
+              (c) => c.id === 'memory',
+            )?.unavailableReason
+          })
+          .catch(() => {})
+      } catch {
+        // Advisory only; a turn must never fail over the availability block.
+      }
+    }
+
     // The tool-availability block for an Agent Mode turn's instructions, plus
     // the ghost stubs for its one-click-disabled tools: the media / speech /
-    // screenshot tool gates and the session's attached MCP servers, so the
-    // agent can offer enabling one when a request matches (gates mirror
-    // getAgentToolSpecs and the media capability in main).
+    // screenshot tool gates, the session's attached MCP servers, and the
+    // session-toggleable capabilities (web, rag, web-debug, web-screenshot,
+    // memory, notify), so the agent can offer enabling one when a request
+    // matches (gates mirror getAgentToolSpecs and the capability registries
+    // in main).
     function agentToolAvailability(
       media: MediaToolSettings,
       turnCapabilities: readonly string[],
       modelSupportsVision: boolean,
       modelToolUse: { toolCalling: boolean; agentic: boolean },
       presetOwnsPrompt: boolean,
+      ragEmbeddingReady: boolean,
     ): { section: string; ghosts: GhostToolSpec[] } {
       try {
+        refreshMemoryHealth()
         if (!mcp.serversLoaded) {
           // Server names make the block mention configured-but-unattached
           // servers; loaded in the background so a turn never waits on the
@@ -1159,6 +1185,11 @@ export const useAgentMode = defineStore(
           ttsAvailable: synthesizeToolAvailable(),
           transcriptionAvailable: transcriptionAvailable(),
           mediaCapabilityEnabled: turnCapabilities.includes('media'),
+          turnCapabilities,
+          // The same signal the session build drops the rag capability on
+          // (host.embeddingModel ← embeddingConfigOf).
+          ragEmbeddingReady,
+          memoryUnavailableReason: memoryUnavailableReason.value,
           mcpEnabled: true,
           mcpServers: mcp.allServers.map((server) => ({ id: server.id, name: server.name })),
           mcpSelectedIds: turnCapabilities.flatMap((id) => {
@@ -1197,6 +1228,7 @@ export const useAgentMode = defineStore(
         textInference.modelSupportsVision,
         catalogModelToolUse(textInference.backend, textInference.activeLlmModel),
         activeAgentPreset.value?.agentOwnsPrompt === true,
+        !!textInference.activeEmbeddingModel,
       )
       return buildTurnConfig({
         sessionId,
@@ -1249,6 +1281,7 @@ export const useAgentMode = defineStore(
         stored.inference.modelSupportsVision,
         catalogModelToolUse(stored.inference.backend, stored.inference.activeLlmModel),
         chatPreset?.agentOwnsPrompt === true,
+        !!stored.inference.activeEmbeddingModel,
       )
       return buildTurnConfig({
         sessionId,

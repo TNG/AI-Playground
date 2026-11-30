@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyEnableToSettings,
+  CAPABILITY_ENABLE_LABELS,
   enablePlanIsNoop,
   MEDIA_ENABLE_ID,
   resolveEnableTool,
@@ -36,6 +37,40 @@ describe('resolveEnableTool', () => {
     expect(resolution).toEqual({
       kind: 'plan',
       plan: { label: 'MCP server Weather', capabilities: ['mcp:abc'], tools: [] },
+    })
+  })
+
+  it('maps every one-click session capability id to just that capability', () => {
+    for (const [id, label] of Object.entries(CAPABILITY_ENABLE_LABELS)) {
+      expect(resolveEnableTool(id, serverName)).toEqual({
+        kind: 'plan',
+        plan: { label, capabilities: [id], tools: [] },
+      })
+    }
+  })
+
+  it('resolves a ghost tool name as its entry enable id', () => {
+    expect(resolveEnableTool('web_search', serverName)).toEqual(
+      resolveEnableTool('web', serverName),
+    )
+    expect(resolveEnableTool('write', serverName)).toEqual(resolveEnableTool('files', serverName))
+    expect(resolveEnableTool('bash', serverName)).toEqual(resolveEnableTool('files', serverName))
+    expect(resolveEnableTool('browser', serverName)).toEqual(
+      resolveEnableTool('web-debug', serverName),
+    )
+    expect(resolveEnableTool('memory_search', serverName)).toEqual(
+      resolveEnableTool('memory', serverName),
+    )
+    expect(resolveEnableTool('notify_user', serverName)).toEqual(
+      resolveEnableTool('notify', serverName),
+    )
+    expect(resolveEnableTool('generateImage', serverName)).toEqual({
+      kind: 'plan',
+      plan: {
+        label: 'Generate media',
+        capabilities: [],
+        tools: ['comfyUI'],
+      },
     })
   })
 
@@ -106,5 +141,19 @@ describe('applyEnableToSettings', () => {
       ['rag'],
     )
     expect(next.capabilities).toEqual(['rag', 'mcp:abc'])
+  })
+
+  it('enables a session capability into a stored session without touching tools', () => {
+    const ragPlan = resolveEnableTool('rag', serverName)
+    if (ragPlan.kind !== 'plan') throw new Error('unreachable')
+    expect(enablePlanIsNoop(ragPlan.plan, { capabilities: [], isToolEnabled: () => false })).toBe(
+      false,
+    )
+    expect(
+      enablePlanIsNoop(ragPlan.plan, { capabilities: ['rag'], isToolEnabled: () => false }),
+    ).toBe(true)
+    const next = applyEnableToSettings({}, ragPlan.plan, ['web'])
+    expect(next.capabilities).toEqual(['web', 'rag'])
+    expect(next.builtinToolEnablement).toEqual({})
   })
 })

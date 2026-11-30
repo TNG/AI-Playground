@@ -164,6 +164,19 @@ export class AppDriver {
         // would otherwise occlude the prompt area for follow-up steps).
         await this.shell.ensureSettingsClosed()
       })
+
+      // The app reopens the last Session, whose turns (and agent history) earlier runs left.
+      await test.step('Start a new Session', async () => {
+        await this.shell.startNewSession()
+        await expect(this.window.getByRole('article', { name: 'Assistant response' })).toHaveCount(
+          0,
+        )
+        // A new Session switches to Assistant unless it is gated; let that land before a
+        // test picks its own preset, or the late switch would override it.
+        await expect(this.main.activePresetIndicator(HARNESS_CHAT_PRESET))
+          .toBeVisible({ timeout: 30_000 })
+          .catch(() => {})
+      })
     })
   }
 

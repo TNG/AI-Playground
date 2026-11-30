@@ -162,7 +162,8 @@ page's own JS — login, EventSource, send, reply/media rendering — is caught)
 
 - **Start every test with the shared setup method:** `await app.installAllBackends()`. It's
   idempotent (handles fresh-wizard and already-running starts) and is where reusable setup
-  belongs. Keep flows on the driver / page objects, not inlined in specs.
+  belongs. It ends on a new Session, so no test inherits the turns or agent history of the
+  Session an earlier run left open. Keep flows on the driver / page objects, not inlined in specs.
 - **Selectors = interact like a user: role + accessible name/text only.** Use `getByRole`,
   `getByText`, `getByLabel`. **No test-ids, no CSS classes/`#id`, no xpath/ancestor walking.**
   If an element has no accessible name (icon-only buttons, anonymous rows), **add minimal

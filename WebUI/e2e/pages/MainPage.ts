@@ -302,11 +302,11 @@ export class MainPage {
    * Deliberately NOT the accessible name: that is `oemBranding.presetLabel()`,
    * which prefixes the co-branded presets on Acer systems ("Acer Game Agent"), so
    * a test looking one up by name would find nothing on exactly the hardware the
-   * preset ships on. `data-aipg-preset-name` is the unbranded name. Only the open
-   * picker is mounted, so this stays unambiguous across modes.
+   * preset ships on. `data-aipg-preset-name` is the unbranded name. The hidden
+   * Inferencing tab's preset card carries it too, so only visible matches count.
    */
   private presetCard(name: string): Locator {
-    return this.page.locator(`[data-aipg-preset-name="${name}"]`)
+    return this.page.locator(`[data-aipg-preset-name="${name}"]`).filter({ visible: true })
   }
 
   /**

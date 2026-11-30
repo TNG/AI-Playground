@@ -74,12 +74,26 @@ describe('resolveEnableTool', () => {
     })
   })
 
+  it('maps a workflow id to a one-workflow plan when the preset exists', () => {
+    const resolution = resolveEnableTool('workflow:Flux', serverName, (name) => name === 'Flux')
+    expect(resolution).toEqual({
+      kind: 'plan',
+      plan: { label: 'Workflow Flux', capabilities: [], tools: [], workflows: ['Flux'] },
+    })
+  })
+
   it('resolves unknown ids, gone MCP servers and chat-only tools as unknown', () => {
     expect(resolveEnableTool('browseWeb', serverName)).toEqual({ kind: 'unknown' })
     expect(resolveEnableTool('mcp:gone', serverName)).toEqual({ kind: 'unknown' })
     expect(resolveEnableTool('mcp:', serverName)).toEqual({ kind: 'unknown' })
     expect(resolveEnableTool('', serverName)).toEqual({ kind: 'unknown' })
     expect(resolveEnableTool('vision', serverName)).toEqual({ kind: 'unknown' })
+    // A workflow id without a validator, or one that denies the name.
+    expect(resolveEnableTool('workflow:Flux', serverName)).toEqual({ kind: 'unknown' })
+    expect(resolveEnableTool('workflow:Nope', serverName, () => false)).toEqual({
+      kind: 'unknown',
+    })
+    expect(resolveEnableTool('workflow:', serverName, () => true)).toEqual({ kind: 'unknown' })
   })
 })
 
@@ -91,18 +105,21 @@ describe('enablePlanIsNoop', () => {
       enablePlanIsNoop(plan.plan, {
         capabilities: ['media'],
         isToolEnabled: () => true,
+        isWorkflowEnabled: () => true,
       }),
     ).toBe(true)
     expect(
       enablePlanIsNoop(plan.plan, {
         capabilities: ['media'],
         isToolEnabled: (tool) => tool !== 'comfyUI',
+        isWorkflowEnabled: () => true,
       }),
     ).toBe(false)
     expect(
       enablePlanIsNoop(plan.plan, {
         capabilities: [],
         isToolEnabled: () => true,
+        isWorkflowEnabled: () => true,
       }),
     ).toBe(false)
   })
@@ -146,14 +163,43 @@ describe('applyEnableToSettings', () => {
   it('enables a session capability into a stored session without touching tools', () => {
     const ragPlan = resolveEnableTool('rag', serverName)
     if (ragPlan.kind !== 'plan') throw new Error('unreachable')
-    expect(enablePlanIsNoop(ragPlan.plan, { capabilities: [], isToolEnabled: () => false })).toBe(
-      false,
-    )
     expect(
-      enablePlanIsNoop(ragPlan.plan, { capabilities: ['rag'], isToolEnabled: () => false }),
+      enablePlanIsNoop(ragPlan.plan, {
+        capabilities: [],
+        isToolEnabled: () => false,
+        isWorkflowEnabled: () => false,
+      }),
+    ).toBe(false)
+    expect(
+      enablePlanIsNoop(ragPlan.plan, {
+        capabilities: ['rag'],
+        isToolEnabled: () => false,
+        isWorkflowEnabled: () => false,
+      }),
     ).toBe(true)
     const next = applyEnableToSettings({}, ragPlan.plan, ['web'])
     expect(next.capabilities).toEqual(['web', 'rag'])
     expect(next.builtinToolEnablement).toEqual({})
+  })
+
+  it('treats a workflow plan as a noop only when the workflow is already enabled', () => {
+    const fluxPlan = resolveEnableTool('workflow:Flux', serverName, (name) => name === 'Flux')
+    if (fluxPlan.kind !== 'plan') throw new Error('unreachable')
+    expect(
+      enablePlanIsNoop(fluxPlan.plan, {
+        capabilities: [],
+        isToolEnabled: () => false,
+        isWorkflowEnabled: () => true,
+      }),
+    ).toBe(true)
+    expect(
+      enablePlanIsNoop(fluxPlan.plan, {
+        capabilities: [],
+        isToolEnabled: () => false,
+        isWorkflowEnabled: () => false,
+      }),
+    ).toBe(false)
+    const next = applyEnableToSettings({}, fluxPlan.plan, [])
+    expect(next.builtinToolPresetEnablement).toEqual({ Flux: true })
   })
 })

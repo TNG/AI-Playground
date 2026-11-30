@@ -77,7 +77,7 @@ import {
   turnMediaToolSettings,
   type MediaToolSettings,
 } from '@/lib/mediaToolSettings'
-import { getAvailableWorkflows } from '../tools/comfyUi'
+import { getAllMediaWorkflows, getAvailableWorkflows } from '../tools/comfyUi'
 import { getAvailableEditWorkflows } from '../tools/comfyUiImageEdit'
 import { synthesizeToolAvailable, transcriptionAvailable } from '../speech/speechIO'
 import {
@@ -1185,6 +1185,9 @@ export const useAgentMode = defineStore(
           ttsAvailable: synthesizeToolAvailable(),
           transcriptionAvailable: transcriptionAvailable(),
           mediaCapabilityEnabled: turnCapabilities.includes('media'),
+          disabledWorkflows: getAllMediaWorkflows().filter(
+            (workflow) => !media.isWorkflowEnabled(workflow.name),
+          ),
           turnCapabilities,
           // The same signal the session build drops the rag capability on
           // (host.embeddingModel ← embeddingConfigOf).
@@ -2057,10 +2060,14 @@ export const useAgentMode = defineStore(
       console.info(
         `[enable_tool] session ${sessionId}: id "${id}"${request ? `, request "${request}"` : ''}`,
       )
-      const resolution = resolveEnableTool(id, (serverId) => {
-        const server = mcp.allServers.find((entry) => entry.id === serverId)
-        return server?.name
-      })
+      const resolution = resolveEnableTool(
+        id,
+        (serverId) => {
+          const server = mcp.allServers.find((entry) => entry.id === serverId)
+          return server?.name
+        },
+        (workflowName) => getAllMediaWorkflows().some((workflow) => workflow.name === workflowName),
+      )
       if (resolution.kind === 'unknown') {
         console.info(`[enable_tool] session ${sessionId}: id "${id}" is not resolvable`)
         return {
@@ -2081,10 +2088,14 @@ export const useAgentMode = defineStore(
                 textInference.inferenceForSettings(context.presetName, context.settings ?? {})
                   .tools,
               ).isToolEnabled,
+              // Left out of the map means enabled, like everywhere else.
+              isWorkflowEnabled: (workflowName: string) =>
+                context.settings?.builtinToolPresetEnablement?.[workflowName] ?? true,
             }
           : {
               capabilities: [...capabilities.value],
               isToolEnabled: storeMediaToolSettings(textInference).isToolEnabled,
+              isWorkflowEnabled: storeMediaToolSettings(textInference).isWorkflowEnabled,
             }
       if (enablePlanIsNoop(plan, state)) {
         console.info(`[enable_tool] session ${sessionId}: "${id}" is already enabled (noop)`)
@@ -2132,6 +2143,8 @@ export const useAgentMode = defineStore(
       } else {
         for (const capability of plan.capabilities) setCapabilityEnabled(capability, true)
         for (const tool of plan.tools) textInference.setBuiltinToolEnabled(tool, true)
+        for (const workflow of plan.workflows ?? [])
+          textInference.setWorkflowPresetEnabled(workflow, true)
       }
       return {
         enabled: true,

@@ -22,6 +22,8 @@ export type CondensedMediaAgentResult = {
   message?: string
   /** A step's model download was declined by the user; the message says not to retry. */
   declined?: true
+  /** Nothing failed: the specialist stopped with a report (e.g. the named workflow is turned off). */
+  stopped?: true
   /** The workspace-relative paths a save put the finished items at (see piCustomTools). */
   savedFiles?: string[]
   savedFilesNote?: string
@@ -95,12 +97,17 @@ export function condenseMediaAgentRun(result: MediaAgentRunResult): CondensedMed
   const steps = result.steps.map(describeMediaAgentStep)
   const declinedFields = declined ? { declined: true as const, message: declined.message } : {}
   if (images.length === 0) {
+    // A deliberate stop (no failed steps, a report in the text) is not a failure — the
+    // report relays as ordinary assistant prose, never as an error line.
+    const stoppedFields =
+      failures.length === 0 && result.text.trim().length > 0 ? { stopped: true as const } : {}
     return {
       images: [],
       steps,
       summary,
       success: false,
       message: failures.at(-1)?.message ?? summary,
+      ...stoppedFields,
       ...declinedFields,
     }
   }
@@ -154,6 +161,7 @@ export function slimCondensedMedia(result: CondensedMediaAgentResult): Record<st
   if (result.success !== undefined) slim.success = result.success
   if (result.message !== undefined) slim.message = result.message
   if (result.declined) slim.declined = true
+  if (result.stopped) slim.stopped = true
   if (result.savedFiles) slim.savedFiles = result.savedFiles
   if (result.savedFilesNote) slim.savedFilesNote = result.savedFilesNote
   return slim

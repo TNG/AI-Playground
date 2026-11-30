@@ -13,6 +13,9 @@ import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 /** The folded id that turns the whole media pipeline on (capability + both toggles). */
 export const MEDIA_ENABLE_ID = 'media'
 
+/** The id prefix for a disabled image/video preset (workflow) the user can name. */
+export const WORKFLOW_ENABLE_PREFIX = 'workflow:'
+
 /**
  * The one-click session capabilities, with the label the offer card shows —
  * the same labels as the Default Settings checkboxes. Enabling one just adds
@@ -71,11 +74,14 @@ export type EnableToolPlan = {
   capabilities: string[]
   /** Built-in tool toggles to set true. */
   tools: string[]
+  /** Workflow (image preset) names to set enabled. */
+  workflows?: string[]
 }
 
 export type EnableToolState = {
   capabilities: readonly string[]
   isToolEnabled: (toolName: string) => boolean
+  isWorkflowEnabled: (workflowName: string) => boolean
 }
 
 export type EnableToolResolution = { kind: 'plan'; plan: EnableToolPlan } | { kind: 'unknown' }
@@ -83,24 +89,28 @@ export type EnableToolResolution = { kind: 'plan'; plan: EnableToolPlan } | { ki
 /**
  * Resolve an enable id from the availability block into what enabling it
  * writes. `mcpServerName` maps a server id to its display name; an id whose
- * server is gone resolves as unknown. A ghost tool name resolves as its
- * entry's id — weak models pass the name the section's call-to-action used.
+ * server is gone resolves as unknown, and so does a `workflow:<name>` whose
+ * preset does not exist (`workflowExists` defaults to refusing everything).
+ * A ghost tool name resolves as its entry's id — weak models pass the name
+ * the section's call-to-action used.
  */
 export function resolveEnableTool(
   id: string,
   mcpServerName: (serverId: string) => string | undefined,
+  workflowExists: (workflowName: string) => boolean = () => false,
 ): EnableToolResolution {
   const trimmed = id.trim()
   const resolved =
-    resolveEnableId(trimmed, mcpServerName) ??
+    resolveEnableId(trimmed, mcpServerName, workflowExists) ??
     // A ghost tool name stands for the entry that offers it.
-    resolveEnableId(TOOL_NAME_ENABLE_ALIASES[trimmed] ?? '', mcpServerName)
+    resolveEnableId(TOOL_NAME_ENABLE_ALIASES[trimmed] ?? '', mcpServerName, workflowExists)
   return resolved ?? { kind: 'unknown' }
 }
 
 function resolveEnableId(
   trimmed: string,
   mcpServerName: (serverId: string) => string | undefined,
+  workflowExists: (workflowName: string) => boolean,
 ): EnableToolResolution | undefined {
   if (trimmed === '') return undefined
   if (trimmed === MEDIA_ENABLE_ID) {
@@ -135,6 +145,14 @@ function resolveEnableId(
       plan: { label: `MCP server ${name}`, capabilities: [trimmed], tools: [] },
     }
   }
+  if (trimmed.startsWith(WORKFLOW_ENABLE_PREFIX)) {
+    const name = trimmed.slice(WORKFLOW_ENABLE_PREFIX.length)
+    if (!name || !workflowExists(name)) return undefined
+    return {
+      kind: 'plan',
+      plan: { label: `Workflow ${name}`, capabilities: [], tools: [], workflows: [name] },
+    }
+  }
   return undefined
 }
 
@@ -142,7 +160,8 @@ function resolveEnableId(
 export function enablePlanIsNoop(plan: EnableToolPlan, state: EnableToolState): boolean {
   return (
     plan.capabilities.every((id) => state.capabilities.includes(id)) &&
-    plan.tools.every((tool) => state.isToolEnabled(tool))
+    plan.tools.every((tool) => state.isToolEnabled(tool)) &&
+    (plan.workflows ?? []).every((workflow) => state.isWorkflowEnabled(workflow))
   )
 }
 
@@ -163,5 +182,13 @@ export function applyEnableToSettings(
       ...(settings.builtinToolEnablement ?? {}),
       ...Object.fromEntries(plan.tools.map((tool) => [tool, true])),
     },
+    ...(plan.workflows?.length
+      ? {
+          builtinToolPresetEnablement: {
+            ...(settings.builtinToolPresetEnablement ?? {}),
+            ...Object.fromEntries(plan.workflows.map((workflow) => [workflow, true])),
+          },
+        }
+      : {}),
   }
 }

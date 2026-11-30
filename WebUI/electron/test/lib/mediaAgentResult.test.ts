@@ -148,6 +148,40 @@ describe('condenseMediaAgentRun', () => {
       message: 'backend died',
       images: [],
     })
+    expect(result.stopped).toBeUndefined()
+  })
+
+  it('marks a deliberate stop with a report as stopped, not failed', () => {
+    const result = condenseMediaAgentRun({
+      text: 'The "Flux" workflow is turned off and the user can enable it.',
+      steps: [],
+    })
+    expect(result).toMatchObject({
+      success: false,
+      stopped: true,
+      images: [],
+      message: 'The "Flux" workflow is turned off and the user can enable it.',
+    })
+    expect(slimCondensedMedia(result).stopped).toBe(true)
+  })
+
+  it('marks a failed or empty run as failed, never stopped', () => {
+    const failed = condenseMediaAgentRun({
+      text: 'The specialist gave up.',
+      steps: [
+        {
+          toolName: 'comfyUI',
+          input: { workflow: 'W1' },
+          output: { success: false, message: 'backend died', images: [] },
+        },
+      ],
+    })
+    expect(failed.success).toBe(false)
+    expect(failed.stopped).toBeUndefined()
+    const empty = condenseMediaAgentRun({ text: '', steps: [] })
+    expect(empty.success).toBe(false)
+    expect(empty.message).toBe('No media generated.')
+    expect(empty.stopped).toBeUndefined()
   })
 
   it('unwraps a nested tool-result envelope', () => {

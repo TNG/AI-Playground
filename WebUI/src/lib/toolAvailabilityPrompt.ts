@@ -26,7 +26,11 @@
 // entry with an enable id must stay one click away in enableToolTargets.ts.
 
 import { builtinToolsCatalog, speechToolsCatalog, type BuiltinToolInfo } from './builtinToolCatalog'
-import { CAPABILITY_ENABLE_LABELS, MEDIA_ENABLE_ID } from './enableToolTargets'
+import {
+  CAPABILITY_ENABLE_LABELS,
+  MEDIA_ENABLE_ID,
+  WORKFLOW_ENABLE_PREFIX,
+} from './enableToolTargets'
 import { GAME_STUDIO_QUICK_ID } from '@/types/agentCapabilities'
 
 export type ToolAvailabilitySurface = 'chat' | 'agent'
@@ -85,6 +89,12 @@ export type ToolAvailabilityInput = {
   ragEmbeddingReady?: boolean
   /** Agent only: the memory capability's build-level unavailableReason, if any. */
   memoryUnavailableReason?: string
+  /**
+   * Agent only: image/video presets (workflows) that exist but are turned
+   * off, each one toggle away. A user can ask for one by name, so the model
+   * must offer enabling it instead of quietly running another.
+   */
+  disabledWorkflows?: readonly { name: string; toolCategory: string }[]
   /** Chat's MCP master switch; agents attach servers per-session. */
   mcpEnabled: boolean
   /** Every configured MCP server, id + display name. */
@@ -390,6 +400,44 @@ function capabilityStatuses(input: ToolAvailabilityInput): ToolStatus[] {
   return statuses
 }
 
+const WORKFLOW_CATEGORY_DESCRIPTION: Record<string, string> = {
+  'create-images': 'an image generation preset',
+  'create-videos': 'a video generation preset',
+  'edit-images': 'an image editing preset',
+}
+
+/**
+ * The disabled-workflow entries (agent only). A disabled preset is invisible
+ * to every layer that picks workflows, so a user naming one would otherwise
+ * get a silent substitute: the entry gives the model the name and the offer
+ * path instead. No ghost here — the media tool exists; this is a
+ * parameter-level absence, like an unattached MCP server.
+ */
+function workflowStatuses(input: ToolAvailabilityInput): ToolStatus[] {
+  if (input.surface !== 'agent' || input.disabledWorkflows === undefined) return []
+  // Listing them only pays where enabling one changes something: with the
+  // media capability or the category's tool toggle off, the workflow still
+  // could not run next turn.
+  if (!input.builtinToolsEnabled || input.mediaCapabilityEnabled === false) return []
+  const generateOn = input.isToolEnabled('comfyUI')
+  const editOn = input.isToolEnabled('comfyUiImageEdit')
+  const statuses: ToolStatus[] = []
+  for (const workflow of input.disabledWorkflows) {
+    if (workflow.toolCategory === 'edit-images' ? !editOn : !generateOn) continue
+    statuses.push({
+      info: {
+        name: `${WORKFLOW_ENABLE_PREFIX}${workflow.name}`,
+        label: workflow.name,
+        description: WORKFLOW_CATEGORY_DESCRIPTION[workflow.toolCategory] ?? 'a media preset',
+      },
+      reason:
+        "this workflow (preset) is turned off — the user can enable it in the session's media tools settings",
+      ...oneClick(input, `${WORKFLOW_ENABLE_PREFIX}${workflow.name}`),
+    })
+  }
+  return statuses
+}
+
 /** What the current model is missing; every entry proposes the model switch. */
 function modelLimitations(input: ToolAvailabilityInput): ToolStatus[] {
   const limitations: ToolStatus[] = []
@@ -495,6 +543,7 @@ function toolEntries(input: ToolAvailabilityInput): {
     }
   }
   unavailable.push(...capabilityStatuses(input))
+  unavailable.push(...workflowStatuses(input))
   return { unavailable, available }
 }
 

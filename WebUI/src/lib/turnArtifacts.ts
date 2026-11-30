@@ -176,6 +176,8 @@ type MediaToolRecord = {
   state?: unknown
   error?: unknown
   message?: unknown
+  declined?: unknown
+  stopped?: unknown
 }
 
 type PiToolDetails = { items?: unknown; failure?: GenerationFailureRecord }
@@ -271,6 +273,10 @@ function failureRecordOf(record: MediaToolRecord | undefined): GenerationFailure
   if (!record || record.success !== false) return null
   const message = typeof record.message === 'string' ? record.message : undefined
   if (record.state === 'cancelled' || message === CANCELLED_MESSAGE) return { state: 'cancelled' }
+  // A deliberate stop is a report, not a failure; a declined download is the
+  // user's own no, shown as the neutral cancelled chip — not a red error.
+  if (record.stopped === true) return null
+  if (record.declined === true) return { state: 'cancelled' }
   const error = typeof record.error === 'string' ? record.error : message
   return { state: 'failed', ...(error ? { error } : {}) }
 }

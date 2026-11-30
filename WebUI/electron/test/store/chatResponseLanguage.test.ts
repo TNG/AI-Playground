@@ -90,6 +90,7 @@ vi.mock('@/lib/chatRagRequest', () => ({ buildChatRagRequest: () => undefined })
 vi.mock('@/assets/js/tools/tools', () => ({ aipgTools: {}, sessionTools: {} }))
 vi.mock('@/assets/js/tools/comfyUi', () => ({
   getAvailableWorkflows: () => [],
+  getAllMediaWorkflows: () => [],
   createToolRepairData: () => null,
 }))
 vi.mock('@/assets/js/tools/comfyUiImageEdit', () => ({

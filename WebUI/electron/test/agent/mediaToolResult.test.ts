@@ -50,6 +50,28 @@ describe("an Agent Preset media tool's details", () => {
     expect(details).toEqual({ items: [], failure: { state: 'cancelled' } })
   })
 
+  it('records no failure for a deliberate stop — its report relays as ordinary text', () => {
+    const { details } = mediaToolResult({
+      success: false,
+      stopped: true,
+      message: 'The "Flux" workflow is turned off and the user can enable it.',
+      images: [],
+    })
+
+    expect(details).toBeUndefined()
+  })
+
+  it('classifies a declined download as cancelled, not failed', () => {
+    const { details } = mediaToolResult({
+      success: false,
+      declined: true,
+      message: 'The user declined the model download.',
+      images: [],
+    })
+
+    expect(details?.failure).toEqual({ state: 'cancelled' })
+  })
+
   it('records no failure for a run that completed', () => {
     expect(mediaToolResult({ images: [done] }).details?.failure).toBeUndefined()
   })

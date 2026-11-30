@@ -67,6 +67,8 @@ type MediaToolRecord = {
   state?: unknown
   error?: unknown
   message?: unknown
+  declined?: unknown
+  stopped?: unknown
   savedFiles?: unknown
 }
 
@@ -103,6 +105,10 @@ function failureOf(value: unknown): AgentMediaDetails['failure'] {
   if (record.state === 'cancelled' || message === 'Generation cancelled.') {
     return { state: 'cancelled' }
   }
+  // A deliberate stop is a report, not a failure; a declined download is the
+  // user's own no, shown as the neutral cancelled chip — not a red error.
+  if (record.stopped === true) return undefined
+  if (record.declined === true) return { state: 'cancelled' }
   const error = typeof record.error === 'string' ? record.error : message
   return { state: 'failed', ...(error ? { error } : {}) }
 }

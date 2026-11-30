@@ -320,6 +320,63 @@ describe('toolAvailabilitySection', () => {
     it('leaves the session capabilities out on the chat surface', () => {
       expect(toolAvailabilitySection(baseInput({ turnCapabilities: [] }))).toBe('')
     })
+
+    it('offers a disabled workflow by name instead of letting another substitute', () => {
+      const section = toolAvailabilitySection(
+        capInput({
+          disabledWorkflows: [
+            { name: 'Flux', toolCategory: 'create-images' },
+            { name: 'Kolorize', toolCategory: 'edit-images' },
+          ],
+        }),
+      )
+      expect(section).toContain(
+        'Flux (an image generation preset): turned off — call the enable_tool tool with ' +
+          '"workflow:Flux" to offer the user an Enable button.',
+      )
+      expect(section).toContain(
+        'Kolorize (an image editing preset): turned off — call the enable_tool tool with ' +
+          '"workflow:Kolorize" to offer the user an Enable button.',
+      )
+    })
+
+    it('hides a disabled workflow whose tool or capability is off, and on chat', () => {
+      const editToolOff = toolAvailabilitySection(
+        capInput({
+          disabledWorkflows: [{ name: 'Kolorize', toolCategory: 'edit-images' }],
+          isToolEnabled: (name) => name !== 'comfyUiImageEdit',
+        }),
+      )
+      expect(editToolOff).not.toContain('Kolorize')
+
+      const capabilityOff = toolAvailabilitySection(
+        capInput({
+          disabledWorkflows: [{ name: 'Flux', toolCategory: 'create-images' }],
+          mediaCapabilityEnabled: false,
+        }),
+      )
+      expect(capabilityOff).not.toContain('workflow:Flux')
+
+      const chat = toolAvailabilitySection(
+        baseInput({
+          disabledWorkflows: [{ name: 'Flux', toolCategory: 'create-images' }],
+          turnCapabilities: [],
+        }),
+      )
+      expect(chat).not.toContain('workflow:Flux')
+    })
+
+    it('registers no ghost for a disabled workflow — the media tool already exists', () => {
+      const ghosts = ghostToolsFor(
+        capInput({
+          disabledWorkflows: [
+            { name: 'Flux', toolCategory: 'create-images' },
+            { name: 'Kolorize', toolCategory: 'edit-images' },
+          ],
+        }),
+      )
+      expect(ghosts.map((ghost) => ghost.name)).toEqual([])
+    })
   })
 
   describe('agent surface', () => {

@@ -231,6 +231,7 @@ vi.mock('@/assets/js/tools/agentBridge', () => ({
 // backend service state this harness does not stand up.
 vi.mock('@/assets/js/tools/comfyUi', () => ({
   getAvailableWorkflows: () => [],
+  getAllMediaWorkflows: () => [],
 }))
 vi.mock('@/assets/js/tools/comfyUiImageEdit', () => ({
   getAvailableEditWorkflows: () => [],

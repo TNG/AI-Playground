@@ -67,6 +67,30 @@ export function getAvailableWorkflows(isEnabled?: (presetName: string) => boolea
     })
 }
 
+export const MEDIA_WORKFLOW_CATEGORIES = ['create-images', 'create-videos', 'edit-images'] as const
+export type MediaWorkflowCategory = (typeof MEDIA_WORKFLOW_CATEGORIES)[number]
+
+/**
+ * Every ComfyUI media preset — enabled or not — across the three media
+ * categories, so callers can list the disabled ones for the model (a user
+ * can ask for a preset by name; the availability block then offers enabling
+ * it instead of letting another substitute). Same dev-only dummy filter as
+ * getAvailableWorkflows, so a verification run cannot offer real models.
+ */
+export function getAllMediaWorkflows(): Array<{
+  name: string
+  toolCategory: MediaWorkflowCategory
+}> {
+  const presets = usePresets()
+  return presets.presets.flatMap((preset: Preset) => {
+    if (preset.type !== 'comfy' || preset.backend !== 'comfyui') return []
+    const toolCategory = MEDIA_WORKFLOW_CATEGORIES.find((entry) => entry === preset.toolCategory)
+    if (!toolCategory) return []
+    if (dummyWorkflowsOnly() && !DEV_PRESET_NAMES.has(preset.name)) return []
+    return [{ name: preset.name, toolCategory }]
+  })
+}
+
 // Helper function to get resolution examples for tool description
 function getResolutionExamplesForWorkflow(
   workflowName: string,

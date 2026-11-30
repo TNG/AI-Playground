@@ -36,6 +36,14 @@ export type DownloadChannelQuestion = {
   retire: (outcome: ChannelQuestionOutcome) => void
 }
 
+/** A yes/no asked in the channel of a remote turn; the first answer wins. */
+export type ChannelConfirmation = {
+  /** Resolves on a tap or typed reply; a timeout declines. */
+  answer: Promise<boolean>
+  /** Takes the buttons away with a note; idempotent, and `answer` stays unresolved. */
+  settle: (answer: boolean, note: string) => void
+}
+
 export type RemoteTurnPort = {
   isActive: () => boolean
   downloadModels: (
@@ -55,6 +63,17 @@ export type RemoteTurnPort = {
       answer?: AgentAnswerOrigin
     },
   ) => DownloadChannelQuestion
+  /**
+   * A yes/no asked in the channel an Answer came from (an agent tool offering a
+   * settings change). Null when no channel can take it — the caller falls back to
+   * the desktop card.
+   */
+  askChannelConfirmation?: (input: {
+    conversationKey: string
+    title: string
+    summaryMarkdown: string
+    answer: AgentAnswerOrigin
+  }) => ChannelConfirmation | null
 }
 
 const idlePort: RemoteTurnPort = {
@@ -68,6 +87,7 @@ const idlePort: RemoteTurnPort = {
     follow: () => {},
     retire: () => {},
   }),
+  askChannelConfirmation: () => null,
 }
 
 let registered: RemoteTurnPort | null = null

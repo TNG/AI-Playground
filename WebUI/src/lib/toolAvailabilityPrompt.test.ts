@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { toolAvailabilitySection, withToolAvailability } from './toolAvailabilityPrompt'
+import {
+  ghostToolsFor,
+  toolAvailabilitySection,
+  withToolAvailability,
+} from './toolAvailabilityPrompt'
 import type { ToolAvailabilityInput } from './toolAvailabilityPrompt'
 
 /** Everything on and available: the fully-enabled baseline (empty section). */
@@ -238,14 +242,18 @@ describe('toolAvailabilitySection', () => {
       expect(section).toContain('Media generation')
     })
 
-    it('blames the media capability when it is off for the session', () => {
+    it('offers the shared media id for every tool when the media capability is off for the session', () => {
       const section = toolAvailabilitySection(
         baseInput({ surface: 'agent', mediaCapabilityEnabled: false }),
       )
-      expect(section).toContain('the Media generation capability is turned off for this session')
+      // The folded pair carries a ghost; the capability-gated speech and
+      // screenshot entries keep the enable_tool path with the same id.
+      expect(section).toContain('call the media tool to offer the user an Enable button')
+      expect(section).toContain('call the enable_tool tool with "media"')
+      expect(section).not.toContain('with "comfyUI"')
     })
 
-    it('points at the session settings and names an unattached server', () => {
+    it('offers each disabled tool by its ghost and an unattached server by its capability id', () => {
       const section = toolAvailabilitySection(
         baseInput({
           surface: 'agent',
@@ -254,10 +262,143 @@ describe('toolAvailabilitySection', () => {
           mcpSelectedIds: [],
         }),
       )
+      expect(section).toContain('call the media tool to offer the user an Enable button')
       expect(section).toContain(
-        "disabled — the user can enable it in the session's media tools settings",
+        'call the captureScreenshot tool to offer the user an Enable button',
       )
-      expect(section).toContain('configured but not attached to this session')
+      expect(section).toContain('call the enable_tool tool with "mcp:files"')
+    })
+
+    it('makes the offer the disabled entry’s main clause and forbids improvising', () => {
+      const agent = toolAvailabilitySection(
+        baseInput({
+          surface: 'agent',
+          delegationEnabled: false,
+          isToolEnabled: (name) => name !== 'comfyUI',
+        }),
+      )
+      expect(agent).toContain('never improvise with other tools')
+      expect(agent).toContain('call the generateImage tool to offer the user an Enable button')
+
+      // Chat has no such tool: the same entry keeps the where-in-settings prose.
+      const chat = toolAvailabilitySection(
+        baseInput({
+          delegationEnabled: false,
+          isToolEnabled: (name) => name !== 'comfyUI',
+        }),
+      )
+      expect(chat).not.toContain('enable_tool')
+      expect(chat).not.toContain('you can still call it')
+      expect(chat).toContain(
+        "disabled — the user can enable it in the preset's Built-in tools settings",
+      )
+    })
+
+    it('keeps the where-in-settings prose for entries that are not one click away', () => {
+      const workflows = toolAvailabilitySection(
+        baseInput({
+          surface: 'agent',
+          generateWorkflowsAvailable: false,
+          editWorkflowsAvailable: false,
+        }),
+      )
+      expect(workflows).toContain('no workflows are enabled')
+      expect(workflows).not.toContain('Enable button')
+
+      const engines = toolAvailabilitySection(
+        baseInput({ surface: 'agent', ttsAvailable: false, transcriptionAvailable: false }),
+      )
+      expect(engines).toContain('no text-to-speech engine is configured')
+      expect(engines).not.toContain('Enable button')
+    })
+  })
+
+  describe('ghostToolsFor', () => {
+    it('is empty when every tool is available, on chat, or without tool calling', () => {
+      expect(ghostToolsFor(baseInput({ surface: 'agent' }))).toEqual([])
+      expect(ghostToolsFor(baseInput({ surface: 'chat', isToolEnabled: () => false }))).toEqual([])
+      expect(
+        ghostToolsFor(
+          baseInput({
+            surface: 'agent',
+            isToolEnabled: () => false,
+            modelSupportsToolCalling: false,
+          }),
+        ),
+      ).toEqual([])
+    })
+
+    it('ghosts the folded media tool by the name the model would call', () => {
+      const togglesOff = ghostToolsFor(baseInput({ surface: 'agent', isToolEnabled: () => false }))
+      expect(togglesOff.map((ghost) => ghost.name)).toContain('media')
+      const media = togglesOff.find((ghost) => ghost.name === 'media')
+      expect(media?.enableId).toBe('media')
+      expect(media?.label).toBe('Media generation')
+      expect(media?.description).toContain('turned off right now')
+      expect(media?.description).toContain('Enable button')
+
+      const capabilityOff = ghostToolsFor(
+        baseInput({ surface: 'agent', mediaCapabilityEnabled: false }),
+      )
+      expect(capabilityOff.map((ghost) => ghost.name)).toEqual(['media'])
+    })
+
+    it('ghosts the direct tools under their delegation-less names', () => {
+      const both = ghostToolsFor(
+        baseInput({
+          surface: 'agent',
+          delegationEnabled: false,
+          isToolEnabled: () => false,
+        }),
+      )
+      const names = both.map((ghost) => ghost.name)
+      expect(names).toContain('generateImage')
+      expect(names).toContain('editImage')
+
+      const generateOnly = ghostToolsFor(
+        baseInput({
+          surface: 'agent',
+          delegationEnabled: false,
+          isToolEnabled: (name) => name !== 'comfyUI',
+        }),
+      )
+      expect(generateOnly.map((ghost) => ghost.name)).toEqual(['generateImage'])
+      expect(generateOnly[0]?.enableId).toBe('comfyUI')
+
+      const capabilityOff = ghostToolsFor(
+        baseInput({ surface: 'agent', delegationEnabled: false, mediaCapabilityEnabled: false }),
+      )
+      expect(capabilityOff.map((ghost) => ghost.enableId)).toEqual(['media', 'media'])
+    })
+
+    it('ghosts a disabled speech or screenshot tool under its own name', () => {
+      const ghosts = ghostToolsFor(
+        baseInput({
+          surface: 'agent',
+          isToolEnabled: (name) =>
+            name !== 'synthesizeTextToSpeech' && name !== 'captureScreenshot',
+        }),
+      )
+      const names = ghosts.map((ghost) => ghost.name)
+      expect(names).toContain('synthesizeTextToSpeech')
+      expect(names).toContain('captureScreenshot')
+      expect(names).not.toContain('transcribeAudio')
+    })
+
+    it('ghosts nothing that a setting flip cannot bring back', () => {
+      const workflows = ghostToolsFor(
+        baseInput({
+          surface: 'agent',
+          generateWorkflowsAvailable: false,
+          editWorkflowsAvailable: false,
+        }),
+      )
+      expect(workflows).toEqual([])
+
+      const mcp = ghostToolsFor(
+        baseInput({ surface: 'agent', mcpServers: [{ id: 'files', name: 'Files' }] }),
+      )
+      expect(mcp).toEqual([])
     })
   })
 })

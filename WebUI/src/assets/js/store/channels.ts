@@ -27,6 +27,7 @@ import {
   type ChannelRuntimeState,
 } from './channels/types'
 import type { ChannelAdapter } from './channels/adapter'
+import type { AgentAnswerOrigin } from '@/types/agentIpc'
 import { createAppError } from '../errors/appError'
 import { useErrors } from './errors'
 import { useChannelSessionPointers } from './channelSessionPointers'
@@ -42,7 +43,10 @@ import { createRemoteSpeech, type SpeechClip } from './channels/remoteSpeech'
 import { sessionPort } from './channels/sessionPort'
 import { closeDownloadMessages } from './channels/headlessDownload'
 import { channelQuestionTemplates } from '@/lib/channelQuestionWording'
-import { registerRemoteTurnPort } from '@/assets/js/permissions/remoteTurnPort'
+import {
+  registerRemoteTurnPort,
+  type ChannelConfirmation,
+} from '@/assets/js/permissions/remoteTurnPort'
 import { requestDownloadConsent } from '@/assets/js/permissions/permissions'
 
 // Read when called, never at import: the registry's setup composables import this store.
@@ -292,6 +296,36 @@ export const useChannels = defineStore(
       return notificationsReady.value
     }
 
+    /** How long an in-channel confirmation waits before declining itself. */
+    const CHANNEL_CONFIRM_TIMEOUT_MS = 2 * 60_000
+
+    /**
+     * A yes/no asked in the channel an Answer came from — an agent tool offering
+     * a settings change (the `enable_tool` card). The desktop mirrors it and the
+     * first answer wins; the caller settles the loser.
+     */
+    function askChannelConfirmation(input: {
+      conversationKey: string
+      title: string
+      summaryMarkdown: string
+      answer: AgentAnswerOrigin
+    }): ChannelConfirmation | null {
+      const adapter = adapters[input.answer.channel]
+      if (!adapter || !channels[input.answer.channel].active) return null
+      const meta = input.answer.replyTo ? { threadTs: input.answer.replyTo } : undefined
+      const question = channelQuestions.ask({
+        adapter,
+        meta,
+        summaryMarkdown: `${input.title}\n\n${input.summaryMarkdown}`,
+        typedReply: true,
+        timeoutMs: CHANNEL_CONFIRM_TIMEOUT_MS,
+      })
+      return {
+        answer: question.answer,
+        settle: (answer, note) => channelQuestions.settle(question.id, answer, note),
+      }
+    }
+
     // A channel the user left must not download anything; the desktop keeps asking.
     watch(notificationChannels, (kinds) =>
       channelQuestions.retireOutside(kinds, channelQuestionNote('unavailable')),
@@ -507,6 +541,7 @@ export const useChannels = defineStore(
       downloadModels: (list, options) => downloadConsent.handleRemoteModelDownload(list, options),
       canAskChannelQuestion,
       askDownloadQuestion: downloadConsent.askDownloadQuestion,
+      askChannelConfirmation,
     })
 
     // ── Read-only convenience getters ───────────────────────────────────────

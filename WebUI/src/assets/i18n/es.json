@@ -975,6 +975,8 @@
   "CHANNELS_ONLY_WHILE_OPEN": "Los canales solo funcionan mientras AI Playground está abierto (minimizado sirve).",
   "AGENT_SAVED_AS_DEFAULT": "Guardado como predeterminado para nuevas sesiones de Assistant",
   "AGENT_RESET_TO_DEFAULT_DONE": "Esta sesión se restableció a la configuración predeterminada",
+  "AGENT_ENABLE_TOOL_TITLE": "¿Activar {tool}?",
+  "AGENT_ENABLE_TOOL_SUMMARY": "Actívalo para esta sesión, de modo que esté disponible a partir de tu próximo mensaje.",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "Guardado como predeterminado para nuevas sesiones",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "Se aplica a todas las sesiones",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text no tiene atributos. Su motor y su modelo están en Inferencing.",

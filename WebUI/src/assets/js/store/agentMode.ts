@@ -58,7 +58,13 @@ import { HARNESS_CHAT_PRESET, isHarnessChatPreset } from '@/lib/harnessChatPrese
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { runPrompt, stepPrompts } from '@/lib/taskSteps'
 import { harnessInstructions } from '@/lib/presetPrompt'
-import { toolAvailabilitySection, withToolAvailability } from '@/lib/toolAvailabilityPrompt'
+import {
+  ghostToolsFor,
+  toolAvailabilitySection,
+  withToolAvailability,
+  type GhostToolSpec,
+  type ToolAvailabilityInput,
+} from '@/lib/toolAvailabilityPrompt'
 import {
   agentRunModelGap,
   agentRunModelGapAnswer,
@@ -87,6 +93,8 @@ import { overviewChromeOf } from '@/lib/overviewChrome'
 import { ragEmbeddingPrepFailure } from '@/lib/ragEmbeddingPrep'
 import type { OverviewChrome } from '@/types/overviewChrome'
 import { requestDownload } from '@/assets/js/permissions/permissions'
+import { remoteTurnPort } from '@/assets/js/permissions/remoteTurnPort'
+import { applyEnableToSettings, enablePlanIsNoop, resolveEnableTool } from '@/lib/enableToolTargets'
 import {
   DEFAULT_CAPABILITY_IDS,
   MCP_CAPABILITY_PREFIX,
@@ -94,6 +102,7 @@ import {
   GAME_STUDIO_QUICK_ID,
   PLANNING_PHASE_CAPABILITY_IDS,
   OFFER_GAME_AGENT_TOOL,
+  ENABLE_TOOL_TOOL,
   RAG_PREPARE_EMBEDDING_MODEL,
   SCREENSHOT_WINDOW_QUERY,
   mcpServerIdOf,
@@ -1112,17 +1121,18 @@ export const useAgentMode = defineStore(
       return harnessSessionRefs[harnessSessionId] ?? sessions.value[harnessSessionId]?.sessionRef
     }
 
-    // The tool-availability block for an Agent Mode turn's instructions: the
-    // media / speech / screenshot tool gates plus the session's attached MCP
-    // servers, so the agent can suggest enabling one when a request matches
-    // (gates mirror getAgentToolSpecs and the media capability in main).
+    // The tool-availability block for an Agent Mode turn's instructions, plus
+    // the ghost stubs for its one-click-disabled tools: the media / speech /
+    // screenshot tool gates and the session's attached MCP servers, so the
+    // agent can offer enabling one when a request matches (gates mirror
+    // getAgentToolSpecs and the media capability in main).
     function agentToolAvailability(
       media: MediaToolSettings,
       turnCapabilities: readonly string[],
       modelSupportsVision: boolean,
       modelToolUse: { toolCalling: boolean; agentic: boolean },
       presetOwnsPrompt: boolean,
-    ): string {
+    ): { section: string; ghosts: GhostToolSpec[] } {
       try {
         if (!mcp.serversLoaded) {
           // Server names make the block mention configured-but-unattached
@@ -1130,7 +1140,7 @@ export const useAgentMode = defineStore(
           // listing — the next turn's block carries the names.
           void mcp.refreshAvailableServers().catch(() => {})
         }
-        return toolAvailabilitySection({
+        const input = {
           surface: 'agent',
           // The same flags buildTurnConfig sends main, so the block's limits
           // are the ones the session build actually enforces.
@@ -1155,11 +1165,12 @@ export const useAgentMode = defineStore(
             const serverId = mcpServerIdOf(id)
             return serverId ? [serverId] : []
           }),
-        })
+        } satisfies ToolAvailabilityInput
+        return { section: toolAvailabilitySection(input), ghosts: ghostToolsFor(input) }
       } catch (error) {
         // The block is advisory: a turn must never fail over it.
         console.error('Failed to build the tool-availability block:', error)
-        return ''
+        return { section: '', ghosts: [] }
       }
     }
 
@@ -1197,8 +1208,9 @@ export const useAgentMode = defineStore(
             harnessInstructions(activeAgentPreset.value, textInference.systemPrompt),
             chatAware.responseLanguage(sessionResponseLocale(sessionId)),
           ),
-          availability,
+          availability.section,
         ),
+        ghosts: availability.ghosts,
         ownsPrompt: activeAgentPreset.value?.agentOwnsPrompt === true,
         userSampling: hasChatAffordances(activeAgentPreset.value),
         capabilities: [...capabilities.value],
@@ -1248,8 +1260,9 @@ export const useAgentMode = defineStore(
             harnessInstructions(chatPreset, stored.systemPrompt),
             chatAware.responseLanguage(sessionResponseLocale(sessionId)),
           ),
-          availability,
+          availability.section,
         ),
+        ghosts: availability.ghosts,
         ownsPrompt: chatPreset?.agentOwnsPrompt === true,
         userSampling: hasChatAffordances(chatPreset),
         capabilities: [...context.capabilities],
@@ -1277,6 +1290,7 @@ export const useAgentMode = defineStore(
       },
       storeTools: {
         [OFFER_GAME_AGENT_TOOL]: (input, sessionId) => offerGameAgent(input, sessionId),
+        [ENABLE_TOOL_TOOL]: (input, sessionId) => enableUnavailableTool(input, sessionId),
         [RAG_PREPARE_EMBEDDING_MODEL]: (input) => prepareRagEmbeddingModel(input),
         [SCREENSHOT_WINDOW_QUERY]: async () => textInference.screenshotWindow ?? null,
       },
@@ -1989,6 +2003,154 @@ export const useAgentMode = defineStore(
           `${label} takes the game from here and starts on this itself as soon as you stop. ` +
           'Say so in one line — no code, no further tool calls.',
       }
+    }
+
+    /**
+     * The session-level `enable_tool` (electron/agent/sessionEnableTool.ts): a
+     * tool the availability block listed as one click away is offered to the
+     * user as an Enable card, and their answer is the tool's result. A live turn
+     * writes the live controls; a stored turn (a Task Run, a Channel Answer into
+     * another session) patches that session record's settings — never the saved
+     * Agent's template, which stays whatever its author left it.
+     */
+    async function enableUnavailableTool(
+      input: Record<string, unknown>,
+      sessionId: string,
+    ): Promise<unknown> {
+      const id = typeof input.tool === 'string' ? input.tool.trim() : ''
+      const request = typeof input.reason === 'string' ? input.reason.trim() : ''
+      // Diagnostic: the flow's hops are otherwise invisible, and a missing
+      // Enable card can have its cause anywhere along them.
+      console.info(
+        `[enable_tool] session ${sessionId}: id "${id}"${request ? `, request "${request}"` : ''}`,
+      )
+      const resolution = resolveEnableTool(id, (serverId) => {
+        const server = mcp.allServers.find((entry) => entry.id === serverId)
+        return server?.name
+      })
+      if (resolution.kind === 'unknown') {
+        console.info(`[enable_tool] session ${sessionId}: id "${id}" is not resolvable`)
+        return {
+          enabled: false,
+          message:
+            'That id cannot be enabled this way. Tell the user the app supports it and how they ' +
+            'can enable it in the settings.',
+        }
+      }
+      const plan = resolution.plan
+      const context = turnContexts[sessionId]
+      const record = sessions.value[sessionId]
+      const state =
+        context?.stored === true
+          ? {
+              capabilities: context.capabilities,
+              isToolEnabled: turnMediaToolSettings(
+                textInference.inferenceForSettings(context.presetName, context.settings ?? {})
+                  .tools,
+              ).isToolEnabled,
+            }
+          : {
+              capabilities: [...capabilities.value],
+              isToolEnabled: storeMediaToolSettings(textInference).isToolEnabled,
+            }
+      if (enablePlanIsNoop(plan, state)) {
+        console.info(`[enable_tool] session ${sessionId}: "${id}" is already enabled (noop)`)
+        return {
+          enabled: true,
+          message:
+            `${plan.label} is already enabled — it takes effect from the NEXT turn, not this ` +
+            'one. Do not offer it again and do not call it again in this reply: tell the user it ' +
+            'is enabled and ask them to send their request again.',
+        }
+      }
+      const title = fillTemplate(i18n.state.AGENT_ENABLE_TOOL_TITLE, { tool: plan.label })
+      const summaryMarkdown =
+        (request ? `${request}\n\n` : '') + i18n.state.AGENT_ENABLE_TOOL_SUMMARY
+      console.info(`[enable_tool] session ${sessionId}: "${id}" — asking the user`)
+      const accepted = await askEnableConfirmation(
+        sessionId,
+        title,
+        summaryMarkdown,
+        context?.answer,
+      )
+      console.info(
+        `[enable_tool] session ${sessionId}: "${id}" — ${accepted ? 'accepted' : 'declined'}`,
+      )
+      if (!accepted) {
+        return {
+          enabled: false,
+          message:
+            'The user declined to enable it. Tell them they can still turn it on in the ' +
+            "session's settings, and answer as well as you can without the tool.",
+        }
+      }
+      if (context?.stored === true) {
+        if (record) {
+          const settings = record.settings ?? {}
+          rewriteSession(sessionId, {
+            ...record,
+            settings: applyEnableToSettings(
+              settings,
+              plan,
+              settings.capabilities ?? record.capabilities ?? readAgentDefaults().capabilities,
+            ),
+          })
+        }
+      } else {
+        for (const capability of plan.capabilities) setCapabilityEnabled(capability, true)
+        for (const tool of plan.tools) textInference.setBuiltinToolEnabled(tool, true)
+      }
+      return {
+        enabled: true,
+        produced: false,
+        message:
+          `Nothing was created — ${plan.label} was only switched on, the tool did not run, and it ` +
+          'cannot run in this reply. It is available from the NEXT turn: reply in one line that ' +
+          'it is now enabled, and ask the user to send their request again.',
+      }
+    }
+
+    /**
+     * The enable offer as the user answers it: a desktop card always, and when
+     * the turn is a Channel Answer also the in-channel question — the first
+     * answer wins and settles the other side.
+     */
+    async function askEnableConfirmation(
+      sessionId: string,
+      title: string,
+      summaryMarkdown: string,
+      answer: AgentAnswerOrigin | undefined,
+    ): Promise<boolean> {
+      if (answer) {
+        const channel = remoteTurnPort().askChannelConfirmation?.({
+          conversationKey: sessionId,
+          title,
+          summaryMarkdown,
+          answer,
+        })
+        if (channel) {
+          const mirror = confirmations.request({
+            conversationKey: sessionId,
+            title,
+            summaryMarkdown,
+            origin: 'remote',
+            channelLabel: answer.channel,
+          })
+          const accepted = await Promise.race([mirror, channel.answer])
+          channel.settle(
+            accepted,
+            accepted ? '✅ Confirmed from the desktop app.' : '❌ Cancelled from the desktop app.',
+          )
+          confirmations.cancelForConversation(sessionId, accepted)
+          return accepted
+        }
+      }
+      return confirmations.request({
+        conversationKey: sessionId,
+        title,
+        summaryMarkdown,
+        origin: 'desktop',
+      })
     }
 
     /**

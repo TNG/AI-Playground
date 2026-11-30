@@ -15,6 +15,7 @@ import { openAiApiBase } from '@/lib/inferenceApiBase'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
 import type { AgentFolderOverrides } from '@/types/agentSessionIpc'
 import { catalogModelToolUse } from '@/lib/modelToolUse'
+import type { GhostToolSpec } from '@/lib/toolAvailabilityPrompt'
 import type { ReasoningEffort } from '@/types/shared'
 import { extractMessage } from '../errors/appError'
 import { getAgentToolSpecs } from '../tools/agentBridge'
@@ -111,6 +112,8 @@ export async function buildTurnConfig(options: {
   overviewChrome?: OverviewChrome
   /** Tool settings stored on the session; the live ones when absent. */
   tools?: ToolsForTurn
+  /** Ghost stubs for one-click-disabled tools; registered with the session. */
+  ghosts?: GhostToolSpec[]
   answer?: AgentAnswerOrigin
   /** The preset shows max tokens and temperature, so they bound every request. */
   userSampling?: boolean
@@ -161,6 +164,7 @@ export async function buildTurnConfig(options: {
         ...maxOutputTokens,
       },
       toolSpecs,
+      ...(options.ghosts?.length ? { ghostTools: options.ghosts } : {}),
       mediaAgent,
       presetName: options.presetName,
       instructions: options.instructions,
@@ -207,6 +211,7 @@ export async function buildTurnConfig(options: {
       ...maxOutputTokens,
     },
     toolSpecs,
+    ...(options.ghosts?.length ? { ghostTools: options.ghosts } : {}),
     mediaAgent,
     presetName: options.presetName,
     instructions: options.instructions,

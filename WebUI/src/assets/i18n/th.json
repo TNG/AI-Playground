@@ -975,6 +975,8 @@
   "CHANNELS_ONLY_WHILE_OPEN": "ช่องทางจะทำงานเฉพาะขณะที่ AI Playground เปิดอยู่เท่านั้น (ย่อหน้าต่างไว้ก็ได้)",
   "AGENT_SAVED_AS_DEFAULT": "บันทึกเป็นค่าเริ่มต้นสำหรับเซสชัน Assistant ใหม่แล้ว",
   "AGENT_RESET_TO_DEFAULT_DONE": "รีเซ็ตเซสชันนี้เป็นการตั้งค่าเริ่มต้นแล้ว",
+  "AGENT_ENABLE_TOOL_TITLE": "เปิดใช้ {tool} หรือไม่?",
+  "AGENT_ENABLE_TOOL_SUMMARY": "เปิดใช้สำหรับเซสชันนี้เพื่อให้ใช้งานได้ตั้งแต่ข้อความถัดไปของคุณ",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "บันทึกเป็นค่าเริ่มต้นสำหรับเซสชันใหม่แล้ว",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "ใช้กับทุกเซสชัน",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text ไม่มีแอตทริบิวต์ เอนจินและโมเดลอยู่ใน Inferencing",

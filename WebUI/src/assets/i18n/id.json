@@ -975,6 +975,8 @@
   "CHANNELS_ONLY_WHILE_OPEN": "Channel hanya berfungsi selama AI Playground terbuka (diminimalkan tidak masalah).",
   "AGENT_SAVED_AS_DEFAULT": "Disimpan sebagai default untuk sesi Assistant baru",
   "AGENT_RESET_TO_DEFAULT_DONE": "Sesi ini diatur ulang ke pengaturan default",
+  "AGENT_ENABLE_TOOL_TITLE": "Aktifkan {tool}?",
+  "AGENT_ENABLE_TOOL_SUMMARY": "Aktifkan untuk sesi ini agar tersedia mulai dari pesan Anda berikutnya.",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "Disimpan sebagai default untuk sesi baru",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "Berlaku untuk semua sesi",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text tidak memiliki atribut. Mesin dan modelnya ada di Inferencing.",

@@ -6,17 +6,26 @@
 // openAiCompatibleChat.ts, agentToolSpecsFor in agentBridge.ts and the media
 // capability in electron/agent/capabilities/media.ts) into a short prompt
 // section: what exists, what is unavailable and why, plus the standing
-// instruction to suggest enabling one when the user's request matches.
+// instruction for what to do when the user's request matches — chat points the
+// user at the settings, the agent surface offers the `enable_tool` button.
 //
 // The wording is written for weak instruction-followers (small local models):
-// the directive is imperative and leads the section, and every entry spells out
-// "disabled" and where to enable it as its main clause — the model relays what
-// it reads, so a passive parenthetical is never acted on.
+// the directive is imperative and leads the section, and every entry names its
+// state and what to do about it as the main clause — with the call-to-action
+// (call the ghost tool / enable_tool) when there is one (agent surface), and
+// the where-in-settings prose otherwise. "disabled" never leads an actionable
+// entry: it is a trained stop-signal, and a model that obeys it relays the
+// state in prose instead of calling the tool. The wording alone is still not
+// enough for tool *selection*: a model picks a tool by name/schema match, so a
+// one-click-disabled tool also gets a same-named ghost stub (ghostToolsFor
+// below) whose call IS the enable offer.
 //
 // Keep the gate conditions here in sync with those resolvers: a tool listed as
-// unavailable must not resolve into the turn's tool set, and vice versa.
+// unavailable must not resolve into the turn's tool set, and vice versa. An
+// entry with an enable id must stay one click away in enableToolTargets.ts.
 
 import { builtinToolsCatalog, speechToolsCatalog, type BuiltinToolInfo } from './builtinToolCatalog'
+import { MEDIA_ENABLE_ID } from './enableToolTargets'
 
 export type ToolAvailabilitySurface = 'chat' | 'agent'
 
@@ -87,7 +96,26 @@ const modelSwitchWhere: Record<ToolAvailabilitySurface, string> = {
 const disabledReason = (input: ToolAvailabilityInput): string =>
   `disabled — the user can enable it in ${toolSettingsWhere[input.surface]}`
 
-type ToolStatus = { info: BuiltinToolInfo; reason: string; announce?: string }
+type ToolStatus = {
+  info: BuiltinToolInfo
+  reason: string
+  announce?: string
+  enableId?: string
+  ghostName?: string
+}
+
+/**
+ * Tag an entry with its `enable_tool` id — only the agent surface has that
+ * tool. A `ghostName` additionally means a same-named ghost tool is
+ * registered for the session (ghostToolsFor), so the entry tells the model
+ * it can simply call it.
+ */
+const oneClick = (
+  input: ToolAvailabilityInput,
+  id: string,
+  ghostName?: string,
+): { enableId?: string; ghostName?: string } =>
+  input.surface === 'agent' ? { enableId: id, ...(ghostName ? { ghostName } : {}) } : {}
 
 const MEDIA_PAIR_INFO: BuiltinToolInfo = {
   name: 'media',
@@ -101,12 +129,25 @@ const MEDIA_PAIR_INFO: BuiltinToolInfo = {
  * The two comfy tools as one entry, as the `media` delegation tool presents
  * them; null when the `media` tool resolves into the turn's tool set.
  */
+/**
+ * What the session calls the tool when it is NOT delegated — the ghost of a
+ * disabled direct tool carries the name the model would reach for.
+ */
+const DIRECT_GHOST_NAME: Record<string, string> = {
+  comfyUI: 'generateImage',
+  comfyUiImageEdit: 'editImage',
+}
+
 function mediaPairStatus(input: ToolAvailabilityInput): ToolStatus | null {
   if (!input.builtinToolsEnabled) {
     return { info: MEDIA_PAIR_INFO, reason: MASTER_OFF_REASON }
   }
   if (input.mediaCapabilityEnabled === false) {
-    return { info: MEDIA_PAIR_INFO, reason: MEDIA_CAPABILITY_OFF_REASON }
+    return {
+      info: MEDIA_PAIR_INFO,
+      reason: MEDIA_CAPABILITY_OFF_REASON,
+      ...oneClick(input, MEDIA_ENABLE_ID, 'media'),
+    }
   }
   const generateOn = input.isToolEnabled('comfyUI')
   const editOn = input.isToolEnabled('comfyUiImageEdit')
@@ -122,6 +163,8 @@ function mediaPairStatus(input: ToolAvailabilityInput): ToolStatus | null {
     reason: !(generateOn || editOn)
       ? disabledReason(input)
       : `no workflows are enabled for them — the user can enable one in ${toolSettingsWhere[input.surface]}`,
+    // Flipping the toggles is one click; picking a workflow is not.
+    ...(!(generateOn || editOn) ? oneClick(input, MEDIA_ENABLE_ID, 'media') : {}),
   }
 }
 
@@ -130,7 +173,13 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
   if (input.surface === 'agent' && CHAT_ONLY_TOOLS.has(tool.name)) return null
   if (!input.builtinToolsEnabled) return { info: tool, reason: MASTER_OFF_REASON }
   if (input.mediaCapabilityEnabled === false) {
-    return { info: tool, reason: MEDIA_CAPABILITY_OFF_REASON }
+    // With the capability off, enabling 'media' is the one click that brings
+    // the tool back; only the direct comfy tools have a ghost of their own.
+    return {
+      info: tool,
+      reason: MEDIA_CAPABILITY_OFF_REASON,
+      ...oneClick(input, MEDIA_ENABLE_ID, DIRECT_GHOST_NAME[tool.name]),
+    }
   }
   switch (tool.name) {
     case 'comfyUI':
@@ -138,7 +187,12 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
       const enabled = input.isToolEnabled(tool.name)
       const workflows =
         tool.name === 'comfyUI' ? input.generateWorkflowsAvailable : input.editWorkflowsAvailable
-      if (!enabled) return { info: tool, reason: disabledReason(input) }
+      if (!enabled)
+        return {
+          info: tool,
+          reason: disabledReason(input),
+          ...oneClick(input, tool.name, DIRECT_GHOST_NAME[tool.name]),
+        }
       if (!workflows) {
         return {
           info: tool,
@@ -148,7 +202,12 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
       return null
     }
     case 'captureScreenshot': {
-      if (!input.isToolEnabled(tool.name)) return { info: tool, reason: disabledReason(input) }
+      if (!input.isToolEnabled(tool.name))
+        return {
+          info: tool,
+          reason: disabledReason(input),
+          ...oneClick(input, tool.name, tool.name),
+        }
       if (!input.modelSupportsVision) {
         return {
           info: tool,
@@ -165,7 +224,12 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
       return null
     }
     case 'synthesizeTextToSpeech': {
-      if (!input.isToolEnabled(tool.name)) return { info: tool, reason: disabledReason(input) }
+      if (!input.isToolEnabled(tool.name))
+        return {
+          info: tool,
+          reason: disabledReason(input),
+          ...oneClick(input, tool.name, tool.name),
+        }
       if (!input.ttsAvailable) {
         return {
           info: tool,
@@ -176,7 +240,12 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
       return null
     }
     case 'transcribeAudio': {
-      if (!input.isToolEnabled(tool.name)) return { info: tool, reason: disabledReason(input) }
+      if (!input.isToolEnabled(tool.name))
+        return {
+          info: tool,
+          reason: disabledReason(input),
+          ...oneClick(input, tool.name, tool.name),
+        }
       if (!input.transcriptionAvailable) {
         return {
           info: tool,
@@ -187,7 +256,9 @@ function toolStatus(tool: BuiltinToolInfo, input: ToolAvailabilityInput): ToolSt
       return null
     }
     default:
-      return input.isToolEnabled(tool.name) ? null : { info: tool, reason: disabledReason(input) }
+      return input.isToolEnabled(tool.name)
+        ? null
+        : { info: tool, reason: disabledReason(input), ...oneClick(input, tool.name, tool.name) }
   }
 }
 
@@ -232,13 +303,23 @@ function modelLimitations(input: ToolAvailabilityInput): ToolStatus[] {
 /**
  * The section's one behavioral rule, stated up front: models act on a leading
  * imperative far more reliably than on a trailing conditional, so this leads
- * and never offers an excuse to stay silent.
+ * and never offers an excuse to stay silent — and never leaves the model to
+ * improvise with the tools it does have. The agent surface offers the
+ * `enable_tool` button; chat has no such tool and points at the settings.
  */
-const DIRECTIVE =
-  'When the user asks for something an unavailable tool or MCP server could do, do not just ' +
-  'say you cannot do it: tell them the app supports it, that it is unavailable, and how they ' +
-  'can enable it — by switching the tool on, or by switching to a model with the missing ' +
-  'capability.'
+const DIRECTIVE: Record<ToolAvailabilitySurface, string> = {
+  agent:
+    'When the user asks for something an unavailable tool could do, call that tool (it stays ' +
+    "callable for exactly this) or the enable_tool tool with the entry's id — never improvise " +
+    'with other tools, they cannot do what was asked. When the user accepts, tell them the tool ' +
+    'is enabled from the next turn and to send their request again. Entries with no id: tell ' +
+    'them the app supports it, that it is unavailable, and how they can enable it.',
+  chat:
+    'When the user asks for something an unavailable tool or MCP server could do, do not just ' +
+    'say you cannot do it: tell them the app supports it, that it is unavailable, and how they ' +
+    'can enable it — by switching the tool on, or by switching to a model with the missing ' +
+    'capability.',
+}
 
 const NO_TOOL_CALLING_NOTE =
   'Tool availability: this app has built-in tools — media generation (create images, videos or ' +
@@ -254,14 +335,14 @@ function parenthetical(description: string): string {
 }
 
 /**
- * The availability block for a turn's system prompt; empty when every tool is
- * available and every configured MCP server is in use, so fully-enabled setups
- * pay nothing (the schemas already tell the model what it can call).
+ * The catalog-derived entries of the block: what is unavailable (with its
+ * enable id / ghost name) and the labels of what is available. Shared by the
+ * section renderer and ghostToolsFor, so the two can never drift.
  */
-export function toolAvailabilitySection(input: ToolAvailabilityInput): string {
-  if (input.modelSupportsToolCalling === false) return NO_TOOL_CALLING_NOTE
-  const limitations = modelLimitations(input)
-
+function toolEntries(input: ToolAvailabilityInput): {
+  unavailable: ToolStatus[]
+  available: string[]
+} {
   const catalog =
     input.surface === 'agent'
       ? [...builtinToolsCatalog, ...speechToolsCatalog].filter(
@@ -291,6 +372,18 @@ export function toolAvailabilitySection(input: ToolAvailabilityInput): string {
       available.push('Media generation')
     }
   }
+  return { unavailable, available }
+}
+
+/**
+ * The availability block for a turn's system prompt; empty when every tool is
+ * available and every configured MCP server is in use, so fully-enabled setups
+ * pay nothing (the schemas already tell the model what it can call).
+ */
+export function toolAvailabilitySection(input: ToolAvailabilityInput): string {
+  if (input.modelSupportsToolCalling === false) return NO_TOOL_CALLING_NOTE
+  const limitations = modelLimitations(input)
+  const { unavailable, available } = toolEntries(input)
 
   const serverName = (id: string) => input.mcpServers.find((server) => server.id === id)?.name ?? id
   if (input.mcpEnabled) {
@@ -312,6 +405,8 @@ export function toolAvailabilitySection(input: ToolAvailabilityInput): string {
           input.surface === 'chat'
             ? "configured but not selected for this preset — the user can select it in the preset's MCP settings"
             : "configured but not attached to this session — the user can attach it in the session's Default Settings",
+        // Attaching is one click on the agent surface; chat's preset selection is not.
+        ...(input.surface === 'agent' ? { enableId: `mcp:${server.id}` } : {}),
       })
     }
   }
@@ -319,9 +414,18 @@ export function toolAvailabilitySection(input: ToolAvailabilityInput): string {
   if (unavailable.length === 0 && limitations.length === 0) return ''
 
   const entries = [...limitations, ...unavailable]
-  const lines = ['Tool availability:', DIRECTIVE]
-  for (const { info, reason } of entries) {
-    lines.push(`- ${info.label}${parenthetical(info.description)}: ${reason}.`)
+  const lines = ['Tool availability:', DIRECTIVE[input.surface]]
+  for (const { info, reason, enableId, ghostName } of entries) {
+    // With an id the offer IS the entry, so it is the main clause — and it
+    // leads with the call-to-action, never with "disabled": that word is a
+    // trained stop-signal, and a model that obeys it relays the state in
+    // prose instead of calling the tool (observed on a local model).
+    const body = ghostName
+      ? `turned off — call the ${ghostName} tool to offer the user an Enable button`
+      : enableId
+        ? `turned off — call the enable_tool tool with "${enableId}" to offer the user an Enable button`
+        : reason
+    lines.push(`- ${info.label}${parenthetical(info.description)}: ${body}.`)
   }
   // Model limitations the user cannot see anywhere else get a standing
   // first-reply instruction, so the session never starts silently crippled.
@@ -330,6 +434,44 @@ export function toolAvailabilitySection(input: ToolAvailabilityInput): string {
   }
   if (available.length > 0) lines.push(`Tools you can call right now: ${available.join('; ')}.`)
   return lines.join('\n')
+}
+
+/** A same-named stub the session registers for a one-click-disabled tool. */
+export type GhostToolSpec = {
+  name: string
+  /** The `enable_tool` id the stub offers when called. */
+  enableId: string
+  label: string
+  description: string
+}
+
+/**
+ * Ghost stubs for the one-click-disabled tools of an agent turn: models pick
+ * a tool by the match between the request and the tool's name and schema, so
+ * a disabled tool that is simply absent gets picked *around* — with a
+ * same-named stub, the natural pick lands on the Enable card (the transcript
+ * evidence: "let me use the media tool" then five `web_search` calls). The
+ * stub's executor is the enable flow; conditions mirror the section because
+ * both read the same entries.
+ */
+export function ghostToolsFor(input: ToolAvailabilityInput): GhostToolSpec[] {
+  if (input.surface !== 'agent' || input.modelSupportsToolCalling === false) return []
+  const { unavailable } = toolEntries(input)
+  const ghosts: GhostToolSpec[] = []
+  const seen = new Set<string>()
+  for (const entry of unavailable) {
+    if (!entry.ghostName || entry.enableId === undefined || seen.has(entry.ghostName)) continue
+    seen.add(entry.ghostName)
+    ghosts.push({
+      name: entry.ghostName,
+      enableId: entry.enableId,
+      label: entry.info.label,
+      description:
+        `${entry.info.description} The tool is turned off right now: call it to offer the user an ` +
+        'Enable button — if they accept, it works from the next turn.',
+    })
+  }
+  return ghosts
 }
 
 /** Appends a built availability section to a system prompt; empty adds nothing. */

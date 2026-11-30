@@ -139,6 +139,20 @@ export const AgentModeTurnConfigSchema = z.object({
   modelConfig: AgentModeModelConfigSchema,
   toolSpecs: z.array(AgentToolSpecSchema).optional(),
   /**
+   * Ghost stubs for the one-click-disabled tools (agent surface): same-named
+   * tools whose call offers the user an Enable button instead of running —
+   * registered under the name the model would reach for.
+   */
+  ghostTools: z
+    .object({
+      name: z.string(),
+      enableId: z.string(),
+      label: z.string(),
+      description: z.string(),
+    })
+    .array()
+    .optional(),
+  /**
    * Inner specialist catalog, shipped when the turn has the NL `media` tool.
    * Main runs those Comfy tools in-process (step 12); the renderer only
    * resolves which workflows are enabled.

@@ -172,6 +172,8 @@ export type SendToSessionResult =
         | 'aborted'
       message: string
       problems?: SessionSettingsProblem[]
+      /** Set when the refusal was also posted as the conversation's answer. */
+      answered?: true
     }
 
 // ── Agent Mode: renderer side of the Pi coding-agent integration ─────────────

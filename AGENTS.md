@@ -180,6 +180,11 @@ page's own JS — login, EventSource, send, reply/media rendering — is caught)
 - **Fresh app per test** (fixture launches+closes Electron each test): don't depend on
   prior-test state and don't over-engineer end-of-test cleanup.
 - **Use long timeouts** for install/update waits (`SetupWizardPage.INSTALL_TIMEOUT`).
+- **Heavy tests skip on a small GPU.** `skipIfTooHeavy()` (`e2e/hardware.ts`) skips below 16 GB
+  of GPU memory: the app's high-memory presets, every video preset, the 128k-context game agents
+  and the two image → edit → video flows. Memory comes from `nvidia-smi`, or `E2E_GPU_MEMORY_GB`
+  (set it on Intel shared memory, which is not detected). Call it at describe scope — inside a
+  test body the `app` fixture has already launched Electron.
 
 **Domain gotchas (learned the hard way):**
 
@@ -213,7 +218,7 @@ page's own JS — login, EventSource, send, reply/media rendering — is caught)
 - **Per-preset smoke tests** (`preset-chat/image/video.spec.ts`) are data-driven: each selects
   one preset via `AppDriver.runChatPreset`/`runComfyPreset`, which `test.skip`s presets absent
   in the running product mode. Reference-image presets load `e2e/fixtures/input.png` into the
-  Attributes tab's `LoadImage` inputs (accessible name = the field label); chat vision/RAG
+  Attributes tab's `LoadImage` inputs (accessible name "Load Image: <field label>"); chat vision/RAG
   presets attach a fixture via the prompt-area "+" input (`aria-label="Attach image or document"`).
 - **Settings are tabs, not a sidebar.** The open Session's view (`SessionTabView.vue`) is a
   `tablist` named "Session" whose tabs are Viewport, Inferencing, Attributes, Artifacts

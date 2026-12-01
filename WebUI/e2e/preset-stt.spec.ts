@@ -1,5 +1,6 @@
 import path from 'path'
 import { test, expect } from './fixtures'
+import { skipOpenVinoOnNvidia } from './hardware'
 
 // Speech-to-Text preset: install backends, select the "Speech to Text" preset from
 // the Audio mode, upload a fixture WAV, and assert a non-empty transcript is rendered
@@ -15,6 +16,8 @@ const STT_PRESET = 'Speech to Text'
 const FIXTURE_AUDIO = path.join(__dirname, 'fixtures', 'speech.wav')
 
 test.describe('Speech to Text', () => {
+  skipOpenVinoOnNvidia('Speech to Text')
+
   test('transcribes an uploaded audio file into text', async ({ app }) => {
     // Install + Whisper model download + a transcription turn exceed the default timeout.
     test.setTimeout(40 * 60_000)

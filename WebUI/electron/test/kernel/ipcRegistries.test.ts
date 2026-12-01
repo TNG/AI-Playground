@@ -72,6 +72,7 @@ describe('per-owner handler registries', () => {
       | 'sessions:openArtifact'
       | 'sessions:readSettings'
       | 'sessions:writePresetSettings'
+      | 'sessions:writeSelectedPreset'
       | 'sessions:beginTurn'
       | 'sessions:endTurn'
       | 'sessions:newestArtifact'

@@ -73,9 +73,14 @@ import type {
   missingSessionWorkspace,
 } from '../../session/sessionWorkspace'
 import type { ChatTranscriptMessage, saveChatTranscript } from '../../session/sessionChatTurn'
-import type { readSessionSettings, writePresetSettings } from '../../session/sessionSettings'
+import type {
+  readSelectedPreset,
+  readSessionSettings,
+  writePresetSettings,
+  writeSelectedPreset,
+} from '../../session/sessionSettings'
 import { groupNameProblemOf } from '@/lib/sessionGroupName'
-import { PresetSessionSettingsSchema } from '@/types/sessionSettings'
+import { PresetSessionSettingsSchema, SelectedPresetSchema } from '@/types/sessionSettings'
 
 export type SessionsDeps = {
   listSessions: typeof listSessions
@@ -116,6 +121,8 @@ export type SessionsDeps = {
   deleteArtifact: typeof deleteArtifact
   readSessionSettings: typeof readSessionSettings
   writePresetSettings: typeof writePresetSettings
+  readSelectedPreset: typeof readSelectedPreset
+  writeSelectedPreset: typeof writeSelectedPreset
   newestArtifact: typeof newestArtifact
   harnessSessionFor: typeof harnessSessionFor
   taskRunHarnessFor: typeof taskRunHarnessFor
@@ -630,9 +637,11 @@ export function buildSessionsRegistry(deps: SessionsDeps) {
     },
     'sessions:readSettings': async (_event, id) => {
       try {
+        const sessionId = requireString(id, 'session id')
         return {
           success: true as const,
-          settings: await deps.readSessionSettings(requireString(id, 'session id')),
+          settings: await deps.readSessionSettings(sessionId),
+          selectedPreset: await deps.readSelectedPreset(sessionId),
         }
       } catch (e) {
         return ipcFail(e)
@@ -644,6 +653,17 @@ export function buildSessionsRegistry(deps: SessionsDeps) {
           requireString(id, 'session id'),
           requireString(presetName, 'preset name'),
           PresetSessionSettingsSchema.parse(entry),
+        )
+        return { success: true as const }
+      } catch (e) {
+        return ipcFail(e)
+      }
+    },
+    'sessions:writeSelectedPreset': async (_event, id, selection) => {
+      try {
+        await deps.writeSelectedPreset(
+          requireString(id, 'session id'),
+          selection === null ? null : SelectedPresetSchema.parse(selection),
         )
         return { success: true as const }
       } catch (e) {

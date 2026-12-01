@@ -234,10 +234,17 @@ beforeEach(async () => {
         rename: vi.fn(),
         delete: vi.fn(),
         readSettings: (id: string) =>
-          ok(async () => ({ settings: await settingsModule.readSessionSettings(id) }))(),
+          ok(async () => ({
+            settings: await settingsModule.readSessionSettings(id),
+            selectedPreset: await settingsModule.readSelectedPreset(id),
+          }))(),
         writePresetSettings: (id: string, name: string, entry: never) =>
           ok(async () =>
             settingsModule.writePresetSettings(id, name, structuredClone(entry)).then(() => ({})),
+          )(),
+        writeSelectedPreset: (id: string, selection: never) =>
+          ok(async () =>
+            settingsModule.writeSelectedPreset(id, structuredClone(selection)).then(() => ({})),
           )(),
       },
     },
@@ -374,5 +381,51 @@ describe('Session Settings for every preset', () => {
     agentPort().drop('Agent')
     await flushPromises()
     expect((await onDisk(first)).Agent).toEqual({ bags: {} })
+  })
+
+  it("records the prompt bar's preset and variant as the Session's selection", async () => {
+    const { sessions, store } = await setUp()
+
+    await fakes.switching.switchPreset('Chat')
+    await flushPromises()
+    expect(store.selectedPreset).toEqual({ preset: 'Chat' })
+
+    await fakes.switching.switchPreset('Fast Image')
+    await fakes.switching.switchVariant('Quality')
+    await flushPromises()
+
+    expect(store.selectedPreset).toEqual({ preset: 'Fast Image', variant: 'Quality' })
+    expect((await onDisk(sessions.openSessionId!))['__selectedPreset__']).toEqual({
+      preset: 'Fast Image',
+      variant: 'Quality',
+    })
+  })
+
+  it('never records a selection merely because another Session was opened', async () => {
+    const { sessions } = await setUp()
+    const first = sessions.openSessionId!
+
+    await openSession(sessions, null)
+    const fresh = sessions.openSessionId!
+
+    expect(await onDisk(fresh)).not.toHaveProperty('__selectedPreset__')
+    expect(fresh).not.toBe(first)
+  })
+
+  it('hydrates the selection of the Session it opens, and answers for another Session', async () => {
+    const { sessions, store } = await setUp()
+    const first = sessions.openSessionId!
+    await fakes.switching.switchPreset('Chat')
+    await flushPromises()
+
+    await openSession(sessions, null)
+    expect(store.selectedPreset).toBeNull()
+    expect(await store.selectedPresetOf(first)).toEqual({ preset: 'Chat' })
+
+    await openSession(sessions, first)
+    expect(store.selectedPreset).toEqual({ preset: 'Chat' })
+    expect((await onDisk(first))['Chat']).toEqual({
+      bags: { Chat: { values: { selectedModels: { llamaCPP: 'Qwen3-9B' } }, fromDefaults: true } },
+    })
   })
 })

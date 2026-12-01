@@ -30,14 +30,20 @@ const {
   createSessionGroup,
   listSessions,
   openSession,
+  pickSessionAgent,
   pinSession,
   renameSession,
   resetSessionsForTest,
   setSessionDeps,
   setSessionIncludedInOverviews,
 } = await import('../../session/sessions')
-const { presetSettingsFor, readSessionSettings, writePresetSettings } =
-  await import('../../session/sessionSettings')
+const {
+  presetSettingsFor,
+  readSelectedPreset,
+  readSessionSettings,
+  writePresetSettings,
+  writeSelectedPreset,
+} = await import('../../session/sessionSettings')
 const { setSessionReachable } = await import('../../session/sessionChannels')
 const { appendHistoryEntry } = await import('../../session/sessionHistory')
 const { harnessSessionFor, sessionOfHarnessSession } = await import('../../session/sessionHarness')
@@ -87,6 +93,25 @@ describe("New Session with another Session's settings", () => {
       values: { frames: 24 },
       fromDefaults: true,
     })
+  })
+
+  it('carries the preset the source Session last selected, and it never leaks into the bags', async () => {
+    const source = await createSession()
+    await writeSelectedPreset(source.id, { preset: 'Image Gen', variant: 'Fast' })
+
+    const fresh = await createSession(undefined, { settingsFrom: source.id })
+
+    expect(await readSelectedPreset(fresh.id)).toEqual({ preset: 'Image Gen', variant: 'Fast' })
+    expect(await readSessionSettings(fresh.id)).toEqual({})
+  })
+
+  it('starts without a selection when the source Session never had one', async () => {
+    const source = await createSession()
+    await writePresetSettings(source.id, 'Chat', { bags: {} })
+
+    const fresh = await createSession(undefined, { settingsFrom: source.id })
+
+    expect(await readSelectedPreset(fresh.id)).toBeNull()
   })
 
   it('carries a setting written just before the new Session is asked for', async () => {
@@ -142,7 +167,21 @@ describe("New Session with another Session's settings", () => {
     expect(document).not.toHaveProperty('overviewSummary')
   })
 
-  it('takes nothing else of the source, and puts the new Session in the group asked for', async () => {
+  it('carries the picked Agent, and the pick stays each Session own afterwards', async () => {
+    const source = await createSession()
+    await pickSessionAgent(source.id, 'agent-1')
+
+    const fresh = await createSession(undefined, { settingsFrom: source.id })
+    expect(fresh.pickedAgentId).toBe('agent-1')
+
+    await pickSessionAgent(fresh.id, null)
+    await pickSessionAgent(source.id, 'agent-2')
+
+    expect((await openSession(fresh.id)).pickedAgentId).toBeUndefined()
+    expect((await openSession(source.id)).pickedAgentId).toBe('agent-2')
+  })
+
+  it('takes nothing else of the source but its picked Agent, and joins the group asked for', async () => {
     const source = await createSession()
     await renameSession(source.id, 'Tuned work')
     await pinSession(source.id, true)
@@ -156,6 +195,7 @@ describe("New Session with another Session's settings", () => {
     })
     const sourceHarness = await harnessSessionFor(source.id, 'Assistant')
     const { group } = await createSessionGroup(source.id, 'Related')
+    await pickSessionAgent(source.id, 'agent-1')
 
     const fresh = await createSession(group.id, { settingsFrom: source.id })
 
@@ -166,6 +206,7 @@ describe("New Session with another Session's settings", () => {
       reachable: true,
       groupId: group.id,
       presetsUsed: [],
+      pickedAgentId: 'agent-1',
     })
     expect((await openSession(fresh.id)).timeline).toEqual([])
     const freshHarness = await harnessSessionFor(fresh.id, 'Assistant')
@@ -184,6 +225,7 @@ describe("New Session with another Session's settings", () => {
       bags: { Chat: { values: { temperature: 0.9, tools: [] }, fromDefaults: false } },
     })
     await writePresetSettings(source.id, 'Image Gen', { variant: 'Fast', bags: {} })
+    await writeSelectedPreset(source.id, { preset: 'Image Gen', variant: 'Fast' })
 
     expect(await readSessionSettings(source.id)).toEqual({
       Chat: {
@@ -194,6 +236,7 @@ describe("New Session with another Session's settings", () => {
     expect(await readSessionSettings(fresh.id)).toEqual({
       Chat: { bags: { Chat: { values: { temperature: 0.9, tools: [] }, fromDefaults: false } } },
     })
+    expect(await readSelectedPreset(fresh.id)).toBeNull()
   })
 
   it('fails without leaving a Session behind when the source is missing', async () => {

@@ -327,7 +327,12 @@ import {
 } from './session/sessionTimeline'
 import { saveChatTranscript } from './session/sessionChatTurn'
 import { setAppMediaPathResolver } from './agent/piCustomTools'
-import { readSessionSettings, writePresetSettings } from './session/sessionSettings'
+import {
+  readSelectedPreset,
+  readSessionSettings,
+  writePresetSettings,
+  writeSelectedPreset,
+} from './session/sessionSettings'
 import { historyOverviewUpdates, lastTurnPreset } from './session/sessionHistory'
 import { setOverviewSummaryComplete } from './session/overviewSummary'
 import { runOverviewSummaryCompletion } from './session/overviewSummaryRunner'
@@ -1980,6 +1985,8 @@ function initEventHandle() {
       deleteArtifact,
       readSessionSettings,
       writePresetSettings,
+      readSelectedPreset,
+      writeSelectedPreset,
       lastTurnPreset,
       historyOverviewUpdates,
       claimSessionTurn,

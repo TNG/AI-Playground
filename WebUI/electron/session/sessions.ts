@@ -44,7 +44,11 @@ import {
   type ShowMore,
   type ShowMoreSection,
 } from '@/types/sessionIpc'
-import { parseSessionSettings } from '@/types/sessionSettings'
+import {
+  parseSelectedPreset,
+  parseSessionSettings,
+  SELECTED_PRESET_KEY,
+} from '@/types/sessionSettings'
 
 // The Session module (ADR-0003), sole owner of every Session Folder.
 
@@ -150,7 +154,14 @@ async function createSessionFile(
     settingsFrom === undefined
       ? null
       : await serializeSession(settingsFrom, () => readSession(settingsFrom))
-  const settings = source === null ? {} : parseSessionSettings(source.settings)
+  const copied = source === null ? null : parseSelectedPreset(source.settings)
+  const settings =
+    source === null
+      ? {}
+      : {
+          ...parseSessionSettings(source.settings),
+          ...(copied === null ? {} : { [SELECTED_PRESET_KEY]: copied }),
+        }
   const now = Date.now()
   const id = `session-${randomUUID()}`
   const workspace = plannedWorkspaceEntry({ createdAt: now, title: '' }, [])
@@ -172,6 +183,8 @@ async function createSessionFile(
     taskRunHarnessSessions: [],
     updateCursors: {},
     reachable: true,
+    // The picked Agent travels with the settings; a stale one degrades as on reopen.
+    ...(source?.pickedAgentId === undefined ? {} : { pickedAgentId: source.pickedAgentId }),
     includedInOverviews: source?.includedInOverviews ?? false,
     hiddenMessageIds: [],
     folders: [workspace],

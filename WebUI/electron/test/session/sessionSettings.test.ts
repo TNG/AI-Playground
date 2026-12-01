@@ -20,8 +20,13 @@ vi.mock('../../observability/logger', () => ({
 
 const { createSession, resetSessionsForTest, setSessionDeps } =
   await import('../../session/sessions')
-const { presetSettingsFor, readSessionSettings, writePresetSettings } =
-  await import('../../session/sessionSettings')
+const {
+  presetSettingsFor,
+  readSelectedPreset,
+  readSessionSettings,
+  writePresetSettings,
+  writeSelectedPreset,
+} = await import('../../session/sessionSettings')
 
 async function settingsOnDisk(id: string): Promise<unknown> {
   const file = JSON.parse(await fs.readFile(path.join(dirs.real, id, 'session.json'), 'utf8'))
@@ -121,5 +126,58 @@ describe('Session Settings', () => {
     await fs.writeFile(file, JSON.stringify({ ...json, settings: { ...json.settings, Bad: 'x' } }))
 
     expect(Object.keys(await readSessionSettings(session.id))).toEqual(['Chat'])
+  })
+
+  it('keeps the Session selected preset beside the bags, and it never reads as one', async () => {
+    const session = await createSession()
+    await writeSelectedPreset(session.id, { preset: 'Image Gen', variant: 'Fast' })
+
+    expect(await readSelectedPreset(session.id)).toEqual({ preset: 'Image Gen', variant: 'Fast' })
+    expect(await readSessionSettings(session.id)).toEqual({})
+    expect(Object.keys((await settingsOnDisk(session.id)) as Record<string, unknown>)).toEqual([
+      '__selectedPreset__',
+    ])
+  })
+
+  it('a preset picked without a variant stays one, and null clears the selection', async () => {
+    const session = await createSession()
+
+    await writeSelectedPreset(session.id, { preset: 'Assistant' })
+    expect(await readSelectedPreset(session.id)).toEqual({ preset: 'Assistant' })
+
+    await writeSelectedPreset(session.id, null)
+    expect(await readSelectedPreset(session.id)).toBeNull()
+    expect(await settingsOnDisk(session.id)).toEqual({})
+  })
+
+  it('a bag write keeps the selection, and a selection write keeps the bags', async () => {
+    const session = await createSession()
+    await writeSelectedPreset(session.id, { preset: 'Assistant' })
+
+    await writePresetSettings(session.id, 'Chat', {
+      bags: { Chat: { values: { temperature: 1 }, fromDefaults: false } },
+    })
+    await writeSelectedPreset(session.id, { preset: 'Image Gen' })
+
+    expect(await readSelectedPreset(session.id)).toEqual({ preset: 'Image Gen' })
+    expect(await readSessionSettings(session.id)).toEqual({
+      Chat: { bags: { Chat: { values: { temperature: 1 }, fromDefaults: false } } },
+    })
+  })
+
+  it('drops an unreadable selection instead of failing the whole Session', async () => {
+    const session = await createSession()
+    const file = path.join(dirs.real, session.id, 'session.json')
+    const json = JSON.parse(await fs.readFile(file, 'utf8'))
+    await fs.writeFile(
+      file,
+      JSON.stringify({
+        ...json,
+        settings: { ...json.settings, __selectedPreset__: { preset: '' } },
+      }),
+    )
+
+    expect(await readSelectedPreset(session.id)).toBeNull()
+    expect(await readSessionSettings(session.id)).toEqual({})
   })
 })

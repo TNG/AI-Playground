@@ -25,6 +25,7 @@ import type { SessionSettingsProblem } from '@/lib/sessionSettingsProblems'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 import type {
   PresetSessionSettings,
+  SelectedPreset,
   SessionSettingsBag,
   SessionSettingsMap,
 } from '@/types/sessionSettings'
@@ -53,6 +54,8 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
   const agentMode = useAgentMode()
 
   const settings = ref<SessionSettingsMap>({})
+  /** The preset the open Session's prompt bar last sat on, as its file keeps it. */
+  const selectedPreset = ref<SelectedPreset | null>(null)
   /** The Session `settings` were read for; null while they are being read. */
   const loadedSessionId = ref<string | null>(null)
   const loading = ref<Promise<void>>(Promise.resolve())
@@ -133,6 +136,58 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
   async function whenWritten(): Promise<void> {
     while (runningWrites.size > 0) {
       await Promise.allSettled([...runningWrites])
+    }
+  }
+
+  function recordSelection(sessionId: string, selection: SelectedPreset): void {
+    selectedPreset.value = selection
+    const job = (async () => {
+      try {
+        const result = await window.electronAPI.sessions.writeSelectedPreset(sessionId, selection)
+        if (!result.success) throw new Error(result.error)
+      } catch (error) {
+        errors.report(error, {
+          code: 'sessions/settings-write-failed',
+          category: 'backend',
+          surface: 'toast',
+        })
+      }
+    })()
+    // Tracked like a bag write so a session switch's re-read cannot overtake it.
+    runningWrites.add(job)
+    void job.finally(() => runningWrites.delete(job)).catch(() => {})
+  }
+
+  // The prompt bar's preset becomes the Session's selection the moment the user picks it —
+  // but only a change *within* the loaded Session counts, never the act of loading one.
+  watch(
+    () => [loadedSessionId.value, presets.activePresetName, activeVariantOfActivePreset()] as const,
+    ([sessionId, presetName, variant], previous) => {
+      if (!ready.value || !sessionId || !presetName || previous?.[0] !== sessionId) return
+      if (previous[1] === presetName && previous[2] === variant) return
+      const selection: SelectedPreset = variant
+        ? { preset: presetName, variant }
+        : { preset: presetName }
+      const stored = selectedPreset.value
+      if (stored?.preset === selection.preset && stored.variant === selection.variant) return
+      recordSelection(sessionId, selection)
+    },
+  )
+
+  /** The preset a Session's prompt bar last sat on; the open Session needs no disk round-trip. */
+  async function selectedPresetOf(sessionId: string): Promise<SelectedPreset | null> {
+    if (sessionId === loadedSessionId.value) return selectedPreset.value
+    try {
+      const result = await window.electronAPI.sessions.readSettings(sessionId)
+      if (!result.success) throw new Error(result.error)
+      return result.selectedPreset
+    } catch (error) {
+      errors.report(error, {
+        code: 'sessions/settings-read-failed',
+        category: 'backend',
+        surface: 'silent',
+      })
+      return null
     }
   }
 
@@ -312,6 +367,7 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
     if (seq !== loadSeq) return
     loadedSessionId.value = null
     settings.value = {}
+    selectedPreset.value = null
     baseline = null
     if (!sessionId) return
     try {
@@ -319,6 +375,7 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
       if (!result.success) throw new Error(result.error)
       if (seq !== loadSeq || sessions.openSessionId !== sessionId) return
       settings.value = result.settings
+      selectedPreset.value = result.selectedPreset
       loadedSessionId.value = sessionId
     } catch (error) {
       if (seq !== loadSeq) return
@@ -435,6 +492,7 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
 
   return {
     settings,
+    selectedPreset,
     ready,
     holdsActivePreset,
     problems,
@@ -443,6 +501,7 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
     resetToDefault,
     whenLoaded,
     whenWritten,
+    selectedPresetOf,
     reloadPreset,
   }
 })

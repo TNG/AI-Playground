@@ -43,4 +43,5 @@ conditionally would couple the two. Both tools share the Harness Session's one h
 window, which is no more interference than two open actions already produce. Games sessions
 are unchanged: the checklist shows Website screenshots unticked there, honestly. Removing or
 renaming the capability later strands nothing but an unticked checkbox in old session
-records.
+records. This ADR's element-capture sentence is superseded by ADR-0020: a Website Screenshot now
+captures the viewport only.

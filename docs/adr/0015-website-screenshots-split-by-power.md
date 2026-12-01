@@ -4,6 +4,9 @@ status: accepted
 
 # Website screenshots split from Web debugging by power, not by page origin
 
+> **Superseded in part by ADR 0020.** The element-capture option described below was removed; a
+> Website Screenshot is now viewport-only.
+
 Taking a screenshot of a page had become reliable, but only Web debugging could take one, and
 Web debugging is opt-in for a reason: beside the harmless navigate-and-capture it also lets the
 model run JavaScript on the page, read its console and drive a real browser. Turning it on by
@@ -11,11 +14,12 @@ default would hand every Session the dangerous parts to get at the safe one, so 
 is a capability of its own. **Website screenshots** is on by default like Files and shell,
 Media generation, Document search and Web access, and contributes exactly one tool: give it a
 URL — any http(s) page, or a page of the Session's own work in the Workspace — and it captures
-the page, optionally at a chosen size or clipped to one element, saves the PNG into the
-Workspace and shows it to the user as an Artifact. It can only navigate and capture; the split
-is by that power, not by where the page lives. The user sees no difference: the flow that
-shows a capture to the user is the one Web debugging already uses, shared so the two cannot
-drift.
+the page, optionally at a chosen size. It originally could also be clipped to one element; that
+option was later removed (ADR 0020), so a capture is now the viewport only. The capture saves
+the PNG into the Workspace and shows it to the user as an Artifact. It can only navigate and
+capture; the split is by that power, not by where the page lives. The user sees no difference:
+the flow that shows a capture to the user is the one Web debugging already uses, shared so the
+two cannot drift.
 
 ## Considered Options
 
@@ -43,4 +47,5 @@ conditionally would couple the two. Both tools share the Harness Session's one h
 window, which is no more interference than two open actions already produce. Games sessions
 are unchanged: the checklist shows Website screenshots unticked there, honestly. Removing or
 renaming the capability later strands nothing but an unticked checkbox in old session
-records.
+records. This ADR's element-capture sentence is superseded by ADR-0020: a Website Screenshot now
+captures the viewport only.

@@ -26,12 +26,6 @@ const SCREENSHOT_INPUT_SCHEMA: Record<string, unknown> = {
     },
     width: { type: 'number', description: 'Viewport width in pixels (200–4000; default 1280).' },
     height: { type: 'number', description: 'Viewport height in pixels (200–4000; default 800).' },
-    text: {
-      type: 'string',
-      description:
-        'Visible text of the single element to capture instead of the whole page — quote it ' +
-        "from the page's readable text or an image's alt text; case and whitespace don't matter.",
-    },
   },
   required: ['url'],
 }
@@ -43,20 +37,25 @@ async function buildWebScreenshotTool(host: CapabilityHost): Promise<ToolDefinit
       name: WEB_SCREENSHOT_TOOL,
       label: WEB_SCREENSHOT_TOOL,
       description:
-        'Open a web page and save a PNG picture of it into the workspace for the user to ' +
-        'look at — the whole page at a chosen viewport size, or a single element chosen by ' +
-        'quoting its text. Read the page with the web tools first, then pass the visible ' +
-        "text (or an image's alt text) of the element to show as `text` — never a CSS " +
-        'selector, which you cannot know. It cannot run scripts, read the console or ' +
-        'inspect the page, and you cannot see the picture yourself — to read a page use ' +
-        'the web tools instead.',
+        'Open a web page and save a PNG picture of its visible area (the viewport) at a ' +
+        'chosen size into the workspace for the user to look at. It cannot scroll below ' +
+        'the fold or capture a single element, and it cannot run scripts, read the console ' +
+        'or inspect the page. You cannot see the picture yourself — to read a page use the ' +
+        'web tools instead.',
       parameters: jsonSchemaParameters(SCREENSHOT_INPUT_SCHEMA),
       execute: async (toolCallId, params) => {
-        const { url, width, height, text } = params as {
+        const raw = (params ?? {}) as Record<string, unknown>
+        const unsupported = ['text', 'selector'].filter((key) => raw[key] !== undefined)
+        if (unsupported.length > 0) {
+          const named = unsupported.map((key) => `"${key}"`).join(' or ')
+          throw new Error(
+            `webScreenshot captures the page's viewport only and does not accept ${named}.`,
+          )
+        }
+        const { url, width, height } = raw as {
           url?: string
           width?: number
           height?: number
-          text?: string
         }
         const resolvedUrl = resolvePreviewUrl(url)
         if (!resolvedUrl) throw new Error('webScreenshot requires a url')
@@ -64,7 +63,6 @@ async function buildWebScreenshotTool(host: CapabilityHost): Promise<ToolDefinit
           url: resolvedUrl,
           ...(width !== undefined ? { width } : {}),
           ...(height !== undefined ? { height } : {}),
-          ...(text ? { text } : {}),
         }
         const result = await captureWebsite(host.sessionId, host.workspaceDir, input)
         return screenshotToolResult(host, toolCallId, result)
@@ -77,7 +75,7 @@ export const webScreenshotCapability: AgentCapability = {
   id: 'web-screenshot',
   label: 'Website screenshots',
   summary:
-    'Open a web page and save a picture of it into the workspace, so the agent can show the ' +
-    'user what a site or one of its elements looks like.',
+    'Open a web page and save a picture of its visible area into the workspace, so the ' +
+    'agent can show the user what a site looks like.',
   buildTools: buildWebScreenshotTool,
 }

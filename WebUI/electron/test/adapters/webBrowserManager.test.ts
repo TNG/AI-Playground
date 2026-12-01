@@ -213,116 +213,64 @@ describe('one window, one navigation at a time', () => {
 
 // Runs the real READ_SCRIPT against a small DOM stand-in, the way the window
 // would, so the collected page shape is asserted end to end.
-type FakeImageSpec = {
-  src: string
-  alt?: string
-  ariaLabel?: string
-  title?: string
-  width: number
-  height: number
-  visible?: boolean
+function fakeAnchor(href: string, text: string) {
+  return { href, innerText: text, textContent: text }
 }
 
-function fakeImage(spec: FakeImageSpec) {
-  const visible = spec.visible ?? true
+function fakeField(label: string) {
   return {
-    src: spec.src,
-    alt: spec.alt ?? '',
-    getClientRects: () => (visible ? [{}] : []),
-    getBoundingClientRect: () => ({ width: spec.width, height: spec.height }),
-    getAttribute: (name: string) => {
-      if (name === 'aria-label') return spec.ariaLabel ?? null
-      if (name === 'title') return spec.title ?? null
-      return null
-    },
+    labels: [{ innerText: label }],
+    getAttribute: () => null,
+    name: '',
+    type: 'text',
+    disabled: false,
+    readOnly: false,
+    getClientRects: () => [{}],
+    setAttribute: () => {},
   }
 }
 
-function fakeDocument(images: ReturnType<typeof fakeImage>[]) {
+function fakeDocument() {
   return {
     title: 'Example',
-    body: { innerText: 'hello' },
-    querySelectorAll: (selector: string) => (selector === 'img' ? images : []),
+    body: { innerText: 'hello world' },
+    querySelectorAll: (selector: string) =>
+      selector.startsWith('a[')
+        ? [
+            fakeAnchor('https://example.com/first', 'First'),
+            fakeAnchor('javascript:void(0)', 'Ignored'),
+            fakeAnchor('https://example.com/second', 'Second'),
+          ]
+        : [fakeField('Search the site')],
   }
 }
 
-describe('the readable page lists salient images', () => {
+describe('the readable page', () => {
   beforeEach(() => {
     close()
     created.length = 0
   })
 
-  async function readWith(images: ReturnType<typeof fakeImage>[]): Promise<unknown> {
+  it('collects the title, URL, text, numbered links and fields, and no images', async () => {
     await readPage()
     created[0].webContents.executeJavaScript.mockImplementation(async (script: string) =>
-      new Function('document', 'location', `return ${script}`)(fakeDocument(images), {
+      new Function('document', 'location', `return ${script}`)(fakeDocument(), {
         href: 'https://example.com/',
       }),
     )
-    return readPage()
-  }
 
-  it('collects visible http(s) images of at least 100x100 with the alt fallback chain', async () => {
-    const snapshot = (await readWith([
-      fakeImage({ src: 'https://example.com/photo.jpg', alt: 'A cat', width: 320, height: 240 }),
-      fakeImage({
-        src: 'https://example.com/blank.jpg',
-        alt: '   ',
-        ariaLabel: 'Falls through',
-        width: 150,
-        height: 150,
-      }),
-      fakeImage({
-        src: 'https://example.com/aria.jpg',
-        ariaLabel: 'Sales chart',
-        width: 150,
-        height: 150,
-      }),
-      fakeImage({
-        src: 'https://example.com/titled.jpg',
-        title: 'Team photo',
-        width: 150,
-        height: 150,
-      }),
-      fakeImage({ src: 'https://example.com/unlabelled.png', width: 200, height: 100 }),
-      fakeImage({ src: 'https://example.com/icon.png', alt: 'Icon', width: 24, height: 24 }),
-      fakeImage({ src: 'data:image/png;base64,AAAA', alt: 'Tracker', width: 400, height: 400 }),
-      fakeImage({
-        src: 'https://example.com/hidden.png',
-        alt: 'Hidden',
-        width: 400,
-        height: 400,
-        visible: false,
-      }),
-    ])) as { images: unknown[] }
+    const snapshot = await readPage()
 
-    expect(snapshot.images).toEqual([
-      { src: 'https://example.com/photo.jpg', alt: 'A cat', width: 320, height: 240 },
-      { src: 'https://example.com/blank.jpg', alt: 'Falls through', width: 150, height: 150 },
-      { src: 'https://example.com/aria.jpg', alt: 'Sales chart', width: 150, height: 150 },
-      { src: 'https://example.com/titled.jpg', alt: 'Team photo', width: 150, height: 150 },
-      { src: 'https://example.com/unlabelled.png', alt: '(no alt text)', width: 200, height: 100 },
+    expect(snapshot.title).toBe('Example')
+    expect(snapshot.url).toBe('https://example.com/')
+    expect(snapshot.text).toBe('hello world')
+    expect(snapshot.links).toEqual([
+      { index: 0, text: 'First', href: 'https://example.com/first' },
+      { index: 1, text: 'Second', href: 'https://example.com/second' },
     ])
-  })
-
-  it('caps the image list at 20 in document order', async () => {
-    const images = Array.from({ length: 25 }, (_, i) =>
-      fakeImage({
-        src: `https://example.com/${i}.png`,
-        alt: `Image ${i}`,
-        width: 120,
-        height: 120,
-      }),
-    )
-    const snapshot = (await readWith(images)) as { images: { src: string }[] }
-
-    expect(snapshot.images).toHaveLength(20)
-    expect(snapshot.images[0].src).toBe('https://example.com/0.png')
-    expect(snapshot.images[19].src).toBe('https://example.com/19.png')
-  })
-
-  it('yields an empty list on a page without images', async () => {
-    const snapshot = (await readWith([])) as { images: unknown[] }
-    expect(snapshot.images).toEqual([])
+    expect(snapshot.fields).toEqual([
+      { selector: '[data-aipg-field="0"]', label: 'Search the site' },
+    ])
+    expect(snapshot).not.toHaveProperty('images')
   })
 })

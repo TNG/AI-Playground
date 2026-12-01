@@ -3,77 +3,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The Website screenshots `webScreenshot` tool, driven through the capability
-// against the real capture engine, with only Electron's window and web contents
-// faked. The fixed text-match script runs for real, against a fixture page the
-// fake window hands to `executeJavaScript`.
+// Drives the `webScreenshot` capability against the real capture engine, faking
+// only Electron's window and web contents.
 
 const PNG = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6300010000050001',
   'hex',
 )
-
-/** A fixture element: exactly the surface the fixed match script touches in a page. */
-type ElementSpec = {
-  tag: string
-  text?: string
-  alt?: string
-  ariaLabel?: string
-  rect?: { x: number; y: number; width: number; height: number }
-  children?: ElementSpec[]
-}
-
-type FixtureElement = {
-  tagName: string
-  innerText: string
-  parent: FixtureElement | null
-  getAttribute: (name: string) => string | null
-  getBoundingClientRect: () => { x: number; y: number; width: number; height: number }
-  contains: (other: FixtureElement) => boolean
-}
-
-/** An element's visible text includes its descendants', the way innerText does. */
-const subtreeText = (spec: ElementSpec): string =>
-  [spec.text ?? '', ...(spec.children ?? []).map(subtreeText)].join(' ').trim()
-
-/** Build a fixture page; returns every element in document order. */
-function buildPage(specs: ElementSpec[]): FixtureElement[] {
-  const all: FixtureElement[] = []
-  const build = (spec: ElementSpec, parent: FixtureElement | null): FixtureElement => {
-    const element = {} as FixtureElement
-    const rect = spec.rect ?? { x: 0, y: 0, width: 100, height: 40 }
-    element.tagName = spec.tag
-    element.innerText = subtreeText(spec)
-    element.parent = parent
-    element.getAttribute = (name: string) =>
-      name === 'alt' && spec.alt !== undefined
-        ? spec.alt
-        : name === 'aria-label' && spec.ariaLabel !== undefined
-          ? spec.ariaLabel
-          : null
-    element.getBoundingClientRect = () => rect
-    element.contains = (other: FixtureElement) => {
-      let cursor: FixtureElement | null = other
-      while (cursor) {
-        if (cursor === element) return true
-        cursor = cursor.parent
-      }
-      return false
-    }
-    all.push(element)
-    for (const child of spec.children ?? []) build(child, element)
-    return element
-  }
-  for (const spec of specs) build(spec, null)
-  return all
-}
-
-/** Run the engine's fixed match script against a fixture page, as the page would. */
-async function runMatchScript(script: string, page: FixtureElement[]): Promise<string> {
-  const document = { querySelectorAll: () => page }
-  const runner = new Function('document', `return ${script}`)
-  return (await runner(document)) as string
-}
 
 type CommandMock = {
   mock: { calls: [string, unknown?][]; invocationCallOrder: number[] }
@@ -97,12 +33,8 @@ class FakeBrowserWindow {
   /** HTTP status the did-navigate listener reports; 0 means a successful load. */
   httpStatus = 0
   httpStatusText = ''
-  /** The fixture page the fixed text-match script runs against. */
-  page: FixtureElement[] = []
   /** What the page answers to the failed-load body-text probe. */
   bodyText = ''
-  /** Raw answer of the fixed text-match script, overriding the fixture page. */
-  matchScriptResult: string | null = null
   capturePageResult: { toPNG: () => Buffer } | Error = { toPNG: () => PNG }
   private listeners: Record<string, (...args: unknown[]) => void> = {}
   sendCommand = vi.fn(async (method: string, _params?: unknown) => {
@@ -134,8 +66,6 @@ class FakeBrowserWindow {
       return this.capturePageResult
     }),
     executeJavaScript: vi.fn(async (script: string) => {
-      if (script.includes('document.querySelectorAll'))
-        return this.matchScriptResult ?? runMatchScript(script, this.page)
       if (script.includes('document.body')) return this.bodyText
       return ''
     }),
@@ -214,16 +144,21 @@ function pngFiles(dir: string): string[] {
 const capture = async (tool: Tool, params: Record<string, unknown>) =>
   tool.execute('web-shot-1', params)
 
-// The hidden window is created lazily on the first capture; a quote that
-// matches nothing fails without writing a file, so it warms the session up for
-// the tests that must configure the page before capturing.
-const warmUpWindow = async (tool: Tool): Promise<FakeBrowserWindow> => {
-  await capture(tool, { url: 'https://example.com', text: 'warm up: nothing matches this' })
+function clearPngs(dir: string): void {
+  for (const name of pngFiles(dir)) fs.rmSync(path.join(dir, name))
+}
+
+// The hidden window is created lazily on the first capture. Capturing once lets a
+// test configure the window before its own capture; the warm-up PNG is cleared so
+// a test asserting "no file written" sees only its own capture.
+const warmUpWindow = async (tool: Tool, workspace: string): Promise<FakeBrowserWindow> => {
+  await capture(tool, { url: 'https://example.com' })
+  clearPngs(workspace)
   return instances[0]
 }
 
 describe('the webScreenshot tool', () => {
-  it('offers text for element capture and rejects a selector outright', async () => {
+  it('offers only the page and its size, rejecting text and selector', async () => {
     const workspace = tempDir('aipg-webshot-schema-')
     const tool = await webShotTool(workspace)
 
@@ -232,8 +167,25 @@ describe('the webScreenshot tool', () => {
 
     expect(schema.additionalProperties).toBe(false)
     expect(schema.required).toEqual(['url'])
-    expect(properties.text).toBeDefined()
+    expect(properties.url).toBeDefined()
+    expect(properties.width).toBeDefined()
+    expect(properties.height).toBeDefined()
+    expect(properties.text).toBeUndefined()
     expect(properties.selector).toBeUndefined()
+  })
+
+  it('rejects text and selector arguments before opening a window or writing a file', async () => {
+    const workspace = tempDir('aipg-webshot-reject-')
+    const tool = await webShotTool(workspace)
+
+    await expect(capture(tool, { url: 'https://example.com', text: 'Pricing' })).rejects.toThrow(
+      /does not accept "text"/,
+    )
+    await expect(
+      capture(tool, { url: 'https://example.com', selector: '#pricing' }),
+    ).rejects.toThrow(/does not accept "selector"/)
+    expect(instances).toHaveLength(0)
+    expect(pngFiles(workspace)).toHaveLength(0)
   })
 
   const originalHome = process.env.HOME
@@ -253,7 +205,7 @@ describe('the webScreenshot tool', () => {
     for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  it('saves a full capture of the page at the workspace root', async () => {
+  it('saves one plain viewport capture of the page at the workspace root', async () => {
     const workspace = tempDir('aipg-webshot-root-')
     const tool = await webShotTool(workspace)
 
@@ -304,7 +256,7 @@ describe('the webScreenshot tool', () => {
   it('skips the blank page once the window holds a page', async () => {
     const workspace = tempDir('aipg-webshot-warm-')
     const tool = await webShotTool(workspace)
-    const win = await warmUpWindow(tool)
+    const win = await warmUpWindow(tool, workspace)
 
     await capture(tool, { url: 'https://example.com', width: 1280, height: 1200 })
 
@@ -368,200 +320,6 @@ describe('the webScreenshot tool', () => {
     expect(pngFiles(workspace)).toHaveLength(1)
   })
 
-  it('clips the capture to the element the quoted text names, beyond the viewport', async () => {
-    const workspace = tempDir('aipg-webshot-clip-')
-    const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool)
-    window.page = buildPage([
-      {
-        tag: 'SECTION',
-        rect: { x: 0, y: 0, width: 1200, height: 3000 },
-        children: [
-          { tag: 'H2', text: 'Pricing', rect: { x: 10.2, y: 20.7, width: 300, height: 40 } },
-          {
-            tag: 'TABLE',
-            text: 'Basic Pro Enterprise',
-            rect: { x: 10, y: 80, width: 600, height: 2500 },
-          },
-        ],
-      },
-    ])
-
-    const result = await capture(tool, { url: 'https://example.com', text: 'Pricing' })
-
-    expect(instances[0].sendCommand).toHaveBeenCalledWith('Page.captureScreenshot', {
-      format: 'png',
-      clip: { x: 10, y: 21, width: 300, height: 40, scale: 1 },
-      captureBeyondViewport: true,
-    })
-    const files = pngFiles(workspace)
-    expect(files).toHaveLength(1)
-    expect(text(result)).toBe(savedScreenshotText(files[0]))
-    // The quote rides inside the fixed script as JSON data, never compiled.
-    const calls = instances[0].webContents.executeJavaScript.mock.calls
-    expect(calls[calls.length - 1][0]).toContain('"Pricing"')
-  })
-
-  it('matches an element by its alt or aria-label attribute', async () => {
-    const workspace = tempDir('aipg-webshot-alt-')
-    const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool)
-
-    window.page = buildPage([
-      {
-        tag: 'IMG',
-        alt: 'Quarterly revenue chart',
-        rect: { x: 5, y: 5, width: 400, height: 300 },
-      },
-    ])
-    await capture(tool, { url: 'https://example.com', text: 'Quarterly revenue chart' })
-    expect(instances[0].sendCommand).toHaveBeenCalledWith('Page.captureScreenshot', {
-      format: 'png',
-      clip: { x: 5, y: 5, width: 400, height: 300, scale: 1 },
-      captureBeyondViewport: true,
-    })
-
-    window.page = buildPage([
-      {
-        tag: 'BUTTON',
-        ariaLabel: 'Open the menu',
-        rect: { x: 1, y: 2, width: 30, height: 30 },
-      },
-    ])
-    await capture(tool, { url: 'https://example.com', text: 'open THE   menu' })
-    expect(instances[0].sendCommand).toHaveBeenLastCalledWith('Page.captureScreenshot', {
-      format: 'png',
-      clip: { x: 1, y: 2, width: 30, height: 30, scale: 1 },
-      captureBeyondViewport: true,
-    })
-    expect(pngFiles(workspace)).toHaveLength(2)
-  })
-
-  it('ignores case and whitespace differences when matching the quote', async () => {
-    const workspace = tempDir('aipg-webshot-case-')
-    const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool)
-    window.page = buildPage([
-      {
-        tag: 'P',
-        text: 'Simple plans for every team',
-        rect: { x: 12, y: 34, width: 500, height: 20 },
-      },
-    ])
-
-    await capture(tool, {
-      url: 'https://example.com',
-      text: '  SIMPLE   plans\n\tfor EVERY  team ',
-    })
-
-    expect(instances[0].sendCommand).toHaveBeenCalledWith('Page.captureScreenshot', {
-      format: 'png',
-      clip: { x: 12, y: 34, width: 500, height: 20, scale: 1 },
-      captureBeyondViewport: true,
-    })
-    expect(pngFiles(workspace)).toHaveLength(1)
-  })
-
-  it('captures the deepest element containing the quote — narrow inside, wide for a section', async () => {
-    const workspace = tempDir('aipg-webshot-deepest-')
-    const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool)
-    const sectionRect = { x: 0, y: 0, width: 1200, height: 800 }
-    const paragraphRect = { x: 20, y: 60, width: 500, height: 20 }
-    window.page = buildPage([
-      {
-        tag: 'SECTION',
-        text: 'Pricing',
-        rect: sectionRect,
-        children: [{ tag: 'P', text: 'Simple plans for every team.', rect: paragraphRect }],
-      },
-    ])
-
-    await capture(tool, { url: 'https://example.com', text: 'Simple plans for every team.' })
-    expect(instances[0].sendCommand).toHaveBeenLastCalledWith('Page.captureScreenshot', {
-      format: 'png',
-      clip: { ...paragraphRect, scale: 1 },
-      captureBeyondViewport: true,
-    })
-
-    await capture(tool, {
-      url: 'https://example.com',
-      text: 'Pricing Simple plans for every team.',
-    })
-    expect(instances[0].sendCommand).toHaveBeenLastCalledWith('Page.captureScreenshot', {
-      format: 'png',
-      clip: { ...sectionRect, scale: 1 },
-      captureBeyondViewport: true,
-    })
-    expect(pngFiles(workspace)).toHaveLength(2)
-  })
-
-  it('reports a quote that matches nothing and writes no file', async () => {
-    const workspace = tempDir('aipg-webshot-missing-')
-    const tool = await webShotTool(workspace)
-
-    const result = await capture(tool, { url: 'https://example.com', text: 'Not on this page' })
-
-    expect(text(result)).toContain('contains the text "Not on this page"')
-    expect(text(result)).toContain('no screenshot was taken')
-    expect(pngFiles(workspace)).toHaveLength(0)
-  })
-
-  it('reports a quote with several distinct matches and writes no file', async () => {
-    const workspace = tempDir('aipg-webshot-multi-')
-    const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool)
-    window.page = buildPage([
-      {
-        tag: 'DIV',
-        children: [{ tag: 'H2', text: 'Pricing', rect: { x: 0, y: 0, width: 200, height: 30 } }],
-      },
-      {
-        tag: 'DIV',
-        children: [{ tag: 'H2', text: 'Pricing', rect: { x: 0, y: 100, width: 200, height: 30 } }],
-      },
-    ])
-
-    const result = await capture(tool, { url: 'https://example.com', text: 'Pricing' })
-
-    expect(text(result)).toContain('matches 2 distinct elements')
-    expect(text(result)).toMatch(/[Qq]uote more/)
-    expect(pngFiles(workspace)).toHaveLength(0)
-  })
-
-  it('reports a matched element with no visible area and writes no file', async () => {
-    const workspace = tempDir('aipg-webshot-zero-')
-    const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool)
-    window.page = buildPage([
-      {
-        tag: 'DIV',
-        text: 'Invisible block',
-        rect: { x: 0, y: 0, width: 0, height: 0 },
-      },
-    ])
-
-    const result = await capture(tool, { url: 'https://example.com', text: 'Invisible block' })
-
-    expect(text(result)).toContain('"Invisible block"')
-    expect(text(result)).toMatch(/no visible area/)
-    expect(pngFiles(workspace)).toHaveLength(0)
-  })
-
-  it('reports a match report without a rect as a failed search, not an invisible element', async () => {
-    const workspace = tempDir('aipg-webshot-norect-')
-    const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool)
-    window.matchScriptResult = JSON.stringify({ matches: 1 })
-
-    const result = await capture(tool, { url: 'https://example.com', text: 'Quarterly results' })
-
-    expect(text(result)).toContain('Could not search https://example.com')
-    expect(text(result)).toContain('no screenshot was taken')
-    expect(text(result)).not.toContain('no visible area')
-    expect(pngFiles(workspace)).toHaveLength(0)
-  })
-
   it('refuses a file:// URL without navigating', async () => {
     const workspace = tempDir('aipg-webshot-file-')
     const tool = await webShotTool(workspace)
@@ -578,7 +336,7 @@ describe('the webScreenshot tool', () => {
   it('reports an HTTP failure with the server detail and writes no file', async () => {
     const workspace = tempDir('aipg-webshot-http-')
     const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool)
+    const window = await warmUpWindow(tool, workspace)
     window.httpStatus = 404
     window.httpStatusText = 'Not Found'
     window.bodyText = 'The requested page moved away.'
@@ -593,7 +351,7 @@ describe('the webScreenshot tool', () => {
   it('reports a chrome-error load as a failure and writes no file', async () => {
     const workspace = tempDir('aipg-webshot-chrome-error-')
     const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool)
+    const window = await warmUpWindow(tool, workspace)
     window.loadedUrl = 'chrome-error://chromewebdata/'
 
     const result = await capture(tool, { url: 'https://unreachable.example.com' })
@@ -606,7 +364,7 @@ describe('the webScreenshot tool', () => {
   it('writes no file when the capture comes back empty', async () => {
     const workspace = tempDir('aipg-webshot-empty-')
     const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool)
+    const window = await warmUpWindow(tool, workspace)
     window.sendCommand.mockImplementation(async (method: string) => {
       if (method === 'Page.captureScreenshot') return { data: '' }
       return {}

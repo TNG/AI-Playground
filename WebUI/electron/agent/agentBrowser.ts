@@ -129,22 +129,15 @@ function wrapForEval(script: string): string {
   })()`
 }
 
-export type CaptureClip = { x: number; y: number; width: number; height: number }
-
 /**
  * CDP yields a frame even while the window is hidden; an empty capture is a failure, never a
- * 0-byte file. A clip is captured beyond the viewport, so an element taller than the window
- * still comes out whole.
+ * 0-byte file.
  */
-async function captureScreenshotPng(
-  session: BrowserSession,
-  clip?: CaptureClip,
-): Promise<Buffer | null> {
+async function captureScreenshotPng(session: BrowserSession): Promise<Buffer | null> {
   if (session.attached) {
     try {
       const shot = (await session.win.webContents.debugger.sendCommand('Page.captureScreenshot', {
         format: 'png',
-        ...(clip ? { clip: { ...clip, scale: 1 }, captureBeyondViewport: true } : {}),
       })) as { data?: unknown } | undefined
       const data = typeof shot?.data === 'string' ? shot.data : ''
       const png = data ? Buffer.from(data, 'base64') : Buffer.alloc(0)
@@ -154,11 +147,7 @@ async function captureScreenshotPng(
     }
   }
   try {
-    const png = await session.win.webContents
-      .capturePage(
-        clip ? { x: clip.x, y: clip.y, width: clip.width, height: clip.height } : undefined,
-      )
-      .then((image) => image.toPNG())
+    const png = await session.win.webContents.capturePage().then((image) => image.toPNG())
     return png.length > 0 ? png : null
   } catch (error) {
     logger.warn(`capturePage screenshot failed: ${error}`, LOG_SOURCE)
@@ -187,7 +176,6 @@ async function saveScreenshotPng(
 }
 
 // Models otherwise embed the path as a markdown image, which the chat cannot load.
-/** The model-facing report of a saved capture, shared by both screenshot tools. */
 export function savedScreenshotText(relativePath: string): string {
   return (
     `Saved screenshot to ${relativePath}. The user already sees this picture in the chat, ` +
@@ -331,8 +319,6 @@ export type WebsiteCaptureInput = {
   /** Viewport width in pixels; with `height`, sizes the capture for one call. */
   width?: number
   height?: number
-  /** Visible text of the single element to capture instead of the whole page. */
-  text?: string
 }
 
 const VIEWPORT_MIN = 200
@@ -343,46 +329,12 @@ function clampViewport(value: number): number {
   return Math.min(VIEWPORT_MAX, Math.max(VIEWPORT_MIN, Math.round(value)))
 }
 
-// A fixed script of ours; the quote rides along as JSON data, never compiled (ADR 0015).
-// The read script's image list may fall back to title; this matcher matches alt/aria-label only.
-function textMatchRectScript(quote: string): string {
-  return `(async () => {
-  const normalize = (value) => String(value).toLowerCase().replace(/\\s+/g, ' ').trim()
-  const wanted = normalize(${JSON.stringify(quote)})
-  if (!wanted) return JSON.stringify({ matches: 0 })
-  const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TITLE'])
-  const matched = []
-  for (const element of document.querySelectorAll('*')) {
-    if (skip.has(element.tagName)) continue
-    if (normalize(element.innerText ?? '').includes(wanted)) {
-      matched.push(element)
-      continue
-    }
-    const named = ['alt', 'aria-label'].some(
-      (name) => normalize(element.getAttribute(name) ?? '').includes(wanted),
-    )
-    if (named) matched.push(element)
-  }
-  const distinct = matched.filter(
-    (element) => !matched.some((other) => other !== element && element.contains(other)),
-  )
-  if (distinct.length !== 1) return JSON.stringify({ matches: distinct.length })
-  const rect = distinct[0].getBoundingClientRect()
-  return JSON.stringify({
-    matches: 1,
-    rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-  })
-})()`
-}
-
 /**
- * Navigate the session's hidden browser to a page and save a PNG of it — the
- * capture-only half of the `browser` tool, reached by `webScreenshot` and not
- * part of its action dispatch. Refuses anything but http(s) in code: `file://`
- * in this window would render local files outside the mounted-folder
- * containment. A non-default viewport is a CDP override that is cleared again
- * before returning, so the shared window is untouched by the time the next
- * action runs.
+ * Navigate the session's hidden browser to a page and save a PNG of its visible
+ * area. Refuses anything but http(s) in code: `file://` in this window would
+ * render local files outside the mounted-folder containment. A non-default
+ * viewport is a CDP override that is cleared again before returning, so the
+ * shared window is untouched by the time the next action runs.
  */
 export async function captureWebsite(
   sessionId: string,
@@ -470,59 +422,10 @@ export async function captureWebsite(
       }
     }
 
-    let clip: CaptureClip | undefined
-    if (input.text) {
-      const couldNotSearch =
-        `Could not search ${input.url} for the text "${input.text}", so no screenshot ` +
-        'was taken. Try the capture again.'
-      const raw = await session.win.webContents
-        .executeJavaScript(textMatchRectScript(input.text), true)
-        .catch(() => '')
-      let report: {
-        matches?: number
-        rect?: { x: number; y: number; width: number; height: number }
-      }
-      try {
-        report = JSON.parse(String(raw)) as typeof report
-      } catch {
-        return { text: couldNotSearch }
-      }
-      const count = typeof report.matches === 'number' ? report.matches : 0
-      if (count === 0) {
-        return {
-          text:
-            `No element on ${input.url} contains the text "${input.text}", so no screenshot ` +
-            'was taken. Read the page with the web tools, then quote the visible text of ' +
-            "the element — or an image's alt text — exactly as the page shows it.",
-        }
-      }
-      if (count > 1) {
-        return {
-          text:
-            `The text "${input.text}" matches ${count} distinct elements on ${input.url}, so ` +
-            "no screenshot was taken. Quote more of the element's text so exactly one " +
-            'element matches.',
-        }
-      }
-      if (!report.rect) return { text: couldNotSearch }
-      const { x, y, width: w, height: h } = report.rect
-      if (!(w > 0) || !(h > 0)) {
-        return {
-          text:
-            `The element containing "${input.text}" has no visible area on ${input.url}, ` +
-            'so no screenshot was taken. Pick an element that is displayed.',
-        }
-      }
-      // The rect is viewport-relative; with no scroll action it coincides with page coordinates.
-      clip = { x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) }
-    }
-
-    const png = await captureScreenshotPng(session, clip)
+    const png = await captureScreenshotPng(session)
     if (!png) {
       return {
-        text:
-          'The screenshot came back empty, so no image was saved. Try the capture again' +
-          (input.text ? ' — maybe without the text, to capture the whole page.' : '.'),
+        text: 'The screenshot came back empty, so no image was saved. Try the capture again.',
       }
     }
     const relativePath = await saveScreenshotPng(sessionId, workspaceDir, png)

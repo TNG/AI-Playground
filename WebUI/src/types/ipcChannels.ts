@@ -249,7 +249,8 @@ export const CHANNELS = {
   /**
    * Create a Session and lay out its Session Folder, optionally already in a Session Group. It
    * starts reachable, with `notify` in its Assistant settings (from `defaultCapabilities`), and
-   * with a copy of the Session Settings of the Session `settingsFrom` names, if any.
+   * with a copy of the Session Settings — selected preset and picked Agent included — of the
+   * Session `settingsFrom` names, if any.
    */
   'sessions:create': {
     kind: 'invoke',

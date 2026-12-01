@@ -183,6 +183,8 @@ async function createSessionFile(
     taskRunHarnessSessions: [],
     updateCursors: {},
     reachable: true,
+    // The picked Agent travels with the settings; a stale one degrades as on reopen.
+    ...(source?.pickedAgentId === undefined ? {} : { pickedAgentId: source.pickedAgentId }),
     includedInOverviews: source?.includedInOverviews ?? false,
     hiddenMessageIds: [],
     folders: [workspace],

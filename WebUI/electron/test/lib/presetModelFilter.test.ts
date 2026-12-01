@@ -6,30 +6,22 @@ const open = {
   toolCalling: false,
   reasoning: false,
   coding: false,
-  agentic: false,
   npuSupport: false,
 }
 
 describe('modelMeetsPresetRequirements', () => {
-  it('keeps a model marked agentic and drops one that is not', () => {
-    const gate = { ...open, agentic: true }
-    expect(modelMeetsPresetRequirements({ supportsAgentic: true }, gate)).toBe(true)
-    expect(modelMeetsPresetRequirements({ supportsAgentic: false }, gate)).toBe(false)
+  it('keeps a model that can call tools and drops one that cannot', () => {
+    const gate = { ...open, toolCalling: true }
+    expect(modelMeetsPresetRequirements({ supportsToolCalling: true }, gate)).toBe(true)
+    expect(modelMeetsPresetRequirements({ supportsToolCalling: false }, gate)).toBe(false)
     expect(modelMeetsPresetRequirements({}, gate)).toBe(false)
   })
 
   it('requires every gate the preset sets', () => {
+    const gate = { ...open, coding: true, toolCalling: true }
     expect(
-      modelMeetsPresetRequirements(
-        { supportsAgentic: true, supportsCoding: true, supportsToolCalling: true },
-        { ...open, agentic: true, coding: true, toolCalling: true },
-      ),
+      modelMeetsPresetRequirements({ supportsCoding: true, supportsToolCalling: true }, gate),
     ).toBe(true)
-    expect(
-      modelMeetsPresetRequirements(
-        { supportsAgentic: true, supportsToolCalling: true },
-        { ...open, agentic: true, coding: true, toolCalling: true },
-      ),
-    ).toBe(false)
+    expect(modelMeetsPresetRequirements({ supportsToolCalling: true }, gate)).toBe(false)
   })
 })

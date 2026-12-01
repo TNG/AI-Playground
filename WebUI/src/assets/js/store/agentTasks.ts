@@ -31,7 +31,6 @@ import {
   agentRunModelGap,
   agentRunModelGapAnswer,
   agentRunModelGapMessage,
-  type AgentRunModelGap,
 } from '@/lib/modelToolUse'
 import { sessionSettingsFromBag } from '@/lib/agentSessionSettings'
 import { useQueuedChannelMessages } from './queuedChannelMessages'
@@ -470,13 +469,11 @@ export const useAgentTasks = defineStore('agentTasks', () => {
 
   /**
    * The run-start model gate for a saved Agent: refuses when its Settings
-   * Template's model cannot call tools (only when the template has tools)
-   * or is not agentic. Checked before the model download, so a model that
-   * would be refused is never downloaded for the run.
+   * Template's model cannot call tools (only when the template has tools).
+   * Checked before the model download, so a model that would be refused
+   * is never downloaded for the run.
    */
-  function templateModelGap(
-    template: AgentSessionSettings,
-  ): { gap: AgentRunModelGap; model: string } | null {
+  function templateModelGap(template: AgentSessionSettings): string | null {
     const { inference } = textInference.inferenceForSettings(HARNESS_CHAT_PRESET, template)
     const preset = presets.presets.find((entry) => isHarnessChatPreset(entry.name))
     const chatPreset = preset?.type === 'chat' ? (preset as ChatPreset) : undefined
@@ -486,12 +483,12 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       capabilities: template.capabilities ?? [],
       presetOwnsPrompt: chatPreset?.agentOwnsPrompt === true,
     })
-    return gap ? { gap, model: inference.activeModel ?? '' } : null
+    return gap ? (inference.activeModel ?? '') : null
   }
 
   function modelCapabilityRefusalOfTemplate(template: AgentSessionSettings): string | null {
-    const found = templateModelGap(template)
-    return found ? agentRunModelGapMessage(found.gap, found.model, i18n.state) : null
+    const model = templateModelGap(template)
+    return model ? agentRunModelGapMessage(model, i18n.state) : null
   }
 
   /**
@@ -756,18 +753,15 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       const message = describeSettingsProblems(problems, i18n.state)
       return { ok: false, reason: 'settings-problems', problems, message }
     }
-    const modelGap = templateModelGap(picked.settingsTemplate)
-    if (modelGap) {
+    const gapModel = templateModelGap(picked.settingsTemplate)
+    if (gapModel) {
       // The refusal is the Session's answer, in the conversation that holds the
       // Agent's latest run — with no turn started.
-      await agentMode.answerModelRefusal(
-        prompt,
-        agentRunModelGapAnswer(modelGap.gap, modelGap.model, i18n.state),
-      )
+      await agentMode.answerModelRefusal(prompt, agentRunModelGapAnswer(gapModel, i18n.state))
       return {
         ok: false,
         reason: 'model-capability',
-        message: agentRunModelGapMessage(modelGap.gap, modelGap.model, i18n.state),
+        message: agentRunModelGapMessage(gapModel, i18n.state),
         answered: true,
       }
     }
@@ -1259,17 +1253,17 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       const message = describeSettingsProblems(problems, i18n.state)
       return { ok: false, reason: 'settings-problems', problems, message }
     }
-    const modelGap = templateModelGap(checked.settingsTemplate)
-    if (modelGap) {
+    const gapModel = templateModelGap(checked.settingsTemplate)
+    if (gapModel) {
       // The refusal is the Session's answer: it appears in the conversation the run
       // would have used, with no turn started. A Session that cannot be minted falls
       // back to the result message for the caller to report.
       const sessionRef = await sessionsStore.ensureOpenSession()
-      const message = agentRunModelGapMessage(modelGap.gap, modelGap.model, i18n.state)
+      const message = agentRunModelGapMessage(gapModel, i18n.state)
       if (sessionRef) {
         await agentMode.answerModelRefusal(
           prompt || null,
-          agentRunModelGapAnswer(modelGap.gap, modelGap.model, i18n.state),
+          agentRunModelGapAnswer(gapModel, i18n.state),
         )
         return { ok: false, reason: 'model-capability', message, answered: true }
       }

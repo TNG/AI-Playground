@@ -186,12 +186,11 @@ describe('buildTurnConfig readiness (step 15)', () => {
           capabilitiesFor: () => ({ reasoningAdvertised: false }),
         },
       })
-    const tagged = await turn({ supportsToolCalling: true, supportsAgentic: false })
-    expect(tagged.modelConfig).toMatchObject({ supportsToolCalling: true, supportsAgentic: false })
+    const tagged = await turn({ supportsToolCalling: true })
+    expect(tagged.modelConfig).toMatchObject({ supportsToolCalling: true })
     const untagged = await turn({})
     expect(untagged.modelConfig).toMatchObject({
       supportsToolCalling: false,
-      supportsAgentic: false,
     })
   })
 
@@ -263,10 +262,10 @@ describe('buildTurnConfig readiness (step 15)', () => {
     const ruledOut = (
       await turn({
         backend: 'cloud',
-        activeLlmModel: { supportsToolCalling: true, supportsAgentic: false },
+        activeLlmModel: { supportsToolCalling: true },
       })
     ).modelConfig
-    expect(ruledOut).toMatchObject({ source: 'cloud', supportsAgentic: false })
+    expect(ruledOut).toMatchObject({ source: 'cloud' })
     expect(ruledOut).not.toHaveProperty('supportsToolCalling')
 
     const noTools = (
@@ -276,11 +275,9 @@ describe('buildTurnConfig readiness (step 15)', () => {
       })
     ).modelConfig
     expect(noTools).toMatchObject({ source: 'cloud', supportsToolCalling: false })
-    expect(noTools).not.toHaveProperty('supportsAgentic')
 
     const assumed = (await turn({ backend: 'cloud', activeLlmModel: {} })).modelConfig
     expect(assumed).not.toHaveProperty('supportsToolCalling')
-    expect(assumed).not.toHaveProperty('supportsAgentic')
   })
 
   it('names the Session the turn belongs to, so main files its History Entry there', async () => {

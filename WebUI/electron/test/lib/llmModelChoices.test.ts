@@ -42,13 +42,9 @@ describe('llmModelChoices', () => {
   })
 
   it("keeps only models that meet the preset's requirements", () => {
-    const models = [
-      model('agentic-tools', { supportsAgentic: true, supportsToolCalling: true }),
-      model('tools-only', { supportsToolCalling: true }),
-      model('plain'),
-    ]
-    const preset = { type: 'chat', requiresToolCalling: true, requiresAgentic: true } as const
-    expect(names(llmModelChoices(models, context({ preset })))).toEqual(['agentic-tools'])
+    const models = [model('tools', { supportsToolCalling: true }), model('plain')]
+    const preset = { type: 'chat', requiresToolCalling: true } as const
+    expect(names(llmModelChoices(models, context({ preset })))).toEqual(['tools'])
   })
 
   it("offers a custom model only when it matches one of the preset's requirements", () => {
@@ -107,7 +103,7 @@ describe('llmModelChoices', () => {
 
   it('offers every cloud model whatever the preset requires', () => {
     const models = [model('remote', { type: 'cloud', isPredefined: false })]
-    const preset = { type: 'chat', requiresToolCalling: true, requiresAgentic: true } as const
+    const preset = { type: 'chat', requiresToolCalling: true } as const
     expect(names(llmModelChoices(models, context({ backend: 'cloud', preset })))).toEqual([
       'remote',
     ])

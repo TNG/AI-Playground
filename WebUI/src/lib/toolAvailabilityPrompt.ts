@@ -51,18 +51,10 @@ export type ToolAvailabilityInput = {
   delegationEnabled: boolean
   modelSupportsVision: boolean
   /**
-   * Agent only: a model not marked `supportsAgentic` loses the heavy
-   * capabilities (files, shell, Game Studio) at session build — main gates
-   * on exactly this (`catalogModelToolUse`). Explicit false; unset means
-   * not restricted (chat has no agentic concept).
-   */
-  modelSupportsAgentic?: boolean
-  /**
    * Agent only: only a preset that owns its prompt (the built-in agent
-   * harnesses) loses the file and shell builtins with the heavy capabilities
-   * when the model is not agentic; custom-prompt sessions keep them, so the
-   * entry claims just Game Studio there. Unset reads as owned (the common
-   * agent shape).
+   * harnesses) loses the file and shell builtins with the files capability
+   * when it is toggled off; custom-prompt sessions keep them. Unset reads as
+   * owned (the common agent shape).
    */
   presetOwnsPrompt?: boolean
   /** Any enabled generation workflow exists (comfyUI). */
@@ -312,8 +304,8 @@ const AGENT_CAPABILITY_TOOLS: {
   healthReason?: (input: ToolAvailabilityInput) => string | undefined
   /**
    * When false the entry is left out entirely — another entry already covers
-   * the absence (files is also removed by the agentic model gate and pinned
-   * back by Quick Coder's own session shape).
+   * the absence (Quick Coder's ownSession pins `write` back and a ghost of
+   * it would collide with the real tool).
    */
   renders?: (input: ToolAvailabilityInput) => boolean
 }[] = [
@@ -327,9 +319,7 @@ const AGENT_CAPABILITY_TOOLS: {
       // A custom-prompt preset keeps the builtins unconditionally, so its
       // sessions cannot lose them; Quick Coder's ownSession pins `write`
       // back and a ghost of it would collide with the real tool.
-      input.presetOwnsPrompt !== false &&
-      input.modelSupportsAgentic !== false &&
-      !input.turnCapabilities?.includes(GAME_STUDIO_QUICK_ID),
+      input.presetOwnsPrompt !== false && !input.turnCapabilities?.includes(GAME_STUDIO_QUICK_ID),
   },
   {
     id: 'web',
@@ -449,22 +439,6 @@ function modelLimitations(input: ToolAvailabilityInput): ToolStatus[] {
         description: 'see and analyze images or screenshots',
       },
       reason: `this model cannot process images — the user can switch to a vision-capable model in ${modelSwitchWhere[input.surface]}`,
-    })
-  }
-  if (input.surface === 'agent' && input.modelSupportsAgentic === false) {
-    const consequence =
-      input.presetOwnsPrompt === false
-        ? 'so Game Studio is unavailable this session'
-        : 'so the session runs without the file and shell tools and Game Studio'
-    limitations.push({
-      info: { name: 'agentic', label: 'Agentic work', description: '' },
-      reason:
-        `This model is not agentic (not reliable at multi-step tool use), ${consequence} — ` +
-        `the user can switch to an agentic-capable model in ${modelSwitchWhere.agent}`,
-      announce:
-        'In your first reply of the session, tell the user this model is not agentic ' +
-        '(not reliable at multi-step tool use) and that they can switch to an agentic-capable ' +
-        `model in ${modelSwitchWhere.agent}`,
     })
   }
   return limitations

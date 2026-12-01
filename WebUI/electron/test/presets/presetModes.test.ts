@@ -130,12 +130,10 @@ describe('shipped agent presets', () => {
       expect(presetToMode(preset)).toBe('agent')
       if (chat.name === 'Assistant') {
         expect(chat.requiresToolCalling).toBeUndefined()
-        expect(chat.requiresAgentic).toBeUndefined()
         expect(chat.advancedMode).toBe(true)
         continue
       }
       expect(chat.requiresToolCalling, `${file}: agent without tools`).toBe(true)
-      expect(chat.requiresAgentic, `${file}: agent without the agentic gate`).toBe(true)
     }
   })
 
@@ -143,7 +141,6 @@ describe('shipped agent presets', () => {
     const gameAgent = agentPresets.find((entry) => entry.preset.name === 'Game Agent')
       ?.preset as ChatPreset
     expect(gameAgent.agentWorkspace).toBe('games')
-    expect(gameAgent.requiresAgentic).toBe(true)
     expect(gameAgent.requiresCoding).toBe(true)
     expect(gameAgent.agentCapabilities).toEqual(
       expect.arrayContaining(['media', 'web-debug', 'game-studio']),
@@ -164,7 +161,6 @@ describe('shipped agent presets', () => {
     const quick = agentPresets.find((entry) => entry.preset.name === 'Quick Coder')
       ?.preset as ChatPreset
     expect(quick.agentWorkspace).toBe('games')
-    expect(quick.requiresAgentic).toBe(true)
     expect(quick.requiresCoding).toBe(true)
     expect(quick.agentCapabilities).toEqual(['game-studio-quick'])
     // Its prompt replaces Pi's own, so an empty one would leave the model with
@@ -182,7 +178,6 @@ describe('shipped agent presets', () => {
         JSON.parse(readFileSync(path.resolve(__dirname, '../../../external/models.json'), 'utf-8')),
       )
     const coding = new Set(models.filter((m) => m.supportsCoding).map((m) => m.name))
-    const agentic = new Set(models.filter((m) => m.supportsAgentic).map((m) => m.name))
     for (const { preset } of agentPresets) {
       const chat = preset as ChatPreset
       if (chat.requiresCoding) {
@@ -190,14 +185,6 @@ describe('shipped agent presets', () => {
           expect(
             coding,
             `${chat.name}: preferred model '${preferred}' is filtered out by requiresCoding`,
-          ).toContain(preferred)
-        }
-      }
-      if (chat.requiresAgentic) {
-        for (const preferred of Object.values(chat.preferredModels ?? {})) {
-          expect(
-            agentic,
-            `${chat.name}: preferred model '${preferred}' is filtered out by requiresAgentic`,
           ).toContain(preferred)
         }
       }

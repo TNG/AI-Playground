@@ -531,7 +531,7 @@ export const useAgentMode = defineStore(
         presetOwnsPrompt: chatPreset?.agentOwnsPrompt === true,
         assistantTurn,
       })
-      return gap ? agentRunModelGapMessage(gap, inference.activeModel ?? '', i18n.state) : null
+      return gap ? agentRunModelGapMessage(inference.activeModel ?? '', i18n.state) : null
     }
 
     type AgentDefaults = {
@@ -1194,7 +1194,7 @@ export const useAgentMode = defineStore(
       media: MediaToolSettings,
       turnCapabilities: readonly string[],
       modelSupportsVision: boolean,
-      modelToolUse: { toolCalling: boolean; agentic: boolean },
+      modelToolUse: { toolCalling: boolean },
       presetOwnsPrompt: boolean,
       ragEmbeddingReady: boolean,
     ): { section: string; ghosts: GhostToolSpec[] } {
@@ -1211,10 +1211,6 @@ export const useAgentMode = defineStore(
           // The same flags buildTurnConfig sends main, so the block's limits
           // are the ones the session build actually enforces.
           modelSupportsToolCalling: modelToolUse.toolCalling,
-          modelSupportsAgentic: modelToolUse.agentic,
-          // Owns the prompt → the session build strips the file and shell
-          // builtins along with the heavy capabilities for a non-agentic
-          // model; a custom prompt keeps them (only Game Studio is lost).
           presetOwnsPrompt,
           builtinToolsEnabled: true,
           isToolEnabled: media.isToolEnabled,
@@ -2605,7 +2601,7 @@ export const useAgentMode = defineStore(
         // message answers it, and no turn runs.
         await answerModelRefusal(
           prompt,
-          agentRunModelGapAnswer(modelGap, textInference.activeModel ?? '', i18n.state),
+          agentRunModelGapAnswer(textInference.activeModel ?? '', i18n.state),
         )
         return true
       }
@@ -2654,7 +2650,7 @@ export const useAgentMode = defineStore(
         // The "not run" prompt is already in the chat: the switch-model message answers it.
         await answerModelRefusal(
           null,
-          agentRunModelGapAnswer(modelGap, textInference.activeModel ?? '', i18n.state),
+          agentRunModelGapAnswer(textInference.activeModel ?? '', i18n.state),
         )
         return
       }
@@ -2856,7 +2852,7 @@ export const useAgentMode = defineStore(
         if (modelGap) {
           return refuseSend(
             'model-capability',
-            agentRunModelGapMessage(modelGap, textInference.activeModel ?? '', i18n.state),
+            agentRunModelGapMessage(textInference.activeModel ?? '', i18n.state),
           )
         }
         context = liveTurnContext()

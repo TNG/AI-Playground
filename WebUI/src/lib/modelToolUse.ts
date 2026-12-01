@@ -10,27 +10,17 @@ import {
 } from '@/types/agentCapabilities'
 import { fillTemplate } from './fillTemplate'
 
-/** What an agent turn's model can be trusted with: tool calls at all, and long agent work. */
-export type ModelToolUse = { toolCalling: boolean; agentic: boolean }
-
-/** Capabilities only a model marked `supportsAgentic` gets: long file, shell and game work. */
-export const HEAVY_CAPABILITY_IDS: readonly string[] = [
-  FILES_CAPABILITY_ID,
-  GAME_STUDIO_ID,
-  GAME_STUDIO_QUICK_ID,
-]
+/** What an agent turn's model can be trusted with: tool calls at all. */
+export type ModelToolUse = { toolCalling: boolean }
 
 /** Why the model rules a capability out, as the i18n key the renderer shows. */
-export type ModelGateReason = 'AGENT_CAPABILITY_NO_TOOL_CALLING' | 'AGENT_CAPABILITY_NOT_AGENTIC'
+export type ModelGateReason = 'AGENT_CAPABILITY_NO_TOOL_CALLING'
 
-type ModelFlags = { supportsToolCalling?: boolean; supportsAgentic?: boolean }
+type ModelFlags = { supportsToolCalling?: boolean }
 
 /** A turn config's flags; an unset one (cloud, older callers) does not restrict. */
 export function turnModelToolUse(model: ModelFlags): ModelToolUse {
-  return {
-    toolCalling: model.supportsToolCalling !== false,
-    agentic: model.supportsAgentic !== false,
-  }
+  return { toolCalling: model.supportsToolCalling !== false }
 }
 
 /**
@@ -42,24 +32,19 @@ export function catalogModelToolUse(
   backend: string,
   model: ModelFlags | null | undefined,
 ): ModelToolUse {
-  if (backend === 'cloud') {
-    return {
-      toolCalling: model?.supportsToolCalling !== false,
-      agentic: model?.supportsAgentic !== false,
-    }
-  }
   return {
-    toolCalling: model?.supportsToolCalling === true,
-    agentic: model?.supportsAgentic === true,
+    toolCalling:
+      backend === 'cloud'
+        ? model?.supportsToolCalling !== false
+        : model?.supportsToolCalling === true,
   }
 }
 
 export function capabilityModelGateReason(
-  id: string,
+  _id: string,
   use: ModelToolUse,
 ): ModelGateReason | undefined {
   if (!use.toolCalling) return 'AGENT_CAPABILITY_NO_TOOL_CALLING'
-  if (!use.agentic && HEAVY_CAPABILITY_IDS.includes(id)) return 'AGENT_CAPABILITY_NOT_AGENTIC'
   return undefined
 }
 
@@ -98,16 +83,14 @@ export function agentSessionNeedsTools(
 }
 
 /** What a run-start check refuses the turn over; null means the model passes. */
-export type AgentRunModelGap = 'toolCalling' | 'agentic'
+export type AgentRunModelGap = 'toolCalling'
 
 /**
  * The run-start gate for agent work — Game Agent, Quick Coder and Agent Library
  * runs. Assistant is exempt (`assistantTurn`): it is chat with tools on the
- * harness, so a model that falls short runs degraded — the session build strips
- * capabilities and the availability block says so — rather than refused. Tool
- * calling is only relevant when the session would actually have tools; the
- * agentic gate is unconditional — an agent run is multi-step tool use by
- * definition.
+ * harness, so a model that cannot call tools runs degraded — the session build
+ * strips capabilities and the availability block says so — rather than refused.
+ * Tool calling is only relevant when the session would actually have tools.
  */
 export function agentRunModelGap(input: {
   backend: string
@@ -119,52 +102,31 @@ export function agentRunModelGap(input: {
 }): AgentRunModelGap | null {
   if (input.assistantTurn) return null
   const use = catalogModelToolUse(input.backend, input.activeLlmModel)
-  // No provider advertises agentic fitness, so only the user's Edit
-  // Capabilities mark can pass a cloud model — a missing flag or a lookup miss
-  // refuses rather than runs.
-  const agentic =
-    input.backend === 'cloud' ? input.activeLlmModel?.supportsAgentic === true : use.agentic
-  if (use.toolCalling && agentic) return null
-  if (!use.toolCalling && agentSessionNeedsTools(input.capabilities, input.presetOwnsPrompt)) {
-    return 'toolCalling'
-  }
-  return agentic ? null : 'agentic'
+  if (use.toolCalling) return null
+  if (agentSessionNeedsTools(input.capabilities, input.presetOwnsPrompt)) return 'toolCalling'
+  return null
 }
 
 /** The refusal message for a run the gate blocks, in the active locale. */
 export function agentRunModelGapMessage(
-  gap: AgentRunModelGap,
   model: string,
   labels: Record<string, string | undefined>,
 ): string {
-  const key =
-    gap === 'toolCalling' ? 'AGENT_RUN_MODEL_NOT_TOOL_CALLING' : 'AGENT_RUN_MODEL_NOT_AGENTIC'
   const fallback =
-    gap === 'toolCalling'
-      ? 'Not started: {model} cannot call tools, so this session’s tools would be unusable. ' +
-        'Switch to a model with tool-calling support in the session’s model settings.'
-      : 'Not started: {model} is not agentic (not reliable at multi-step tool use). ' +
-        'Switch to an agentic-capable model in the session’s model settings.'
-  return fillTemplate(labels[key] ?? fallback, { model })
+    'Not started: {model} cannot call tools, so this session’s tools would be unusable. ' +
+    'Switch to a model with tool-calling support in the session’s model settings.'
+  return fillTemplate(labels.AGENT_RUN_MODEL_NOT_TOOL_CALLING ?? fallback, { model })
 }
 
 /** The gate's refusal as the Session's answer: the same sentence, without the "Not started:" lead. */
 export function agentRunModelGapAnswer(
-  gap: AgentRunModelGap,
   model: string,
   labels: Record<string, string | undefined>,
 ): string {
-  const key =
-    gap === 'toolCalling'
-      ? 'AGENT_RUN_MODEL_NOT_TOOL_CALLING_ANSWER'
-      : 'AGENT_RUN_MODEL_NOT_AGENTIC_ANSWER'
   const fallback =
-    gap === 'toolCalling'
-      ? '{model} cannot call tools, so this session’s tools would be unusable. ' +
-        'Switch to a model with tool-calling support in the session’s model settings.'
-      : '{model} is not agentic (not reliable at multi-step tool use). ' +
-        'Switch to an agentic-capable model in the session’s model settings.'
-  return fillTemplate(labels[key] ?? fallback, { model })
+    '{model} cannot call tools, so this session’s tools would be unusable. ' +
+    'Switch to a model with tool-calling support in the session’s model settings.'
+  return fillTemplate(labels.AGENT_RUN_MODEL_NOT_TOOL_CALLING_ANSWER ?? fallback, { model })
 }
 
 /** The checklist's catalog for this model: gated entries disabled with a reason. */

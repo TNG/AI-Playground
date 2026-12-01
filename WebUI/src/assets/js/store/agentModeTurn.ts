@@ -159,7 +159,6 @@ export async function buildTurnConfig(options: {
         supportsVision: textInference.modelSupportsVision,
         reasoningAdvertised: cloudMode.capabilitiesFor(model).reasoningAdvertised,
         ...(toolUse.toolCalling ? {} : { supportsToolCalling: false }),
-        ...(toolUse.agentic ? {} : { supportsAgentic: false }),
         contextWindow: textInference.maxContextSizeFromModel
           ? textInference.effectiveContextWindow
           : undefined,
@@ -210,7 +209,6 @@ export async function buildTurnConfig(options: {
       contextWindow: textInference.effectiveContextWindow,
       supportsVision: textInference.modelSupportsVision,
       supportsToolCalling: toolUse.toolCalling,
-      supportsAgentic: toolUse.agentic,
       samplingParams: buildSamplingParams(textInference),
       ...maxOutputTokens,
     },

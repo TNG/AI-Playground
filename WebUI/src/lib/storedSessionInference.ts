@@ -43,7 +43,6 @@ export type InferenceForTurn = {
     | {
         llamaCppArgs?: string
         supportsToolCalling?: boolean
-        supportsAgentic?: boolean
       }
     | null
     | undefined
@@ -80,7 +79,6 @@ type CatalogLlm = {
   supportsThinkingToggle?: boolean
   supportsReasoning?: boolean
   supportsToolCalling?: boolean
-  supportsAgentic?: boolean
   maxContextSize?: number
   inferenceDefaults?: InferenceDefaults
   llamaCppArgs?: string
@@ -99,8 +97,6 @@ export type StoredCloudProvider = {
     contextLength?: number
     /** Provider-advertised, with the user's Edit Capabilities override applied. */
     supportsToolCalling?: boolean
-    /** Only when the user marked the model in Edit Capabilities; providers never say. */
-    supportsAgentic?: boolean
   }
 }
 
@@ -270,7 +266,6 @@ export function storedSessionInference(
         ? cloudModel && cloudCaps
           ? {
               supportsToolCalling: cloudCaps.supportsToolCalling,
-              supportsAgentic: cloudCaps.supportsAgentic,
             }
           : null
         : (model ?? null),

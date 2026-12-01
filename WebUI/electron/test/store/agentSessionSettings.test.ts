@@ -612,7 +612,7 @@ describe('Agent Session Settings', () => {
     expect(turnConfig.lastInput?.userSampling).toBe(false)
   })
 
-  it('carries the agentic limitation and its first-reply announcement with the turn', async () => {
+  it('carries no model limitation for a model that is not marked agentic', async () => {
     const store = await startedStore()
     chat.state.catalog = [
       {
@@ -627,18 +627,8 @@ describe('Agent Session Settings', () => {
     await turnConfig.build?.(store.openSessionId)
 
     const instructions = turnConfig.lastInput?.instructions ?? ''
-    expect(instructions).toContain(
-      'This model is not agentic (not reliable at multi-step tool use)',
-    )
-    expect(instructions).toContain(
-      'so the session runs without the file and shell tools and Game Studio',
-    )
-    expect(instructions).toContain(
-      "the user can switch to an agentic-capable model in the session's model settings",
-    )
-    expect(instructions).toContain(
-      'In your first reply of the session, tell the user this model is not agentic',
-    )
+    expect(instructions).not.toContain('not agentic')
+    expect(instructions).not.toContain('agentic-capable model')
   })
 
   describe("the Session's folders", () => {
@@ -961,9 +951,9 @@ describe('Agent Session Settings', () => {
 
   describe('the run-start model gate on Assistant turns', () => {
     // Assistant is chat with tools on the harness: a model that falls short runs
-    // degraded (the turn carries the limitation announcement) instead of refused.
-    // The refusals for agent work — Game Agent, Quick Coder, Agent Library runs —
-    // are pinned in modelToolUse, agentTaskRuns and agentBackgroundSend tests.
+    // degraded instead of refused. The refusals for agent work — Game Agent, Quick
+    // Coder, Agent Library runs — are pinned in modelToolUse, agentTaskRuns and
+    // agentBackgroundSend tests.
 
     it('runs a Draft turn on a non-agentic model, degraded rather than refused', async () => {
       chat.state.catalog = [

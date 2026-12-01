@@ -66,7 +66,11 @@ const inference = vi.hoisted(() => {
     effectiveContextWindow: 8192,
     getCurrentDeviceId: () => '0',
     getCurrentDeviceName: () => 'Arc B580',
-    activeLlmModel: { supportsVision: false, supportsToolCalling: true, supportsAgentic: true },
+    activeLlmModel: {
+      supportsVision: false,
+      supportsToolCalling: true,
+      supportsAgentic: true,
+    } as { supportsVision?: boolean; supportsToolCalling?: boolean; supportsAgentic?: boolean },
     embeddingBackend: 'llamaCPP' as const,
   }
   return {
@@ -462,19 +466,18 @@ describe('where an Agent Run runs', () => {
     expect(agentMode.liveTurnsIn('session-made-in')).toEqual([])
   })
 
-  it('refuses a Run whose template model is not agentic, before any download', async () => {
+  it('refuses a Run whose template model cannot call tools, before any download', async () => {
     const capable = inference.base.activeLlmModel
     const { tasks } = await readyStores(task('t1', ['one']))
     inference.base.activeLlmModel = {
       supportsVision: false,
-      supportsToolCalling: true,
-      supportsAgentic: false,
+      supportsToolCalling: false,
     }
 
     const refused = await tasks.runTask('t1')
     expect(refused.ok).toBe(false)
     if (!refused.ok && refused.reason === 'model-capability') {
-      expect(refused.message).toContain('not agentic')
+      expect(refused.message).toContain('cannot call tools')
     } else {
       throw new Error(`expected a model-capability refusal, got ${JSON.stringify(refused)}`)
     }
@@ -488,8 +491,7 @@ describe('where an Agent Run runs', () => {
     const { agentMode, tasks } = await readyStores(task('t1', ['one']))
     inference.base.activeLlmModel = {
       supportsVision: false,
-      supportsToolCalling: true,
-      supportsAgentic: false,
+      supportsToolCalling: false,
     }
     const sent = agentMode.chat.messages.length
 
@@ -500,7 +502,7 @@ describe('where an Agent Run runs', () => {
     expect(refused.ok).toBe(false)
     if (!refused.ok && refused.reason === 'model-capability') {
       expect(refused.answered).toBe(true)
-      expect(refused.message).toContain('not agentic')
+      expect(refused.message).toContain('cannot call tools')
     } else {
       throw new Error(`expected a model-capability refusal, got ${JSON.stringify(refused)}`)
     }
@@ -516,7 +518,7 @@ describe('where an Agent Run runs', () => {
     expect(prompt.role).toBe('user')
     expect(prompt.parts[0]?.text).toBe('summarize the news')
     expect(answer.role).toBe('assistant')
-    expect(answer.parts[0]?.text).toContain('not agentic')
+    expect(answer.parts[0]?.text).toContain('cannot call tools')
     expect(answer.parts[0]?.text).not.toContain('Not started')
     expect(startTurn).not.toHaveBeenCalled()
   })
@@ -2114,8 +2116,7 @@ describe('following up on a picked Agent’s run', () => {
     await runToEnd(0)
     inference.base.activeLlmModel = {
       supportsVision: false,
-      supportsToolCalling: true,
-      supportsAgentic: false,
+      supportsToolCalling: false,
     }
     const sent = agentMode.chat.messages.length
 
@@ -2126,7 +2127,7 @@ describe('following up on a picked Agent’s run', () => {
     expect(refused.ok).toBe(false)
     if (!refused.ok && refused.reason === 'model-capability') {
       expect(refused.answered).toBe(true)
-      expect(refused.message).toContain('not agentic')
+      expect(refused.message).toContain('cannot call tools')
     } else {
       throw new Error(`expected a model-capability refusal, got ${JSON.stringify(refused)}`)
     }
@@ -2136,7 +2137,7 @@ describe('following up on a picked Agent’s run', () => {
       parts: { text?: string }[]
     }
     expect(answer.role).toBe('assistant')
-    expect(answer.parts[0]?.text).toContain('not agentic')
+    expect(answer.parts[0]?.text).toContain('cannot call tools')
     expect(answer.parts[0]?.text).not.toContain('Not started')
     expect(startTurn).toHaveBeenCalledTimes(1)
   })

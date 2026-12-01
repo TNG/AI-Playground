@@ -22,23 +22,9 @@ const reasons = (entries: { id: string; unavailableReason?: string }[]) =>
   Object.fromEntries(entries.map((entry) => [entry.id, entry.unavailableReason]))
 
 describe('gateCapabilityCatalog', () => {
-  it('disables file and shell editing, with a reason, for a model not suited to agent work', () => {
+  it('leaves every capability on offer for a tool-calling model, local or cloud', () => {
     const use = catalogModelToolUse('llamaCPP', { supportsToolCalling: true })
-    expect(reasons(gateCapabilityCatalog(catalog, use, text))).toEqual({
-      files: '<AGENT_CAPABILITY_NOT_AGENTIC>',
-      media: undefined,
-      rag: undefined,
-      web: undefined,
-      memory: undefined,
-    })
-  })
-
-  it('leaves everything on offer for an agentic model and for cloud', () => {
-    const agentic = catalogModelToolUse('openVINO', {
-      supportsToolCalling: true,
-      supportsAgentic: true,
-    })
-    expect(Object.values(reasons(gateCapabilityCatalog(catalog, agentic, text)))).toEqual(
+    expect(Object.values(reasons(gateCapabilityCatalog(catalog, use, text)))).toEqual(
       catalog.map(() => undefined),
     )
     const cloud = catalogModelToolUse('cloud', undefined)
@@ -62,7 +48,7 @@ describe('gateCapabilityCatalog', () => {
 })
 
 describe('agentRunModelGap', () => {
-  const capable = { supportsToolCalling: true, supportsAgentic: true }
+  const capable = { supportsToolCalling: true }
   const toolsy = { capabilities: ['media', 'web'], presetOwnsPrompt: true }
 
   it('passes a capable model, and an Assistant turn on any model', () => {
@@ -71,7 +57,7 @@ describe('agentRunModelGap', () => {
     expect(
       agentRunModelGap({
         backend: 'llamaCPP',
-        activeLlmModel: { supportsToolCalling: true, supportsAgentic: false },
+        activeLlmModel: { supportsToolCalling: false },
         ...toolsy,
         assistantTurn: true,
       }),
@@ -86,64 +72,27 @@ describe('agentRunModelGap', () => {
     ).toBeNull()
   })
 
-  it('refuses a cloud model nobody marked agentic — only an explicit mark passes', () => {
-    // No provider advertises agentic fitness, and a lookup miss must refuse.
-    expect(agentRunModelGap({ backend: 'cloud', activeLlmModel: null, ...toolsy })).toBe('agentic')
-    expect(agentRunModelGap({ backend: 'cloud', activeLlmModel: {}, ...toolsy })).toBe('agentic')
+  it('keeps cloud assumed capable until a flag explicitly rules the model out', () => {
+    expect(agentRunModelGap({ backend: 'cloud', activeLlmModel: null, ...toolsy })).toBeNull()
+    expect(agentRunModelGap({ backend: 'cloud', activeLlmModel: {}, ...toolsy })).toBeNull()
     expect(
       agentRunModelGap({
         backend: 'cloud',
-        activeLlmModel: { supportsToolCalling: true, supportsAgentic: true },
-        ...toolsy,
-      }),
-    ).toBeNull()
-    expect(
-      agentRunModelGap({
-        backend: 'cloud',
-        activeLlmModel: { supportsToolCalling: true, supportsAgentic: false },
-        ...toolsy,
-      }),
-    ).toBe('agentic')
-    expect(
-      agentRunModelGap({
-        backend: 'cloud',
-        activeLlmModel: { supportsToolCalling: false, supportsAgentic: true },
+        activeLlmModel: { supportsToolCalling: false },
         ...toolsy,
       }),
     ).toBe('toolCalling')
-    // Unconditional like the local gate, even for a toolless session.
-    expect(
-      agentRunModelGap({
-        backend: 'cloud',
-        activeLlmModel: { supportsAgentic: false },
-        capabilities: [],
-        presetOwnsPrompt: true,
-      }),
-    ).toBe('agentic')
-  })
-
-  it('refuses a non-agentic model on every agent run', () => {
-    // Unconditional: even a session that would lose nothing is refused.
-    expect(
-      agentRunModelGap({
-        backend: 'llamaCPP',
-        activeLlmModel: { supportsToolCalling: true },
-        capabilities: [],
-        presetOwnsPrompt: true,
-      }),
-    ).toBe('agentic')
   })
 
   it('refuses a model without tool calling only when the session would have tools', () => {
     expect(agentRunModelGap({ backend: 'llamaCPP', activeLlmModel: {}, ...toolsy })).toBe(
       'toolCalling',
     )
-    // An unset flag is not granted, like the picker's requiresAgentic gate.
+    // An unset flag is not granted, like the picker's requiresToolCalling gate.
     expect(agentRunModelGap({ backend: 'llamaCPP', activeLlmModel: null, ...toolsy })).toBe(
       'toolCalling',
     )
-    // Toolless owned-prompt session (memory only): tool calling stops mattering,
-    // but an agent run still needs an agentic model.
+    // Toolless owned-prompt session (memory only): tool calling stops mattering.
     expect(
       agentRunModelGap({
         backend: 'llamaCPP',
@@ -151,7 +100,7 @@ describe('agentRunModelGap', () => {
         capabilities: ['memory'],
         presetOwnsPrompt: true,
       }),
-    ).toBe('agentic')
+    ).toBeNull()
   })
 
   it('treats every attached MCP server as tools', () => {
@@ -168,33 +117,18 @@ describe('agentRunModelGap', () => {
 
 describe('catalogModelToolUse', () => {
   it('keeps cloud assumed capable until a flag explicitly rules the model out', () => {
-    expect(catalogModelToolUse('cloud', undefined)).toEqual({
-      toolCalling: true,
-      agentic: true,
-    })
-    expect(catalogModelToolUse('cloud', {})).toEqual({ toolCalling: true, agentic: true })
+    expect(catalogModelToolUse('cloud', undefined)).toEqual({ toolCalling: true })
+    expect(catalogModelToolUse('cloud', {})).toEqual({ toolCalling: true })
     expect(catalogModelToolUse('cloud', { supportsToolCalling: false })).toEqual({
       toolCalling: false,
-      agentic: true,
-    })
-    expect(catalogModelToolUse('cloud', { supportsAgentic: false })).toEqual({
-      toolCalling: true,
-      agentic: false,
     })
   })
 
   it('keeps a local backend strict: nothing is granted but an explicit true', () => {
-    expect(catalogModelToolUse('llamaCPP', undefined)).toEqual({
-      toolCalling: false,
-      agentic: false,
-    })
-    expect(catalogModelToolUse('llamaCPP', {})).toEqual({
-      toolCalling: false,
-      agentic: false,
-    })
+    expect(catalogModelToolUse('llamaCPP', undefined)).toEqual({ toolCalling: false })
+    expect(catalogModelToolUse('llamaCPP', {})).toEqual({ toolCalling: false })
     expect(catalogModelToolUse('llamaCPP', { supportsToolCalling: true })).toEqual({
       toolCalling: true,
-      agentic: false,
     })
   })
 })
@@ -230,26 +164,25 @@ describe('agentSessionNeedsTools', () => {
 
 describe('agentRunModelGapMessage', () => {
   it('fills the model into the active locale message, with a fallback', () => {
-    const toolCalling = agentRunModelGapMessage('toolCalling', 'Qwen3-9B', {})
-    expect(toolCalling).toContain('Qwen3-9B')
-    expect(toolCalling).toContain('cannot call tools')
-    const agentic = agentRunModelGapMessage('agentic', 'Qwen3-9B', {
-      AGENT_RUN_MODEL_NOT_AGENTIC: 'Not started: {model} is not agentic here.',
+    const message = agentRunModelGapMessage('Qwen3-9B', {})
+    expect(message).toContain('Qwen3-9B')
+    expect(message).toContain('cannot call tools')
+    const localized = agentRunModelGapMessage('Qwen3-9B', {
+      AGENT_RUN_MODEL_NOT_TOOL_CALLING: 'Not started: {model} cannot call tools here.',
     })
-    expect(agentic).toBe('Not started: Qwen3-9B is not agentic here.')
+    expect(localized).toBe('Not started: Qwen3-9B cannot call tools here.')
   })
 })
 
 describe('agentRunModelGapAnswer', () => {
   it('answers with the switch-model sentence, without the "Not started:" lead', () => {
-    const agentic = agentRunModelGapAnswer('agentic', 'Qwen3-9B', {})
-    expect(agentic).toContain('Qwen3-9B')
-    expect(agentic).toContain('not agentic')
-    expect(agentic).toContain('Switch to an agentic-capable model')
-    expect(agentic).not.toContain('Not started')
-    const toolCalling = agentRunModelGapAnswer('toolCalling', 'Qwen3-9B', {
+    const answer = agentRunModelGapAnswer('Qwen3-9B', {})
+    expect(answer).toContain('Qwen3-9B')
+    expect(answer).toContain('cannot call tools')
+    expect(answer).not.toContain('Not started')
+    const localized = agentRunModelGapAnswer('Qwen3-9B', {
       AGENT_RUN_MODEL_NOT_TOOL_CALLING_ANSWER: '{model} cannot call tools here.',
     })
-    expect(toolCalling).toBe('Qwen3-9B cannot call tools here.')
+    expect(localized).toBe('Qwen3-9B cannot call tools here.')
   })
 })

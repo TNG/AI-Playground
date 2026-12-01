@@ -93,8 +93,9 @@ export const ModelSchema = z.object({
   // Good enough at writing code to drive a coding preset (Game Agent). A judgement
   // about the model's training rather than a hard capability like vision.
   supportsCoding: z.boolean().optional(),
-  // Good enough at multi-turn tool use to drive agent mode. A judgement, like
-  // supportsCoding: presets with requiresAgentic hide models that are not marked.
+  // Good enough at multi-turn tool use to drive agent mode. Display-only
+  // metadata now (Edit Capabilities, the model-library chips): nothing gates
+  // on it since the agent-run model gate was removed.
   supportsAgentic: z.boolean().optional(),
   maxContextSize: z.number().optional(),
   // Sampling/reasoning settings the model publisher recommends. Applied as

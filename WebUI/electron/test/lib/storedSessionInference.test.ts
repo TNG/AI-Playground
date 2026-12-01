@@ -235,7 +235,6 @@ describe('storedSessionInference', () => {
                     supportsVision: false,
                     reasoningAdvertised: true,
                     supportsToolCalling: false,
-                    supportsAgentic: false,
                   }
                 : { supportsVision: true, reasoningAdvertised: false },
           },
@@ -245,7 +244,6 @@ describe('storedSessionInference', () => {
 
     expect(inference.activeLlmModel).toEqual({
       supportsToolCalling: false,
-      supportsAgentic: false,
     })
 
     const quiet = storedSessionInference(
@@ -262,8 +260,8 @@ describe('storedSessionInference', () => {
         ],
       }),
     )
-    // A model nobody marked carries no flags — for cloud, the run gate reads
-    // that as not agentic, since no provider advertises the mark.
+    // A model nobody marked carries no flags — for cloud, absent still means
+    // assumed capable of tool calling.
     expect(quiet.inference.activeLlmModel).toEqual({})
   })
 

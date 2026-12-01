@@ -1080,19 +1080,19 @@ describe('how a turn settled', () => {
 })
 
 describe('the stored run-start model gate', () => {
-  const nonAgentic = { supportsVision: false, supportsToolCalling: true, supportsAgentic: false }
+  const noTools = { supportsVision: false, supportsToolCalling: false }
 
-  it('refuses a stored turn on a non-agentic model outside the Assistant preset', async () => {
+  it('refuses a stored turn on a model that cannot call tools outside the Assistant preset', async () => {
     const store = await readyStore()
     const id = createTaskSession(store)
     const capable = inference.base.activeLlmModel
-    inference.base.activeLlmModel = nonAgentic
+    inference.base.activeLlmModel = noTools
 
     const refused = await store.sendToSession(id, 'go')
 
     inference.base.activeLlmModel = capable
     expect(refused).toMatchObject({ ok: false, reason: 'model-capability' })
-    if (!refused.ok) expect(refused.message).toContain('not agentic')
+    if (!refused.ok) expect(refused.message).toContain('cannot call tools')
     expect(startTurn).not.toHaveBeenCalled()
   })
 
@@ -1105,7 +1105,11 @@ describe('the stored run-start model gate', () => {
       title: 'a chat',
     })
     const capable = inference.base.activeLlmModel
-    inference.base.activeLlmModel = nonAgentic
+    inference.base.activeLlmModel = {
+      supportsVision: false,
+      supportsToolCalling: true,
+      supportsAgentic: false,
+    }
 
     const result = await store.sendToSession(id, 'go')
 
@@ -1124,17 +1128,17 @@ describe('the stored run-start model gate', () => {
       taskRun: { taskName: 'Nightly cleanup', startedAt: 1, trigger: 'manual' },
     })
     const capable = inference.base.activeLlmModel
-    inference.base.activeLlmModel = nonAgentic
+    inference.base.activeLlmModel = noTools
 
     const refused = await store.sendToSession(id, 'go')
 
     inference.base.activeLlmModel = capable
     expect(refused).toMatchObject({ ok: false, reason: 'model-capability' })
-    if (!refused.ok) expect(refused.message).toContain('not agentic')
+    if (!refused.ok) expect(refused.message).toContain('cannot call tools')
     expect(startTurn).not.toHaveBeenCalled()
   })
 
-  it('refuses a cloud model nobody marked agentic — only an explicit mark would run', async () => {
+  it('refuses a cloud model the user ruled out of tool calling', async () => {
     inference.cloudProviderIds = ['custom']
     const store = await readyStore()
     const id = store.createSession({
@@ -1144,14 +1148,14 @@ describe('the stored run-start model gate', () => {
       title: 'a run',
     })
     const capable = inference.base.activeLlmModel
-    // Unmarked: cloud has no provider signal for agentic fitness.
-    inference.base.activeLlmModel = { supportsVision: false, supportsToolCalling: true }
+    // Unmarked: cloud stays assumed capable, so only an explicit false refuses.
+    inference.base.activeLlmModel = { supportsVision: false, supportsToolCalling: false }
 
     const refused = await store.sendToSession(id, 'go')
 
     inference.base.activeLlmModel = capable
     expect(refused).toMatchObject({ ok: false, reason: 'model-capability' })
-    if (!refused.ok) expect(refused.message).toContain('not agentic')
+    if (!refused.ok) expect(refused.message).toContain('cannot call tools')
     expect(startTurn).not.toHaveBeenCalled()
   })
 })

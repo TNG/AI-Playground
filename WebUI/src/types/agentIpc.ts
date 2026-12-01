@@ -59,8 +59,6 @@ const LocalModelConfigSchema = z.object({
   supportsVision: z.boolean().optional(),
   /** False: the session gets no tools at all, not even `session_history`. */
   supportsToolCalling: z.boolean().optional(),
-  /** False: the heavy capabilities (files, game studio) are withheld. */
-  supportsAgentic: z.boolean().optional(),
   samplingParams: SamplingParamsSchema.optional(),
   /** The user's max tokens; caps the per-step budget Pi would otherwise choose. */
   maxOutputTokens: z.number().int().positive().optional(),
@@ -86,7 +84,6 @@ const CloudModelConfigSchema = z.object({
    * the model out; absent means assumed capable, so the session is not stripped.
    */
   supportsToolCalling: z.boolean().optional(),
-  supportsAgentic: z.boolean().optional(),
   temperature: z.number().optional(),
   maxOutputTokens: z.number().int().positive().optional(),
 })

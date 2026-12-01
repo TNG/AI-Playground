@@ -131,7 +131,7 @@ function wrapForEval(script: string): string {
 
 /**
  * CDP yields a frame even while the window is hidden; an empty capture is a failure, never a
- * 0-byte file. This is the single plain viewport capture both screenshot tools go through.
+ * 0-byte file.
  */
 async function captureScreenshotPng(session: BrowserSession): Promise<Buffer | null> {
   if (session.attached) {
@@ -176,7 +176,6 @@ async function saveScreenshotPng(
 }
 
 // Models otherwise embed the path as a markdown image, which the chat cannot load.
-/** The model-facing report of a saved capture, shared by both screenshot tools. */
 export function savedScreenshotText(relativePath: string): string {
   return (
     `Saved screenshot to ${relativePath}. The user already sees this picture in the chat, ` +
@@ -332,12 +331,10 @@ function clampViewport(value: number): number {
 
 /**
  * Navigate the session's hidden browser to a page and save a PNG of its visible
- * area — the capture-only half of the `browser` tool, reached by `webScreenshot`
- * and not part of its action dispatch. Refuses anything but http(s) in code:
- * `file://` in this window would render local files outside the mounted-folder
- * containment. A non-default viewport is a CDP override that is cleared again
- * before returning, so the shared window is untouched by the time the next
- * action runs.
+ * area. Refuses anything but http(s) in code: `file://` in this window would
+ * render local files outside the mounted-folder containment. A non-default
+ * viewport is a CDP override that is cleared again before returning, so the
+ * shared window is untouched by the time the next action runs.
  */
 export async function captureWebsite(
   sessionId: string,

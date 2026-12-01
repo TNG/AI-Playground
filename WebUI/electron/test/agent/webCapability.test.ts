@@ -129,10 +129,6 @@ describe('the web capability', () => {
       text: 'Quarterly results',
       links: [{ index: 0, text: 'Q1', href: 'https://example.com/q1' }],
       fields: [{ selector: '#q', label: 'Search the site' }],
-      images: [
-        { src: 'https://example.com/q1.png', alt: 'Revenue chart', width: 640, height: 480 },
-        { src: 'https://example.com/q2.png', alt: '(no alt text)', width: 320, height: 200 },
-      ],
     })
     const result = await (
       await tools()

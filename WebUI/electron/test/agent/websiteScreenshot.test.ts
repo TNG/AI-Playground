@@ -3,9 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The Website screenshots `webScreenshot` tool, driven through the capability
-// against the real capture engine, with only Electron's window and web contents
-// faked. A capture is one plain PNG of the viewport — there is no element mode.
+// Drives the `webScreenshot` capability against the real capture engine, faking
+// only Electron's window and web contents.
 
 const PNG = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6300010000050001',
@@ -145,12 +144,16 @@ function pngFiles(dir: string): string[] {
 const capture = async (tool: Tool, params: Record<string, unknown>) =>
   tool.execute('web-shot-1', params)
 
-// The hidden window is created lazily on the first capture. Warm it up so a
-// test can configure the window before its own capture runs; the warm-up's PNG is
-// dropped so a test asserting "no file written" sees only its own capture.
+function clearPngs(dir: string): void {
+  for (const name of pngFiles(dir)) fs.rmSync(path.join(dir, name))
+}
+
+// The hidden window is created lazily on the first capture. Capturing once lets a
+// test configure the window before its own capture; the warm-up PNG is cleared so
+// a test asserting "no file written" sees only its own capture.
 const warmUpWindow = async (tool: Tool, workspace: string): Promise<FakeBrowserWindow> => {
   await capture(tool, { url: 'https://example.com' })
-  for (const name of pngFiles(workspace)) fs.rmSync(path.join(workspace, name))
+  clearPngs(workspace)
   return instances[0]
 }
 
@@ -169,6 +172,20 @@ describe('the webScreenshot tool', () => {
     expect(properties.height).toBeDefined()
     expect(properties.text).toBeUndefined()
     expect(properties.selector).toBeUndefined()
+  })
+
+  it('rejects text and selector arguments before opening a window or writing a file', async () => {
+    const workspace = tempDir('aipg-webshot-reject-')
+    const tool = await webShotTool(workspace)
+
+    await expect(capture(tool, { url: 'https://example.com', text: 'Pricing' })).rejects.toThrow(
+      /does not accept "text"/,
+    )
+    await expect(
+      capture(tool, { url: 'https://example.com', selector: '#pricing' }),
+    ).rejects.toThrow(/does not accept "selector"/)
+    expect(instances).toHaveLength(0)
+    expect(pngFiles(workspace)).toHaveLength(0)
   })
 
   const originalHome = process.env.HOME

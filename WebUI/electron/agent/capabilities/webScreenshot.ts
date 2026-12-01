@@ -44,7 +44,15 @@ async function buildWebScreenshotTool(host: CapabilityHost): Promise<ToolDefinit
         'web tools instead.',
       parameters: jsonSchemaParameters(SCREENSHOT_INPUT_SCHEMA),
       execute: async (toolCallId, params) => {
-        const { url, width, height } = params as {
+        const raw = (params ?? {}) as Record<string, unknown>
+        const unsupported = ['text', 'selector'].filter((key) => raw[key] !== undefined)
+        if (unsupported.length > 0) {
+          const named = unsupported.map((key) => `"${key}"`).join(' or ')
+          throw new Error(
+            `webScreenshot captures the page's viewport only and does not accept ${named}.`,
+          )
+        }
+        const { url, width, height } = raw as {
           url?: string
           width?: number
           height?: number

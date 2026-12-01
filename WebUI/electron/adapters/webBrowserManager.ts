@@ -63,7 +63,7 @@ const DEFAULT_MAX_SEARCH_RESULTS = 8
 const MAX_SEARCH_RESULT_TITLE = 300
 const MAX_SEARCH_RESULT_SNIPPET = 500
 
-// Collects the page's visible text and salient links. Kept in
+// Collects the page's visible text, links and text fields. Kept in
 // sync with the click handler so a `linkIndex` returned by `readPage` resolves
 // to the same anchor when interacting.
 const READ_SCRIPT = `(() => {

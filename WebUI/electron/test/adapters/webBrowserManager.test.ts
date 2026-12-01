@@ -101,7 +101,7 @@ vi.mock('../../observability/logger.ts', () => ({
   appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
-const { close, navigate, show } = await import('../../adapters/webBrowserManager.ts')
+const { close, navigate, readPage, show } = await import('../../adapters/webBrowserManager.ts')
 
 describe('web browser session permissions', () => {
   beforeEach(() => {
@@ -208,5 +208,69 @@ describe('one window, one navigation at a time', () => {
     releases[1]?.()
     await Promise.all([first, second])
     expect(maxInFlight).toBe(1)
+  })
+})
+
+// Runs the real READ_SCRIPT against a small DOM stand-in, the way the window
+// would, so the collected page shape is asserted end to end.
+function fakeAnchor(href: string, text: string) {
+  return { href, innerText: text, textContent: text }
+}
+
+function fakeField(label: string) {
+  return {
+    labels: [{ innerText: label }],
+    getAttribute: () => null,
+    name: '',
+    type: 'text',
+    disabled: false,
+    readOnly: false,
+    getClientRects: () => [{}],
+    setAttribute: () => {},
+  }
+}
+
+function fakeDocument() {
+  return {
+    title: 'Example',
+    body: { innerText: 'hello world' },
+    querySelectorAll: (selector: string) =>
+      selector.startsWith('a[')
+        ? [
+            fakeAnchor('https://example.com/first', 'First'),
+            fakeAnchor('javascript:void(0)', 'Ignored'),
+            fakeAnchor('https://example.com/second', 'Second'),
+          ]
+        : [fakeField('Search the site')],
+  }
+}
+
+describe('the readable page', () => {
+  beforeEach(() => {
+    close()
+    created.length = 0
+  })
+
+  it('collects the title, URL, text, numbered links and fields, and no images', async () => {
+    await readPage()
+    created[0].webContents.executeJavaScript.mockImplementation(async (script: string) =>
+      new Function('document', 'location', `return ${script}`)(fakeDocument(), {
+        href: 'https://example.com/',
+      }),
+    )
+
+    const snapshot = await readPage()
+
+    expect(snapshot.title).toBe('Example')
+    expect(snapshot.url).toBe('https://example.com/')
+    expect(snapshot.text).toBe('hello world')
+    expect(snapshot.links).toEqual([
+      { index: 0, text: 'First', href: 'https://example.com/first' },
+      { index: 1, text: 'Second', href: 'https://example.com/second' },
+    ])
+    expect(snapshot.fields).toEqual([
+      { selector: '[data-aipg-field="0"]', label: 'Search the site' },
+    ])
+    expect(snapshot).not.toHaveProperty('images')
   })
 })

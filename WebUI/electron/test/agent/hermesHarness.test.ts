@@ -115,7 +115,12 @@ describe('Hermes turns in the timeline', () => {
       metadata: { harness: 'hermes', harnessTurnId: 't1' },
     } as UIMessage
     expect(answeredByHermes([answer])).toBe(true)
-    const footer = agentFooter('hello', { answer, harnessTurn: undefined, latest: true })
+    const footer = agentFooter('hello', {
+      answer,
+      harnessTurn: undefined,
+      latest: true,
+      canSpeak: true,
+    })
     expect(footer.actions).toEqual(['copy', 'speak'])
   })
 })

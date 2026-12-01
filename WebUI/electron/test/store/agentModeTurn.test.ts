@@ -186,12 +186,11 @@ describe('buildTurnConfig readiness (step 15)', () => {
           capabilitiesFor: () => ({ reasoningAdvertised: false }),
         },
       })
-    const tagged = await turn({ supportsToolCalling: true, supportsAgentic: false })
-    expect(tagged.modelConfig).toMatchObject({ supportsToolCalling: true, supportsAgentic: false })
+    const tagged = await turn({ supportsToolCalling: true })
+    expect(tagged.modelConfig).toMatchObject({ supportsToolCalling: true })
     const untagged = await turn({})
     expect(untagged.modelConfig).toMatchObject({
       supportsToolCalling: false,
-      supportsAgentic: false,
     })
   })
 
@@ -232,6 +231,53 @@ describe('buildTurnConfig readiness (step 15)', () => {
     const gameCloud = (await turn(cloud, false)).modelConfig
     expect(gameCloud).not.toHaveProperty('temperature')
     expect(gameCloud).not.toHaveProperty('maxOutputTokens')
+  })
+
+  it('flags a cloud model the provider or the user ruled out, and stays silent on the rest', async () => {
+    const turn = (overrides: Record<string, unknown>) =>
+      buildTurnConfig({
+        sessionId: 'aipg-agent-1',
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: 'Be helpful.',
+        capabilities: [],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        userSampling: true,
+        textInference: localInference({
+          temperature: 0.4,
+          effectiveMaxTokens: 640,
+          activeModel: 'gpt-test',
+          localBackendUrl: null,
+          ...overrides,
+        }) as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderBaseUrl: 'https://api.example.test',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+      })
+
+    const ruledOut = (
+      await turn({
+        backend: 'cloud',
+        activeLlmModel: { supportsToolCalling: true },
+      })
+    ).modelConfig
+    expect(ruledOut).toMatchObject({ source: 'cloud' })
+    expect(ruledOut).not.toHaveProperty('supportsToolCalling')
+
+    const noTools = (
+      await turn({
+        backend: 'cloud',
+        activeLlmModel: { supportsToolCalling: false },
+      })
+    ).modelConfig
+    expect(noTools).toMatchObject({ source: 'cloud', supportsToolCalling: false })
+
+    const assumed = (await turn({ backend: 'cloud', activeLlmModel: {} })).modelConfig
+    expect(assumed).not.toHaveProperty('supportsToolCalling')
   })
 
   it('names the Session the turn belongs to, so main files its History Entry there', async () => {

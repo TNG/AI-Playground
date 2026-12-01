@@ -59,8 +59,6 @@ const LocalModelConfigSchema = z.object({
   supportsVision: z.boolean().optional(),
   /** False: the session gets no tools at all, not even `session_history`. */
   supportsToolCalling: z.boolean().optional(),
-  /** False: the heavy capabilities (files, game studio) are withheld. */
-  supportsAgentic: z.boolean().optional(),
   samplingParams: SamplingParamsSchema.optional(),
   /** The user's max tokens; caps the per-step budget Pi would otherwise choose. */
   maxOutputTokens: z.number().int().positive().optional(),
@@ -81,6 +79,11 @@ const CloudModelConfigSchema = z.object({
    * loose a signal to put request parameters on.
    */
   reasoningAdvertised: z.boolean().optional(),
+  /**
+   * Only sent when the provider or the user's Edit Capabilities override ruled
+   * the model out; absent means assumed capable, so the session is not stripped.
+   */
+  supportsToolCalling: z.boolean().optional(),
   temperature: z.number().optional(),
   maxOutputTokens: z.number().int().positive().optional(),
 })
@@ -132,6 +135,20 @@ export const AgentModeTurnConfigSchema = z.object({
   workspaceDir: z.string().min(1),
   modelConfig: AgentModeModelConfigSchema,
   toolSpecs: z.array(AgentToolSpecSchema).optional(),
+  /**
+   * Ghost stubs for the one-click-disabled tools (agent surface): same-named
+   * tools whose call offers the user an Enable button instead of running —
+   * registered under the name the model would reach for.
+   */
+  ghostTools: z
+    .object({
+      name: z.string(),
+      enableId: z.string(),
+      label: z.string(),
+      description: z.string(),
+    })
+    .array()
+    .optional(),
   /**
    * Inner specialist catalog, shipped when the turn has the NL `media` tool.
    * Main runs those Comfy tools in-process (step 12); the renderer only
@@ -185,6 +202,11 @@ export const AgentModeTurnConfigSchema = z.object({
     .optional(),
   /** A Follow-up to a saved Agent's run: its History Entry is marked as the Agent's. */
   followUp: AgentFollowUpTagSchema.optional(),
+  /**
+   * An accepted enable's automatic re-run: the user's request, which the
+   * History Entry records instead of the continuation note the model sees.
+   */
+  enableRetry: z.string().optional(),
   /** The run a Follow-up continues, whose Steps may predate its Session Update cursor. */
   followedRun: AgentRunTagSchema.pick({ taskName: true, startedAt: true }).optional(),
   /** Regenerate: the latest harness turn, which this one replaces from just before it. */

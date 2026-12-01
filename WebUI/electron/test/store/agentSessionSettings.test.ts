@@ -66,9 +66,30 @@ const chat = vi.hoisted(() => {
     live: {} as Bag,
     settingsPerPreset: {} as Record<string, Bag>,
     presetName: () => 'Assistant',
-    catalog: [] as { name: string; type: string }[],
+    catalog: [] as {
+      name: string
+      type: string
+      supportsVision?: boolean
+      supportsToolCalling?: boolean
+      supportsAgentic?: boolean
+    }[],
   }
   const models = () => (state.live.selectedModels ?? {}) as Record<string, string | null>
+  // A model not in the mock's catalog is a capable stand-in: only tests that
+  // exercise capability gating list catalog entries with explicit flags.
+  const activeLlmModel = () => {
+    const model = models()[state.live.backend as string]
+    if (!model) return undefined
+    return (
+      state.catalog.find((m) => m.name === model && m.type === state.live.backend) ?? {
+        name: model,
+        type: state.live.backend,
+        supportsVision: true,
+        supportsToolCalling: true,
+        supportsAgentic: true,
+      }
+    )
+  }
   const current = (): Bag => JSON.parse(JSON.stringify(state.live))
   const apply = (bag: Bag) => {
     state.live = { backend: 'llamaCPP', ...JSON.parse(JSON.stringify(bag)) }
@@ -86,6 +107,19 @@ const chat = vi.hoisted(() => {
       get systemPrompt() {
         return state.live.systemPrompt as string | undefined
       },
+      get activeLlmModel() {
+        return activeLlmModel()
+      },
+      get modelSupportsVision() {
+        return activeLlmModel()?.supportsVision === true
+      },
+      // The media-tool read surface the tool-availability block walks; the
+      // write setters stay unused by the block.
+      toolDelegationEnabled: false,
+      isBuiltinToolEnabled: () => true,
+      isWorkflowPresetEnabled: () => true,
+      getDefaultWorkflow: () => null,
+      speakReplies: false,
       get settingsPerPreset() {
         return state.settingsPerPreset
       },
@@ -191,6 +225,20 @@ vi.mock('@/assets/js/store/agentModeTurn', async (importOriginal) => {
 
 vi.mock('@/assets/js/tools/agentBridge', () => ({
   getAgentToolSpecs: () => [],
+}))
+
+// The tool-availability block reads these leaf helpers; the real ones walk
+// backend service state this harness does not stand up.
+vi.mock('@/assets/js/tools/comfyUi', () => ({
+  getAvailableWorkflows: () => [],
+  getAllMediaWorkflows: () => [],
+}))
+vi.mock('@/assets/js/tools/comfyUiImageEdit', () => ({
+  getAvailableEditWorkflows: () => [],
+}))
+vi.mock('@/assets/js/speech/speechIO', () => ({
+  synthesizeToolAvailable: () => false,
+  transcriptionAvailable: () => false,
 }))
 
 vi.mock('@ai-sdk/vue', () => ({
@@ -502,7 +550,9 @@ describe('Agent Session Settings', () => {
     store.setCapabilityEnabled('mcp:blender', true)
     store.setPlanningThinkingOnly(false)
 
-    const config = turnConfig.build?.(store.openSessionId) as unknown as { capabilities: string[] }
+    const config = (await turnConfig.build?.(store.openSessionId)) as unknown as {
+      capabilities: string[]
+    }
     expect(config.capabilities).toContain('mcp:blender')
     expect(turnConfig.lastInput?.planningThinkingOnly).toBe(false)
   })
@@ -560,6 +610,25 @@ describe('Agent Session Settings', () => {
     await turnConfig.build?.(store.openSessionId)
     expect(turnConfig.lastInput?.instructions).not.toContain('Be terse.')
     expect(turnConfig.lastInput?.userSampling).toBe(false)
+  })
+
+  it('carries no model limitation for a model that is not marked agentic', async () => {
+    const store = await startedStore()
+    chat.state.catalog = [
+      {
+        name: 'Default-9B',
+        type: 'llamaCPP',
+        supportsVision: true,
+        supportsToolCalling: true,
+        supportsAgentic: false,
+      },
+    ]
+
+    await turnConfig.build?.(store.openSessionId)
+
+    const instructions = turnConfig.lastInput?.instructions ?? ''
+    expect(instructions).not.toContain('not agentic')
+    expect(instructions).not.toContain('agentic-capable model')
   })
 
   describe("the Session's folders", () => {
@@ -834,8 +903,20 @@ describe('Agent Session Settings', () => {
 
     it('sends again once the user picks a usable model', async () => {
       chat.state.catalog = [
-        { name: 'Default-9B', type: 'llamaCPP' },
-        { name: 'Other-4B', type: 'llamaCPP' },
+        {
+          name: 'Default-9B',
+          type: 'llamaCPP',
+          supportsVision: true,
+          supportsToolCalling: true,
+          supportsAgentic: true,
+        },
+        {
+          name: 'Other-4B',
+          type: 'llamaCPP',
+          supportsVision: true,
+          supportsToolCalling: true,
+          supportsAgentic: true,
+        },
       ]
       const store = await openedWith(sentWithModel('Gone-7B'))
       chat.edit({ model: 'Other-4B' })
@@ -865,6 +946,74 @@ describe('Agent Session Settings', () => {
       chat.state.catalog = [{ name: 'Other-4B', type: 'llamaCPP' }]
       const store = await startedStore()
       expect(store.settingsProblems).toEqual([])
+    })
+  })
+
+  describe('the run-start model gate on Assistant turns', () => {
+    // Assistant is chat with tools on the harness: a model that falls short runs
+    // degraded instead of refused. The refusals for agent work — Game Agent, Quick
+    // Coder, Agent Library runs — are pinned in modelToolUse, agentTaskRuns and
+    // agentBackgroundSend tests.
+
+    it('runs a Draft turn on a non-agentic model, degraded rather than refused', async () => {
+      chat.state.catalog = [
+        {
+          name: 'Default-9B',
+          type: 'llamaCPP',
+          supportsVision: true,
+          supportsToolCalling: true,
+          supportsAgentic: false,
+        },
+      ]
+      const store = await startedStore()
+      const sent = store.chat.messages.length
+
+      const started = await store.generate('build it')
+
+      expect(started).toBe(true)
+      expect(store.chat.messages).toHaveLength(sent + 1)
+      const last = store.chat.messages.at(-1) as { role: string; parts: { text?: string }[] }
+      expect(last.role).toBe('user')
+      expect(last.parts[0]?.text).toBe('build it')
+    })
+
+    it('runs an Assistant turn on a model that cannot call tools', async () => {
+      chat.state.catalog = [
+        {
+          name: 'Default-9B',
+          type: 'llamaCPP',
+          supportsVision: true,
+          supportsToolCalling: false,
+          supportsAgentic: true,
+        },
+      ]
+      const store = await startedStore()
+      const sent = store.chat.messages.length
+
+      const started = await store.generate('build it')
+
+      expect(started).toBe(true)
+      expect(store.chat.messages).toHaveLength(sent + 1)
+    })
+
+    it('runs a Hybrid Cloud turn the user marked non-agentic', async () => {
+      chat.state.catalog = [
+        {
+          name: 'Hosted-9B',
+          type: 'cloud',
+          supportsVision: true,
+          supportsToolCalling: true,
+          supportsAgentic: false,
+        },
+      ]
+      const store = await startedStore()
+      chat.state.live = { backend: 'cloud', selectedModels: { cloud: 'Hosted-9B' } }
+      const sent = store.chat.messages.length
+
+      const started = await store.generate('build it')
+
+      expect(started).toBe(true)
+      expect(store.chat.messages).toHaveLength(sent + 1)
     })
   })
 })

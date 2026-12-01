@@ -18,7 +18,6 @@ export type ModelChoicePreset = {
   requiresToolCalling?: boolean
   requiresReasoning?: boolean
   requiresCoding?: boolean
-  requiresAgentic?: boolean
   requiresNpuSupport?: boolean
   filterTxt2TxtOnly?: boolean
   filterLargeMoeOnly?: boolean
@@ -40,7 +39,6 @@ function presetRequirements(preset: ModelChoicePreset | null | undefined) {
     toolCalling: chat?.requiresToolCalling === true,
     reasoning: chat?.requiresReasoning === true,
     coding: chat?.requiresCoding === true,
-    agentic: chat?.requiresAgentic === true,
     npuSupport: chat?.requiresNpuSupport === true,
     txt2TxtOnly: chat?.filterTxt2TxtOnly === true,
     largeMoeOnly: chat?.filterLargeMoeOnly === true,
@@ -70,7 +68,6 @@ export function llmModelChoices<T extends ChoiceModel>(
         (requirements.toolCalling && m.supportsToolCalling) ||
         (requirements.reasoning && m.supportsReasoning) ||
         (requirements.coding && m.supportsCoding) ||
-        (requirements.agentic && m.supportsAgentic) ||
         (requirements.npuSupport && m.npuSupport)
       const qualifiesForTxt2Txt =
         requirements.txt2TxtOnly &&

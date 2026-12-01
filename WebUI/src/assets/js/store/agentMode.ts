@@ -41,6 +41,7 @@ import {
   type LegacyAgentSessionState,
   type AgentRunTag,
 } from '@/types/agentSessionIpc'
+import type { AgentTurnTag } from '@/types/sessionTimeline'
 import {
   type BagDerivedSetting,
   DEFAULT_CAPABILITIES_KEY,
@@ -53,10 +54,32 @@ import {
   updateSessionSettingsFromBag,
   usesSessionSettings,
 } from '@/lib/agentSessionSettings'
-import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
+import { HARNESS_CHAT_PRESET, isHarnessChatPreset } from '@/lib/harnessChatPreset'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { runPrompt, stepPrompts } from '@/lib/taskSteps'
 import { harnessInstructions } from '@/lib/presetPrompt'
+import {
+  ghostToolsFor,
+  toolAvailabilitySection,
+  withToolAvailability,
+  type GhostToolSpec,
+  type ToolAvailabilityInput,
+} from '@/lib/toolAvailabilityPrompt'
+import {
+  agentRunModelGap,
+  agentRunModelGapAnswer,
+  agentRunModelGapMessage,
+  type AgentRunModelGap,
+  catalogModelToolUse,
+} from '@/lib/modelToolUse'
+import {
+  storeMediaToolSettings,
+  turnMediaToolSettings,
+  type MediaToolSettings,
+} from '@/lib/mediaToolSettings'
+import { getAllMediaWorkflows, getAvailableWorkflows } from '../tools/comfyUi'
+import { getAvailableEditWorkflows } from '../tools/comfyUiImageEdit'
+import { synthesizeToolAvailable, transcriptionAvailable } from '../speech/speechIO'
 import {
   describeSettingsProblems,
   sessionSettingsProblems,
@@ -70,6 +93,14 @@ import { overviewChromeOf } from '@/lib/overviewChrome'
 import { ragEmbeddingPrepFailure } from '@/lib/ragEmbeddingPrep'
 import type { OverviewChrome } from '@/types/overviewChrome'
 import { requestDownload } from '@/assets/js/permissions/permissions'
+import { remoteTurnPort } from '@/assets/js/permissions/remoteTurnPort'
+import {
+  applyEnableToSettings,
+  enablePlanIsNoop,
+  resolveEnableTool,
+  type EnableToolPlan,
+} from '@/lib/enableToolTargets'
+import { buildEnableRetry, lastUserRequest } from '@/lib/enableRetry'
 import {
   DEFAULT_CAPABILITY_IDS,
   MCP_CAPABILITY_PREFIX,
@@ -77,8 +108,10 @@ import {
   GAME_STUDIO_QUICK_ID,
   PLANNING_PHASE_CAPABILITY_IDS,
   OFFER_GAME_AGENT_TOOL,
+  ENABLE_TOOL_TOOL,
   RAG_PREPARE_EMBEDDING_MODEL,
   SCREENSHOT_WINDOW_QUERY,
+  mcpServerIdOf,
 } from '@/types/agentCapabilities'
 import { harnessTurnRefusal, type AgentAnswerOrigin, type GameLibraryEntry } from '@/types/agentIpc'
 import type { AgentTurnState, PauseReason } from '@/types/kernelEvents'
@@ -134,8 +167,15 @@ export type UnseenTurn = 'done' | 'failed'
 export type TurnOutcome =
   { kind: 'completed' } | { kind: 'error'; message: string } | { kind: 'stopped' }
 
-/** Stored with a user message; `origin` is the channel an Answer arrived on. */
-export type AgentMessageMetadata = { origin?: ChannelKind; followUp?: AgentFollowUpTag }
+/**
+ * Stored with a user message; `origin` is the channel an Answer arrived on, and
+ * `enableRetry` marks the hidden carrier of an enable's automatic re-run.
+ */
+export type AgentMessageMetadata = {
+  origin?: ChannelKind
+  followUp?: AgentFollowUpTag
+  enableRetry?: boolean
+}
 
 /** The Task run holding a session; its Steps are sent with `signal`, which is how it is let in. */
 export type SessionTaskLock = { taskName: string; signal: AbortSignal | undefined }
@@ -145,9 +185,17 @@ export type SendToSessionResult =
   | {
       ok: false
       reason:
-        'no-session' | 'busy' | 'task-locked' | 'missing-folder' | 'settings-problems' | 'aborted'
+        | 'no-session'
+        | 'busy'
+        | 'task-locked'
+        | 'missing-folder'
+        | 'settings-problems'
+        | 'model-capability'
+        | 'aborted'
       message: string
       problems?: SessionSettingsProblem[]
+      /** Set when the refusal was also posted as the conversation's answer. */
+      answered?: true
     }
 
 // ── Agent Mode: renderer side of the Pi coding-agent integration ─────────────
@@ -410,6 +458,82 @@ export const useAgentMode = defineStore(
       return true
     }
 
+    /**
+     * The run-start model gate: refuse a turn whose model lacks what agent work
+     * needs. Every entry point calls it before a message is sent — drafts
+     * included, so a run never starts silently hobbled. Assistant turns are
+     * exempt: they run on any model, degraded by capability gating.
+     */
+    function liveModelCapabilityGap(): AgentRunModelGap | null {
+      return agentRunModelGap({
+        backend: textInference.backend,
+        activeLlmModel: textInference.activeLlmModel,
+        capabilities: capabilities.value,
+        presetOwnsPrompt: activeAgentPreset.value?.agentOwnsPrompt === true,
+        assistantTurn: isHarnessChatPreset(agentPresetName.value),
+      })
+    }
+
+    /**
+     * The gate's refusal as the Session's answer: the prompt stays in the chat,
+     * answered by the switch-model message — no turn runs. A null prompt answers
+     * one already in the chat (its "not run" re-send).
+     */
+    async function answerModelRefusal(prompt: string | null, answer: string): Promise<void> {
+      const sessionId = ensureSessionId(openSessionId)
+      const tag: AgentTurnTag = {
+        presetName: agentPresetName.value,
+        harnessSessionId: sessionId,
+      }
+      await runTurn(sessionId, liveTurnContext(), async (chat) => {
+        const messages = [...chat.messages]
+        if (prompt !== null) {
+          messages.push({
+            id: crypto.randomUUID(),
+            role: 'user',
+            parts: [{ type: 'text', text: prompt }],
+            metadata: { agentTurn: tag },
+          } as UIMessage)
+        }
+        messages.push({
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          parts: [{ type: 'text', text: answer }],
+          metadata: { agentTurn: tag },
+        } as UIMessage)
+        chat.messages = messages
+      })
+      forgetNotRun(sessionId)
+    }
+
+    /**
+     * The same gate for a stored turn: its own inference, capabilities and preset.
+     * `assistantTurn` is the caller's call — library-agent machinery (runs, steps,
+     * follow-ups) runs on the Assistant preset but is agent work, so it must not
+     * claim the exemption.
+     */
+    function storedModelCapabilityRefusal(
+      presetName: string | undefined,
+      settings: AgentSessionSettings | undefined,
+      capabilities: readonly string[],
+      assistantTurn: boolean,
+    ): string | null {
+      const { inference } = textInference.inferenceForSettings(
+        presetName ?? HARNESS_CHAT_PRESET,
+        settings ?? {},
+      )
+      const preset = presetsStore.presets.find((entry) => entry.name === presetName)
+      const chatPreset = preset?.type === 'chat' ? (preset as ChatPreset) : undefined
+      const gap = agentRunModelGap({
+        backend: inference.backend,
+        activeLlmModel: inference.activeLlmModel,
+        capabilities,
+        presetOwnsPrompt: chatPreset?.agentOwnsPrompt === true,
+        assistantTurn,
+      })
+      return gap ? agentRunModelGapMessage(inference.activeModel ?? '', i18n.state) : null
+    }
+
     type AgentDefaults = {
       capabilities: string[]
       planningThinkingOnly: boolean
@@ -580,6 +704,31 @@ export const useAgentMode = defineStore(
 
     /** Accepted `offer_game_agent`s by session, each waiting for the turn that offered it to end. */
     const pendingHandoffs: Record<string, { summary: string; request: string }> = {}
+
+    /**
+     * Accepted Enable cards by session, each waiting for the turn that accepted
+     * the offer to end: the enabled tool cannot run in that turn (the session's
+     * tool set is frozen at construction), so its settlement re-runs the user's
+     * request as a fresh turn that rebuilds the session with the tool callable.
+     */
+    const pendingEnableRetries: Record<
+      string,
+      {
+        prompt: string
+        /** The user's request the retry re-runs, recorded in its History Entry. */
+        request: string
+        /** Options the retry's send uses, mirroring the enabling turn's. */
+        send: {
+          settings?: AgentSessionSettings
+          followUp?: AgentFollowUpTag
+          answer?: AgentAnswerOrigin
+        }
+      }
+    > = {}
+    // One automatic retry per chain: a turn that is itself an enable retry never
+    // schedules another, or a model that keeps calling enable_tool on an
+    // already-enabled tool would ping-pong retries forever.
+    const enableRetryTurns = new Set<string>()
 
     const capabilities = computed<string[]>(() => {
       if (sessionScoped.value) {
@@ -976,6 +1125,8 @@ export const useAgentMode = defineStore(
       answer?: AgentAnswerOrigin
       taskRun?: AgentModeTurnConfig['taskRun']
       followUp?: AgentFollowUpTag
+      /** An accepted enable's automatic re-run: the user's request it re-runs. */
+      enableRetry?: string
     }
     const turnContexts: Record<string, TurnContext> = {}
 
@@ -1010,6 +1161,89 @@ export const useAgentMode = defineStore(
       return harnessSessionRefs[harnessSessionId] ?? sessions.value[harnessSessionId]?.sessionRef
     }
 
+    // The memory capability's build-level health (its native sqlite module),
+    // pulled once from main's capability listing: stable for a running build,
+    // so cached and read at turn time instead of awaited.
+    const memoryUnavailableReason = ref<string | undefined>(undefined)
+    let memoryHealthLoaded = false
+    function refreshMemoryHealth(): void {
+      if (memoryHealthLoaded) return
+      memoryHealthLoaded = true
+      try {
+        void window.electronAPI.agentMode
+          .listCapabilities({})
+          .then((capabilities) => {
+            memoryUnavailableReason.value = capabilities.find(
+              (c) => c.id === 'memory',
+            )?.unavailableReason
+          })
+          .catch(() => {})
+      } catch {
+        // Advisory only; a turn must never fail over the availability block.
+      }
+    }
+
+    // The tool-availability block for an Agent Mode turn's instructions, plus
+    // the ghost stubs for its one-click-disabled tools: the media / speech /
+    // screenshot tool gates, the session's attached MCP servers, and the
+    // session-toggleable capabilities (web, rag, web-debug, web-screenshot,
+    // memory, notify), so the agent can offer enabling one when a request
+    // matches (gates mirror getAgentToolSpecs and the capability registries
+    // in main).
+    function agentToolAvailability(
+      media: MediaToolSettings,
+      turnCapabilities: readonly string[],
+      modelSupportsVision: boolean,
+      modelToolUse: { toolCalling: boolean },
+      presetOwnsPrompt: boolean,
+      ragEmbeddingReady: boolean,
+    ): { section: string; ghosts: GhostToolSpec[] } {
+      try {
+        refreshMemoryHealth()
+        if (!mcp.serversLoaded) {
+          // Server names make the block mention configured-but-unattached
+          // servers; loaded in the background so a turn never waits on the
+          // listing — the next turn's block carries the names.
+          void mcp.refreshAvailableServers().catch(() => {})
+        }
+        const input = {
+          surface: 'agent',
+          // The same flags buildTurnConfig sends main, so the block's limits
+          // are the ones the session build actually enforces.
+          modelSupportsToolCalling: modelToolUse.toolCalling,
+          presetOwnsPrompt,
+          builtinToolsEnabled: true,
+          isToolEnabled: media.isToolEnabled,
+          delegationEnabled: media.delegationEnabled(),
+          modelSupportsVision,
+          generateWorkflowsAvailable: getAvailableWorkflows(media.isWorkflowEnabled).length > 0,
+          editWorkflowsAvailable: getAvailableEditWorkflows(media.isWorkflowEnabled).length > 0,
+          ttsAvailable: synthesizeToolAvailable(),
+          transcriptionAvailable: transcriptionAvailable(),
+          mediaCapabilityEnabled: turnCapabilities.includes('media'),
+          disabledWorkflows: getAllMediaWorkflows().filter(
+            (workflow) => !media.isWorkflowEnabled(workflow.name),
+          ),
+          turnCapabilities,
+          // The same signal the session build drops the rag capability on
+          // (host.embeddingModel ← embeddingConfigOf).
+          ragEmbeddingReady,
+          memoryUnavailableReason: memoryUnavailableReason.value,
+          mcpEnabled: true,
+          mcpServers: mcp.allServers.map((server) => ({ id: server.id, name: server.name })),
+          mcpSelectedIds: turnCapabilities.flatMap((id) => {
+            const serverId = mcpServerIdOf(id)
+            return serverId ? [serverId] : []
+          }),
+        } satisfies ToolAvailabilityInput
+        return { section: toolAvailabilitySection(input), ghosts: ghostToolsFor(input) }
+      } catch (error) {
+        // The block is advisory: a turn must never fail over it.
+        console.error('Failed to build the tool-availability block:', error)
+        return { section: '', ghosts: [] }
+      }
+    }
+
     function requestTurnDeletion(
       harnessSessionId: string,
       turnIds: string[],
@@ -1025,17 +1259,29 @@ export const useAgentMode = defineStore(
     }
 
     function liveTurnConfig(sessionId: string) {
+      // The remembered agent preset, not the active one: a media call
+      // switches the active preset to an image-gen one mid-turn.
+      const availability = agentToolAvailability(
+        storeMediaToolSettings(textInference),
+        capabilities.value,
+        textInference.modelSupportsVision,
+        catalogModelToolUse(textInference.backend, textInference.activeLlmModel),
+        activeAgentPreset.value?.agentOwnsPrompt === true,
+        !!textInference.activeEmbeddingModel,
+      )
       return buildTurnConfig({
         sessionId,
         sessionRef: sessionRefOf(sessionId),
         workspaceDir: workspaceDir.value,
-        // The remembered agent preset, not the active one: a media call
-        // switches the active preset to an image-gen one mid-turn.
         presetName: agentPresetName.value,
-        instructions: withResponseLanguage(
-          harnessInstructions(activeAgentPreset.value, textInference.systemPrompt),
-          chatAware.responseLanguage(sessionResponseLocale(sessionId)),
+        instructions: withToolAvailability(
+          withResponseLanguage(
+            harnessInstructions(activeAgentPreset.value, textInference.systemPrompt),
+            chatAware.responseLanguage(sessionResponseLocale(sessionId)),
+          ),
+          availability.section,
         ),
+        ghosts: availability.ghosts,
         ownsPrompt: activeAgentPreset.value?.agentOwnsPrompt === true,
         userSampling: hasChatAffordances(activeAgentPreset.value),
         capabilities: [...capabilities.value],
@@ -1047,6 +1293,7 @@ export const useAgentMode = defineStore(
         responseLocale: sessionResponseLocale(sessionId),
         overviewChrome: sessionOverviewChrome(sessionId),
         answer: turnContexts[sessionId]?.answer,
+        enableRetry: turnContexts[sessionId]?.enableRetry,
       })
     }
 
@@ -1068,15 +1315,27 @@ export const useAgentMode = defineStore(
       const chatPreset = preset?.type === 'chat' ? (preset as ChatPreset) : undefined
       const settings = context.settings ?? {}
       const stored = textInference.inferenceForSettings(context.presetName, settings)
+      const availability = agentToolAvailability(
+        turnMediaToolSettings(stored.tools),
+        context.capabilities,
+        stored.inference.modelSupportsVision,
+        catalogModelToolUse(stored.inference.backend, stored.inference.activeLlmModel),
+        chatPreset?.agentOwnsPrompt === true,
+        !!stored.inference.activeEmbeddingModel,
+      )
       return buildTurnConfig({
         sessionId,
         sessionRef: sessionRefOf(sessionId),
         workspaceDir: context.workspaceDir,
         presetName: context.presetName,
-        instructions: withResponseLanguage(
-          harnessInstructions(chatPreset, stored.systemPrompt),
-          chatAware.responseLanguage(sessionResponseLocale(sessionId)),
+        instructions: withToolAvailability(
+          withResponseLanguage(
+            harnessInstructions(chatPreset, stored.systemPrompt),
+            chatAware.responseLanguage(sessionResponseLocale(sessionId)),
+          ),
+          availability.section,
         ),
+        ghosts: availability.ghosts,
         ownsPrompt: chatPreset?.agentOwnsPrompt === true,
         userSampling: hasChatAffordances(chatPreset),
         capabilities: [...context.capabilities],
@@ -1093,6 +1352,7 @@ export const useAgentMode = defineStore(
         taskRun: context.taskRun && withTaskId(context.taskRun, sessions.value[sessionId]),
         followUp: context.followUp,
         followedRun: context.followUp ? followedRunOf(sessions.value[sessionId]) : undefined,
+        enableRetry: context.enableRetry,
       })
     }
 
@@ -1104,6 +1364,7 @@ export const useAgentMode = defineStore(
       },
       storeTools: {
         [OFFER_GAME_AGENT_TOOL]: (input, sessionId) => offerGameAgent(input, sessionId),
+        [ENABLE_TOOL_TOOL]: (input, sessionId) => enableUnavailableTool(input, sessionId),
         [RAG_PREPARE_EMBEDDING_MODEL]: (input) => prepareRagEmbeddingModel(input),
         [SCREENSHOT_WINDOW_QUERY]: async () => textInference.screenshotWindow ?? null,
       },
@@ -1260,7 +1521,6 @@ export const useAgentMode = defineStore(
               : undefined,
           notRunMessageId: notRunMessages.value[id],
           canResend: canResendNotRun.value,
-          open: true,
           ...(chat.value.error ? { error: chat.value.error.message } : {}),
         })
       }
@@ -1486,6 +1746,37 @@ export const useAgentMode = defineStore(
       if (handoff) {
         delete pendingHandoffs[sessionId]
         void startGameAgentHandoff(handoff)
+      }
+      // An accepted enable re-runs the user's request: the tool could not run
+      // in the turn that accepted the card, so this fresh turn rebuilds the
+      // session with it callable.
+      enableRetryTurns.delete(sessionId)
+      const retry = pendingEnableRetries[sessionId]
+      if (retry) {
+        delete pendingEnableRetries[sessionId]
+        if (!stopped && !failed) {
+          enableRetryTurns.add(sessionId)
+          console.info(`[enable_tool] session ${sessionId}: re-running the request automatically`)
+          void sendToSession(sessionId, retry.prompt, {
+            ...retry.send,
+            enableRetry: retry.request,
+          })
+            .then((result) => {
+              if (result.ok) return
+              enableRetryTurns.delete(sessionId)
+              errors.report(new Error(result.message), {
+                category: 'inference',
+                code: 'agent/enable-retry-failed',
+                userMessage: result.message,
+                // A channel turn's refusal already reached the user there.
+                ...(retry.send.answer ? { surface: 'silent' as const } : {}),
+              })
+            })
+            .catch((error: unknown) => {
+              enableRetryTurns.delete(sessionId)
+              errors.report(error, { surface: 'silent' })
+            })
+        }
       }
       if (sessionId !== openSessionId.value) turns.release(sessionId)
       const outcome: TurnOutcome = stopped
@@ -1819,6 +2110,232 @@ export const useAgentMode = defineStore(
     }
 
     /**
+     * Record what an accepted enable re-runs once its turn ends, and report
+     * whether a retry was scheduled. A Task Run never retries (the scheduler
+     * owns its runs), and neither does a turn that is itself an enable retry.
+     */
+    function scheduleEnableRetry(sessionId: string, label: string, fallback: string): boolean {
+      if (enableRetryTurns.has(sessionId)) return false
+      const context = turnContexts[sessionId]
+      if (context?.taskRun) return false
+      const live = turns.runtimeOf(sessionId)?.chat.messages ?? []
+      const request =
+        lastUserRequest(live) ||
+        lastUserRequest(sessions.value[sessionId]?.messages ?? []) ||
+        fallback
+      const retry = buildEnableRetry(label, request)
+      if (!retry) return false
+      // A stored turn's enable was written into its record's settings, so the
+      // retry runs on exactly those; a live turn re-resolves the live controls
+      // the enable already wrote.
+      const settings =
+        context?.stored === true
+          ? (sessions.value[sessionId]?.settings ?? context.settings ?? {})
+          : undefined
+      pendingEnableRetries[sessionId] = {
+        prompt: retry.prompt,
+        request: retry.request,
+        send: {
+          ...(settings ? { settings: cloneForIpc(settings) } : {}),
+          ...(context?.followUp ? { followUp: context.followUp } : {}),
+          ...(context?.answer ? { answer: context.answer } : {}),
+        },
+      }
+      console.info(
+        `[enable_tool] session ${sessionId}: "${label}" accepted — the request is re-run when this turn ends`,
+      )
+      return true
+    }
+
+    /**
+     * The session-level `enable_tool` (electron/agent/sessionEnableTool.ts): a
+     * tool the availability block listed as one click away is offered to the
+     * user as an Enable card, and their answer is the tool's result. A live turn
+     * writes the live controls; a stored turn (a Task Run, a Channel Answer into
+     * another session) patches that session record's settings — and a Task Run
+     * also patches its Agent's Settings Template, because the run's harness
+     * record is one-shot while the next run is seeded from the template.
+     */
+    async function enableUnavailableTool(
+      input: Record<string, unknown>,
+      sessionId: string,
+    ): Promise<unknown> {
+      const id = typeof input.tool === 'string' ? input.tool.trim() : ''
+      const request = typeof input.reason === 'string' ? input.reason.trim() : ''
+      // Diagnostic: the flow's hops are otherwise invisible, and a missing
+      // Enable card can have its cause anywhere along them.
+      console.info(
+        `[enable_tool] session ${sessionId}: id "${id}"${request ? `, request "${request}"` : ''}`,
+      )
+      const resolution = resolveEnableTool(
+        id,
+        (serverId) => {
+          const server = mcp.allServers.find((entry) => entry.id === serverId)
+          return server?.name
+        },
+        (workflowName) => getAllMediaWorkflows().some((workflow) => workflow.name === workflowName),
+      )
+      if (resolution.kind === 'unknown') {
+        console.info(`[enable_tool] session ${sessionId}: id "${id}" is not resolvable`)
+        return {
+          enabled: false,
+          message:
+            'That id cannot be enabled this way. Tell the user the app supports it and how they ' +
+            'can enable it in the settings.',
+        }
+      }
+      const plan = resolution.plan
+      const context = turnContexts[sessionId]
+      const record = sessions.value[sessionId]
+      const storedMedia =
+        context?.stored === true
+          ? turnMediaToolSettings(
+              textInference.inferenceForSettings(context.presetName, context.settings ?? {}).tools,
+            )
+          : undefined
+      const state =
+        context?.stored === true && storedMedia
+          ? {
+              capabilities: context.capabilities,
+              // Both readers must see the same merged settings the availability
+              // block saw, or a disable that lives only in the preset defaults
+              // reads as "already enabled" here.
+              isToolEnabled: storedMedia.isToolEnabled,
+              isWorkflowEnabled: storedMedia.isWorkflowEnabled,
+            }
+          : {
+              capabilities: [...capabilities.value],
+              isToolEnabled: storeMediaToolSettings(textInference).isToolEnabled,
+              isWorkflowEnabled: storeMediaToolSettings(textInference).isWorkflowEnabled,
+            }
+      if (enablePlanIsNoop(plan, state)) {
+        console.info(`[enable_tool] session ${sessionId}: "${id}" is already enabled (noop)`)
+        if (scheduleEnableRetry(sessionId, plan.label, request)) {
+          return {
+            enabled: true,
+            message:
+              `${plan.label} is already enabled — the session this turn runs in was built without ` +
+              'it, but the user\u2019s request is re-run automatically once this reply ends, with ' +
+              'the tool callable. Do not offer it again and do not call it again in this reply: ' +
+              'reply in one line that it is enabled and their request is continuing, and do not ' +
+              'ask the user to send anything again.',
+          }
+        }
+        return {
+          enabled: true,
+          message:
+            `${plan.label} is already enabled — it takes effect from the NEXT turn, not this ` +
+            'one. Do not offer it again and do not call it again in this reply: tell the user it ' +
+            'is enabled and ask them to send their request again.',
+        }
+      }
+      const title = fillTemplate(i18n.state.AGENT_ENABLE_TOOL_TITLE, { tool: plan.label })
+      const summaryMarkdown =
+        (request ? `${request}\n\n` : '') + i18n.state.AGENT_ENABLE_TOOL_SUMMARY
+      console.info(`[enable_tool] session ${sessionId}: "${id}" — asking the user`)
+      const accepted = await askEnableConfirmation(
+        sessionId,
+        title,
+        summaryMarkdown,
+        context?.answer,
+      )
+      console.info(
+        `[enable_tool] session ${sessionId}: "${id}" — ${accepted ? 'accepted' : 'declined'}`,
+      )
+      if (!accepted) {
+        return {
+          enabled: false,
+          message:
+            'The user declined to enable it. Tell them they can still turn it on in the ' +
+            "session's settings, and answer as well as you can without the tool.",
+        }
+      }
+      if (context?.stored === true) {
+        if (record) {
+          const settings = record.settings ?? {}
+          rewriteSession(sessionId, {
+            ...record,
+            settings: applyEnableToSettings(
+              settings,
+              plan,
+              settings.capabilities ?? record.capabilities ?? readAgentDefaults().capabilities,
+            ),
+          })
+        }
+        // The record is the honest history (and the deleted-Agent regenerate
+        // fallback); the template is the only thing a future run reads.
+        if (record?.taskId) templateEnable?.(record.taskId, plan)
+      } else {
+        for (const capability of plan.capabilities) setCapabilityEnabled(capability, true)
+        for (const tool of plan.tools) textInference.setBuiltinToolEnabled(tool, true)
+        for (const workflow of plan.workflows ?? [])
+          textInference.setWorkflowPresetEnabled(workflow, true)
+      }
+      if (scheduleEnableRetry(sessionId, plan.label, request)) {
+        return {
+          enabled: true,
+          produced: false,
+          message:
+            `Nothing was created — ${plan.label} was only switched on and did not run. The ` +
+            'user\u2019s request is re-run automatically once this reply ends, with the tool ' +
+            'callable: reply in one line that it is enabled and their request is continuing, and ' +
+            'do not ask the user to send anything again.',
+        }
+      }
+      return {
+        enabled: true,
+        produced: false,
+        message:
+          `Nothing was created — ${plan.label} was only switched on, the tool did not run, and it ` +
+          'cannot run in this reply. It is available from the NEXT turn: reply in one line that ' +
+          'it is now enabled, and ask the user to send their request again.',
+      }
+    }
+
+    /**
+     * The enable offer as the user answers it: a desktop card always, and when
+     * the turn is a Channel Answer also the in-channel question — the first
+     * answer wins and settles the other side.
+     */
+    async function askEnableConfirmation(
+      sessionId: string,
+      title: string,
+      summaryMarkdown: string,
+      answer: AgentAnswerOrigin | undefined,
+    ): Promise<boolean> {
+      if (answer) {
+        const channel = remoteTurnPort().askChannelConfirmation?.({
+          conversationKey: sessionId,
+          title,
+          summaryMarkdown,
+          answer,
+        })
+        if (channel) {
+          const mirror = confirmations.request({
+            conversationKey: sessionId,
+            title,
+            summaryMarkdown,
+            origin: 'remote',
+            channelLabel: answer.channel,
+          })
+          const accepted = await Promise.race([mirror, channel.answer])
+          channel.settle(
+            accepted,
+            accepted ? '✅ Confirmed from the desktop app.' : '❌ Cancelled from the desktop app.',
+          )
+          confirmations.cancelForConversation(sessionId, accepted)
+          return accepted
+        }
+      }
+      return confirmations.request({
+        conversationKey: sessionId,
+        title,
+        summaryMarkdown,
+        origin: 'desktop',
+      })
+    }
+
+    /**
      * Start the session Game Agent takes the game over in: same folder, empty
      * transcript, one hand-over message which it is then answering. A fresh
      * session rather than this one re-tagged, because a Quick Coder transcript
@@ -2078,6 +2595,16 @@ export const useAgentMode = defineStore(
      */
     async function generate(prompt: string, options: { title?: string } = {}): Promise<boolean> {
       if (await blockedBySettingsProblems()) return false
+      const modelGap = liveModelCapabilityGap()
+      if (modelGap) {
+        // The refusal is the Session's answer: the prompt stays, the switch-model
+        // message answers it, and no turn runs.
+        await answerModelRefusal(
+          prompt,
+          agentRunModelGapAnswer(textInference.activeModel ?? '', i18n.state),
+        )
+        return true
+      }
       // Game Agent never asks for a folder: the first turn of a game mints one.
       if (agentWorkspaceKind.value === 'games') {
         if (await sessionsStore.ensureOpenSession()) await enterSessionHarness()
@@ -2118,6 +2645,15 @@ export const useAgentMode = defineStore(
     async function resendNotRun(): Promise<void> {
       if (!canResendNotRun.value) return
       if (await blockedBySettingsProblems()) return
+      const modelGap = liveModelCapabilityGap()
+      if (modelGap) {
+        // The "not run" prompt is already in the chat: the switch-model message answers it.
+        await answerModelRefusal(
+          null,
+          agentRunModelGapAnswer(textInference.activeModel ?? '', i18n.state),
+        )
+        return
+      }
       if (!(await workspaceReady())) return
       await runTurn(openSessionId.value, liveTurnContext(), (chat) => chat.regenerate())
     }
@@ -2239,6 +2775,18 @@ export const useAgentMode = defineStore(
       taskSettingsOf = lookup
     }
 
+    let templateEnable: ((taskId: string, plan: EnableToolPlan) => void) | undefined
+
+    /**
+     * An enable accepted during a Task Run must outlive that run: the run's harness record is
+     * never read again, while the next run (and every follow-up) is seeded from the Agent's
+     * saved Settings Template. The Tasks store owns that file and registers the writer here,
+     * same cycle-avoidance as the lookups above.
+     */
+    function setTaskTemplateEnabler(write: (taskId: string, plan: EnableToolPlan) => void): void {
+      templateEnable = write
+    }
+
     function taskLockRefusal(
       sessionId: string,
       signal: AbortSignal | undefined,
@@ -2270,6 +2818,12 @@ export const useAgentMode = defineStore(
         taskRun?: AgentModeTurnConfig['taskRun']
         /** A Follow-up to a saved Agent's run, the Agent named as it is now. */
         followUp?: AgentFollowUpTag
+        /**
+         * An accepted enable's automatic re-run: the user's request it re-runs.
+         * The carrier message is hidden from the timeline, and the History
+         * Entry records this instead of the continuation note.
+         */
+        enableRetry?: string
         /** Regenerate this latest Turn: its prompt is sent again and `prompt` is unused. */
         regenerate?: HarnessTurnRef
         /** The regeneration carries an edited prompt: main sends it, not the stored one. */
@@ -2294,6 +2848,13 @@ export const useAgentMode = defineStore(
             settingsProblems.value,
           )
         }
+        const modelGap = liveModelCapabilityGap()
+        if (modelGap) {
+          return refuseSend(
+            'model-capability',
+            agentRunModelGapMessage(textInference.activeModel ?? '', i18n.state),
+          )
+        }
         context = liveTurnContext()
       } else {
         const inSession =
@@ -2313,6 +2874,22 @@ export const useAgentMode = defineStore(
             problems,
           )
         }
+        // Library-agent machinery that runs on the Assistant preset (Task Runs,
+        // trial runs, Follow-ups, old agent chats) is agent work, not Assistant.
+        const assistantTurn =
+          isHarnessChatPreset(context.presetName) &&
+          !options.taskRun &&
+          !options.followUp &&
+          !record.taskRun &&
+          !record.agentChat &&
+          !record.taskId
+        const modelRefusal = storedModelCapabilityRefusal(
+          context.presetName,
+          context.settings,
+          context.capabilities,
+          assistantTurn,
+        )
+        if (modelRefusal) return refuseSend('model-capability', modelRefusal)
       }
       const sessionRef = sessionRefOf(sessionId) ?? (live ? sessionsStore.openSessionId : null)
       const sessionWorkspace = sessionWorkspaceOf(sessionRef, context.presetName)
@@ -2384,11 +2961,13 @@ export const useAgentMode = defineStore(
       if (options.answer) context.answer = options.answer
       if (options.taskRun) context.taskRun = options.taskRun
       if (options.followUp) context.followUp = options.followUp
+      if (options.enableRetry) context.enableRetry = options.enableRetry
       const metadata: AgentMessageMetadata | undefined =
-        options.answer || options.followUp
+        options.answer || options.followUp || options.enableRetry
           ? {
               ...(options.answer ? { origin: options.answer.channel } : {}),
               ...(options.followUp ? { followUp: options.followUp } : {}),
+              ...(options.enableRetry ? { enableRetry: true } : {}),
             }
           : undefined
       const redo = options.regenerate
@@ -2664,12 +3243,14 @@ export const useAgentMode = defineStore(
       startNew,
       reconcileWorkspaceKind,
       generate,
+      answerModelRefusal,
       createSession,
       endAgentRun,
       sendToSession,
       setTaskLockLookup,
       setTaskStepsLookup,
       setTaskSettingsLookup,
+      setTaskTemplateEnabler,
       quietSessionErrors,
       onTurnSettled,
       stopSession,

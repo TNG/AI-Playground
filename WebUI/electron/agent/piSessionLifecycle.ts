@@ -56,6 +56,8 @@ import {
 import { attachmentsFolderFor } from '../session/sessionAttachments'
 import { attachmentsSeenBy, SANDBOX_ATTACHMENTS_DIR } from './workspaceAttachments.ts'
 import { agentHistoryReader, buildSessionHistoryTool } from './sessionHistoryTool.ts'
+import { buildSessionEnableTool } from './sessionEnableTool.ts'
+import { buildGhostTool } from './sessionGhostTool.ts'
 import { replayChatEngineTurns } from './piHistoryReplay.ts'
 import {
   copySamplingParams,
@@ -93,6 +95,9 @@ function configKeyOf(config: AgentModeTurnConfig, folders: TurnFolders): string 
     config.instructions ?? '',
     config.ownsPrompt ?? false,
     enabledCapabilityIds(config),
+    // Ghosts are registered at session construction like every other tool, so
+    // a changed ghost set needs a rebuild even when nothing else moved.
+    config.ghostTools ?? [],
     config.unsandboxed ?? false,
     folders,
     config.planningThinkingOnly ?? false,
@@ -261,9 +266,10 @@ async function createSession(
   // this session (capabilities/index.ts): its tools, skills and Pi extensions.
   // embeddingModel and embeddingBackend are in configKeyOf, so changing them
   // rebuilds and resolveCapabilities can start or stop offering rag.
-  const modelToolUse = turnModelToolUse(
-    config.modelConfig.source === 'local' ? config.modelConfig : {},
-  )
+  // Cloud flags ride along since the config schema grew them: absent still
+  // means assumed capable, so only a model the provider or the user ruled out
+  // has its capabilities stripped, the same as a local one.
+  const modelToolUse = turnModelToolUse(config.modelConfig)
   const capabilityHost: CapabilityHost = {
     sessionId,
     ...(config.sessionRef ? { sessionRef: config.sessionRef } : {}),
@@ -458,6 +464,24 @@ async function createSession(
   })
   await resourceLoader.reload()
 
+  // Ghosts of the one-click-disabled tools: names the model would otherwise
+  // find missing and improvise around. Logged so a re-test's main log shows
+  // whether they were registered at all.
+  const enableTools = modelToolUse.toolCalling
+    ? [
+        await buildSessionEnableTool(sessionId),
+        ...(await Promise.all(
+          (config.ghostTools ?? []).map((ghost) => buildGhostTool(sessionId, ghost)),
+        )),
+      ]
+    : []
+  if (config.ghostTools?.length && modelToolUse.toolCalling) {
+    logger.info(
+      `[agent] session ${sessionId}: ghost tools ${config.ghostTools.map((g) => g.name).join(', ')}`,
+      'agent',
+    )
+  }
+
   const { session } = await pi.createAgentSession({
     cwd: access.cwd,
     agentDir: piAgentDir(),
@@ -475,6 +499,7 @@ async function createSession(
     noTools: 'builtin',
     customTools: [
       ...access.definitions,
+      ...enableTools,
       ...(config.sessionRef && !config.taskRun && modelToolUse.toolCalling
         ? [await buildSessionHistoryTool(config.sessionRef, historyReader)]
         : []),

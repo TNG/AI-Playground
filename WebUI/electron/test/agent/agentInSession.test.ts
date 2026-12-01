@@ -829,7 +829,6 @@ describe('the Assistant preset in a Session', () => {
     const session = await sessions.createSession()
     const config = await assistantConfig(session.id, ['files', 'web', 'rag'], {
       supportsToolCalling: false,
-      supportsAgentic: false,
     })
 
     await manager.startAgentTurn('t1', 'hello', config)
@@ -839,21 +838,6 @@ describe('the Assistant preset in a Session', () => {
     expect(systemPrompt(bodies[0])).toContain(ASSISTANT_PROMPT)
   }, 30000)
 
-  it('keeps file and shell tools away from a model not suited to agent work', async () => {
-    const session = await sessions.createSession()
-    const config = await assistantConfig(session.id, ['files', 'web'], {
-      supportsToolCalling: true,
-      supportsAgentic: false,
-    })
-
-    await manager.startAgentTurn('t1', 'hello', config)
-
-    const offered = offeredToolNames(bodies[0])
-    expect(offered).toEqual(expect.arrayContaining(['web_search', 'session_history']))
-    for (const name of ['read', 'write', 'edit', 'bash']) expect(offered).not.toContain(name)
-    expect(systemPrompt(bodies[0])).not.toContain('project workspace')
-  }, 30000)
-
   it('fits the NPU prompt cap with its NPU default set, every tool offered up front', async () => {
     const session = await sessions.createSession()
     const config = await assistantConfig(session.id, ['media', 'rag', 'web'], {
@@ -861,7 +845,6 @@ describe('the Assistant preset in a Session', () => {
       device: 'NPU',
       contextWindow: 8192,
       supportsToolCalling: true,
-      supportsAgentic: false,
     })
 
     await manager.startAgentTurn('t1', 'hello', config)

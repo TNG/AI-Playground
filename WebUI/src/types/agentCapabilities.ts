@@ -57,6 +57,14 @@ export const RAG_PREPARE_EMBEDDING_MODEL = 'ragPrepareEmbeddingModel'
 /** Not a model-facing tool: the screenshot tool asks the window which window to capture. */
 export const SCREENSHOT_WINDOW_QUERY = 'screenshotWindow'
 
+/**
+ * Renderer-side name of the `enable_tool` dispatch: a session-level agent tool
+ * that offers the user an Enable button for a tool the availability block listed
+ * as one click away. Main only proxies under this name; the Agent Mode store
+ * implements it (`storeTools` in agentModeTurn.ts).
+ */
+export const ENABLE_TOOL_TOOL = 'enableTool'
+
 export function mcpCapabilityId(serverId: string): string {
   return `${MCP_CAPABILITY_PREFIX}${serverId}`
 }

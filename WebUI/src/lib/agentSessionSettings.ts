@@ -160,13 +160,18 @@ export function sessionSettingsToBag(
     'contextSizeEdited',
     'thinkingEnabled',
     'toolDelegationEnabled',
-    'builtinToolEnablement',
-    'builtinToolPresetEnablement',
     'builtinToolDefaultPresets',
     'cloudProviderId',
     ...SAMPLING_AND_PROMPT_KEYS,
   ] as const) {
     if (settings[key] !== undefined) bag[key] = settings[key]
+  }
+  // The enablement maps overlay the base per key: an entry the settings bag
+  // names wins, the rest keep the user's defaults — a bag that pins one
+  // workflow on must not silently re-enable the ones turned off globally.
+  for (const key of ['builtinToolEnablement', 'builtinToolPresetEnablement'] as const) {
+    const entries = asRecord<boolean>(settings[key])
+    if (entries) bag[key] = { ...asRecord<boolean>(bag[key]), ...entries }
   }
   // A recommendation the Defaults adopted says nothing about the session's own value.
   if (settings.temperature !== undefined) bag.temperatureFromModel = settings.temperatureFromModel

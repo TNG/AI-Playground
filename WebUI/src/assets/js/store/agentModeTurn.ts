@@ -15,6 +15,7 @@ import { openAiApiBase } from '@/lib/inferenceApiBase'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
 import type { AgentFolderOverrides } from '@/types/agentSessionIpc'
 import { catalogModelToolUse } from '@/lib/modelToolUse'
+import type { GhostToolSpec } from '@/lib/toolAvailabilityPrompt'
 import type { ReasoningEffort } from '@/types/shared'
 import { extractMessage } from '../errors/appError'
 import { getAgentToolSpecs } from '../tools/agentBridge'
@@ -94,6 +95,8 @@ export async function buildTurnConfig(options: {
   workspaceDir: string
   followUp?: AgentModeTurnConfig['followUp']
   followedRun?: AgentModeTurnConfig['followedRun']
+  /** An accepted enable's automatic re-run: the user's request it re-runs. */
+  enableRetry?: string
   presetName: string
   instructions: string
   /** The preset's `agentOwnsPrompt`. */
@@ -111,6 +114,8 @@ export async function buildTurnConfig(options: {
   overviewChrome?: OverviewChrome
   /** Tool settings stored on the session; the live ones when absent. */
   tools?: ToolsForTurn
+  /** Ghost stubs for one-click-disabled tools; registered with the session. */
+  ghosts?: GhostToolSpec[]
   answer?: AgentAnswerOrigin
   /** The preset shows max tokens and temperature, so they bound every request. */
   userSampling?: boolean
@@ -133,12 +138,17 @@ export async function buildTurnConfig(options: {
       )
     }
     const model = textInference.activeModel ?? CLOUD_DEFAULT_MODEL
+    // Cloud models stay assumed capable until the provider or the user's Edit
+    // Capabilities override says otherwise; a false flag reaches main so the
+    // session is stripped the same way a local model's is.
+    const toolUse = catalogModelToolUse('cloud', textInference.activeLlmModel)
     return {
       sessionId: options.sessionId,
       ...(options.sessionRef ? { sessionRef: options.sessionRef } : {}),
       ...(options.taskRun ? { taskRun: options.taskRun } : {}),
       ...(options.followUp ? { followUp: options.followUp } : {}),
       ...(options.followedRun ? { followedRun: options.followedRun } : {}),
+      ...(options.enableRetry ? { enableRetry: options.enableRetry } : {}),
       workspaceDir: options.workspaceDir,
       modelConfig: {
         source: 'cloud',
@@ -148,6 +158,7 @@ export async function buildTurnConfig(options: {
         authStyle: cloudMode.activeProviderAuthStyle,
         supportsVision: textInference.modelSupportsVision,
         reasoningAdvertised: cloudMode.capabilitiesFor(model).reasoningAdvertised,
+        ...(toolUse.toolCalling ? {} : { supportsToolCalling: false }),
         contextWindow: textInference.maxContextSizeFromModel
           ? textInference.effectiveContextWindow
           : undefined,
@@ -155,6 +166,7 @@ export async function buildTurnConfig(options: {
         ...maxOutputTokens,
       },
       toolSpecs,
+      ...(options.ghosts?.length ? { ghostTools: options.ghosts } : {}),
       mediaAgent,
       presetName: options.presetName,
       instructions: options.instructions,
@@ -185,6 +197,7 @@ export async function buildTurnConfig(options: {
     ...(options.taskRun ? { taskRun: options.taskRun } : {}),
     ...(options.followUp ? { followUp: options.followUp } : {}),
     ...(options.followedRun ? { followedRun: options.followedRun } : {}),
+    ...(options.enableRetry ? { enableRetry: options.enableRetry } : {}),
     workspaceDir: options.workspaceDir,
     modelConfig: {
       source: 'local',
@@ -196,11 +209,11 @@ export async function buildTurnConfig(options: {
       contextWindow: textInference.effectiveContextWindow,
       supportsVision: textInference.modelSupportsVision,
       supportsToolCalling: toolUse.toolCalling,
-      supportsAgentic: toolUse.agentic,
       samplingParams: buildSamplingParams(textInference),
       ...maxOutputTokens,
     },
     toolSpecs,
+    ...(options.ghosts?.length ? { ghostTools: options.ghosts } : {}),
     mediaAgent,
     presetName: options.presetName,
     instructions: options.instructions,

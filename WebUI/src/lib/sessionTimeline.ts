@@ -146,6 +146,12 @@ export function followUpAgentName(message: unknown): string | undefined {
   return role === 'user' && typeof name === 'string' ? name : undefined
 }
 
+/** The hidden carrier of an enable's automatic re-run: never a prompt, its answers continue the prior turn. */
+function enableRetryCarrier(message: unknown): boolean {
+  const { role, metadata } = message as { role?: unknown; metadata?: { enableRetry?: unknown } }
+  return role === 'user' && metadata?.enableRetry === true
+}
+
 /** An Agent Run fills its own Harness Session; older Sessions mark each run prompt instead. */
 function runTagOf(tag: AgentTurnTag, message: UIMessage): { key: string; run: AgentRunTag } | null {
   if (tag.taskRun) return { key: tag.harnessSessionId, run: tag.taskRun }
@@ -967,7 +973,10 @@ function markLiveAgentTurns(
       ...(error ? { error } : {}),
       ...(errorLine ? { errorLine } : {}),
     }
-    if (agent.open) last.questionKey = id
+    // The render side self-gates on the confirmations store, so marking every
+    // harness is safe — and required: a Task Run's harness is never the open
+    // one, yet its enable prompt must show as a card on its turn.
+    last.questionKey = id
   }
 }
 
@@ -1047,6 +1056,9 @@ export function timelineTurns(
         const agentName = followUpAgentName(message)
         if (agentName !== undefined) followingUp.set(tag.harnessSessionId, agentName)
         else followingUp.delete(tag.harnessSessionId)
+        // An accepted enable re-runs the request on a hidden carrier prompt,
+        // so its answers keep writing in the turn that accepted the offer.
+        if (enableRetryCarrier(message)) continue
       }
       const followUp = followingUp.get(tag.harnessSessionId)
       const marked = followUp === undefined ? runTagOf(tag, message) : null

@@ -57,9 +57,9 @@ export class AppDriver {
    * The presets' own `preferredModels` are big — a 35B MoE on llama.cpp — because
    * they are tuned for game quality. These tests only care that a game gets built
    * at all, so they pin the smallest model that still clears the preset gates
-   * (`requiresToolCalling`, `requiresCoding`, and `requiresAgentic`): Qwen3.5-9B.
-   * Qwen3.5-4B is smaller, and it is marked agentic, but the catalog sets
-   * `supportsCoding` false, so Game Agent and Quick Coder do not list it.
+   * (`requiresToolCalling` and `requiresCoding`): Qwen3.5-9B.
+   * Qwen3.5-4B is smaller, but the catalog sets `supportsCoding` false, so Game
+   * Agent and Quick Coder do not list it.
    */
   private static readonly AGENT_GAME_MODEL: Record<string, string> = {
     'llamaCPP - GGUF': 'Qwen3.5-9B-Q4_K_M.gguf',

@@ -1,6 +1,12 @@
 import { type ToolSet } from 'ai'
 import { z } from 'zod'
-import { comfyUI, comfyUIFor, getAvailableWorkflows, createToolRepairData } from '../tools/comfyUi'
+import {
+  comfyUI,
+  comfyUIFor,
+  getAvailableWorkflows,
+  createToolRepairData,
+  getAllMediaWorkflows,
+} from '../tools/comfyUi'
 import {
   comfyUiImageEdit,
   comfyUiImageEditFor,
@@ -47,7 +53,7 @@ export const MediaAgentMediaSchema = z
 
 export type MediaAgentMedia = z.infer<typeof MediaAgentMediaSchema>
 
-const MEDIA_AGENT_SYSTEM = [
+const MEDIA_AGENT_SYSTEM_BASE = [
   'You are the media specialist of AI Playground. You receive one delegated media request,',
   'fulfill it with your tools, and report back. Do not ask questions — make sensible choices.',
   '',
@@ -79,7 +85,25 @@ const MEDIA_AGENT_SYSTEM = [
   '- When done, reply with a short plain-text report of what you created and which workflows',
   '  you used. Do not include URLs, file paths or markdown images — they are delivered',
   '  separately.',
-].join('\n')
+]
+
+/**
+ * The specialist's system prompt. A disabled workflow is invisible in its
+ * catalog (the tools only list enabled ones), so without being told it would
+ * read the user's named preset as "no workflow named" and silently run the
+ * default — the one substitution the prompt must forbid.
+ */
+function mediaAgentSystem(disabledWorkflows: readonly string[]): string {
+  const lines = [...MEDIA_AGENT_SYSTEM_BASE]
+  if (disabledWorkflows.length > 0) {
+    lines.push(
+      `- These workflows exist but are turned off for this session: ${disabledWorkflows.join(', ')}.`,
+      '  If the request names one of them, do not run anything and do not substitute another',
+      '  workflow: report that the named workflow is turned off and the user can enable it.',
+    )
+  }
+  return lines.join('\n')
+}
 
 /**
  * Inner tool set. Reuses the real chat tools under their original names —
@@ -121,8 +145,15 @@ export function serializeMediaAgentInner(
 ): MediaAgentInnerTools | undefined {
   const tools = buildMediaAgentTools(settings)
   if (Object.keys(tools).length === 0) return undefined
+  const isWorkflowEnabled =
+    settings?.isWorkflowEnabled ?? useTextInference().isWorkflowPresetEnabled
+  const system = mediaAgentSystem(
+    getAllMediaWorkflows()
+      .filter((workflow) => !isWorkflowEnabled(workflow.name))
+      .map((workflow) => workflow.name),
+  )
   return {
-    system: MEDIA_AGENT_SYSTEM,
+    system,
     toolSpecs: serializeToolSet(tools),
     repairData: {
       ...(tools.comfyUI ? { comfyUI: createToolRepairData(settings) ?? undefined } : {}),

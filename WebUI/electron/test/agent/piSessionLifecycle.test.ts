@@ -44,7 +44,7 @@ type FakeSession = {
   emit: (event: unknown) => void
 }
 
-async function makeAgentSession(): Promise<{ session: FakeSession }> {
+async function makeAgentSession(_options?: unknown): Promise<{ session: FakeSession }> {
   const id = sessionFiles.length + 1
   const sessionFile = path.join(userDataDir, 'pi', 'sessions', `session-${id}.jsonl`)
   fs.mkdirSync(path.dirname(sessionFile), { recursive: true })
@@ -127,6 +127,7 @@ vi.mock('../../agent/piRuntime.ts', () => ({
     },
     SessionManager: { open: openSession, create: createSessionManager },
     SettingsManager: { inMemory: settingsInMemory },
+    defineTool: (spec: unknown) => spec,
     DefaultResourceLoader: class {
       constructor(options: ResourceLoaderOptions) {
         resourceLoaderOptions.push(options)
@@ -153,6 +154,10 @@ vi.mock('../../agent/piCustomTools', () => ({
   setToolBridgeWindow: vi.fn(),
   submitAgentToolResult: vi.fn(),
   rejectPendingToolCalls: vi.fn(),
+  jsonSchemaParameters: (schema: unknown) => schema,
+  jsonResult: vi.fn((_value: unknown) => ({ content: [], details: undefined })),
+  textResult: vi.fn((text: string) => ({ content: [{ type: 'text', text }], details: undefined })),
+  executeToolInRenderer: vi.fn(async () => ({})),
 }))
 
 // The capability registry reaches the MCP manager and the renderer bridge; what
@@ -309,6 +314,49 @@ describe('session reuse', () => {
     expect(createAgentSession).toHaveBeenCalledTimes(2)
     // The replaced session must be released, or its Pi listeners keep running.
     expect(disposed).toHaveLength(1)
+  })
+
+  describe('ghost tools', () => {
+    const ghostTools = [
+      { name: 'media', enableId: 'media', label: 'Media generation', description: 'stub' },
+    ]
+
+    function registeredToolNames(): string[] {
+      const options = createAgentSession.mock.lastCall?.[0] as
+        { customTools: { name?: string }[] } | undefined
+      return options?.customTools.map((tool) => tool.name ?? '') ?? []
+    }
+
+    it('registers a ghost under the name the model would call', async () => {
+      const manager = await loadManager()
+      await manager.startAgentTurn('t1', 'first', configFor({ ghostTools }))
+
+      const names = registeredToolNames()
+      expect(names).toContain('media')
+      expect(names).toContain('enable_tool')
+    })
+
+    it('registers no ghosts and no enable tool without tool calling', async () => {
+      const manager = await loadManager()
+      await manager.startAgentTurn(
+        't1',
+        'first',
+        configFor({
+          ghostTools,
+          modelConfig: {
+            source: 'local',
+            model: 'test-model',
+            baseUrl: 'http://127.0.0.1:39000/v1',
+            contextWindow: 32768,
+            supportsToolCalling: false,
+          },
+        }),
+      )
+
+      const names = registeredToolNames()
+      expect(names).not.toContain('media')
+      expect(names).not.toContain('enable_tool')
+    })
   })
 
   describe('Mounted Folders', () => {

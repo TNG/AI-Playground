@@ -472,3 +472,58 @@ describe('a Task’s state', () => {
     expect(tasks.taskState('task-1')).toEqual({ idle: lastOutcome })
   })
 })
+
+describe('an Enable accepted during an Agent Run', () => {
+  it("writes the capability into the Agent's Settings Template, not as an author edit", async () => {
+    storedTasks = [
+      savedTask('task-1', {
+        settingsTemplate: { ...SETTINGS, capabilities: ['files'] },
+      }),
+    ]
+    const { tasks } = await readyStores()
+
+    tasks.applyEnableToTemplate('task-1', {
+      label: 'Web access',
+      capabilities: ['web'],
+      tools: [],
+    })
+
+    expect(tasks.tasks[0].settingsTemplate.capabilities).toEqual(['files', 'web'])
+    expect(tasks.tasks[0].updatedAt).toBe(1)
+    expect(saveTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'task-1',
+        settingsTemplate: expect.objectContaining({ capabilities: ['files', 'web'] }),
+      }),
+    )
+  })
+
+  it('enables a builtin tool and a named workflow in the template', async () => {
+    storedTasks = [savedTask('task-1')]
+    const { tasks } = await readyStores()
+
+    tasks.applyEnableToTemplate('task-1', {
+      label: 'Workflow Flux',
+      capabilities: [],
+      tools: ['comfyUI'],
+      workflows: ['Flux'],
+    })
+
+    expect(tasks.tasks[0].settingsTemplate.builtinToolEnablement).toEqual({ comfyUI: true })
+    expect(tasks.tasks[0].settingsTemplate.builtinToolPresetEnablement).toEqual({ Flux: true })
+  })
+
+  it('leaves an unknown Agent alone', async () => {
+    storedTasks = [savedTask('task-1')]
+    const { tasks } = await readyStores()
+
+    tasks.applyEnableToTemplate('gone', {
+      label: 'Web access',
+      capabilities: ['web'],
+      tools: [],
+    })
+
+    expect(saveTask).not.toHaveBeenCalled()
+    expect(tasks.tasks[0].settingsTemplate).toEqual(SETTINGS)
+  })
+})

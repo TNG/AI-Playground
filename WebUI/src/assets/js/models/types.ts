@@ -65,8 +65,8 @@ export type ModelCapabilityValues = {
   supportsCoding?: boolean
   /**
    * Reliable at multi-turn tool use, as opposed to merely able to emit a tool
-   * call. A judgement like `supportsCoding`: presets with `requiresAgentic` only
-   * list models marked true.
+   * call. Display-only metadata (Edit Capabilities, the model-library chips):
+   * nothing gates on it since the agent-run model gate was removed.
    */
   supportsAgentic?: boolean
   /**

@@ -352,6 +352,16 @@ describe('an Agent Run in the timeline', () => {
     }
   })
 
+  it("marks an Agent Run's newest turn with its harness's pending question, open or not", () => {
+    // A Task Run's harness is never the open interactive one, so the enable
+    // card on its turn is the only place its confirmation can be answered.
+    const items = sessionTimelineItems([runMessage('r1', 'user')], {
+      agents: [{ tag: runTag, messages: [], live: true }],
+    })
+    const run = items.find((item) => item.kind === 'agent')
+    expect(run).toMatchObject({ questionKey: 'aipg-agent-run' })
+  })
+
   it('stays live on its newest turn while a Follow-up runs', () => {
     const followUp = {
       ...runMessage('f1', 'user'),

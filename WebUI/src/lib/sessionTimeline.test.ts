@@ -101,6 +101,69 @@ function mediaRows(promptId: string, answerId: string, text: string): unknown[] 
   ]
 }
 
+/** The hidden carrier an accepted enable's re-run arrives on. */
+function enableRetryRows(
+  harness: string,
+  carrierId: string,
+  answerId: string,
+  note: string,
+  turnId: string,
+): unknown[] {
+  const tag = { agentTurn: { presetName: 'Assistant', harnessSessionId: harness } }
+  return [
+    {
+      id: carrierId,
+      role: 'user',
+      createdAt: 3,
+      parts: [{ type: 'text', text: note }],
+      metadata: { ...tag, enableRetry: true },
+    },
+    {
+      id: answerId,
+      role: 'assistant',
+      createdAt: 4,
+      parts: [{ type: 'text', text: 'the re-run answer' }],
+      metadata: { ...tag, harnessTurnId: turnId },
+    },
+  ]
+}
+
+describe('an enable retry keeps writing in the turn that accepted the offer', () => {
+  const NOTE = 'The user enabled Text To Speech, and this message re-runs their request'
+
+  it('groups the re-run answer into the enabling turn and never shows the note', () => {
+    const rows = [
+      ...agentRows('h1', 'u1', 'a1', 'read this aloud', 't1'),
+      ...enableRetryRows('h1', 'u2', 'a2', NOTE, 't2'),
+    ]
+    const items = sessionTimelineItems(rows, {})
+    const agents = items.filter((item) => item.kind === 'agent')
+    expect(agents).toHaveLength(1)
+    const turn = agents[0] as { prompt?: { text?: string }; answers: { id: string }[] }
+    expect(turn.prompt?.text).toBe('read this aloud')
+    expect(turn.answers.map((answer) => answer.id)).toEqual(['a1', 'a2'])
+  })
+
+  it('falls back to a prompt-less turn when another harness interleaved, still without the note', () => {
+    const rows = [
+      ...agentRows('h1', 'u1', 'a1', 'read this aloud', 't1'),
+      ...agentRows('h2', 'u9', 'a9', 'meanwhile elsewhere', 't9'),
+      ...enableRetryRows('h1', 'u2', 'a2', NOTE, 't2'),
+    ]
+    const items = sessionTimelineItems(rows, {})
+    const agents = items.filter((item) => item.kind === 'agent')
+    expect(agents).toHaveLength(3)
+    const continued = agents[2] as { prompt?: { text?: string }; answers: { id: string }[] }
+    expect(continued.prompt).toBeUndefined()
+    expect(continued.answers.map((answer) => answer.id)).toEqual(['a2'])
+    for (const item of items) {
+      const prompt = (item as { prompt?: { text?: string } }).prompt?.text
+      if (prompt === undefined) continue
+      expect(prompt).not.toContain('re-runs their request')
+    }
+  })
+})
+
 describe('sessionTimelineItems destructive actions at the visible end', () => {
   it('offers regenerate, edit and delete on the last agent turn', () => {
     const rows = [

@@ -11,7 +11,6 @@ export type PresetModelRequirements = {
   toolCalling: boolean
   reasoning: boolean
   coding: boolean
-  agentic: boolean
   npuSupport: boolean
 }
 
@@ -24,7 +23,6 @@ export function modelMeetsPresetRequirements(
   if (requirements.toolCalling && model.supportsToolCalling !== true) return false
   if (requirements.reasoning && model.supportsReasoning !== true) return false
   if (requirements.coding && model.supportsCoding !== true) return false
-  if (requirements.agentic && model.supportsAgentic !== true) return false
   if (requirements.npuSupport && model.npuSupport !== true) return false
   return true
 }

@@ -64,7 +64,8 @@ test.describe('Image presets', () => {
     // Skipped at describe scope, so a skipped preset never launches the app.
     test.describe(() => {
       if (heavy) skipIfTooHeavy(`"${preset}"`)
-      test(`"${preset}" preset generates ${output ?? 'an image'}`, async ({ app }) => {
+      const tag = heavy ? ['@heavy'] : []
+      test(`"${preset}" preset generates ${output ?? 'an image'}`, { tag }, async ({ app }) => {
         test.setTimeout(40 * 60_000)
         await app.installAllBackends()
         await app.runComfyPreset({

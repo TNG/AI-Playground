@@ -112,6 +112,11 @@ backends, so runs take minutes. Separate from Vitest: `.spec.ts` files, config
 runs the whole suite — the full agentic reference flow (`assistant-media-flow.spec.ts`, image →
 edit → video) plus one smoke test per chat/image/video preset in `preset-*.spec.ts` — and
 excludes the quick smoke (`--grep-invert "Agentic smoke"`) so backends aren't installed twice.
+`e2e:full:openvino` and `e2e:full:heavy` run only its tests tagged `@openvino` (skipped on
+NVIDIA) or `@heavy` (skipped below 16 GB of GPU memory), for the machine that can run them; tag a
+new test gated by `skipOpenVinoOnNvidia` / `skipIfTooHeavy` the same way. The Hermes harness suite
+(`e2e/hermes/`, tagged `@hermes`) is kept out of `e2e:full` and runs with `e2e:hermes`, plus
+`e2e:hermes:openvino` and `e2e:hermes:heavy`.
 
 **"Smoke test" means `npm run e2e:fast`.** When a change asks to be smoke-tested — a
 dependency bump, a backend change, anything whose breakage a unit test wouldn't catch —

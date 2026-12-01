@@ -15,7 +15,7 @@ const STT_PRESET = 'Speech to Text'
 // speech to transcribe rather than silence.
 const FIXTURE_AUDIO = path.join(__dirname, 'fixtures', 'speech.wav')
 
-test.describe('Speech to Text', () => {
+test.describe('Speech to Text', { tag: '@openvino' }, () => {
   skipOpenVinoOnNvidia('Speech to Text')
 
   test('transcribes an uploaded audio file into text', async ({ app }) => {

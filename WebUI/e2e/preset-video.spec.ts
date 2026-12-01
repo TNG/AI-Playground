@@ -19,7 +19,7 @@ const VIDEO_PRESETS: { preset: string; needsImage?: boolean }[] = [
   { preset: 'Wan2.2-14B-i2v', needsImage: true },
 ]
 
-test.describe('Video presets', () => {
+test.describe('Video presets', { tag: '@heavy' }, () => {
   // Every video preset peaks at 12 GB or more (docs/vram-measurements.json).
   skipIfTooHeavy('Video generation')
 

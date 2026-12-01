@@ -7,7 +7,7 @@ import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 
 const HAIKU_PROMPT = 'Write a haiku about a friendly, goofy surfer-dude lizard.'
 
-test.describe('NPU', () => {
+test.describe('NPU', { tag: '@openvino' }, () => {
   skipOpenVinoOnNvidia('The NPU haiku')
 
   test('Assistant composes a haiku on the NPU (OpenVINO)', async ({ app }) => {

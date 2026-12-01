@@ -43,7 +43,7 @@ function readGameFile(game: GameSummary, name: string): string {
   }
 }
 
-test.describe('Game agent presets', () => {
+test.describe('Game agent presets', { tag: '@heavy' }, () => {
   // Both run Qwen3.5-9B at a 128k context.
   skipIfTooHeavy('The game agent presets (128k context)')
 

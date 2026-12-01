@@ -13,7 +13,7 @@ const TTS_PRESET = 'Text to Speech'
 const KOKORO_ENGINE = 'Kokoro (OpenVINO)'
 const PROMPT = 'Hello from the AI Playground end-to-end test suite.'
 
-test.describe('Text to Speech (Kokoro)', () => {
+test.describe('Text to Speech (Kokoro)', { tag: '@openvino' }, () => {
   skipOpenVinoOnNvidia('Kokoro TTS')
 
   test('synthesizes audio with the Kokoro OpenVINO engine', async ({ app }) => {

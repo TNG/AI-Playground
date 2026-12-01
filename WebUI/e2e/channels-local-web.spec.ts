@@ -359,49 +359,49 @@ test.describe('Channels — local web chat', () => {
   test.describe(() => {
     skipIfTooHeavy('The LAN image → edit → video flow')
 
-    test('generates, edits, then animates a lizard over the LAN page', async ({
-      app,
-      window,
-      electronApp,
-    }) => {
-      // Install + 3 real generations (incl. a video, each possibly pulling a model
-      // in-channel) far exceed the default timeout — match the desktop full-flow budget.
-      test.setTimeout(45 * 60_000)
-      await bringUpLanChat(app, window)
+    test(
+      'generates, edits, then animates a lizard over the LAN page',
+      { tag: '@heavy' },
+      async ({ app, window, electronApp }) => {
+        // Install + 3 real generations (incl. a video, each possibly pulling a model
+        // in-channel) far exceed the default timeout — match the desktop full-flow budget.
+        test.setTimeout(45 * 60_000)
+        await bringUpLanChat(app, window)
 
-      // The LAN version of the assistant's image → edit → video flow: ask the Channel
-      // Session, over the served page, to create a lizard, edit it, then animate it, and
-      // assert each generation renders inline (photo/video events → <img>/<video>).
-      const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)
-      try {
-        await test.step('Generate the lizard image → expect an inline image', async () => {
-          await sendAndAwaitMedia(
-            page,
-            MEDIA_PROMPTS.generateImage,
-            'image',
-            MainPage.IMAGE_TIMEOUT,
-          )
-          expect(await lanImages(page).count()).toBeGreaterThanOrEqual(1)
-        })
+        // The LAN version of the assistant's image → edit → video flow: ask the Channel
+        // Session, over the served page, to create a lizard, edit it, then animate it, and
+        // assert each generation renders inline (photo/video events → <img>/<video>).
+        const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)
+        try {
+          await test.step('Generate the lizard image → expect an inline image', async () => {
+            await sendAndAwaitMedia(
+              page,
+              MEDIA_PROMPTS.generateImage,
+              'image',
+              MainPage.IMAGE_TIMEOUT,
+            )
+            expect(await lanImages(page).count()).toBeGreaterThanOrEqual(1)
+          })
 
-        await test.step('Edit the image (sunglasses + hair) → expect a second inline image', async () => {
-          await sendAndAwaitMedia(page, MEDIA_PROMPTS.editImage, 'image', MainPage.IMAGE_TIMEOUT)
-          expect(await lanImages(page).count()).toBeGreaterThanOrEqual(2)
-        })
+          await test.step('Edit the image (sunglasses + hair) → expect a second inline image', async () => {
+            await sendAndAwaitMedia(page, MEDIA_PROMPTS.editImage, 'image', MainPage.IMAGE_TIMEOUT)
+            expect(await lanImages(page).count()).toBeGreaterThanOrEqual(2)
+          })
 
-        await test.step('Animate the image with LTX → expect an inline video', async () => {
-          await sendAndAwaitMedia(
-            page,
-            MEDIA_PROMPTS.animateToVideo,
-            'video',
-            MainPage.VIDEO_TIMEOUT,
-          )
-          expect(await lanVideos(page).count()).toBeGreaterThanOrEqual(1)
-        })
-      } finally {
-        await page.close()
-      }
-    })
+          await test.step('Animate the image with LTX → expect an inline video', async () => {
+            await sendAndAwaitMedia(
+              page,
+              MEDIA_PROMPTS.animateToVideo,
+              'video',
+              MainPage.VIDEO_TIMEOUT,
+            )
+            expect(await lanVideos(page).count()).toBeGreaterThanOrEqual(1)
+          })
+        } finally {
+          await page.close()
+        }
+      },
+    )
   })
 })
 

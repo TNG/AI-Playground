@@ -976,7 +976,7 @@
   "AGENT_SAVED_AS_DEFAULT": "Salvato come predefinito per le nuove sessioni Assistant",
   "AGENT_RESET_TO_DEFAULT_DONE": "Questa sessione è stata ripristinata alle impostazioni predefinite",
   "AGENT_ENABLE_TOOL_TITLE": "Attivare {tool}?",
-  "AGENT_ENABLE_TOOL_SUMMARY": "Attivalo per questa sessione, così sarà disponibile dal tuo prossimo messaggio.",
+  "AGENT_ENABLE_TOOL_SUMMARY": "Attivalo per questa sessione e la tua richiesta riprende subito.",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "Salvato come predefinito per le nuove sessioni",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "Si applica a tutte le sessioni",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text non ha attributi. Il motore e il modello sono in Inferencing.",

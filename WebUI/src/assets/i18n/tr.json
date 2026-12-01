@@ -976,7 +976,7 @@
   "AGENT_SAVED_AS_DEFAULT": "Yeni Assistant oturumları için varsayılan olarak kaydedildi",
   "AGENT_RESET_TO_DEFAULT_DONE": "Bu oturum varsayılan ayarlara sıfırlandı",
   "AGENT_ENABLE_TOOL_TITLE": "{tool} etkinleştirilsin mi?",
-  "AGENT_ENABLE_TOOL_SUMMARY": "Bu oturum için açın; bir sonraki mesajınızdan itibaren kullanılabilir olur.",
+  "AGENT_ENABLE_TOOL_SUMMARY": "Bu oturum için açın; isteğiniz otomatik olarak hemen yeniden çalıştırılır.",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "Yeni oturumlar için varsayılan olarak kaydedildi",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "Tüm oturumlar için geçerli",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text'in özniteliği yok. Motoru ve modeli Inferencing'de.",

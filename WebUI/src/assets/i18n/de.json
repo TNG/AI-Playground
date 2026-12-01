@@ -976,7 +976,7 @@
   "AGENT_SAVED_AS_DEFAULT": "Als Standard für neue Assistant-Sitzungen gespeichert",
   "AGENT_RESET_TO_DEFAULT_DONE": "Diese Sitzung auf die Standardeinstellungen zurückgesetzt",
   "AGENT_ENABLE_TOOL_TITLE": "{tool} aktivieren?",
-  "AGENT_ENABLE_TOOL_SUMMARY": "Aktiviere es für diese Sitzung, damit es ab deiner nächsten Nachricht verfügbar ist.",
+  "AGENT_ENABLE_TOOL_SUMMARY": "Aktiviere es für diese Sitzung und deine Anfrage wird sofort fortgesetzt.",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "Als Standard für neue Sitzungen gespeichert",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "Gilt für alle Sitzungen",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text hat keine Attribute. Engine und Modell finden Sie unter Inferencing.",

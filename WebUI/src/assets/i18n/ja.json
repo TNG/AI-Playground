@@ -976,7 +976,7 @@
   "AGENT_SAVED_AS_DEFAULT": "新しい Assistant セッションのデフォルトとして保存しました",
   "AGENT_RESET_TO_DEFAULT_DONE": "このセッションをデフォルト設定に戻しました",
   "AGENT_ENABLE_TOOL_TITLE": "{tool}を有効にしますか？",
-  "AGENT_ENABLE_TOOL_SUMMARY": "このセッションで有効にすると、次のメッセージから利用できます。",
+  "AGENT_ENABLE_TOOL_SUMMARY": "このセッションで有効にすると、リクエストはすぐに自動的に再実行されます。",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "新しいセッションの既定として保存しました",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "すべてのセッションに適用",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text には属性がありません。エンジンとモデルは Inferencing にあります。",

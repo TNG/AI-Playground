@@ -247,8 +247,14 @@ export function registerChannelSessionPort(labels: ChannelSessionLabels): void {
     const result = await window.electronAPI.sessions.open(sessionRef)
     if (!result.success) throw new Error(result.error)
     return result.session.timeline.flatMap((item) => {
-      const message = item as { role?: unknown; parts?: unknown }
+      const message = item as {
+        role?: unknown
+        parts?: unknown
+        metadata?: { enableRetry?: unknown }
+      }
       if (message.role !== 'user' && message.role !== 'assistant') return []
+      // An enable retry's carrier is model-facing only; channels never show it.
+      if (message.role === 'user' && message.metadata?.enableRetry === true) return []
       if (!Array.isArray(message.parts)) return []
       return [{ role: message.role, parts: message.parts as RawPart[] }]
     })

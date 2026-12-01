@@ -41,14 +41,21 @@ export type AgentTurnInSession = {
   turnId: string
   taskRun?: { taskName: string; input?: string }
   followUp?: AgentFollowUpTag
+  /** An accepted enable's automatic re-run: the user's request, recorded instead of the continuation note. */
+  enableRetry?: string
   /** The renderer-resolved local model and reply language for the Session's summary. */
   summariser?: Summariser
   /** The turn ran on a cloud model: the summary waits for the next local turn. */
   cloudTurn?: boolean
 }
 
-/** An Agent Run is recorded as what was run, not as the run prompt holding every Step. */
+/**
+ * An Agent Run is recorded as what was run, not as the run prompt holding every
+ * Step; an enable retry as the user's request it re-ran, not the note the
+ * model saw.
+ */
 function recordedPrompt(turn: AgentTurnInSession): string {
+  if (turn.enableRetry?.trim()) return turn.enableRetry.trim()
   if (!turn.taskRun) return turn.prompt
   const { taskName, input } = turn.taskRun
   return input?.trim() ? `Run Agent ${taskName}: ${input.trim()}` : `Run Agent ${taskName}`

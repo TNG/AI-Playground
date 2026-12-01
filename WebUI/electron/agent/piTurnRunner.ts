@@ -493,6 +493,7 @@ export async function startAgentTurn(
           ? { taskRun: { taskName: config.taskRun.taskName, input: config.taskRun.input } }
           : {}),
         ...(config.followUp ? { followUp: config.followUp } : {}),
+        ...(config.enableRetry ? { enableRetry: config.enableRetry } : {}),
         ...(config.modelConfig.source === 'local' && config.readiness
           ? {
               summariser: {

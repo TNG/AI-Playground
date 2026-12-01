@@ -40,8 +40,8 @@ export async function buildSessionEnableTool(sessionId: string): Promise<ToolDef
     description:
       'Call this instead of improvising with other tools when the user asks for something a ' +
       'tool the Tool availability list marks unavailable could do. The user gets an Enable ' +
-      'button and decides; the result says whether they accepted. An accepted enable takes ' +
-      'effect from the next turn, so ask them to send their request again.',
+      'button and decides; the result says whether they accepted. An accepted enable re-runs ' +
+      "the user's request automatically, so never ask them to send it again.",
     parameters: jsonSchemaParameters(ENABLE_TOOL_SCHEMA),
     execute: async (toolCallId, params, signal) => {
       const { tool, reason } = params as EnableToolParams

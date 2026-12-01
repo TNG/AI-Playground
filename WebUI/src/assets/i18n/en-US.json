@@ -976,7 +976,7 @@
   "AGENT_SAVED_AS_DEFAULT": "Saved as the default for new Assistant sessions",
   "AGENT_RESET_TO_DEFAULT_DONE": "Reset this session to the default settings",
   "AGENT_ENABLE_TOOL_TITLE": "Enable {tool}?",
-  "AGENT_ENABLE_TOOL_SUMMARY": "Turn it on for this session, so it is available from your next message.",
+  "AGENT_ENABLE_TOOL_SUMMARY": "Turn it on for this session and your request continues right away.",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "Saved as the default for new sessions",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "Applies to all sessions",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text has no attributes. Its engine and model are in Inferencing.",

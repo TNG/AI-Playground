@@ -95,6 +95,8 @@ export async function buildTurnConfig(options: {
   workspaceDir: string
   followUp?: AgentModeTurnConfig['followUp']
   followedRun?: AgentModeTurnConfig['followedRun']
+  /** An accepted enable's automatic re-run: the user's request it re-runs. */
+  enableRetry?: string
   presetName: string
   instructions: string
   /** The preset's `agentOwnsPrompt`. */
@@ -146,6 +148,7 @@ export async function buildTurnConfig(options: {
       ...(options.taskRun ? { taskRun: options.taskRun } : {}),
       ...(options.followUp ? { followUp: options.followUp } : {}),
       ...(options.followedRun ? { followedRun: options.followedRun } : {}),
+      ...(options.enableRetry ? { enableRetry: options.enableRetry } : {}),
       workspaceDir: options.workspaceDir,
       modelConfig: {
         source: 'cloud',
@@ -195,6 +198,7 @@ export async function buildTurnConfig(options: {
     ...(options.taskRun ? { taskRun: options.taskRun } : {}),
     ...(options.followUp ? { followUp: options.followUp } : {}),
     ...(options.followedRun ? { followedRun: options.followedRun } : {}),
+    ...(options.enableRetry ? { enableRetry: options.enableRetry } : {}),
     workspaceDir: options.workspaceDir,
     modelConfig: {
       source: 'local',

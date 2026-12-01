@@ -976,7 +976,7 @@
   "AGENT_SAVED_AS_DEFAULT": "Đã lưu làm mặc định cho các phiên Assistant mới",
   "AGENT_RESET_TO_DEFAULT_DONE": "Đã đặt lại phiên này về cài đặt mặc định",
   "AGENT_ENABLE_TOOL_TITLE": "Bật {tool}?",
-  "AGENT_ENABLE_TOOL_SUMMARY": "Bật cho phiên này để có thể dùng từ tin nhắn tiếp theo của bạn.",
+  "AGENT_ENABLE_TOOL_SUMMARY": "Bật cho phiên này và yêu cầu của bạn sẽ được tiếp tục ngay lập tức.",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "Đã lưu làm mặc định cho các phiên mới",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "Áp dụng cho tất cả các phiên",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text không có thuộc tính. Công cụ và mô hình nằm trong Inferencing.",

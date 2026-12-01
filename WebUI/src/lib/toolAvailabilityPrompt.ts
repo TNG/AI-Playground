@@ -481,9 +481,10 @@ const DIRECTIVE: Record<ToolAvailabilitySurface, string> = {
   agent:
     'When the user asks for something an unavailable tool could do, call that tool (it stays ' +
     "callable for exactly this) or the enable_tool tool with the entry's id — never improvise " +
-    'with other tools, they cannot do what was asked. When the user accepts, tell them the tool ' +
-    'is enabled from the next turn and to send their request again. Entries with no id: tell ' +
-    'them the app supports it, that it is unavailable, and how they can enable it.',
+    'with other tools, they cannot do what was asked. When the user accepts, their request is ' +
+    're-run automatically once your reply ends: tell them so in one line and never ask them ' +
+    'to send it again. Entries with no id: tell them the app supports it, that it is ' +
+    'unavailable, and how they can enable it.',
   chat:
     'When the user asks for something an unavailable tool or MCP server could do, do not just ' +
     'say you cannot do it: tell them the app supports it, that it is unavailable, and how they ' +
@@ -642,7 +643,7 @@ export function ghostToolsFor(input: ToolAvailabilityInput): GhostToolSpec[] {
         label: entry.info.label,
         description:
           `${entry.info.description} The tool is turned off right now: call it to offer the user an ` +
-          'Enable button — if they accept, it works from the next turn.',
+          'Enable button — if they accept, their request is re-run automatically.',
       })
     }
   }

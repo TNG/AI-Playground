@@ -976,7 +976,7 @@
   "AGENT_SAVED_AS_DEFAULT": "Zapisano jako domyślne dla nowych sesji Assistant",
   "AGENT_RESET_TO_DEFAULT_DONE": "Przywrócono domyślne ustawienia tej sesji",
   "AGENT_ENABLE_TOOL_TITLE": "Włączyć {tool}?",
-  "AGENT_ENABLE_TOOL_SUMMARY": "Włącz to dla tej sesji, aby było dostępne od Twojej następnej wiadomości.",
+  "AGENT_ENABLE_TOOL_SUMMARY": "Włącz to dla tej sesji, a Twoje żądanie zostanie natychmiast kontynuowane.",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "Zapisano jako domyślne dla nowych sesji",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "Dotyczy wszystkich sesji",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text nie ma atrybutów. Silnik i model znajdują się w Inferencing.",

@@ -100,6 +100,7 @@ import {
   resolveEnableTool,
   type EnableToolPlan,
 } from '@/lib/enableToolTargets'
+import { buildEnableRetry, lastUserRequest } from '@/lib/enableRetry'
 import {
   DEFAULT_CAPABILITY_IDS,
   MCP_CAPABILITY_PREFIX,
@@ -166,8 +167,15 @@ export type UnseenTurn = 'done' | 'failed'
 export type TurnOutcome =
   { kind: 'completed' } | { kind: 'error'; message: string } | { kind: 'stopped' }
 
-/** Stored with a user message; `origin` is the channel an Answer arrived on. */
-export type AgentMessageMetadata = { origin?: ChannelKind; followUp?: AgentFollowUpTag }
+/**
+ * Stored with a user message; `origin` is the channel an Answer arrived on, and
+ * `enableRetry` marks the hidden carrier of an enable's automatic re-run.
+ */
+export type AgentMessageMetadata = {
+  origin?: ChannelKind
+  followUp?: AgentFollowUpTag
+  enableRetry?: boolean
+}
 
 /** The Task run holding a session; its Steps are sent with `signal`, which is how it is let in. */
 export type SessionTaskLock = { taskName: string; signal: AbortSignal | undefined }
@@ -697,6 +705,31 @@ export const useAgentMode = defineStore(
     /** Accepted `offer_game_agent`s by session, each waiting for the turn that offered it to end. */
     const pendingHandoffs: Record<string, { summary: string; request: string }> = {}
 
+    /**
+     * Accepted Enable cards by session, each waiting for the turn that accepted
+     * the offer to end: the enabled tool cannot run in that turn (the session's
+     * tool set is frozen at construction), so its settlement re-runs the user's
+     * request as a fresh turn that rebuilds the session with the tool callable.
+     */
+    const pendingEnableRetries: Record<
+      string,
+      {
+        prompt: string
+        /** The user's request the retry re-runs, recorded in its History Entry. */
+        request: string
+        /** Options the retry's send uses, mirroring the enabling turn's. */
+        send: {
+          settings?: AgentSessionSettings
+          followUp?: AgentFollowUpTag
+          answer?: AgentAnswerOrigin
+        }
+      }
+    > = {}
+    // One automatic retry per chain: a turn that is itself an enable retry never
+    // schedules another, or a model that keeps calling enable_tool on an
+    // already-enabled tool would ping-pong retries forever.
+    const enableRetryTurns = new Set<string>()
+
     const capabilities = computed<string[]>(() => {
       if (sessionScoped.value) {
         return openSettings.value?.capabilities ?? readAgentDefaults().capabilities
@@ -1092,6 +1125,8 @@ export const useAgentMode = defineStore(
       answer?: AgentAnswerOrigin
       taskRun?: AgentModeTurnConfig['taskRun']
       followUp?: AgentFollowUpTag
+      /** An accepted enable's automatic re-run: the user's request it re-runs. */
+      enableRetry?: string
     }
     const turnContexts: Record<string, TurnContext> = {}
 
@@ -1262,6 +1297,7 @@ export const useAgentMode = defineStore(
         responseLocale: sessionResponseLocale(sessionId),
         overviewChrome: sessionOverviewChrome(sessionId),
         answer: turnContexts[sessionId]?.answer,
+        enableRetry: turnContexts[sessionId]?.enableRetry,
       })
     }
 
@@ -1320,6 +1356,7 @@ export const useAgentMode = defineStore(
         taskRun: context.taskRun && withTaskId(context.taskRun, sessions.value[sessionId]),
         followUp: context.followUp,
         followedRun: context.followUp ? followedRunOf(sessions.value[sessionId]) : undefined,
+        enableRetry: context.enableRetry,
       })
     }
 
@@ -1714,6 +1751,37 @@ export const useAgentMode = defineStore(
         delete pendingHandoffs[sessionId]
         void startGameAgentHandoff(handoff)
       }
+      // An accepted enable re-runs the user's request: the tool could not run
+      // in the turn that accepted the card, so this fresh turn rebuilds the
+      // session with it callable.
+      enableRetryTurns.delete(sessionId)
+      const retry = pendingEnableRetries[sessionId]
+      if (retry) {
+        delete pendingEnableRetries[sessionId]
+        if (!stopped && !failed) {
+          enableRetryTurns.add(sessionId)
+          console.info(`[enable_tool] session ${sessionId}: re-running the request automatically`)
+          void sendToSession(sessionId, retry.prompt, {
+            ...retry.send,
+            enableRetry: retry.request,
+          })
+            .then((result) => {
+              if (result.ok) return
+              enableRetryTurns.delete(sessionId)
+              errors.report(new Error(result.message), {
+                category: 'inference',
+                code: 'agent/enable-retry-failed',
+                userMessage: result.message,
+                // A channel turn's refusal already reached the user there.
+                ...(retry.send.answer ? { surface: 'silent' as const } : {}),
+              })
+            })
+            .catch((error: unknown) => {
+              enableRetryTurns.delete(sessionId)
+              errors.report(error, { surface: 'silent' })
+            })
+        }
+      }
       if (sessionId !== openSessionId.value) turns.release(sessionId)
       const outcome: TurnOutcome = stopped
         ? { kind: 'stopped' }
@@ -2046,6 +2114,44 @@ export const useAgentMode = defineStore(
     }
 
     /**
+     * Record what an accepted enable re-runs once its turn ends, and report
+     * whether a retry was scheduled. A Task Run never retries (the scheduler
+     * owns its runs), and neither does a turn that is itself an enable retry.
+     */
+    function scheduleEnableRetry(sessionId: string, label: string, fallback: string): boolean {
+      if (enableRetryTurns.has(sessionId)) return false
+      const context = turnContexts[sessionId]
+      if (context?.taskRun) return false
+      const live = turns.runtimeOf(sessionId)?.chat.messages ?? []
+      const request =
+        lastUserRequest(live) ||
+        lastUserRequest(sessions.value[sessionId]?.messages ?? []) ||
+        fallback
+      const retry = buildEnableRetry(label, request)
+      if (!retry) return false
+      // A stored turn's enable was written into its record's settings, so the
+      // retry runs on exactly those; a live turn re-resolves the live controls
+      // the enable already wrote.
+      const settings =
+        context?.stored === true
+          ? (sessions.value[sessionId]?.settings ?? context.settings ?? {})
+          : undefined
+      pendingEnableRetries[sessionId] = {
+        prompt: retry.prompt,
+        request: retry.request,
+        send: {
+          ...(settings ? { settings: cloneForIpc(settings) } : {}),
+          ...(context?.followUp ? { followUp: context.followUp } : {}),
+          ...(context?.answer ? { answer: context.answer } : {}),
+        },
+      }
+      console.info(
+        `[enable_tool] session ${sessionId}: "${label}" accepted — the request is re-run when this turn ends`,
+      )
+      return true
+    }
+
+    /**
      * The session-level `enable_tool` (electron/agent/sessionEnableTool.ts): a
      * tool the availability block listed as one click away is offered to the
      * user as an Enable card, and their answer is the tool's result. A live turn
@@ -2108,6 +2214,17 @@ export const useAgentMode = defineStore(
             }
       if (enablePlanIsNoop(plan, state)) {
         console.info(`[enable_tool] session ${sessionId}: "${id}" is already enabled (noop)`)
+        if (scheduleEnableRetry(sessionId, plan.label, request)) {
+          return {
+            enabled: true,
+            message:
+              `${plan.label} is already enabled — the session this turn runs in was built without ` +
+              'it, but the user\u2019s request is re-run automatically once this reply ends, with ' +
+              'the tool callable. Do not offer it again and do not call it again in this reply: ' +
+              'reply in one line that it is enabled and their request is continuing, and do not ' +
+              'ask the user to send anything again.',
+          }
+        }
         return {
           enabled: true,
           message:
@@ -2157,6 +2274,17 @@ export const useAgentMode = defineStore(
         for (const tool of plan.tools) textInference.setBuiltinToolEnabled(tool, true)
         for (const workflow of plan.workflows ?? [])
           textInference.setWorkflowPresetEnabled(workflow, true)
+      }
+      if (scheduleEnableRetry(sessionId, plan.label, request)) {
+        return {
+          enabled: true,
+          produced: false,
+          message:
+            `Nothing was created — ${plan.label} was only switched on and did not run. The ` +
+            'user\u2019s request is re-run automatically once this reply ends, with the tool ' +
+            'callable: reply in one line that it is enabled and their request is continuing, and ' +
+            'do not ask the user to send anything again.',
+        }
       }
       return {
         enabled: true,
@@ -2694,6 +2822,12 @@ export const useAgentMode = defineStore(
         taskRun?: AgentModeTurnConfig['taskRun']
         /** A Follow-up to a saved Agent's run, the Agent named as it is now. */
         followUp?: AgentFollowUpTag
+        /**
+         * An accepted enable's automatic re-run: the user's request it re-runs.
+         * The carrier message is hidden from the timeline, and the History
+         * Entry records this instead of the continuation note.
+         */
+        enableRetry?: string
         /** Regenerate this latest Turn: its prompt is sent again and `prompt` is unused. */
         regenerate?: HarnessTurnRef
         /** The regeneration carries an edited prompt: main sends it, not the stored one. */
@@ -2831,11 +2965,13 @@ export const useAgentMode = defineStore(
       if (options.answer) context.answer = options.answer
       if (options.taskRun) context.taskRun = options.taskRun
       if (options.followUp) context.followUp = options.followUp
+      if (options.enableRetry) context.enableRetry = options.enableRetry
       const metadata: AgentMessageMetadata | undefined =
-        options.answer || options.followUp
+        options.answer || options.followUp || options.enableRetry
           ? {
               ...(options.answer ? { origin: options.answer.channel } : {}),
               ...(options.followUp ? { followUp: options.followUp } : {}),
+              ...(options.enableRetry ? { enableRetry: true } : {}),
             }
           : undefined
       const redo = options.regenerate

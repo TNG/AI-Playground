@@ -976,7 +976,7 @@
   "AGENT_SAVED_AS_DEFAULT": "已儲存為新 Assistant 工作階段的預設設定",
   "AGENT_RESET_TO_DEFAULT_DONE": "已將此工作階段重設為預設設定",
   "AGENT_ENABLE_TOOL_TITLE": "啟用{tool}？",
-  "AGENT_ENABLE_TOOL_SUMMARY": "為此工作階段啟用它，從您的下一則訊息開始即可使用。",
+  "AGENT_ENABLE_TOOL_SUMMARY": "為此工作階段啟用它，您的請求將立即自動繼續。",
   "SESSION_SETTINGS_SAVED_AS_DEFAULT": "已儲存為新工作階段的預設值",
   "SESSION_SETTINGS_APPLIES_TO_ALL": "套用至所有工作階段",
   "AUDIO_STT_NO_ATTRIBUTES": "Speech to Text 沒有屬性。其引擎與模型位於 Inferencing 中。",

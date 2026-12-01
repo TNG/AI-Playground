@@ -205,6 +205,11 @@ export const AgentModeTurnConfigSchema = z.object({
     .optional(),
   /** A Follow-up to a saved Agent's run: its History Entry is marked as the Agent's. */
   followUp: AgentFollowUpTagSchema.optional(),
+  /**
+   * An accepted enable's automatic re-run: the user's request, which the
+   * History Entry records instead of the continuation note the model sees.
+   */
+  enableRetry: z.string().optional(),
   /** The run a Follow-up continues, whose Steps may predate its Session Update cursor. */
   followedRun: AgentRunTagSchema.pick({ taskName: true, startedAt: true }).optional(),
   /** Regenerate: the latest harness turn, which this one replaces from just before it. */

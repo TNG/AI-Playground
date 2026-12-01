@@ -19,7 +19,8 @@ import { llmServerBaseUrl } from '../../adapters/llmServerSnapshot.ts'
 import { cloudAuthHeaders, copySamplingParams, modelContextWindow } from '../piModelRuntime.ts'
 import { isDeveloperMode } from '../../kernel/developerMode.ts'
 import { agentTurns, type AgentTurn } from '../piAgentState.ts'
-import { sessionMediaOf } from '../piSessionLifecycle.ts'
+import { sessionMediaOf, storedAttachmentsFolder } from '../piSessionLifecycle.ts'
+import { SANDBOX_ATTACHMENTS_DIR, type AttachmentsFolder } from '../workspaceAttachments.ts'
 import { piAgentDir } from '../piSessionStore.ts'
 import { chatModelFromAgentConfig } from '../chatModelFromAgent.ts'
 import { resolveCapabilities } from '../capabilities/index.ts'
@@ -40,6 +41,7 @@ import { hermesFileTools, hermesSupportsCapability } from '@/lib/agentHarness'
 import { turnModelToolUse } from '@/lib/modelToolUse'
 import type { IpcMutationResult } from '@/types/ipcChannels'
 import { hermesIntegration, hermesService, type HermesIntegration } from './hermesIntegration.ts'
+import { hermesRunInput } from './hermesRunInput.ts'
 import type { CompletionUsage } from './hermesLlmProxy.ts'
 import {
   createHermesStreamTranslator,
@@ -55,18 +57,27 @@ const HERMES_TOOLS_NOTE =
   'create is saved into the working directory and shown to the user; mention the saved paths ' +
   'in your reply.'
 
-type AipgTurnTools = { tools: ToolDefinition[]; skills: SkillSource[]; catalog: string }
+type AipgTurnTools = {
+  tools: ToolDefinition[]
+  skills: SkillSource[]
+  catalog: string
+  documentSearch: boolean
+}
 
 /** The enabled capabilities Hermes can carry, built as the Pi definitions an agent session would get. */
 async function aipgToolsFor(
   config: AgentModeTurnConfig,
   workspaceDir: string,
+  attachments: AttachmentsFolder,
 ): Promise<AipgTurnTools> {
   const local = config.modelConfig.source === 'local' ? config.modelConfig : {}
   const host: CapabilityHost = {
     sessionId: config.sessionId,
     modelToolUse: turnModelToolUse(local),
     workspaceDir,
+    ...(attachments.reference === SANDBOX_ATTACHMENTS_DIR
+      ? { attachmentsDir: attachments.dir }
+      : {}),
     toolSpecs: config.toolSpecs ?? [],
     mediaAgent: config.mediaAgent,
     chatModel: chatModelFromAgentConfig(config.modelConfig),
@@ -96,7 +107,8 @@ async function aipgToolsFor(
     `hermes capabilities: ${carried.map(({ capability }) => capability.id).join(', ') || 'none'}`,
     LOG_SOURCE,
   )
-  return { tools, skills, catalog }
+  const documentSearch = carried.some(({ capability }) => capability.id === 'rag')
+  return { tools, skills, catalog, documentSearch }
 }
 
 /** Hermes has no Pi skill loader, so a capability's workflow notes ride in the instructions. */
@@ -287,7 +299,8 @@ export async function startHermesTurn(
             onUsage,
           },
     )
-    const turnTools = await aipgToolsFor(config, workspaceDir)
+    const attachments = await storedAttachmentsFolder(config, workspaceDir)
+    const turnTools = await aipgToolsFor(config, workspaceDir, attachments)
     aipgTools = turnTools.tools
     aipgSkills = turnTools.skills
     mcp.setTurn({
@@ -302,7 +315,7 @@ export async function startHermesTurn(
       contextLength: contextWindow,
       fileTools: hermesFileTools(config),
     })
-    if ((await service.startWithToolCatalog(turnTools.catalog)) !== 'running') {
+    if ((await service.startForRun(turnTools.catalog)) !== 'running') {
       throw new Error('Hermes Agent failed to start.')
     }
     gateway = { baseUrl: service.baseUrl, key: service.getApiKey() }
@@ -314,11 +327,12 @@ export async function startHermesTurn(
     ]
       .filter(Boolean)
       .join('\n\n')
+    const input = hermesRunInput(prompt, attachments, turnTools.documentSearch)
     const created = await hermesFetch(gateway.baseUrl, gateway.key, '/v1/runs', {
       method: 'POST',
       headers: { 'Idempotency-Key': turnId },
       body: JSON.stringify({
-        input: prompt,
+        input,
         session_id: sessionId,
         ...(instructions ? { instructions } : {}),
       }),

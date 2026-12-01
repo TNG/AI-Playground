@@ -17,6 +17,7 @@ import {
   buildHermesConfig,
   buildHermesEnv,
   HERMES_MIN_CONTEXT,
+  staleGatewayReason,
   type HermesEndpoint,
 } from './hermesConfig.ts'
 
@@ -53,6 +54,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private dashboardStarting: Promise<string> | null = null
   private pendingToolCatalog = ''
   private gatewayToolCatalog: string | null = null
+  private gatewayWorkspaceDir: string | undefined = undefined
   private runSettings: HermesRunSettings = {}
 
   constructor(name: BackendServiceName, port: number, win: BrowserWindow, settings: LocalSettings) {
@@ -109,7 +111,8 @@ export class HermesBackendService extends LongLivedPythonApiService {
     if (!fs.existsSync(path.join(this.serviceDir, '.git'))) return undefined
     try {
       const head = await this.git.run(['-C', this.serviceDir, 'rev-parse', 'HEAD'])
-      return { version: head.trim().slice(0, 12) }
+      // The full SHA: the wizard compares it verbatim with the pin in backend-versions.json.
+      return { version: head.trim() }
     } catch {
       return undefined
     }
@@ -187,7 +190,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.writeRuntimeConfig(run)
   }
 
-  /** Rewrites `config.yaml`; Hermes reads it per run, so a turn can set its own workspace. */
+  /** Rewrites `config.yaml`; its `terminal.cwd` only reaches a gateway started after this. */
   private writeRuntimeConfig(run: HermesRunSettings): void {
     if (!this.endpoints) throw new Error('Hermes integration endpoints are not configured')
     fs.mkdirSync(this.hermesHome, { recursive: true })
@@ -224,6 +227,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   }> {
     this.apiKey = randomBytes(32).toString('hex')
     this.gatewayToolCatalog = this.pendingToolCatalog
+    this.gatewayWorkspaceDir = this.runSettings.workspaceDir
     await this.resolveEndpoints()
     fs.mkdirSync(this.hermesHome, { recursive: true })
     fs.writeFileSync(path.join(this.hermesHome, '.env'), buildHermesEnv(this.port, this.apiKey))
@@ -295,10 +299,17 @@ export class HermesBackendService extends LongLivedPythonApiService {
     }
   }
 
-  /** Hermes discovers MCP tools when its gateway starts, so a different tool set needs a new gateway. */
-  async startWithToolCatalog(catalog: string): Promise<BackendStatus> {
-    if (this.currentStatus === 'running' && this.gatewayToolCatalog !== catalog) {
-      this.appLogger.info('AIPG tool set changed; restarting the Hermes gateway', this.name)
+  /**
+   * Starts the gateway for the run {@link prepareRun} set up, restarting one that serves another
+   * tool set or folder: Hermes discovers MCP tools and reads `terminal.cwd` only at startup.
+   */
+  async startForRun(catalog: string): Promise<BackendStatus> {
+    const stale = staleGatewayReason(
+      { toolCatalog: this.gatewayToolCatalog, workspaceDir: this.gatewayWorkspaceDir },
+      { toolCatalog: catalog, workspaceDir: this.runSettings.workspaceDir },
+    )
+    if (this.currentStatus === 'running' && stale) {
+      this.appLogger.info(`The ${stale} changed; restarting the Hermes gateway`, this.name)
       await super.stop()
     }
     this.pendingToolCatalog = catalog

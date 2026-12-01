@@ -55,7 +55,11 @@ import {
   workspaceEntryAt,
 } from '../session/sessionWorkspace'
 import { attachmentsFolderFor } from '../session/sessionAttachments'
-import { attachmentsSeenBy, SANDBOX_ATTACHMENTS_DIR } from './workspaceAttachments.ts'
+import {
+  attachmentsSeenBy,
+  SANDBOX_ATTACHMENTS_DIR,
+  type AttachmentsFolder,
+} from './workspaceAttachments.ts'
 import { agentHistoryReader, buildSessionHistoryTool } from './sessionHistoryTool.ts'
 import { replayChatEngineTurns } from './piHistoryReplay.ts'
 import {
@@ -158,6 +162,21 @@ async function shutdownSessionExtensions(session: AgentSession): Promise<void> {
   }
 }
 
+/** Where a turn's attachments are kept: a Session's or Trial Run's storage, else the Workspace. */
+export async function storedAttachmentsFolder(
+  config: Pick<AgentModeTurnConfig, 'sessionRef' | 'sessionId' | 'workspaceDir'>,
+  workspaceDir: string,
+): Promise<AttachmentsFolder> {
+  const trialAgent = await trialAgentOf(config)
+  return attachmentsFolderFor({
+    sessionId: config.sessionRef,
+    workspaceDir,
+    ...(trialAgent && trialAgentIdOf(workspaceDir) !== trialAgent
+      ? { trialAgentId: trialAgent }
+      : {}),
+  })
+}
+
 /** A Session's turn works in its Workspace, an Agent's override or a game folder; media follows. */
 export function sessionMediaOf(
   sessionRef: string | undefined,
@@ -213,13 +232,7 @@ async function createSession(
   const workspaceMount = folders.workspace && mountedFolderSandboxPath(folders.workspace)
   const sandboxFolders = [...(folders.workspace ? [folders.workspace] : []), ...mountedFolders]
   const trialAgent = await trialAgentOf(config)
-  const stored = attachmentsFolderFor({
-    sessionId: config.sessionRef,
-    workspaceDir,
-    ...(trialAgent && trialAgentIdOf(workspaceDir) !== trialAgent
-      ? { trialAgentId: trialAgent }
-      : {}),
-  })
+  const stored = await storedAttachmentsFolder(config, workspaceDir)
   const attachmentsDir = stored.reference === SANDBOX_ATTACHMENTS_DIR ? stored.dir : undefined
   const attachments = attachmentsSeenBy(stored, unsandboxed)
   const sessionMedia = trialAgent

@@ -30,8 +30,9 @@ const HERMES_TOOLSETS_WITHOUT_FILES = [
 ]
 
 /**
- * Hermes' `config.yaml`, which it re-reads for every run, so the workspace and window
- * follow the turn without a gateway restart. JSON is valid YAML, so no YAML writer is needed.
+ * Hermes' `config.yaml`. It copies `terminal.cwd` into its environment only at gateway startup,
+ * so a run in another folder needs a restart (`startForRun`). JSON is valid YAML, so no YAML
+ * writer is needed.
  */
 export function buildHermesConfig(input: HermesConfigInput): Record<string, unknown> {
   const config: Record<string, unknown> = {
@@ -70,4 +71,17 @@ export function buildHermesEnv(apiPort: number, apiKey: string): string {
     'API_SERVER_HOST=127.0.0.1',
     '',
   ].join('\n')
+}
+
+/** What a running gateway was started for; Hermes reads both only at startup. */
+export type HermesGatewayFit = { toolCatalog: string | null; workspaceDir?: string }
+
+/** Why a running gateway cannot serve the next run, or null when it can. */
+export function staleGatewayReason(
+  running: HermesGatewayFit,
+  next: { toolCatalog: string; workspaceDir?: string },
+): string | null {
+  if (running.toolCatalog !== next.toolCatalog) return 'AIPG tool set'
+  if (running.workspaceDir !== next.workspaceDir) return 'workspace folder'
+  return null
 }

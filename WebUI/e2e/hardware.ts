@@ -42,11 +42,17 @@ export function skipOpenVinoOnNvidia(what: string): void {
   test.skip(onNvidiaMachine(), `${what} needs OpenVINO, which the NVIDIA mode does not offer`)
 }
 
+/** A GPU known to be below the heavy-test threshold; a machine of unknown size is not small. */
+export function onSmallGpu(): boolean {
+  const gb = gpuMemoryGb()
+  return gb !== null && gb < HEAVY_GPU_MEMORY_GB
+}
+
 /** Skips the current test on a GPU too small for it; a machine of unknown size runs it. */
 export function skipIfTooHeavy(what: string): void {
   const gb = gpuMemoryGb()
   test.skip(
-    gb !== null && gb < HEAVY_GPU_MEMORY_GB,
+    onSmallGpu(),
     `${what} needs ${HEAVY_GPU_MEMORY_GB}+ GB of GPU memory; this machine has ${Math.round(gb ?? 0)} GB`,
   )
 }

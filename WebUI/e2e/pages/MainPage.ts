@@ -43,6 +43,14 @@ export class MainPage {
       .or(this.stoppingButton)
   }
 
+  /**
+   * A model download a running turn is waiting on. Stop is not offered meanwhile, so
+   * {@link busyButton} alone would read the turn as finished.
+   */
+  get downloadInProgress(): Locator {
+    return this.page.getByRole('region', { name: 'Downloading models' })
+  }
+
   /** The disabled spinner between Stop and Send, while main releases a stopped Turn. */
   get stoppingButton(): Locator {
     return this.page.getByRole('button', { name: 'Stopping', exact: true })
@@ -375,6 +383,30 @@ export class MainPage {
     return true
   }
 
+  /** Replaces Send while a saved Agent is picked: runs it with the prompt as input. */
+  get runAgentButton(): Locator {
+    return this.page.getByRole('button', { name: 'Run agent', exact: true })
+  }
+
+  /** Pick a saved Agent from the Assistant picker, where it is listed after the presets. */
+  async pickAgent(name: string): Promise<boolean> {
+    await this.modeButton('Assistant').hover()
+    const card = this.page.getByRole('dialog').getByRole('button', { name, exact: true }).first()
+    if (
+      !(await card.waitFor({ state: 'visible', timeout: 15_000 }).then(
+        () => true,
+        () => false,
+      ))
+    ) {
+      await this.page.keyboard.press('Escape')
+      return false
+    }
+    await card.hover()
+    await card.click()
+    await expect(this.runAgentButton).toBeVisible({ timeout: 30_000 })
+    return true
+  }
+
   async sendPrompt(text: string): Promise<void> {
     await expect(this.sendButton).toBeVisible()
     await this.promptInput.fill(text)
@@ -410,7 +442,7 @@ export class MainPage {
     } catch {
       // A very fast turn may finish before the busy state is observed.
     }
-    await expect(this.busyButton).toBeHidden({ timeout })
+    await expect(this.busyButton.or(this.downloadInProgress)).toBeHidden({ timeout })
     await expect(this.sendButton).toBeVisible({ timeout: 20_000 })
   }
 
@@ -429,7 +461,11 @@ export class MainPage {
 
   /** True while a turn is running (the busy/Stop control is present). */
   async isBusy(): Promise<boolean> {
-    return this.busyButton.isVisible().catch(() => false)
+    return this.busyButton
+      .or(this.downloadInProgress)
+      .first()
+      .isVisible()
+      .catch(() => false)
   }
 
   /** Short pause between poll iterations. */
@@ -507,16 +543,16 @@ export class MainPage {
   }
 
   /** Open the last turn's details, where an agent turn shows its tool calls. */
-  async openLastTurnDetails(): Promise<void> {
-    const details = this.page.getByRole('button', { name: /^Turn Details:/ }).last()
+  async openLastTurnDetails(scope: Page | Locator = this.page): Promise<void> {
+    const details = scope.getByRole('button', { name: /^Turn Details:/ }).last()
     await expect(details, 'the turn should list what it did').toBeVisible({ timeout: 15_000 })
     if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click()
   }
 
   /** Tool-call cards named after one of `toolNames`, in the open turn details. */
-  toolCallCards(toolNames: readonly string[]): Locator {
+  toolCallCards(toolNames: readonly string[], scope: Page | Locator = this.page): Locator {
     // An MCP tool is labelled with its server first, e.g. "Tool call: datetime - get_current_time".
-    return this.page.getByRole('group', {
+    return scope.getByRole('group', {
       name: new RegExp(`^Tool call: (?:\\S+ - )?(${toolNames.join('|')})$`),
     })
   }

@@ -16,6 +16,8 @@ import {
   ASSISTANT_DEFAULT_CAPABILITIES,
 } from './pages/AssistantSettingsPage'
 import { sessionTabPanel, setRekaToggle } from './pages/uiControls'
+import { HermesDriver } from './hermesDriver'
+import { AgentLibraryPage } from './pages/AgentLibraryPage'
 import { BACKENDS, BACKEND_DISPLAY_NAMES } from './backends'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 
@@ -87,6 +89,8 @@ export class AppDriver {
   readonly components: ComponentManagerPage
   readonly tools: ToolSettingsPage
   readonly assistant: AssistantSettingsPage
+  readonly library: AgentLibraryPage
+  readonly hermes: HermesDriver
 
   constructor(private readonly window: Page) {
     this.wizard = new SetupWizardPage(window)
@@ -100,6 +104,8 @@ export class AppDriver {
     this.components = new ComponentManagerPage(window)
     this.tools = new ToolSettingsPage(window)
     this.assistant = new AssistantSettingsPage(window)
+    this.library = new AgentLibraryPage(window)
+    this.hermes = new HermesDriver(this, window)
   }
 
   /**
@@ -624,6 +630,29 @@ export class AppDriver {
       await this.shell.expectRunning()
       await this.shell.ensureSettingsClosed()
       return available
+    })
+  }
+
+  /**
+   * Install the speech sidecars a speech tool can run on — Qwen3-TTS, and Standalone Whisper
+   * (the NVIDIA mode's only Speech To Text). Like {@link ensureTtsBackendInstalled}, kept out of
+   * {@link installAllBackends}; a sidecar this product mode does not offer is left alone.
+   */
+  async ensureSpeechBackendsInstalled(): Promise<void> {
+    await test.step('Ensure the speech sidecars are installed', async () => {
+      await this.shell.openSetupWizard()
+      await this.wizard.expectVisible()
+      await this.wizard.disableBackend('Channels')
+      await this.wizard.expandCoreServices()
+      for (const row of [
+        BACKEND_DISPLAY_NAMES['qwen3-tts-backend'],
+        BACKEND_DISPLAY_NAMES['whisper-backend'],
+      ]) {
+        if (await this.wizard.isAvailable(row)) await this.wizard.enable(row)
+      }
+      await this.wizard.installAndContinue()
+      await this.shell.expectRunning()
+      await this.shell.ensureSettingsClosed()
     })
   }
 

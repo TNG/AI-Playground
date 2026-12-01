@@ -50,6 +50,18 @@ export class ToolSettingsPage {
     return this.region.getByRole('group', { name: `${toolName} workflows`, exact: true })
   }
 
+  /**
+   * The "Media specialist agent" switch: on, the agent sees one `media` tool backed by the
+   * nested specialist; off, it sees `generateImage` and `editImage` directly.
+   */
+  async setMediaSpecialist(enabled: boolean): Promise<void> {
+    await showSessionTab(this.page, 'Attributes')
+    await setRekaToggle(
+      this.region.getByRole('checkbox', { name: 'Media specialist agent', exact: true }),
+      enabled,
+    )
+  }
+
   /** True when a tool selection is shown (on chat presets, only for a tool-calling model). */
   async isAvailable(): Promise<boolean> {
     await showSessionTab(this.page, 'Attributes')

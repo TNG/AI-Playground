@@ -112,10 +112,8 @@ export class SpecificSettingsPage {
    * "Manage Models" gear — so it's pinned on the menu trigger's `aria-haspopup`
    * rather than on being the only button in the group.
    */
-  private modelTrigger(): Locator {
-    return this.panel()
-      .getByRole('group', { name: 'Model' })
-      .locator('button[aria-haspopup="menu"]')
+  private modelTrigger(panel: Locator = this.panel()): Locator {
+    return panel.getByRole('group', { name: 'Model' }).locator('button[aria-haspopup="menu"]')
   }
 
   /**
@@ -144,10 +142,11 @@ export class SpecificSettingsPage {
    * The picker lists the whole catalog for the active backend in a short scrolling
    * viewport, so the label is typed into the picker's own search box first — that
    * narrows the list to the wanted row instead of scrolling for it. Must be called
-   * with the Inferencing tab shown.
+   * with the Inferencing tab shown, or with `panel` — another Inferencing panel, such as
+   * an Agent's in the Agent Library — on screen.
    */
-  async selectModel(label: string): Promise<void> {
-    const trigger = this.modelTrigger()
+  async selectModel(label: string, panel?: Locator): Promise<void> {
+    const trigger = this.modelTrigger(panel)
     await trigger.click()
     const menu = this.page.getByRole('menu')
     await menu.waitFor({ state: 'visible', timeout: 5_000 })
@@ -201,17 +200,17 @@ export class SpecificSettingsPage {
    * active preset allows more than one backend (see SettingsChatInferencing.vue `isBackendLocked`);
    * located via its "Backend" row group inside the settings region.
    */
-  private backendTrigger(): Locator {
-    return this.panel().getByRole('group', { name: 'Backend', exact: true }).getByRole('button')
+  private backendTrigger(panel: Locator = this.panel()): Locator {
+    return panel.getByRole('group', { name: 'Backend', exact: true }).getByRole('button')
   }
 
   /**
    * Backend labels offered by the picker (e.g. 'llamaCPP - GGUF', 'OpenVINO'), or an
    * empty list when the preset is locked to one backend / the picker isn't shown.
-   * Opens and closes the dropdown without changing the selection.
+   * Opens and closes the dropdown without changing the selection. `panel` as in {@link selectModel}.
    */
-  async availableBackends(): Promise<string[]> {
-    const trigger = this.backendTrigger()
+  async availableBackends(panel?: Locator): Promise<string[]> {
+    const trigger = this.backendTrigger(panel)
     if (!(await trigger.isVisible().catch(() => false))) return []
     await trigger.click()
     const menu = this.page.getByRole('menu')
@@ -229,9 +228,10 @@ export class SpecificSettingsPage {
    * trigger's label reflects the active backend). Must be called with the Inferencing
    * tab shown. Switching backend can kick off a backend (re)start, so callers
    * should let the app settle (and resolve any model-download dialog) before sending.
+   * `panel` as in {@link selectModel}.
    */
-  async selectBackend(label: string): Promise<void> {
-    const trigger = this.backendTrigger()
+  async selectBackend(label: string, panel?: Locator): Promise<void> {
+    const trigger = this.backendTrigger(panel)
     await trigger.click()
     const menu = this.page.getByRole('menu')
     await menu.getByRole('menuitem', { name: label, exact: true }).click()

@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
 import { MainPage } from './pages/MainPage'
+import { skipIfTooHeavy } from './hardware'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 
 // Assistant on the agent harness, through its media capability: generate an image,
@@ -20,6 +21,8 @@ const PROMPTS = {
 }
 
 test.describe('Assistant — agentic media flow', () => {
+  skipIfTooHeavy('The Pro 2 → Edit By Prompt 2 → LTX video flow')
+
   test('installs backends, then the assistant runs the image → edit → video flow', async ({
     app,
   }) => {

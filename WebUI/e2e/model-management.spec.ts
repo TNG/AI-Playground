@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { onNvidiaMachine } from './hardware'
 
 // Model management, exercised against the real app as ONE test: launching the app,
 // installing the backends and verifying their versions costs minutes, so everything
@@ -68,11 +69,12 @@ test('the model library lists, filters and round-trips a model through download,
   await test.step('Pin the chat backend for this run', async () => {
     await app.settings.open()
     offered = await app.settings.availableBackends()
-    backend = offered.includes('OpenVINO')
-      ? Math.random() < 0.5
-        ? 'OpenVINO'
+    backend =
+      offered.includes('OpenVINO') && !onNvidiaMachine()
+        ? Math.random() < 0.5
+          ? 'OpenVINO'
+          : 'llamaCPP - GGUF'
         : 'llamaCPP - GGUF'
-      : 'llamaCPP - GGUF'
     if (offered.includes(backend)) {
       await app.settings.selectBackend(backend)
     }
@@ -84,7 +86,7 @@ test('the model library lists, filters and round-trips a model through download,
   // OpenVINO on offer means this is not an NVIDIA install, which decides how many
   // backends a category can hold: NVIDIA builds drop every OpenVINO row, so
   // categories that span both backends collapse to one there and not here.
-  const isNvidia = !offered.includes('OpenVINO')
+  const isNvidia = onNvidiaMachine() || !offered.includes('OpenVINO')
 
   await test.step('Open the model library', async () => {
     await app.models.open()

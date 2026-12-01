@@ -1,8 +1,8 @@
 import { type Page, type Locator, test, expect } from '@playwright/test'
 
 /**
- * Page object for the Agent Library overlay (`views/AgentLibrary.vue`), opened from the Assistant
- * mode button's hover picker ("Manage Agents…").
+ * Page object for the Agent Library overlay (`views/AgentLibrary.vue`), opened from the header's
+ * "Open the Agent Library" button.
  */
 export class AgentLibraryPage {
   constructor(private readonly window: Page) {}
@@ -14,13 +14,11 @@ export class AgentLibraryPage {
   async open(): Promise<void> {
     await test.step('Open the Agent Library', async () => {
       if (await this.library.isVisible().catch(() => false)) return
+      // The header button, not the prompt bar's "Manage Agents…": the Classic bar has none.
       await this.window
-        .getByRole('group', { name: 'Mode', exact: true })
-        .getByRole('button', { name: 'Assistant', exact: true })
-        .hover()
-      const manage = this.window.getByRole('button', { name: 'Manage Agents…' })
-      await manage.hover()
-      await manage.click()
+        .getByRole('banner')
+        .getByRole('button', { name: 'Open the Agent Library', exact: true })
+        .click()
       await expect(this.library).toBeVisible({ timeout: 15_000 })
     })
   }
@@ -36,7 +34,13 @@ export class AgentLibraryPage {
       await this.open()
       await this.library.getByRole('button', { name: 'New Agent' }).click()
       await this.library.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
-      await this.library.getByRole('textbox', { name: 'Step 1 prompt' }).fill(step)
+      // Steps are a tab, and a new Agent starts with none.
+      await this.library.getByRole('tab', { name: 'Steps', exact: true }).click()
+      const firstStep = this.library.getByRole('textbox', { name: 'Step 1 prompt' })
+      if ((await firstStep.count()) === 0) {
+        await this.library.getByRole('button', { name: 'Add step', exact: true }).click()
+      }
+      await firstStep.fill(step)
       await this.library.getByRole('button', { name: 'Save', exact: true }).click()
       const startable = this.library.getByRole('switch', { name: 'Can be started from a Channel' })
       await expect(startable).toBeEnabled({ timeout: 15_000 })

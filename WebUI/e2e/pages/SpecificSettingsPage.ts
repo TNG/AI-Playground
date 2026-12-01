@@ -18,12 +18,12 @@ export class SpecificSettingsPage {
   }
 
   /**
-   * The "Load Image" buttons of the active ComfyUI preset's reference-image slots, in its
-   * Attributes tab. Each is the `<label>` of a LoadImage file input, and `setInputFiles`
-   * on a label targets the input it labels — the inputs' own names differ per preset.
+   * The file inputs of the active ComfyUI preset's reference-image slots, in its Attributes
+   * tab, which Chromium exposes as buttons named "Load Image: <slot>". Not by text: each slot
+   * also shows "Load Image" as its placeholder and its drop overlay.
    */
   private imageInputs(): Locator {
-    return this.panel('Attributes').getByText('Load Image', { exact: true })
+    return this.panel('Attributes').getByRole('button', { name: /^Load Image(: |$)/ })
   }
 
   /**
@@ -45,6 +45,64 @@ export class SpecificSettingsPage {
       await inputs.nth(i).setInputFiles(filePath)
     }
     return count
+  }
+
+  /**
+   * Place the reference image on the Outpaint canvas: open the editor and accept its
+   * starting layout. The canvas is only composed by the editor, so without this the run
+   * has no canvas to send.
+   */
+  async composeOutpaintCanvas(): Promise<void> {
+    await this.open('Attributes')
+    await this.panel('Attributes').getByRole('button', { name: 'Open Mask Editor' }).click()
+    const editor = this.page.getByRole('dialog', { name: 'Outpaint Canvas', exact: true })
+    await expect(editor).toBeVisible()
+    // The editor lays the image out once it has loaded it; the slot's hint marks that.
+    await expect(this.panel('Attributes').getByText('Hover to show original')).toBeVisible({
+      timeout: 30_000,
+    })
+    await editor.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect(editor).toBeHidden()
+  }
+
+  /**
+   * Pick the smallest "Megapixels" option the active ComfyUI preset offers, in its Attributes
+   * tab. False when the preset fixes its resolution (row hidden or disabled).
+   */
+  async useSmallestResolution(): Promise<boolean> {
+    const row = this.panel('Attributes').getByRole('group', { name: 'Megapixels', exact: true })
+    if (!(await row.isVisible())) return false
+    const trigger = row.getByRole('button')
+    if (await trigger.isDisabled()) return false
+    await trigger.click()
+    const items = this.page.getByRole('menu').getByRole('menuitem')
+    await items.first().waitFor()
+    const labels = await items.allInnerTexts()
+    const sizes = labels.map((label) => parseFloat(label))
+    const smallest = sizes.indexOf(Math.min(...sizes))
+    await items.nth(smallest).click()
+    await expect(trigger).toContainText(labels[smallest].trim())
+    return true
+  }
+
+  /**
+   * Lower the active ComfyUI preset's inference steps to at most `max`, in its Attributes tab.
+   * False when the preset fixes its steps.
+   */
+  async capInferenceSteps(max: number): Promise<boolean> {
+    const row = this.panel('Attributes').getByRole('group', { name: 'Steps', exact: true })
+    if (!(await row.isVisible())) return false
+    const slider = row.getByRole('slider')
+    if ((await slider.getAttribute('aria-disabled')) === 'true' || (await slider.isDisabled())) {
+      return false
+    }
+    const current = Number(await slider.getAttribute('aria-valuenow'))
+    if (current <= max) return true
+    await slider.focus()
+    await this.page.keyboard.press('Home')
+    for (let step = 1; step < max; step++) await this.page.keyboard.press('ArrowRight')
+    await expect(slider).toHaveAttribute('aria-valuenow', String(max))
+    return true
   }
 
   /**
@@ -113,19 +171,29 @@ export class SpecificSettingsPage {
    * NPU and filtered out on GPU. A caller that wants "the model this preset prefers"
    * therefore cannot name a single label without also pinning the device.
    *
-   * Fails naming what *was* offered, so a picker that has genuinely lost the model
-   * doesn't read as a bad label.
+   * Each candidate is searched for in the picker's own search box: the picker keeps
+   * its last search, so a plain listing can show one model where many are offered.
    */
   async selectFirstOfferedModel(labels: readonly string[]): Promise<string> {
-    const offered = await this.availableModels()
-    const wanted = labels.find((label) => offered.some((item) => item.includes(label)))
-    expect(
-      wanted,
-      `none of [${labels.join(', ')}] is offered by the model picker — it lists: ` +
-        `[${offered.join(', ')}]`,
-    ).toBeDefined()
-    await this.selectModel(wanted!)
-    return wanted!
+    const trigger = this.modelTrigger()
+    await trigger.click()
+    const menu = this.page.getByRole('menu')
+    await menu.waitFor({ state: 'visible', timeout: 5_000 })
+    const search = menu.getByPlaceholder('Search models')
+    for (const label of labels) {
+      await search.fill(label)
+      const match = menu.getByRole('menuitem').filter({ hasText: label }).first()
+      const offered = await match
+        .waitFor({ state: 'visible', timeout: 3_000 })
+        .then(() => true)
+        .catch(() => false)
+      if (!offered) continue
+      await match.click()
+      await menu.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
+      await expect(trigger).toContainText(label, { timeout: 15_000 })
+      return label
+    }
+    throw new Error(`none of [${labels.join(', ')}] is offered by the model picker`)
   }
 
   /**

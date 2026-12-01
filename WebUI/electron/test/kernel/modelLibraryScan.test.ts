@@ -12,6 +12,8 @@ vi.mock('electron', () => ({
 
 const { PathsManager } = await import('../../kernel/pathsManager')
 
+const TEMP_FOLDER = 'fd824df26f56f9a3_tmp'
+
 let root: string
 let configPath: string
 
@@ -188,5 +190,92 @@ describe('PathsManager.scanModelLibrary', () => {
 
     expect(scan.models).toEqual([])
     expect(scan.failedPathKeys).toEqual([])
+  })
+
+  it('ignores partial downloads left in a temp folder', () => {
+    const ggufDir = path.join(root, 'ggufLLM')
+    writeGguf(ggufDir, 'org---repo', 'model.gguf', 10)
+    writeGguf(ggufDir, TEMP_FOLDER, 'partial.gguf', 99)
+    const checkpoints = path.join(root, 'checkpoints')
+    fs.mkdirSync(path.join(checkpoints, TEMP_FOLDER), { recursive: true })
+    fs.writeFileSync(path.join(checkpoints, TEMP_FOLDER, 'partial.safetensors'), 'x')
+    writeConfig({
+      ggufLLM: ggufDir,
+      openvinoLLM: path.join(root, 'ov'),
+      embedding: path.join(root, 'emb'),
+      checkpoints,
+    })
+
+    const names = new PathsManager(configPath).scanModelLibrary().models.map((m) => m.name)
+
+    expect(names).toEqual(['org---repo/model.gguf'])
+  })
+})
+
+describe('PathsManager scans skip partial downloads', () => {
+  it('scanGGUFLLMModels ignores a temp folder', () => {
+    const ggufDir = path.join(root, 'ggufLLM')
+    writeGguf(ggufDir, 'org---repo', 'model.gguf', 10)
+    writeGguf(ggufDir, TEMP_FOLDER, 'partial.gguf', 99)
+    writeConfig({
+      ggufLLM: ggufDir,
+      openvinoLLM: path.join(root, 'ov'),
+      embedding: path.join(root, 'emb'),
+    })
+
+    expect(new PathsManager(configPath).scanGGUFLLMModels()).toEqual(['org/repo/model.gguf'])
+  })
+
+  it('scanOpenVINOModels ignores a temp folder', () => {
+    const ovDir = path.join(root, 'ov')
+    fs.mkdirSync(path.join(ovDir, 'OpenVINO---model'), { recursive: true })
+    fs.mkdirSync(path.join(ovDir, TEMP_FOLDER), { recursive: true })
+    writeConfig({
+      ggufLLM: path.join(root, 'gguf'),
+      openvinoLLM: ovDir,
+      embedding: path.join(root, 'emb'),
+    })
+
+    expect(new PathsManager(configPath).scanOpenVINOModels()).toEqual(['OpenVINO/model'])
+  })
+
+  it('scanComfyUIModels ignores a temp folder', () => {
+    const checkpoints = path.join(root, 'checkpoints')
+    fs.mkdirSync(path.join(checkpoints, 'org---repo'), { recursive: true })
+    fs.writeFileSync(path.join(checkpoints, 'org---repo', 'sd.safetensors'), 'x')
+    fs.mkdirSync(path.join(checkpoints, TEMP_FOLDER), { recursive: true })
+    fs.writeFileSync(path.join(checkpoints, TEMP_FOLDER, 'partial.safetensors'), 'x')
+    writeConfig({
+      ggufLLM: path.join(root, 'gguf'),
+      openvinoLLM: path.join(root, 'ov'),
+      embedding: path.join(root, 'emb'),
+      checkpoints,
+    })
+
+    expect(new PathsManager(configPath).scanComfyUIModels('checkpoints')).toEqual([
+      'org---repo/sd.safetensors',
+    ])
+  })
+
+  it('scanEmbedding ignores a temp folder in both layouts', () => {
+    const embDir = path.join(root, 'emb')
+    fs.mkdirSync(path.join(embDir, 'llamaCPP', 'org---repo'), { recursive: true })
+    fs.writeFileSync(path.join(embDir, 'llamaCPP', 'org---repo', 'bge.gguf'), 'x')
+    fs.mkdirSync(path.join(embDir, 'llamaCPP', TEMP_FOLDER), { recursive: true })
+    fs.writeFileSync(path.join(embDir, 'llamaCPP', TEMP_FOLDER, 'partial.gguf'), 'x')
+    fs.mkdirSync(path.join(embDir, 'openVINO', 'OpenVINO---bge-ov'), { recursive: true })
+    fs.mkdirSync(path.join(embDir, 'openVINO', TEMP_FOLDER), { recursive: true })
+    writeConfig({
+      ggufLLM: path.join(root, 'gguf'),
+      openvinoLLM: path.join(root, 'ov'),
+      embedding: embDir,
+    })
+
+    const names = new PathsManager(configPath)
+      .scanEmbedding()
+      .map((m) => m.name)
+      .sort()
+
+    expect(names).toEqual(['OpenVINO/bge-ov', 'org/repo/bge.gguf'])
   })
 })

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
 import { packagedResourcesRoot } from './aipgRoot.ts'
+import { isTempDownloadPath } from './tempFolderCleanup.ts'
 import type { ModelPaths, ModelLists } from '@/assets/js/store/models'
 import { llmBackendTypes } from '../../src/types/shared'
 import {
@@ -231,6 +232,7 @@ export class PathsManager {
     const modelsSet = fs
       .readdirSync(dir, { encoding: 'utf-8', recursive: true })
       .filter((pathName) => pathName.endsWith('.gguf'))
+      .filter((pathName) => !isTempDownloadPath(pathName))
       .map((path) => path.replace('---', '/'))
       // Replace ALL backslashes (Windows): split GGUF models live in a subfolder
       // (e.g. `repo/Q5_K_M/model-00001-of-00002.gguf`) so a single replace would
@@ -246,6 +248,7 @@ export class PathsManager {
     console.log('getting models', dir)
     const modelsSet = fs
       .readdirSync(dir)
+      .filter((subDir) => !isTempDownloadPath(subDir))
       .filter((subDir) => {
         const fullpath = path.join(dir, subDir)
         return fs.statSync(fullpath).isDirectory() && fs.existsSync(path.join(fullpath))
@@ -275,6 +278,7 @@ export class PathsManager {
         return
       }
       for (const ent of entries) {
+        if (ent.isDirectory() && isTempDownloadPath(ent.name)) continue
         const fullPath = path.join(currentDir, ent.name)
         const relativePath = relativePrefix ? `${relativePrefix}${path.sep}${ent.name}` : ent.name
         if (ent.isDirectory()) {
@@ -382,7 +386,7 @@ export class PathsManager {
     if (target.entryKind === 'directory') {
       return fs
         .readdirSync(dir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
+        .filter((entry) => entry.isDirectory() && !isTempDownloadPath(entry.name))
         .map((entry) => entry.name)
     }
     const found: string[] = []
@@ -390,6 +394,7 @@ export class PathsManager {
       for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
         const relativePath = prefix ? path.join(prefix, entry.name) : entry.name
         if (entry.isDirectory()) {
+          if (isTempDownloadPath(entry.name)) continue
           walk(path.join(currentDir, entry.name), relativePath)
         } else if (entry.isFile()) {
           if (target.extension && !entry.name.endsWith(target.extension)) continue
@@ -524,6 +529,7 @@ export class PathsManager {
         // For llamaCPP: scan for .gguf files recursively (file-based models)
         fs.readdirSync(dir, { encoding: 'utf-8', recursive: true })
           .filter((pathName) => pathName.endsWith('.gguf'))
+          .filter((pathName) => !isTempDownloadPath(pathName))
           .map((filePath) => filePath.replace('---', '/').replace(/\\/g, '/'))
           .forEach((modelPath) => {
             embeddingModels.push({
@@ -536,15 +542,17 @@ export class PathsManager {
           })
       } else {
         // For openVINO: scan directories (directory-based models)
-        fs.readdirSync(dir).forEach((item) => {
-          embeddingModels.push({
-            name: item.replace('---', '/'),
-            downloaded: true,
-            type: 'embedding',
-            default: false,
-            backend: backend,
+        fs.readdirSync(dir)
+          .filter((item) => !isTempDownloadPath(item))
+          .forEach((item) => {
+            embeddingModels.push({
+              name: item.replace('---', '/'),
+              downloaded: true,
+              type: 'embedding',
+              default: false,
+              backend: backend,
+            })
           })
-        })
       }
     })
     return embeddingModels

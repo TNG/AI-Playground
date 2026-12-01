@@ -425,13 +425,18 @@ describe('resolveCapabilities', () => {
     const registry = fakeExtensionApi()
     for (const factory of resolution.extensionFactories) factory(registry.api as never)
     expect(registry.tools.map((tool) => tool.name)).toEqual(['webScreenshot'])
-    // The model cannot know a CSS selector: the tool teaches quoting text instead.
+    // The tool captures the viewport only: no element targeting, and it says so.
     const webShot = registry.tools.find((tool) => tool.name === 'webScreenshot') as unknown as {
       description: string
       parameters: { properties: Record<string, unknown> }
     }
-    expect(webShot.description).toContain('never a CSS selector')
-    expect(webShot.parameters.properties.text).toBeDefined()
+    expect(webShot.description).toContain('visible area (the viewport)')
+    expect(webShot.description).toContain('below the fold')
+    expect(webShot.description).toContain('single element')
+    expect(webShot.parameters.properties.url).toBeDefined()
+    expect(webShot.parameters.properties.width).toBeDefined()
+    expect(webShot.parameters.properties.height).toBeDefined()
+    expect(webShot.parameters.properties.text).toBeUndefined()
     expect(webShot.parameters.properties.selector).toBeUndefined()
   })
 

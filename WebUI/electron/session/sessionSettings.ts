@@ -1,9 +1,13 @@
 import { serializeSession } from '../persist/sessionFiles'
 import { mutateSession, readSession } from './sessions'
 import {
+  parseSelectedPreset,
   parseSessionSettings,
   PresetSessionSettingsSchema,
+  SELECTED_PRESET_KEY,
+  SelectedPresetSchema,
   type PresetSessionSettings,
+  type SelectedPreset,
   type SessionSettingsBag,
   type SessionSettingsMap,
 } from '@/types/sessionSettings'
@@ -31,6 +35,31 @@ export async function writePresetSettings(
     ...file,
     settings: { ...file.settings, [presetName]: parsed },
   }))
+}
+
+/** The preset the Session's prompt bar last sat on; null until it has had one. */
+export async function readSelectedPreset(id: string): Promise<SelectedPreset | null> {
+  const file = await serializeSession(id, () => readSession(id))
+  return parseSelectedPreset(file.settings)
+}
+
+export async function writeSelectedPreset(
+  id: string,
+  selection: SelectedPreset | null,
+): Promise<void> {
+  const parsed = selection === null ? null : SelectedPresetSchema.parse(selection)
+  await mutateSession(id, (file) => {
+    if (parsed === null) {
+      if (!(SELECTED_PRESET_KEY in file.settings)) return file
+      const settings = { ...file.settings }
+      delete settings[SELECTED_PRESET_KEY]
+      return { ...file, settings }
+    }
+    if (parseSelectedPreset(file.settings) && file.settings[SELECTED_PRESET_KEY] === parsed) {
+      return file
+    }
+    return { ...file, settings: { ...file.settings, [SELECTED_PRESET_KEY]: parsed } }
+  })
 }
 
 /** A preset's bag in this Session; the first read copies the Default Settings in. */

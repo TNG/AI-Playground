@@ -20,9 +20,9 @@ import type { SessionDownload } from '@/assets/js/store/recordRows'
 import type { DesktopView } from '@/assets/js/store/channels/answerRouter'
 
 /**
- * What happens around a Session's turns: opening one brings back the preset and
- * variant of its last turn, each row shows where its turn stands, and Stop reaches
- * the open Session's turn whichever mode is on screen.
+ * What happens around a Session's turns: opening one brings back the preset its prompt bar
+ * last sat on — falling back to the one of its last turn — each row shows where its turn
+ * stands, and Stop reaches the open Session's turn whichever mode is on screen.
  */
 export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
   const sessions = useSessions()
@@ -58,17 +58,18 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
     // The created-files listing is what the transcript chips read: a refresh on
     // open catches files deleted outside the app since the last trigger.
     void sessionFiles.refresh()
-    const last = sessionReopenPreset(
-      opened,
-      presets.presets.map((preset) => preset.name),
-      sessions.sessions[id]?.pickedAgentId,
-    )
-    if (!last) return
+    const known = presets.presets.map((preset) => preset.name)
+    const last = sessionReopenPreset(opened, known, sessions.sessions[id]?.pickedAgentId)
     await sessionSettings.whenLoaded()
-    const sameVariant = !last.variant || presets.activeVariantName[last.preset] === last.variant
-    if (presets.activePresetName === last.preset && sameVariant) return
-    await presetSwitching.switchPreset(last.preset, {
-      variant: last.variant,
+    // The preset the user's prompt bar last sat on outranks the last turn's.
+    const picked = sessionReopenPreset(sessionSettings.selectedPreset, known, undefined)
+    const target = picked ?? last
+    if (!target) return
+    const sameVariant =
+      !target.variant || presets.activeVariantName[target.preset] === target.variant
+    if (presets.activePresetName === target.preset && sameVariant) return
+    await presetSwitching.switchPreset(target.preset, {
+      variant: target.variant,
       skipMemoryAlert: true,
     })
   }
@@ -91,9 +92,32 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
     await presetSwitching.switchPreset(HARNESS_CHAT_PRESET, { skipMemoryAlert: true })
   }
 
-  /** A new Session starts on the Assistant preset, or keeps the active one where it is gated. */
+  /**
+   * A new Session starts on the Assistant preset, or on the preset the Session it was created
+   * from last selected; Assistant still covers a gated or unknown one.
+   */
   async function newSession(options: NewSessionOptions = {}): Promise<void> {
+    const selection =
+      options.settingsFrom === undefined
+        ? null
+        : await sessionSettings.selectedPresetOf(options.settingsFrom)
     if (!(await sessions.create(options))) return
+    const picked = sessionReopenPreset(
+      selection,
+      presets.presets.map((preset) => preset.name),
+      undefined,
+    )
+    if (picked) {
+      await sessionSettings.whenLoaded()
+      const sameVariant =
+        !picked.variant || presets.activeVariantName[picked.preset] === picked.variant
+      if (presets.activePresetName === picked.preset && sameVariant) return
+      await presetSwitching.switchPreset(picked.preset, {
+        variant: picked.variant,
+        skipMemoryAlert: true,
+      })
+      return
+    }
     const assistant = presets.presets.find((preset) => preset.name === HARNESS_CHAT_PRESET)
     if (!assistant || !presetSwitch.gateOf(assistant).enabled) return
     await sessionSettings.whenLoaded()

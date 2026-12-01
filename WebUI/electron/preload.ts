@@ -27,7 +27,7 @@ import type {
   ShowMoreSection,
 } from '@/types/sessionIpc'
 import type { AgentDraft, AgentTask, TrialRunRecord } from '@/types/agentTaskIpc'
-import type { PresetSessionSettings } from '@/types/sessionSettings'
+import type { PresetSessionSettings, SelectedPreset } from '@/types/sessionSettings'
 import type { ArtifactRunRequest } from '@/types/artifactIpc'
 import type { ChatTurnRequest } from '@/types/chatIpc'
 import type { ChatAnswerPayload, ChatAskPayload } from '@/types/chatRequests'
@@ -374,6 +374,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     readSettings: (id: string) => invoke('sessions:readSettings', id),
     writePresetSettings: (id: string, presetName: string, entry: PresetSessionSettings) =>
       invoke('sessions:writePresetSettings', id, presetName, cloneForIpc(entry)),
+    writeSelectedPreset: (id: string, selection: SelectedPreset | null) =>
+      invoke(
+        'sessions:writeSelectedPreset',
+        id,
+        selection === null ? null : cloneForIpc(selection),
+      ),
     beginTurn: (id: string, turn: SessionTurn) =>
       invoke('sessions:beginTurn', id, cloneForIpc(turn)),
     endTurn: (id: string, turnId: string) => invoke('sessions:endTurn', id, turnId),

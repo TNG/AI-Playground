@@ -65,7 +65,7 @@ import type {
   Summariser,
   OverviewSummaryUpdateRow,
 } from './sessionIpc'
-import type { PresetSessionSettings, SessionSettingsMap } from './sessionSettings'
+import type { PresetSessionSettings, SelectedPreset, SessionSettingsMap } from './sessionSettings'
 import type { SpeechSynthesisRequest } from './speechIpc'
 import type { ChannelMessageOwner, NotificationConfig } from './notificationsIpc'
 import type {
@@ -608,18 +608,34 @@ export const CHANNELS = {
     args: [] as unknown as readonly [string, string],
     result: null as unknown as IpcMutationResult,
   },
-  /** A Session's Session Settings, every preset's at once (ADR-0004). */
+  /**
+   * A Session's Session Settings, every preset's at once (ADR-0004), plus the preset its
+   * prompt bar last sat on.
+   */
   'sessions:readSettings': {
     kind: 'invoke',
     owner: 'main',
     args: [] as unknown as readonly [string],
-    result: null as unknown as IpcOkWith<{ settings: SessionSettingsMap }>,
+    result: null as unknown as IpcOkWith<{
+      settings: SessionSettingsMap
+      selectedPreset: SelectedPreset | null
+    }>,
   },
   /** Replace one preset's Session Settings in a Session. */
   'sessions:writePresetSettings': {
     kind: 'invoke',
     owner: 'main',
     args: [] as unknown as readonly [string, string, PresetSessionSettings],
+    result: null as unknown as IpcMutationResult,
+  },
+  /**
+   * Record the preset the Session's prompt bar last sat on — the preset a new Session
+   * created from it, and reopening it, start on. Null clears it.
+   */
+  'sessions:writeSelectedPreset': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [string, SelectedPreset | null],
     result: null as unknown as IpcMutationResult,
   },
   /** Claim the Session for a turn the renderer runs itself (audio); fails while it has one. */

@@ -1,7 +1,11 @@
 <template>
   <TooltipProvider :delay-duration="200">
     <div class="flex flex-col gap-4">
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
+      <div
+        role="group"
+        aria-label="Megapixels"
+        class="grid grid-cols-[120px_1fr] items-center gap-4"
+      >
         <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">
           <Label class="whitespace-nowrap truncate min-w-0">Megapixels</Label>
           <Tooltip>

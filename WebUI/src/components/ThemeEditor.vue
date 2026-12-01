@@ -199,9 +199,11 @@
       </AlertDialogContent>
     </AlertDialog>
 
+    <!-- Reka closes the dialog before Discard's own click runs, so cancelling at once
+         would drop the action Discard is about to confirm. -->
     <AlertDialog
       :open="theme.discardPending"
-      @update:open="(open) => open || theme.cancelDiscard()"
+      @update:open="(open) => open || nextTick(theme.cancelDiscard)"
     >
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -222,7 +224,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ExclamationTriangleIcon, InformationCircleIcon } from '@heroicons/vue/24/outline'
 import { editingModes, useTheme, type EditingMode } from '@/assets/js/store/theme'
 import { useI18N } from '@/assets/js/store/i18n'

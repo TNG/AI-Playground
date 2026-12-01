@@ -122,12 +122,13 @@ describe('the web capability', () => {
     expect(text(result)).toContain('#q — Search the site')
   })
 
-  it('lists the images of a fetched page in a block that names the capture tool', async () => {
+  it('returns the readable page without an images block or a capture-tool reference', async () => {
     navigate.mockResolvedValueOnce({
       title: 'Results',
       url: 'https://example.com/results',
       text: 'Quarterly results',
-      links: [],
+      links: [{ index: 0, text: 'Q1', href: 'https://example.com/q1' }],
+      fields: [{ selector: '#q', label: 'Search the site' }],
       images: [
         { src: 'https://example.com/q1.png', alt: 'Revenue chart', width: 640, height: 480 },
         { src: 'https://example.com/q2.png', alt: '(no alt text)', width: 320, height: 200 },
@@ -137,24 +138,13 @@ describe('the web capability', () => {
       await tools()
     )[WEB_FETCH_TOOL].execute('t8', { url: 'https://example.com/results' })
     const output = text(result)
-    expect(output).toContain(
-      'Images (show one to the user with webScreenshot, or use its alt text to target a capture):',
-    )
-    expect(output).toContain('- Revenue chart — https://example.com/q1.png (640x480)')
-    expect(output).toContain('- (no alt text) — https://example.com/q2.png (320x200)')
-  })
-
-  it('adds no images block to a page without images', async () => {
-    navigate.mockResolvedValueOnce({
-      title: 'Plain',
-      url: 'https://example.com/plain',
-      text: 'Just words',
-      links: [],
-    })
-    const result = await (
-      await tools()
-    )[WEB_FETCH_TOOL].execute('t9', { url: 'https://example.com/plain' })
-    expect(text(result)).not.toContain('Images')
+    expect(output).toContain('Title: Results')
+    expect(output).toContain('URL: https://example.com/results')
+    expect(output).toContain('Quarterly results')
+    expect(output).toContain('[0] Q1 — https://example.com/q1')
+    expect(output).toContain('#q — Search the site')
+    expect(output).not.toContain('Images')
+    expect(output).not.toContain('webScreenshot')
   })
 
   it('tells the model when a page element cannot be found', async () => {

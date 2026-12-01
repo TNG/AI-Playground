@@ -20,6 +20,8 @@
 
       <div
         v-if="modifiableOrDisplayed('inferenceSteps')"
+        role="group"
+        :aria-label="languages.SETTINGS_MODEL_IMAGE_STEPS"
         class="grid grid-cols-[120px_1fr] items-center gap-4"
       >
         <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">

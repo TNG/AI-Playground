@@ -424,14 +424,6 @@ async function createSession(
     extensionFactories: [
       ...capabilities.extensionFactories,
       beforeModelCall(sessionId),
-      // Pi's agent path ignores `Model.samplingParams`, so the turn's sampling
-      // is merged into each request here instead (piSampling.ts).
-      createSamplingExtension(
-        () => samplingParams,
-        config.modelConfig.source === 'local' && config.modelConfig.backend === 'openVINO'
-          ? () => llmServerMtpArmed('openVINO')
-          : undefined,
-      ),
       ...(config.modelConfig.source === 'local'
         ? [
             createOutputBudgetExtension(
@@ -440,6 +432,14 @@ async function createSession(
             ),
           ]
         : []),
+      // Pi's agent path ignores `Model.samplingParams`, so the turn's sampling
+      // is merged into each request here instead (piSampling.ts).
+      createSamplingExtension(
+        () => samplingParams,
+        config.modelConfig.source === 'local' && config.modelConfig.backend === 'openVINO'
+          ? () => llmServerMtpArmed('openVINO')
+          : undefined,
+      ),
     ],
     // Laminar's own Pi extension traces the run (one trace per agent run, LLM
     // and tool spans). Nothing when no developer opted into tracing, and never

@@ -89,8 +89,17 @@ export function createChannelState(deps: ChannelStateDeps): ChannelStateHost {
     if (!result.success) deps.log(`channels: saving ${kind} prefs failed: ${result.error}`)
   }
 
-  // A channel's bot starts once every required secret is saved; the identity rides along.
+  // A channel's bot starts once every required secret is saved; the identity rides along. A
+  // failure is logged, never thrown: the config it starts from is already saved.
   async function inject(kind: ChannelKind): Promise<void> {
+    try {
+      await startBot(kind)
+    } catch (error) {
+      deps.log(`channels: inject(${kind}) failed:`, error)
+    }
+  }
+
+  async function startBot(kind: ChannelKind): Promise<void> {
     if (!available) return
     const config = deps.store.loadConfig(kind)
     if (!config) return
@@ -104,11 +113,7 @@ export function createChannelState(deps: ChannelStateDeps): ChannelStateHost {
   }
 
   function injectAll(): void {
-    for (const kind of CHANNEL_KINDS) {
-      void inject(kind).catch((error: unknown) =>
-        deps.log(`channels: inject(${kind}) failed:`, error),
-      )
-    }
+    for (const kind of CHANNEL_KINDS) void inject(kind)
   }
 
   async function init(): Promise<void> {

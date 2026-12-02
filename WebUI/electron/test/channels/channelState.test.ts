@@ -83,6 +83,24 @@ describe('channelState', () => {
     expect(prefs.get('telegram')).toEqual({ verified: false, enabled: true })
   })
 
+  it('saves a config even when its bot cannot be started', async () => {
+    const { store, inject } = memoryStore()
+    inject.mockRejectedValue(new Error('backend unreachable'))
+    const log = vi.fn()
+    const host = createChannelState({
+      store,
+      readMaster: async () => true,
+      writeMaster: async () => {},
+      log,
+    })
+    await host.init()
+    host.setAvailable(true)
+
+    await expect(host.saveConfig('telegram', { token: 't' })).resolves.toEqual({ success: true })
+    expect(store.loadConfig('telegram')).toEqual({ token: 't' })
+    expect(log).toHaveBeenCalledWith('channels: inject(telegram) failed:', expect.any(Error))
+  })
+
   it('refuses to enable a Channel that was never verified', async () => {
     const { store } = memoryStore()
     const { host } = setup(store)

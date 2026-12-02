@@ -13,6 +13,7 @@ vi.mock('../../persist/userDataPaths.ts', () => ({
   getLegacySessionsDemoDir: () => path.join(dirs.root, 'AI-Playground', 'sessions-demo'),
   getAppWorkspacesDir: () => path.join(dirs.root, 'AI-Playground', 'Readable'),
   getAppWorkspacesDemoDir: () => path.join(dirs.root, 'AI-Playground', 'Readable-demo'),
+  getGamesDir: () => path.join(dirs.root, 'AI-Playground', 'games'),
 }))
 
 vi.mock('../../observability/logger', () => ({
@@ -23,7 +24,7 @@ const { createSession, renameSession, resetSessionsForTest, setSessionDeps } =
   await import('../../session/sessions')
 const { readSessionFolders, addSessionFolder, starSessionFolder } =
   await import('../../session/sessionFolders')
-const { ensureSessionWorkspace } = await import('../../session/sessionWorkspace')
+const { ensureSessionWorkspace, turnWorkspaceDir } = await import('../../session/sessionWorkspace')
 const { ensureFolderEntry, settleWorkspaceRenames } = await import('../../session/appWorkspace')
 const { recordMediaTurn } = await import('../../session/sessionMediaTurn')
 const { readHistoryEntries } = await import('../../session/sessionHistory')
@@ -275,5 +276,52 @@ describe('renaming the app-created Workspace with the Session', () => {
 
     expect((await workspaceOf(id)).hostPath).toBe(legacy)
     expect(moved).toEqual([])
+  })
+})
+
+describe('naming the Workspace before a harness turn sees it', () => {
+  it("moves an untitled Session's folder to its first turn's title before the turn runs", async () => {
+    const { id } = await createSession()
+    const before = (await harnessSessionFor(id, 'Assistant')).workspaceDir
+
+    const dir = await turnWorkspaceDir(id, before, 'Use the write_file tool')
+
+    expect(dir).toBe(path.join(readable(), '2026-11-19 Use the write_file tool'))
+    expect(await onDisk()).toEqual(['2026-11-19 Use the write_file tool'])
+  })
+
+  it('creates a folder not yet on disk under that name', async () => {
+    const { id } = await createSession()
+    const planned = (await workspaceOf(id)).hostPath
+
+    const dir = await turnWorkspaceDir(id, planned, 'Use the write_file tool')
+
+    expect(dir).toBe(path.join(readable(), '2026-11-19 Use the write_file tool'))
+    expect((await fs.stat(dir)).isDirectory()).toBe(true)
+  })
+
+  it('leaves nothing for the Title the turn then gives to rename', async () => {
+    const { id } = await createSession()
+    const before = (await harnessSessionFor(id, 'Assistant')).workspaceDir
+    await turnWorkspaceDir(id, before, 'Cat poster')
+    const moved: Array<[string, string]> = []
+    const stop = onWorkspaceRenamed((from, to) => moved.push([from, to]))
+    try {
+      await renameSession(id, 'Cat poster')
+    } finally {
+      stop()
+    }
+
+    expect(moved).toEqual([])
+    expect(await onDisk()).toEqual(['2026-11-19 Cat poster'])
+  })
+
+  it('leaves a Session that already has a title alone', async () => {
+    const { id } = await createSession()
+    await renameSession(id, 'Cat poster')
+    const before = await ensureSessionWorkspace(id)
+
+    expect(await turnWorkspaceDir(id, before, 'Something else')).toBe(before)
+    expect(await onDisk()).toEqual(['2026-11-19 Cat poster'])
   })
 })

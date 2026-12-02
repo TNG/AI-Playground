@@ -7,7 +7,7 @@ import { copyIntoFolder, moveGeneratedIntoFolder, writeNewFile } from '../persis
 import { getGamesDir } from '../persist/userDataPaths'
 import { sessionFolderListOf } from './sessionFolderList'
 import { recordedArtifactNamesIn } from './historyArtifacts'
-import { ensureWorkspaceEntry } from './appWorkspace'
+import { ensureWorkspaceEntry, nameWorkspaceForTurn } from './appWorkspace'
 import { sessionFolderMediaUrl } from '@/lib/comfyWorkflow'
 import { workspaceEntryOf } from '@/lib/mountedFolders'
 import type { AgentWorkspaceEntry } from '@/types/agentSessionIpc'
@@ -77,8 +77,15 @@ export function isInGamesLibrary(dir: string, root: string = getGamesDir()): boo
 /**
  * A Session turn's working folder, followed through a rename: a folder that no longer exists,
  * outside the games library, while the ★ is app-created, is that Workspace under its old name.
+ * `firstTitle` names an untitled Session's Workspace before the turn sees it.
  */
-export async function turnWorkspaceDir(sessionId: string, workspaceDir: string): Promise<string> {
+export async function turnWorkspaceDir(
+  sessionId: string,
+  workspaceDir: string,
+  firstTitle?: string,
+): Promise<string> {
+  // Moved here, the old path no longer exists and is followed below.
+  if (firstTitle) await nameWorkspaceForTurn(sessionId, firstTitle)
   if (!workspaceDir || fs.existsSync(workspaceDir)) return workspaceDir
   if (isInGamesLibrary(workspaceDir)) return workspaceDir
   if (!currentWorkspaceEntry(sessionId)?.appCreated) return workspaceDir

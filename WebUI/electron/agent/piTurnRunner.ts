@@ -48,7 +48,7 @@ import {
 import { agentRunIdentity } from './agentRunIdentity.ts'
 import { agentWorkspaceOverride } from './turnFolders.ts'
 import { reportAgentTurnEnd, type AgentTurnEnd } from './agentTurnOutcome.ts'
-import { trackAgentTurnInSession } from '../session/sessionAgentTurns.ts'
+import { agentTurnTitle, trackAgentTurnInSession } from '../session/sessionAgentTurns.ts'
 import {
   assertAgentWorkspacePresent,
   assertSessionWorkspacePresent,
@@ -459,9 +459,11 @@ export async function startAgentTurn(
   const ownWorkspace = agentWorkspaceOverride(config)
   // An Agent's own folder is never swapped for the Session's: missing, it fails the turn below.
   if (sessionRef && !ownWorkspace) {
-    const workspaceDir = await turnWorkspaceDir(sessionRef, config.workspaceDir).catch(
-      () => config.workspaceDir,
-    )
+    const workspaceDir = await turnWorkspaceDir(
+      sessionRef,
+      config.workspaceDir,
+      agentTurnTitle({ presetName: config.presetName ?? '', prompt, taskRun: config.taskRun }),
+    ).catch(() => config.workspaceDir)
     config = { ...config, workspaceDir }
   }
   noteTurnCapabilities(sessionId, config.capabilities)

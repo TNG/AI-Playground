@@ -7,7 +7,7 @@ import { artifactReferenceOf } from './historyArtifacts'
 import { readSessionFolders } from './sessionFolders'
 import { settleTurn } from './sessionSettlement'
 import { mutateSession, sessionDocumentOf } from './sessions'
-import { afterTurn } from './sessionTitle'
+import { afterTurn, autoTitle } from './sessionTitle'
 import type { AgentFollowUpTag } from '@/types/agentSessionIpc'
 import type { ArtifactMediaType, HistoryArtifact, Summariser } from '@/types/sessionIpc'
 
@@ -52,6 +52,17 @@ function recordedPrompt(turn: AgentTurnInSession): string {
   if (!turn.taskRun) return turn.prompt
   const { taskName, input } = turn.taskRun
   return input?.trim() ? `Run Agent ${taskName}: ${input.trim()}` : `Run Agent ${taskName}`
+}
+
+/** The Title this turn gives a Session that has none, known before the turn runs. */
+export function agentTurnTitle(
+  turn: Pick<AgentTurnInSession, 'presetName' | 'prompt' | 'taskRun'>,
+): string {
+  return autoTitle({
+    kind: 'agent',
+    preset: turn.presetName,
+    prompt: recordedPrompt(turn as AgentTurnInSession),
+  })
 }
 
 async function artifactsOf(sessionId: string, files: string[]): Promise<HistoryArtifact[]> {

@@ -29,7 +29,9 @@ import type { CapabilityHost } from '../capabilities/types.ts'
 import type { SkillSource } from '../piCustomTools.ts'
 import { downloadedMissingReadinessModels } from '../agentModelConsent.ts'
 import { reportAgentTurnEnd, type AgentTurnEnd } from '../agentTurnOutcome.ts'
-import { trackAgentTurnInSession } from '../../session/sessionAgentTurns.ts'
+import { agentTurnTitle, trackAgentTurnInSession } from '../../session/sessionAgentTurns.ts'
+import { turnWorkspaceDir } from '../../session/sessionWorkspace.ts'
+import { agentWorkspaceOverride } from '../turnFolders.ts'
 import {
   claimSessionTurn,
   releaseSessionTurn,
@@ -175,6 +177,17 @@ export async function startHermesTurn(
   const abortController = new AbortController()
   const turn: AgentTurn = { sessionId, turnId, abort: abortController, live: null }
   agentTurns.set(sessionId, turn)
+  const taskRun = config.taskRun
+    ? { taskName: config.taskRun.taskName, input: config.taskRun.input }
+    : undefined
+  if (sessionRef && !agentWorkspaceOverride(config)) {
+    const workspaceDir = await turnWorkspaceDir(
+      sessionRef,
+      config.workspaceDir,
+      agentTurnTitle({ presetName: config.presetName ?? '', prompt, taskRun }),
+    ).catch(() => config.workspaceDir)
+    config = { ...config, workspaceDir }
+  }
   beginAgentTurnSnapshot(sessionId, turnId)
   emitAgentTurnState(sessionId, turnId, 'queued')
   const inSession = sessionRef
@@ -185,6 +198,7 @@ export async function startHermesTurn(
         prompt,
         harnessSessionId: sessionId,
         turnId,
+        ...(taskRun ? { taskRun } : {}),
       })
     : null
 

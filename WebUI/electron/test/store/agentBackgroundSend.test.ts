@@ -1232,6 +1232,47 @@ describe('an Enable Request nobody is at the desktop for', () => {
     expect(useConfirmations().forConversation(id)?.id).toBe(pending.id)
   })
 
+  it('asks a desktop Turn of a Reachable Session only on the desktop, and waits', async () => {
+    const channel = stubChannel()
+    useSessions().$patch({
+      sessions: { 'session-1': { id: 'session-1', title: 'Notes', reachable: true } as never },
+    })
+    const store = await readyStore()
+    const id = store.createSession({
+      sessionRef: 'session-1',
+      workspaceDir: '/work/task',
+      settings: { ...STORED },
+      presetName: 'Assistant',
+      title: 'Notes',
+    })
+    await store.sendToSession(id, 'read my notes')
+    await turnIdOf(0)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    void askEnable(id, DOCUMENTS)
+    const pending = await card(id)
+    await vi.advanceTimersByTimeAsync(ENABLE_REQUEST_TIMEOUT_MS)
+
+    expect(channel.asked).toEqual([])
+    expect(pending.origin).toBe('desktop')
+    expect(useConfirmations().forConversation(id)?.id).toBe(pending.id)
+  })
+
+  it('asks an Agent Run on the active Channels as well as the desktop', async () => {
+    const channel = stubChannel()
+    const store = await readyStore()
+    const id = assistantSession(store)
+    await store.sendToSession(id, 'digest', { taskRun: { taskName: 'Digest' } })
+    await turnIdOf(0)
+
+    const answer = askEnable(id, DOCUMENTS)
+    expect((await card(id)).origin).toBe('remote')
+    expect(channel.asked).toEqual([{ summaryMarkdown: expect.stringContaining('Documents') }])
+    channel.tap(false)
+
+    expect(await answer).toEqual({ enabled: false })
+  })
+
   it('asks two Enable Requests of one Session one after the other', async () => {
     const store = await readyStore()
     const id = assistantSession(store)

@@ -2020,8 +2020,8 @@ export const useAgentMode = defineStore(
     }
 
     /**
-     * The card in the Session, and on Channels when the Turn reaches them; the first answer wins
-     * and settles the other copies. With nobody at the desktop, no answer in time is a no.
+     * The card in the Session; a Channel Answer also asks on its Channel and an Agent Run on the
+     * active Channels. The first answer wins, and with nobody at the desktop no answer in time is no.
      */
     async function confirmEnableRequest(
       sessionId: string,
@@ -2030,8 +2030,9 @@ export const useAgentMode = defineStore(
     ): Promise<boolean> {
       const context = turnContexts[sessionId]
       const answer = context?.answer
+      const unattended = !!answer || !!context?.taskRun
       const label = answer ? '' : sessionLabel(sessionId)
-      const channel = turnReachesChannels(sessionId)
+      const channel = unattended
         ? remoteTurnPort().askChannelConfirmation({
             summaryMarkdown: `${label ? `**${label}**\n\n` : ''}${title}\n\n${summaryMarkdown}`,
             answer,
@@ -2045,7 +2046,6 @@ export const useAgentMode = defineStore(
           ? { origin: 'remote' as const, ...(answer ? { channelLabel: answer.channel } : {}) }
           : { origin: 'desktop' as const }),
       })
-      const unattended = !!channel || !!answer || !!context?.taskRun
       let timer: ReturnType<typeof setTimeout> | undefined
       const timedOut = new Promise<'timeout'>((resolve) => {
         if (unattended) timer = setTimeout(() => resolve('timeout'), ENABLE_REQUEST_TIMEOUT_MS)

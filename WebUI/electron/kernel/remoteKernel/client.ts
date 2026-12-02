@@ -109,8 +109,12 @@ function requestText(
   body?: string,
   headers: Record<string, string> = {},
   idleMs?: number,
+  deadlineMs?: number,
 ): Promise<HttpResult & { fingerprint?: string }> {
   return new Promise((resolve, reject) => {
+    const deadline = deadlineMs
+      ? setTimeout(() => req.destroy(new Error('Timed out reaching the workstation')), deadlineMs)
+      : undefined
     const req = https.request(
       {
         host: target.host,
@@ -131,17 +135,21 @@ function requestText(
         const fingerprint = peer?.raw ? certificateFingerprint(peer.raw) : undefined
         const chunks: Buffer[] = []
         res.on('data', (chunk: Buffer) => chunks.push(chunk))
-        res.on('end', () =>
+        res.on('end', () => {
+          clearTimeout(deadline)
           resolve({
             status: res.statusCode ?? 0,
             text: Buffer.concat(chunks).toString('utf8'),
             fingerprint,
-          }),
-        )
+          })
+        })
         res.on('error', reject)
       },
     )
-    req.on('error', (error) => reject(explainTlsError(error)))
+    req.on('error', (error) => {
+      clearTimeout(deadline)
+      reject(explainTlsError(error))
+    })
     if (idleMs) {
       req.setTimeout(idleMs, () => req.destroy(new Error('Timed out reaching the workstation')))
     }
@@ -163,6 +171,7 @@ export async function probeRemoteKernel(
     '/hello',
     undefined,
     { [REMOTE_HEADER_TOKEN]: target.token },
+    undefined,
     timeoutMs,
   )
   if (status === 401) throw new Error(NO_LONGER_PAIRED)
@@ -341,6 +350,16 @@ export async function startRemoteKernelClient(
   let closed = false
   let stream: http.ClientRequest | null = null
   let retryDelay = 1000
+  let revoked = false
+
+  // A revoked token stays revoked: stop knocking, and say so until the device pairs again.
+  function noteRevoked(): void {
+    if (revoked) return
+    revoked = true
+    deps.log('remote kernel: this device was unpaired by the workstation', 'warn')
+    state = { connection: 'disconnected', lastError: NO_LONGER_PAIRED }
+    stream?.destroy()
+  }
 
   async function call(kind: 'invoke' | 'send', channel: string, args: unknown[]) {
     const { status, text } = await requestText(
@@ -352,6 +371,7 @@ export async function startRemoteKernelClient(
       auth,
       deps.rpcIdleMs ?? RPC_IDLE_MS,
     )
+    if (status === 401) noteRevoked()
     const body = decodeWire<{ ok?: boolean; result?: unknown; error?: string }>(
       text,
       rewrite.inbound,
@@ -388,7 +408,7 @@ export async function startRemoteKernelClient(
   }
 
   function scheduleReconnect(reason: string) {
-    if (closed) return
+    if (closed || revoked) return
     if (state.connection !== 'disconnected')
       deps.log(`remote kernel stream lost: ${reason}`, 'warn')
     state = { ...state, connection: 'disconnected', lastError: reason }
@@ -418,7 +438,8 @@ export async function startRemoteKernelClient(
       (res) => {
         if (res.statusCode !== 200) {
           res.resume()
-          onLost(res.statusCode === 401 ? NO_LONGER_PAIRED : `HTTP ${res.statusCode}`)
+          if (res.statusCode === 401) noteRevoked()
+          else onLost(`HTTP ${res.statusCode}`)
           return
         }
         res.setEncoding('utf8')

@@ -37,6 +37,10 @@ export type RemoteKernelDeps = {
   }
   discovery: LanDiscovery
   log: (message: string, level?: 'info' | 'warn' | 'error') => void
+  /** Restart the app: a thin client that started locally switches to the workstation this way. */
+  relaunch: () => void
+  /** Background retry after a startup that could not reach the workstation. */
+  retryDelays?: { firstMs: number; maxMs: number }
 }
 
 export type RemoteKernelClientWiring = {
@@ -54,26 +58,31 @@ export type RemoteKernelHostWiring = {
 }
 
 const DISCOVERY_MS = 3000
-const STARTUP_ATTEMPTS = 5
-const STARTUP_RETRY_MS = 3000
+// The window waits on this probe, so it stays short (~6 s at most); a background retry follows.
+const STARTUP_ATTEMPTS = 2
+const STARTUP_PROBE_MS = 2500
+const STARTUP_RETRY_MS = 1000
+const RETRY_DELAYS = { firstMs: 5000, maxMs: 60_000 }
 
-/**
- * Whether the paired workstation answers this device's token. A workstation still starting is
- * retried briefly; a revoked token or a swapped certificate will not get better by waiting.
- */
+/** A revoked token or a swapped certificate will not get better by waiting. */
+function isFinalProblem(problem: string): boolean {
+  return problem === NO_LONGER_PAIRED || problem === CERTIFICATE_MISMATCH
+}
+
+/** Whether the paired workstation answers this device's token; one still starting gets a retry. */
 export async function startupProblem(
   target: PairedTarget,
   retryMs = STARTUP_RETRY_MS,
 ): Promise<string | null> {
   let last = ''
   for (let attempt = 0; attempt < STARTUP_ATTEMPTS; attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, retryMs))
     try {
-      await probeRemoteKernel(target)
+      await probeRemoteKernel(target, STARTUP_PROBE_MS)
       return null
     } catch (error) {
       last = error instanceof Error ? error.message : String(error)
-      if (last === NO_LONGER_PAIRED || last === CERTIFICATE_MISMATCH) return last
-      await new Promise((resolve) => setTimeout(resolve, retryMs))
+      if (isFinalProblem(last)) return last
     }
   }
   return last
@@ -110,6 +119,42 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
   let hostWiring: RemoteKernelHostWiring | null = null
   let clientProblem: string | null = null
   let hostProblem: string | null = null
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+
+  function stopRetrying(): void {
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = null
+  }
+
+  /** A client that started locally keeps probing and restarts once the workstation answers. */
+  function retryInBackground(target: PairedTarget): void {
+    const delays = deps.retryDelays ?? RETRY_DELAYS
+    let delay = delays.firstMs
+    const attempt = async () => {
+      try {
+        await probeRemoteKernel(target, STARTUP_PROBE_MS)
+      } catch (error) {
+        if (!retryTimer) return
+        const problem = errorText(error)
+        if (isFinalProblem(problem)) {
+          retryTimer = null
+          clientProblem = `${problem}. Running locally; pair again`
+          deps.log(`remote kernel client: ${problem}; no longer retrying`, 'warn')
+          return
+        }
+        clientProblem = `${problem}. Running locally; retrying in the background`
+        delay = Math.min(delay * 2, delays.maxMs)
+        retryTimer = setTimeout(attempt, delay)
+        return
+      }
+      if (!retryTimer) return
+      retryTimer = null
+      clientProblem = 'The workstation is reachable again; restarting to connect'
+      deps.log(`remote kernel client: ${target.hostname} is reachable again; restarting`)
+      deps.relaunch()
+    }
+    retryTimer = setTimeout(attempt, delay)
+  }
 
   function effectiveMode(): RemoteKernelMode {
     return deps.developerMode() ? deps.settings().remoteKernelMode : 'off'
@@ -149,8 +194,12 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
     // locally keeps Settings usable so the device can be paired again.
     const problem = await startupProblem(target)
     if (problem) {
-      clientProblem = `${problem}. Running locally; pair again or restart to retry`
+      const final = isFinalProblem(problem)
+      clientProblem = final
+        ? `${problem}. Running locally; pair again`
+        : `${problem}. Running locally; retrying in the background`
       deps.log(`remote kernel client: ${problem}; running locally`, 'warn')
+      if (!final) retryInBackground(target)
       return false
     }
     client = await startRemoteKernelClient({ target, ...wiring, log: deps.log })
@@ -264,6 +313,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
     },
     discover: (): Promise<DiscoveredHost[]> => deps.discovery.browse(DISCOVERY_MS),
     async pair(request: RemoteKernelPairRequest): Promise<string> {
+      stopRetrying()
       clientProblem = null
       const previous = readOr(() => deps.files.pairedHost.read(), null)
       const target = await pairWithHost({
@@ -276,12 +326,16 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
       deps.files.pairedHost.write(target)
       return target.hostname
     },
-    forgetHost: (): void => deps.files.pairedHost.remove(),
+    forgetHost: (): void => {
+      stopRetrying()
+      deps.files.pairedHost.remove()
+    },
     isClient: () => activeMode === 'client',
     /** A device set up as a thin client runs no backends of its own, paired yet or not. */
     isThinClientDevice: () => effectiveMode() === 'client',
     fetchMedia: (request: Request) => client?.fetchMedia(request) ?? null,
     close: async () => {
+      stopRetrying()
       client?.close()
       pairing?.close()
       await host?.close()

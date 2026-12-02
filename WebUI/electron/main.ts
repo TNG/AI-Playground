@@ -873,6 +873,7 @@ const remoteKernel = createRemoteKernel({
   },
   discovery: createLanDiscovery(remoteKernelLog),
   log: remoteKernelLog,
+  relaunch: () => void closeCoordinator.requestRestart(),
 })
 
 protocol.registerSchemesAsPrivileged([

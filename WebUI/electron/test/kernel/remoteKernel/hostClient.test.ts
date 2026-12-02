@@ -36,7 +36,9 @@ import {
   type TlsIdentity,
 } from '../../../kernel/remoteKernel/tlsIdentity'
 import { deliverPush, resetRendererSinksForTest } from '../../../kernel/rendererSinks'
-import { startupProblem } from '../../../kernel/remoteKernel/remoteKernel'
+import { createRemoteKernel, startupProblem } from '../../../kernel/remoteKernel/remoteKernel'
+import { LocalSettingsSchema } from '../../../kernel/localSettings'
+import type { LanDiscovery } from '../../../adapters/lanDiscovery'
 
 function memoryFile<T>(initial: T | null = null): ProtectedJsonFile<T> {
   let value = initial
@@ -129,6 +131,8 @@ async function startRelay(targetPort: number) {
     link.b.on('data', (data) => !link.frozen && a.write(data))
     a.on('error', () => {})
     link.b.on('error', () => {})
+    a.on('close', () => link.b.destroy())
+    link.b.on('close', () => a.destroy())
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   return {
@@ -685,4 +689,70 @@ describe('remote kernel event backlog', () => {
     emitKernelEvent(3)
     expect(await openingFrames(target.token, 2)).toEqual(['hello', 'resync'])
   })
+})
+
+function thinClientKernel(target: PairedTarget, relaunch: () => void) {
+  const settings = LocalSettingsSchema.parse({ remoteKernelMode: 'client' })
+  const discovery = {
+    advertise: async () => {},
+    browse: async () => [],
+    stop: async () => {},
+  } as unknown as LanDiscovery
+  return createRemoteKernel({
+    settings: () => settings,
+    developerMode: () => true,
+    persistSettings: () => {},
+    files: { tls: memoryFile(), devices: memoryFile(), pairedHost: memoryFile(target) },
+    discovery,
+    log: () => {},
+    relaunch,
+    retryDelays: { firstMs: 50, maxMs: 200 },
+  })
+}
+
+const clientWiring = { relayKernelEvent: () => {}, deliverPush: () => {}, rehydrate: () => {} }
+
+describe('remote kernel client startup and revocation', () => {
+  it('does not hold the window long for a workstation that does not answer', async () => {
+    const target = await pair()
+    const relay = await startRelay(host.port)
+    relayToClose = relay
+    relay.freezeAll()
+    const kernel = thinClientKernel({ ...target, port: relay.port }, () => {})
+    const started = Date.now()
+    expect(await kernel.startClient(clientWiring)).toBe(false)
+    expect(Date.now() - started).toBeLessThan(8000)
+    await kernel.close()
+  }, 15_000)
+
+  it('keeps trying a workstation that was down at startup and restarts once it answers', async () => {
+    const target = await pair()
+    const port = host.port
+    await host.close()
+    const relaunch = vi.fn()
+    const kernel = thinClientKernel(target, relaunch)
+    expect(await kernel.startClient(clientWiring)).toBe(false)
+    expect(kernel.status().lastError).toMatch(/retrying/)
+    host = await startHost(identity, port)
+    await vi.waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1), { timeout: 5000 })
+    await kernel.close()
+  })
+
+  it('stops knocking once the workstation has revoked it', async () => {
+    const target = await pair()
+    const relay = await startRelay(host.port)
+    relayToClose = relay
+    const remote = await connectClient({ ...target, port: relay.port })
+    await vi.waitFor(() => expect(remote.status().connection).toBe('connected'))
+    devices.revoke(target.deviceId)
+    host.disconnectDevice(target.deviceId)
+    await vi.waitFor(
+      () => expect(remote.status().lastError).toBe('This device is no longer paired'),
+      { timeout: 5000 },
+    )
+    const knocks = relay.connections()
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    expect(relay.connections()).toBe(knocks)
+    expect(remote.status()).toMatchObject({ connection: 'disconnected' })
+  }, 15_000)
 })

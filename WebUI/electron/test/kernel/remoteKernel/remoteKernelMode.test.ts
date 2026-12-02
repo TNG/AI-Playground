@@ -47,6 +47,7 @@ function kernelIn(mode: LocalSettings['remoteKernelMode'], developerMode: boolea
     files: { tls: memoryFile(), devices: memoryFile(), pairedHost: pairedHostFile },
     discovery,
     log: () => {},
+    relaunch: () => {},
   })
   return { kernel, discovery, readPairedHost: read }
 }
@@ -114,6 +115,7 @@ describe('remote kernel host with unreadable secrets', () => {
       files: { tls: locked, devices: memoryFile(), pairedHost: memoryFile() },
       discovery: { advertise, browse: vi.fn(), stop: vi.fn(async () => {}) } as never,
       log: () => {},
+      relaunch: () => {},
     })
     await kernel.startHost(hostWiring)
     expect(write).not.toHaveBeenCalled()

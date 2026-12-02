@@ -1495,6 +1495,16 @@ deliberate way out — instead of minting a new certificate and forgetting every
   (see Channels); a client's `channel:*`, `channelHost:*` and `safeStorage:*` rows are `remote`,
   so setting up LAN chat or flipping the switch on the client configures the workstation's bots,
   and the client sees the same state through `channels-state`.
+- **A thin client decides at startup, before any window**, because its remote rows become
+  forwarders when the registries register (`startClient` runs before `initEventHandle`; reordering
+  that would let the renderer call rows before they are bound). So the probe is short — two tries,
+  ~6 s at most — and a workstation that does not answer leaves the client running locally while
+  `retryInBackground` probes again (5 s doubling to 60 s) and, once it answers, restarts the app
+  through the close coordinator (In-flight Work still asks first; an unpackaged dev client relaunches
+  without its entry script, see below). A revoked token or a swapped certificate is final: no retry,
+  at startup or on a live stream (`noteRevoked`), and the reason stays in the status until the device
+  pairs again. The connection state is shown only in Settings → Remote inference; the title bar has
+  no chip for it yet.
 - **A device set to client mode starts no backends and reaps no orphans**, paired or not
   (`isThinClientDevice`) — on one box the reap would kill the workstation's processes — and once
   connected its kernel bus only relays (`setKernelRelayOnly`).

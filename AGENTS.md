@@ -1491,13 +1491,22 @@ deliberate way out — instead of minting a new certificate and forgetting every
   keep-alive agent carrying the same pin (`pinnedAgent`, idle 20 s, under the host's 30 s
   keep-alive so a socket is never reused as the host closes it); the event stream keeps its own.
 - **Both windows follow an agent turn live.** The window that sends passes its user message's id
-  (`AgentModeTurnConfig.userMessageId`); main puts the prompt and that id on the turn's first
-  `agent-turn-state` event (`origin`, ahead of every chunk), and any other window with that Harness
-  Session adds the same user message and follows the stream (`observe` in `agentModeTurn.ts`, the
-  reconnect path). The reply is named by main (`<turnId>-reply` on the `start` chunk), so both
-  windows build one message; only the sending window saves it. Agent Mode's event listeners are
-  registered once per renderer, so an HMR of that store keeps the old handlers — restart the window
-  after changing them.
+  (`AgentModeTurnConfig.userMessageId`); main puts the prompt, that id and a regenerate's
+  `rewindTurnId` on the turn's first `agent-turn-state` event (`origin`, ahead of every chunk),
+  and any other window with that Harness Session follows the stream (`observe` in
+  `agentModeTurn.ts`, the reconnect path). A follower that already has the message is watching a
+  regenerate or an edit: it drops what followed the message, shows its current text, and forgets
+  the dropped answers from its timeline, as the sender does. The reply is named by main
+  (`<turnId>-reply` on the `start` chunk), so both windows build one message; only the sending
+  window saves the record. Every other window takes the saved record from its `stored` event
+  (`agentMode:readSession`, `refreshStoredSession` in `agentMode.ts`), or its next save would drop
+  the turns it only watched; a read waits for that window's own save of the record, and a runtime
+  holding a turn keeps its live transcript. A window that joins mid-turn learns from the kernel
+  snapshot whether another connected renderer sent the turn (`startedElsewhere`, from the driver
+  owner in `rendererSinks.ts`, with the same `origin`): it then follows rather than adopts, so it
+  does not save; a window that reloaded mid-turn of its own, or whose sender is gone, still adopts
+  and saves. Agent Mode's event listeners are registered once per renderer, so an HMR of that
+  store keeps the old handlers — restart the window after changing them.
 - **Channels run on the workstation only.** Its kernel polls them and routes their messages
   (see Channels); a client's `channel:*`, `channelHost:*` and `safeStorage:*` rows are `remote`,
   so setting up LAN chat or flipping the switch on the client configures the workstation's bots,

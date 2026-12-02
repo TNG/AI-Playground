@@ -1447,7 +1447,8 @@ deliberate way out — instead of minting a new certificate and forgetting every
   bound into the transcript. The code never crosses the wire, a device in the middle fails the key
   confirmation, and every started session spends one of five attempts (the host's confirmation
   already answers whether a guess was right). Success seals a per-device token under the SPAKE2
-  key; the host keeps only its hash, and Revoke ends that device's stream at once.
+  key; the host keeps only its hash, and Revoke cuts every connection that device holds at once —
+  its stream, RPCs in flight, tunnel and media requests (the host tracks sockets per device).
 - **TLS** (`tlsIdentity.ts`): the workstation serves HTTPS with a self-signed P-256 certificate and
   the client trusts exactly that certificate (`ca` + a fingerprint `checkServerIdentity`; the LAN
   IP is not checked). The certificate is marked `CA:TRUE` because Electron's BoringSSL refuses a

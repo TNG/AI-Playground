@@ -1,5 +1,6 @@
 import http from 'node:http'
 import https from 'node:https'
+import type net from 'node:net'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -43,7 +44,7 @@ export type RemoteKernelHostLimits = {
 export type RemoteKernelHost = {
   port: number
   peerCount: () => number
-  /** Ends a revoked device's event stream; its next request is refused. */
+  /** Cuts every connection a revoked device holds (stream, RPCs, tunnel, media). */
   disconnectDevice: (deviceId: string) => void
   close: () => Promise<void>
 }
@@ -104,6 +105,22 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
   const streams = new Map<http.ServerResponse, { peerId: string; allowance: number }>()
   let latestSeq = deps.currentSeq?.() ?? 0
   let lastPeerGoneAt: number | null = null
+  const deviceSockets = new Map<string, Set<net.Socket>>()
+
+  function trackSocket(deviceId: string, socket: net.Socket): void {
+    let sockets = deviceSockets.get(deviceId)
+    if (!sockets) {
+      sockets = new Set()
+      deviceSockets.set(deviceId, sockets)
+    }
+    if (sockets.has(socket)) return
+    const owned = sockets
+    owned.add(socket)
+    socket.once('close', () => {
+      owned.delete(socket)
+      if (owned.size === 0 && deviceSockets.get(deviceId) === owned) deviceSockets.delete(deviceId)
+    })
+  }
 
   // Replay exists for a peer that drops and comes back; with none connected or recently gone,
   // a returning client is told to resync instead (tool images make events megabytes each).
@@ -383,6 +400,7 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
       }
       failures.delete(ip)
       deps.devices.touch(device.id)
+      trackSocket(device.id, req.socket)
       const peerId = device.id
       if (route.startsWith('/svc/')) {
         handleServiceProxy(req, res, route.slice('/svc'.length) + url.search)
@@ -423,6 +441,7 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
           for (const [stream, { peerId }] of streams) {
             if (peerId === deviceId) stream.destroy()
           }
+          for (const socket of deviceSockets.get(deviceId) ?? []) socket.destroy()
         },
         close: () =>
           new Promise<void>((done) => {

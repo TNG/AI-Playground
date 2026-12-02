@@ -241,6 +241,28 @@ describe('remote kernel pairing', () => {
       { timeout: 5000 },
     )
   })
+
+  it('cuts the RPCs a revoked device has in flight, not just its stream', async () => {
+    let release = () => {}
+    const started = vi.fn()
+    recordInvokeHandler(
+      'getServices',
+      (() =>
+        new Promise((resolve) => {
+          started()
+          release = () => resolve(['secret-result'])
+        })) as never,
+    )
+    const target = await pair()
+    const remote = await connectClient(target)
+    await vi.waitFor(() => expect(remote.status().connection).toBe('connected'))
+    const pending = remote.forwarder.invoke('getServices', [])
+    await vi.waitFor(() => expect(started).toHaveBeenCalled())
+    devices.revoke(target.deviceId)
+    host.disconnectDevice(target.deviceId)
+    release()
+    await expect(pending).rejects.toThrow()
+  })
 })
 
 function helloStatus(token: string): Promise<number> {

@@ -24,6 +24,8 @@ export type RemoteKernelHostDeps = {
   /** Only the backend ports this app runs are proxied, never another loopback listener. */
   isServicePort: (port: number) => boolean
   onKernelEvent: (tap: (event: KernelEvent) => void) => () => void
+  /** The bus's last stamped seq, so a client that has seen no event yet still knows where it is. */
+  currentSeq?: () => number
   log: (message: string, level?: 'info' | 'warn' | 'error') => void
   /** SSE pings and RPC padding; the client counts silence longer than two as a dead link. */
   heartbeatMs?: number
@@ -89,8 +91,10 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
   const failures = new Map<string, FailureRecord>()
   const replay: KernelEvent[] = []
   const streams = new Map<http.ServerResponse, string>()
+  let latestSeq = deps.currentSeq?.() ?? 0
 
   const unsubscribe = deps.onKernelEvent((event) => {
+    latestSeq = Math.max(latestSeq, event.seq)
     replay.push(event)
     if (replay.length > EVENT_REPLAY) replay.shift()
     const frame = `event: kernel\ndata: ${encodeWire(event)}\n\n`
@@ -173,16 +177,19 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
   }
 
   function handleEvents(req: http.IncomingMessage, res: http.ServerResponse, peerId: string) {
-    const since = Number(new URL(req.url ?? '/', 'http://host').searchParams.get('since'))
+    const sinceParam = new URL(req.url ?? '/', 'http://host').searchParams.get('since')
+    const since = sinceParam === null ? NaN : Number(sinceParam)
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
     })
-    res.write(`event: hello\ndata: ${encodeWire({ hostname: deps.hostname, bootId })}\n\n`)
-    if (Number.isFinite(since) && since > 0) {
+    res.write(
+      `event: hello\ndata: ${encodeWire({ hostname: deps.hostname, bootId, seq: latestSeq })}\n\n`,
+    )
+    if (Number.isInteger(since) && since >= 0 && since < latestSeq) {
       const oldest = replay[0]?.seq
-      if (oldest !== undefined && oldest > since + 1) {
+      if (oldest === undefined || oldest > since + 1) {
         res.write('event: resync\ndata: {}\n\n')
       } else {
         for (const event of replay) {

@@ -122,6 +122,7 @@ import {
   getKernelEventWindow,
   getKernelSnapshot,
   onKernelEvent,
+  kernelSequence,
   relayKernelEvent,
   setComponentHolds,
   setKernelEventWindow,
@@ -2449,6 +2450,7 @@ app.whenReady().then(async () => {
       resolveMediaPath: getLocalPathFromAipgMediaUrl,
       isServicePort: (port) => serviceRegistry?.servesPort(port) ?? false,
       onKernelEvent,
+      currentSeq: kernelSequence,
     })
     if (!settings.isDemoModeEnabled && !remoteKernel.isThinClientDevice()) {
       appLogger.info('startup step: migrating agent presets', 'electron-backend', true)

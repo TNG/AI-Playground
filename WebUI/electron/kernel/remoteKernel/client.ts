@@ -322,7 +322,8 @@ export async function startRemoteKernelClient(
   )
 
   let state: RemoteKernelClientStatus = { connection: 'connecting' }
-  let lastSeq = 0
+  // Null until the first hello: from then on every reconnect asks for what it missed, even from 0.
+  let lastSeq: number | null = null
   let hostBootId: string | null = null
   let closed = false
   let stream: http.ClientRequest | null = null
@@ -348,15 +349,13 @@ export async function startRemoteKernelClient(
 
   function handleFrame(event: string, data: string) {
     if (event === 'hello') {
-      const hello = decodeWire<{ hostname?: string; bootId?: string }>(data)
+      const hello = decodeWire<{ hostname?: string; bootId?: string; seq?: number }>(data)
       const restarted = hostBootId !== null && hello.bootId !== hostBootId
       hostBootId = hello.bootId ?? null
       state = { connection: 'connected', remoteHostname: hello.hostname }
       retryDelay = 1000
-      if (restarted) {
-        lastSeq = 0
-        deps.rehydrate()
-      }
+      if (restarted || lastSeq === null) lastSeq = hello.seq ?? 0
+      if (restarted) deps.rehydrate()
       return
     }
     if (event === 'resync') {
@@ -365,7 +364,7 @@ export async function startRemoteKernelClient(
     }
     if (event === 'kernel') {
       const kernelEvent = decodeWire<KernelEvent>(data, rewrite.inbound)
-      lastSeq = Math.max(lastSeq, kernelEvent.seq)
+      lastSeq = Math.max(lastSeq ?? 0, kernelEvent.seq)
       deps.relayKernelEvent(kernelEvent)
       return
     }
@@ -386,7 +385,7 @@ export async function startRemoteKernelClient(
 
   function connect() {
     if (closed) return
-    const since = lastSeq > 0 ? `?since=${lastSeq}` : ''
+    const since = lastSeq !== null ? `?since=${lastSeq}` : ''
     let lost = false
     const onLost = (reason: string) => {
       if (lost) return

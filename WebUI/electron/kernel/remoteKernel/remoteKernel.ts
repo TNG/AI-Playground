@@ -50,6 +50,7 @@ export type RemoteKernelHostWiring = {
   resolveMediaPath: (url: string) => string | null
   isServicePort: (port: number) => boolean
   onKernelEvent: (tap: (event: KernelEvent) => void) => () => void
+  currentSeq?: () => number
 }
 
 const DISCOVERY_MS = 3000

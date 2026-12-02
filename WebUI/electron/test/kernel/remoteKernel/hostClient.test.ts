@@ -538,3 +538,34 @@ describe('remote kernel link liveness', () => {
     await expect(remote.forwarder.invoke('setUpService', [])).resolves.toEqual({ done: true })
   })
 })
+
+describe('remote kernel reconnect replay', () => {
+  it('replays the gap after a drop even when no event had arrived before it', async () => {
+    const target = await pair()
+    const remote = await connectClient(target)
+    await vi.waitFor(() => expect(remote.status().connection).toBe('connected'))
+    host.disconnectDevice(target.deviceId)
+    emitKernelEvent(1)
+    await vi.waitFor(() => expect(remote.status().connection).toBe('disconnected'))
+    await vi.waitFor(() => expect(remote.status().connection).toBe('connected'), {
+      timeout: 5000,
+    })
+    emitKernelEvent(2)
+    await vi.waitFor(() => expect(relayed.map((event) => event.seq)).toEqual([1, 2]))
+    expect(rehydrate).not.toHaveBeenCalled()
+  })
+
+  it('starts from the bus position the host reports, not from zero', async () => {
+    await host.close()
+    host = await startHost(identity, 0, { currentSeq: () => 41 })
+    const target = await pair()
+    const remote = await connectClient(target)
+    await vi.waitFor(() => expect(remote.status().connection).toBe('connected'))
+    host.disconnectDevice(target.deviceId)
+    emitKernelEvent(42)
+    await vi.waitFor(() => expect(relayed.map((event) => event.seq)).toEqual([42]), {
+      timeout: 5000,
+    })
+    expect(rehydrate).not.toHaveBeenCalled()
+  })
+})

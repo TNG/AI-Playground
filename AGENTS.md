@@ -1468,7 +1468,9 @@ deliberate way out — instead of minting a new certificate and forgetting every
   registry runs (`servesPort`, child servers included via `subServerPorts`).
 - **A dead link is noticed by silence, not by an error.** A Wi-Fi drop or a sleeping workstation
   sends no FIN, so the client treats 40 s without a byte on `/events` (the host pings every 15 s)
-  as a lost stream and reconnects with `since`. An RPC fails after 60 s of _silence_, not 60 s in
+  as a lost stream and reconnects with `since`. The `hello` frame carries the bus's seq
+  (`kernelSequence`), and every reconnect after the first hello sends `since` — `0` included — so a
+  gap is replayed or answered with `resync`, never skipped because nothing had arrived yet. An RPC fails after 60 s of _silence_, not 60 s in
   total: a handler still running after one heartbeat answers `200` early and pads the body with
   whitespace every 15 s, so installs, downloads and prompts that wait on the user never time out
   while the host is alive — no per-row exemption list to keep up to date.

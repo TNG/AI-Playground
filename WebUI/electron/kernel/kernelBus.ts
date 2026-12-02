@@ -81,6 +81,11 @@ export function onKernelEvent(tap: KernelEventTap): () => void {
   }
 }
 
+/** The last stamped seq, the same watermark a snapshot carries. */
+export function kernelSequence(): number {
+  return sequence
+}
+
 // A remote-kernel thin client renders the workstation's stream; its own events
 // would interleave a second `seq` the renderer projection cannot order.
 let relayOnly = false

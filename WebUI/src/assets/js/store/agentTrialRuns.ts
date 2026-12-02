@@ -23,6 +23,7 @@ import {
 } from '@/lib/agentNames'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { liveAgentSessions } from '@/lib/liveAgentSessions'
+import { isThinClient } from '@/lib/thinClient'
 import {
   describeSettingsProblems,
   type SessionSettingsProblem,
@@ -63,6 +64,8 @@ export const useAgentTrialRuns = defineStore('agentTrialRuns', () => {
   const sendingFollowUps = reactive(new Set<string>())
   /** Turns that ended before `init` restored the runs, which may have been theirs. */
   let earlySettles: [string, TurnOutcome][] | null = []
+  /** The workstation's running Trial Runs, which a thin client shows but does not settle. */
+  const observedTrials = new Set<string>()
 
   function trialRunSessionOf(agentId: string): string | undefined {
     return trialRuns.value[agentId]?.harnessSessionId
@@ -144,6 +147,7 @@ export const useAgentTrialRuns = defineStore('agentTrialRuns', () => {
 
   /** Main keeps it beside the run's folder, so a reloaded window can pick the run up. */
   function putTrialRun(run: TrialRun): void {
+    observedTrials.delete(run.agentId)
     trialRuns.value = { ...trialRuns.value, [run.agentId]: run }
     void window.electronAPI.agentMode
       .saveTrialRun(cloneForIpc(run))
@@ -190,11 +194,13 @@ export const useAgentTrialRuns = defineStore('agentTrialRuns', () => {
     }
     const running = records.filter((run) => run.state === 'running')
     const live = running.length > 0 ? await liveAgentSessions() : new Set<string>()
+    const thinClient = running.length > 0 && (await isThinClient())
     for (const run of records) {
       if (trialRuns.value[run.agentId]) continue
       trialRuns.value = { ...trialRuns.value, [run.agentId]: run }
       if (run.state !== 'running') continue
-      if (!turnStillHeard(run.harnessSessionId, live)) {
+      if (thinClient) observedTrials.add(run.agentId)
+      else if (!turnStillHeard(run.harnessSessionId, live)) {
         settleTrialRun(
           run.agentId,
           'failed',
@@ -341,6 +347,11 @@ export const useAgentTrialRuns = defineStore('agentTrialRuns', () => {
     if (run?.state !== 'running') return
     trialAborts[agentId]?.abort()
     delete trialAborts[agentId]
+    if (observedTrials.delete(agentId)) {
+      const ended = { ...run, state, ...(message !== undefined ? { message } : {}) }
+      trialRuns.value = { ...trialRuns.value, [agentId]: ended }
+      return
+    }
     putTrialRun({ ...run, state, ...(message !== undefined ? { message } : {}) })
     if (state !== 'completed') {
       agentMode.endAgentRun(run.harnessSessionId, {

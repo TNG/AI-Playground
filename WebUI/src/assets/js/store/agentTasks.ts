@@ -47,6 +47,7 @@ import {
 import { cloneForIpc } from '@/lib/cloneForIpc'
 import { afterRunTurn, sendRunTurn } from '@/lib/agentRunTurn'
 import { liveAgentSessions } from '@/lib/liveAgentSessions'
+import { isThinClient } from '@/lib/thinClient'
 import { nextSlotAfter, scheduleProblem, type ScheduleProblem } from '@/lib/taskSchedule'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { neverRunRefusal, type NeverRunRefusal } from '@/lib/agentNames'
@@ -251,6 +252,8 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       scheduled: boolean
       prompt?: string
       origin?: AgentAnswerOrigin
+      /** The workstation's run, which a thin client follows but does not settle. */
+      observed?: boolean
     }
   > = {}
 
@@ -320,13 +323,18 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     return !!runIn(taskId, sessionRef) || minting.has(runSlot(taskId, sessionRef))
   }
 
+  /** The workstation fires the Schedules and settles run markers; a thin client must not too. */
+  let thinClient = false
+
   async function init(): Promise<void> {
     earlySettles ??= []
+    thinClient = await isThinClient()
     try {
       if (!(await restoreLibrary())) return
     } finally {
       replayEarlySettles()
     }
+    if (thinClient) return
     skipMissedSlots()
     clearInterval(scheduleTicker)
     scheduleTicker = setInterval(tickSchedules, SCHEDULE_TICK_MS)
@@ -413,6 +421,8 @@ export const useAgentTasks = defineStore('agentTasks', () => {
           reattachRun(task, activeRun)
           continue
         }
+        // A run waiting for its busy Session has a marker but no turn yet.
+        if (thinClient) continue
         agentMode.endAgentRun(sessionId, {
           kind: 'failed',
           message: i18n.state.AGENT_TASKS_OUTCOME_APP_CLOSED ?? 'The app closed during the run.',
@@ -435,6 +445,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       plan: cloneForIpc(task),
       abort: new AbortController(),
       scheduled: activeRun.scheduled === true,
+      ...(thinClient ? { observed: true } : {}),
     }
     agentMode.quietSessionErrors(activeRun.sessionId)
   }
@@ -1750,8 +1761,10 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     const { [sessionId]: _ended, ...rest } = runs.value
     runs.value = rest
     const scheduled = runContexts[sessionId]?.scheduled === true
+    const observed = runContexts[sessionId]?.observed === true
     runContexts[sessionId]?.abort.abort()
     delete runContexts[sessionId]
+    if (observed) return
     const declined = end.kind === 'failed' && end.message === MODEL_DOWNLOAD_DECLINED
     if (end.kind !== 'completed') {
       agentMode.endAgentRun(sessionId, {

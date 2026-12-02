@@ -1690,6 +1690,62 @@ describe('the app closing during a run', () => {
   })
 })
 
+describe('a thin client connecting during a run', () => {
+  function asThinClient(): void {
+    Object.assign(window.electronAPI, {
+      remoteKernel: {
+        getStatus: vi.fn(async () => ({ activeMode: 'client', configuredMode: 'client' })),
+      },
+    })
+  }
+
+  it('leaves a run waiting for its Session to the workstation, unfailed', async () => {
+    asThinClient()
+    const { tasks } = await readyStores(
+      task('t1', ['one'], { activeRuns: [{ sessionId: 'session-waiting', sessionRef: SESSION }] }),
+    )
+
+    await settleMicrotasks()
+    expect(saveTask).not.toHaveBeenCalled()
+    expect(tasks.taskState('t1')).not.toHaveProperty('idle.reason', 'app-closed')
+  })
+
+  it('follows a run whose turn the workstation holds, and leaves its outcome to it', async () => {
+    asThinClient()
+    const sessionId = 'session-old'
+    const turnId = 'turn-live'
+    vi.mocked(window.electronAPI.getKernelSnapshot).mockResolvedValue({
+      scope: { kind: 'global' },
+      sequence: 5,
+      state: {
+        services: [],
+        agentTurns: [
+          { sessionId, turnId, state: 'running', chunks: [], toolProgress: {}, toolImages: {} },
+        ],
+        activeArtifactRun: null,
+        chatTurns: [],
+        activities: [],
+        inferenceProfile: null,
+      },
+    })
+    const { agentMode, tasks } = await readyStores(
+      task('t1', ['one'], { activeRuns: [{ sessionId, sessionRef: SESSION, scheduled: true }] }),
+    )
+
+    expect(tasks.taskState('t1')).toEqual({
+      running: { taskId: 't1', sessionId, sessionRef: SESSION },
+    })
+    await vi.waitFor(() => expect(agentMode.sessionTurns[sessionId]?.state).toBe('running'))
+    pushEvent({ type: 'agent-chunk', sessionId, turnId, chunk: { type: 'start' } })
+    pushEvent({ type: 'agent-chunk', sessionId, turnId, chunk: { type: 'finish' } })
+    pushEvent({ type: 'agent-turn-done', sessionId, turnId })
+
+    await vi.waitFor(() => expect(tasks.taskState('t1')).not.toHaveProperty('running'))
+    await settleMicrotasks()
+    expect(saveTask).not.toHaveBeenCalled()
+  })
+})
+
 describe('locking the Task Session', () => {
   it('locks only the Task Session, for the whole run, and lifts on completion', async () => {
     const { tasks } = await readyStores(task('t1', ['one', 'two']))

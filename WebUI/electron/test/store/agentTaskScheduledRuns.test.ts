@@ -811,6 +811,36 @@ describe('one Agent scheduled in two Sessions', () => {
   })
 })
 
+describe('a thin client', () => {
+  function asThinClient(): void {
+    Object.assign(window.electronAPI, {
+      remoteKernel: {
+        getStatus: vi.fn(async () => ({ activeMode: 'client', configuredMode: 'client' })),
+      },
+    })
+  }
+
+  it('leaves the Schedules to the workstation: no run, no Next Run moved', async () => {
+    asThinClient()
+    await readyStores(scheduledTask('t1'))
+
+    await runClockTo(NOW + 30 * MINUTE)
+    await settleMicrotasks()
+
+    expect(startTurn).not.toHaveBeenCalled()
+    expect(savedCopies('t1')).toEqual([])
+  })
+
+  it('does not skip the slots missed while it was closed', async () => {
+    asThinClient()
+    await readyStores(
+      scheduledTask('t1', {}, { startAt: NOW - 2 * HOUR - 3 * MINUTE, nextRunAt: NOW - HOUR }),
+    )
+
+    expect(savedCopies('t1')).toEqual([])
+  })
+})
+
 describe('a slot that was missed', () => {
   it('is skipped when the machine slept through it, and the Next Run moves on', async () => {
     const { tasks } = await readyStores(scheduledTask('t1'))

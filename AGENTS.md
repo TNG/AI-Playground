@@ -1502,6 +1502,16 @@ deliberate way out — instead of minting a new certificate and forgetting every
   (see Channels); a client's `channel:*`, `channelHost:*` and `safeStorage:*` rows are `remote`,
   so setting up LAN chat or flipping the switch on the client configures the workstation's bots,
   and the client sees the same state through `channels-state`.
+- **Schedules fire on the workstation only** (interim, until the kernel owns Agent Runs —
+  `docs/architecture-target.md` §8.4). The tasks
+  file is the workstation's, and every renderer used to tick it, so a connected client fired each
+  slot a second time and, on connect, failed the workstation's run markers it saw no turn for (a
+  run waiting for a busy Session has a marker but no turn). A thin client (`isThinClient`,
+  `src/lib/thinClient.ts`) therefore starts no schedule ticker and skips no missed slots, leaves
+  markers without a turn alone, and follows the live ones for display only — their outcome, like
+  a restored Trial Run's, is the workstation's to save. Still open: each renderer keeps its own
+  copy of the tasks and saves whole tasks, so an edit on one side can be overwritten by the other's
+  next save (a re-read before saving would not help: the workstation's copy is just as stale).
 - **A thin client decides at startup, before any window**, because its remote rows become
   forwarders when the registries register (`startClient` runs before `initEventHandle`; reordering
   that would let the renderer call rows before they are bound). So the probe is short — two tries,

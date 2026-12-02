@@ -182,6 +182,18 @@ export class SetupWizardPage {
     return true
   }
 
+  /**
+   * Leave the wizard without installing anything, where it offers Close. Its Close has visible
+   * text, which the header's window-close X (only a title) does not.
+   */
+  async dismiss(): Promise<void> {
+    await this.page
+      .getByRole('button', { name: 'Close', exact: true })
+      .filter({ hasText: 'Close' })
+      .click()
+    await expect(this.heading).toBeHidden({ timeout: 60_000 })
+  }
+
   async continueOut(): Promise<void> {
     // A backend still starting (ComfyUI fetching its registry) holds the button at "Installing...".
     await expect(this.primaryButton).toBeEnabled({ timeout: SetupWizardPage.INSTALL_TIMEOUT })

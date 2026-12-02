@@ -135,6 +135,9 @@ main (`dist/main`, built on demand) pointed at that dev server via `VITE_DEV_SER
 mutex on Windows) makes a second launch attach to the existing instance instead of
 starting fresh. The suite never runs the app in parallel: it is serial (`workers: 1`,
 `fullyParallel: false`) and each test launches then closes its own Electron.
+The lock is per userData folder, which is what `remote-kernel.spec.ts` relies on: it runs a
+workstation and a thin client side by side, each launched with `launchElectronApp({
+userDataDir })` on a seeded temp folder, and never uses the default one.
 
 **Required before every e2e run — check nothing is already running, and close it if it is:**
 
@@ -165,7 +168,8 @@ Channel setup + title-bar master toggle), `backends.ts` (parametric model + type
 reference spec: install + image → edit → video), and for the LAN chat channel
 `localWebBrowser.ts` (drives the _served page_ in a real BrowserWindow, so a break in the
 page's own JS — login, EventSource, send, reply/media rendering — is caught) and
-`channels-local-web.spec.ts`.
+`channels-local-web.spec.ts`, and for the remote kernel `RemoteKernelPage` (App Settings →
+Remote inference) and `remote-kernel.spec.ts` (pair, connect, a turn on the workstation, revoke).
 
 **Rules:**
 

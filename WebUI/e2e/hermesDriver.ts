@@ -5,9 +5,41 @@ import { MainPage } from './pages/MainPage'
 import { HarnessSettingsPage } from './pages/HarnessSettingsPage'
 import { type AssistantCapability } from './pages/AssistantSettingsPage'
 import { onSmallGpu, skipOpenVinoOnNvidia } from './hardware'
+import { hermesStreamDrops } from './mainProcessLog'
 import type { SessionSummary } from '@/types/sessionIpc'
 
 const HERMES_ROW = BACKEND_DISPLAY_NAMES['hermes-backend']
+
+// Each drop is a reply that streamed nothing for the proxy's 300 s, and Hermes retries it.
+const MAX_STREAM_DROPS = 2
+
+function assertModelNotRunaway(): void {
+  if (hermesStreamDrops() < MAX_STREAM_DROPS) return
+  throw new Error(
+    `Hermes lost the model's stream ${hermesStreamDrops()} times: the model is stuck in a ` +
+      'runaway generation, so the turn will not finish',
+  )
+}
+
+/** `work`, failed as soon as the model runs away instead of after its whole timeout. */
+async function failOnRunawayModel<T>(work: Promise<T>): Promise<T> {
+  work.catch(() => {})
+  let poll: ReturnType<typeof setInterval> | undefined
+  const runaway = new Promise<never>((_, reject) => {
+    poll = setInterval(() => {
+      try {
+        assertModelNotRunaway()
+      } catch (error) {
+        reject(error)
+      }
+    }, 5_000)
+  })
+  try {
+    return await Promise.race([work, runaway])
+  } finally {
+    clearInterval(poll)
+  }
+}
 
 /** A chat backend a Hermes turn can run on, by its Inferencing picker label. */
 export type HermesBackend = {
@@ -121,7 +153,7 @@ export class HermesDriver {
 
   /** Send one prompt and wait for the Hermes turn to finish cleanly, clearing download prompts. */
   async runTurn(prompt: string, timeout = HermesDriver.TURN_TIMEOUT): Promise<void> {
-    await this.app.runAgentTurn(prompt, timeout)
+    await failOnRunawayModel(this.app.runAgentTurn(prompt, timeout))
     await this.app.main.assertNoGenerationError()
   }
 
@@ -209,6 +241,7 @@ export class HermesDriver {
     const library = this.app.library
     const deadline = Date.now() + timeout
     while (Date.now() < deadline) {
+      assertModelNotRunaway()
       if (await this.app.downloads.isOpen()) {
         const outcome = await this.app.downloads.resolve(deadline - Date.now())
         test.skip(outcome === 'blocked', 'A model this run needs is gated without HF access')

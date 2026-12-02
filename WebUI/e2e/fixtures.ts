@@ -10,6 +10,7 @@ import fs from 'fs'
 import { getMainWindow } from './helpers'
 import { AppDriver } from './appDriver'
 import { watchAppErrors } from './appErrors'
+import { noteMainProcessOutput, resetMainProcessLog } from './mainProcessLog'
 
 export const VITE_PORT = 25413
 export const VITE_URL = `http://127.0.0.1:${VITE_PORT}`
@@ -105,8 +106,15 @@ async function launchOnce(mainPath: string): Promise<ElectronApplication> {
   // before `whenReady` (GPU/sandbox/missing-lib crash on Linux) leaves no trace
   // beyond "No Electron windows appeared". Mirror both streams to the test console.
   const child = app.process()
-  child.stdout?.on('data', (d: Buffer) => process.stdout.write(`[electron:out] ${d}`))
-  child.stderr?.on('data', (d: Buffer) => process.stderr.write(`[electron:err] ${d}`))
+  resetMainProcessLog()
+  child.stdout?.on('data', (d: Buffer) => {
+    process.stdout.write(`[electron:out] ${d}`)
+    noteMainProcessOutput(d.toString())
+  })
+  child.stderr?.on('data', (d: Buffer) => {
+    process.stderr.write(`[electron:err] ${d}`)
+    noteMainProcessOutput(d.toString())
+  })
   child.on('exit', (code, signal) =>
     console.error(`[electron] main process exited early: code=${code} signal=${signal}`),
   )

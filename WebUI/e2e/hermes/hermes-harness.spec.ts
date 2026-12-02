@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures'
-import { forEachHermesBackend } from '../hermesDriver'
+import { forEachHermesBackend, HERMES_LLAMACPP_TAG } from '../hermesDriver'
 
 // The Hermes harness itself: it installs from the wizard, an Assistant Session can choose
 // it, a plain text turn runs on it, and the choice locks once the Session has run. The
@@ -42,33 +42,40 @@ test.describe('Hermes harness', { tag: '@hermes' }, () => {
     })
   })
 
-  test('only Assistant offers the harness choice', async ({ app }) => {
-    test.setTimeout(30 * 60_000)
+  // Runs no turn, so it needs no backend; llama.cpp's suite carries it because every machine runs it.
+  test(
+    'only Assistant offers the harness choice',
+    { tag: HERMES_LLAMACPP_TAG },
+    async ({ app }) => {
+      test.setTimeout(30 * 60_000)
 
-    await app.installAllBackends()
-    await app.hermes.ensureInstalled()
+      await app.installAllBackends()
+      await app.hermes.ensureInstalled()
 
-    await test.step('Assistant offers it', async () => {
-      expect(await app.main.selectPreset('Assistant', 'Assistant')).toBe(true)
-      expect(await app.hermes.harness.isOffered(), 'Assistant should offer the harness').toBe(true)
-      await app.settings.close()
-    })
-
-    let checked = 0
-    for (const preset of PI_ONLY_AGENT_PRESETS) {
-      await test.step(`"${preset}" does not`, async () => {
-        if (!(await app.main.selectPreset('Assistant', preset))) {
-          test.info().annotations.push({ type: 'preset', description: `${preset} not offered` })
-          return
-        }
-        expect(
-          await app.hermes.harness.isOffered(),
-          `${preset} runs on Pi only and should not offer a harness`,
-        ).toBe(false)
+      await test.step('Assistant offers it', async () => {
+        expect(await app.main.selectPreset('Assistant', 'Assistant')).toBe(true)
+        expect(await app.hermes.harness.isOffered(), 'Assistant should offer the harness').toBe(
+          true,
+        )
         await app.settings.close()
-        checked += 1
       })
-    }
-    expect(checked, 'at least one Pi-only agent preset should be offered').toBeGreaterThan(0)
-  })
+
+      let checked = 0
+      for (const preset of PI_ONLY_AGENT_PRESETS) {
+        await test.step(`"${preset}" does not`, async () => {
+          if (!(await app.main.selectPreset('Assistant', preset))) {
+            test.info().annotations.push({ type: 'preset', description: `${preset} not offered` })
+            return
+          }
+          expect(
+            await app.hermes.harness.isOffered(),
+            `${preset} runs on Pi only and should not offer a harness`,
+          ).toBe(false)
+          await app.settings.close()
+          checked += 1
+        })
+      }
+      expect(checked, 'at least one Pi-only agent preset should be offered').toBeGreaterThan(0)
+    },
+  )
 })

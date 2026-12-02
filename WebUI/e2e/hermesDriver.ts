@@ -52,14 +52,18 @@ export const HERMES_BACKENDS: readonly HermesBackend[] = [
   { label: 'OpenVINO', name: 'OpenVINO' },
 ]
 
+/** The tag that puts a Hermes test in one backend's suite (`e2e:hermes:llama` / `:openvino`). */
+export const HERMES_LLAMACPP_TAG = '@llamacpp'
+
 /**
- * One describe per chat backend. The OpenVINO one is tagged `@openvino` (so
- * `npm run e2e:hermes:openvino` selects it) and skips on NVIDIA, where it is not offered.
+ * One describe per chat backend, tagged `@llamacpp` or `@openvino` so each backend's scripts
+ * select its tests and no other's. The OpenVINO one skips on NVIDIA, where it is not offered.
  */
 export function forEachHermesBackend(body: (backend: HermesBackend) => void): void {
   for (const backend of HERMES_BACKENDS) {
     const openVino = backend.name === 'OpenVINO'
-    test.describe(`on ${backend.name}`, { tag: openVino ? ['@openvino'] : [] }, () => {
+    const tag = openVino ? '@openvino' : HERMES_LLAMACPP_TAG
+    test.describe(`on ${backend.name}`, { tag }, () => {
       if (openVino) skipOpenVinoOnNvidia(`Hermes on ${backend.name}`)
       body(backend)
     })

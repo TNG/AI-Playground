@@ -115,8 +115,12 @@ excludes the quick smoke (`--grep-invert "Agentic smoke"`) so backends aren't in
 `e2e:full:openvino` and `e2e:full:heavy` run only its tests tagged `@openvino` (skipped on
 NVIDIA) or `@heavy` (skipped below 16 GB of GPU memory), for the machine that can run them; tag a
 new test gated by `skipOpenVinoOnNvidia` / `skipIfTooHeavy` the same way. The Hermes harness suite
-(`e2e/hermes/`, tagged `@hermes`) is kept out of `e2e:full` and runs with `e2e:hermes`, plus
-`e2e:hermes:openvino` and `e2e:hermes:heavy`.
+(`e2e/hermes/`, tagged `@hermes`) is kept out of `e2e:full` and split into four suites that share
+no test: `e2e:hermes:llama` / `e2e:hermes:openvino` (one backend each, by the `@llamacpp` /
+`@openvino` tag `forEachHermesBackend` gives), and `e2e:hermes:llama:heavy` /
+`e2e:hermes:openvino:heavy` (that backend's `@heavy` tests, which the first two exclude).
+`e2e:hermes:full` runs all four; unsupported tests skip themselves. A Hermes test outside
+`forEachHermesBackend` must carry one backend tag itself, or no split suite runs it.
 
 **"Smoke test" means `npm run e2e:fast`.** When a change asks to be smoke-tested — a
 dependency bump, a backend change, anything whose breakage a unit test wouldn't catch —

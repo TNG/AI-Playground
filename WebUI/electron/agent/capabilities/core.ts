@@ -11,6 +11,7 @@ import type {
   AgentToolSpec,
   CapabilityAvailability,
   ToolAvailability,
+  ToolState,
 } from './types.ts'
 
 // ── The capabilities meta-tool ───────────────────────────────────────────────
@@ -85,6 +86,28 @@ const toolTargetOf = (tool: ToolAvailability): EnableTarget => ({
   kind: 'tool',
   name: tool.settingsName ?? tool.name,
 })
+
+function statusText(
+  {
+    state,
+    reason,
+  }: { state: CapabilityAvailability['state'] | ToolState['state']; reason?: string },
+  onText: string,
+  askable: boolean,
+): string {
+  switch (state) {
+    case 'active':
+      return onText
+    case 'held-back':
+      return 'not loaded'
+    case 'unavailable':
+      return `unavailable: ${reason}`
+    case 'switched-off':
+      return askable
+        ? 'switched off; activate asks the user to switch it on'
+        : 'switched off; only the user can switch it on, in Session Settings'
+  }
+}
 
 const capabilityLine = (capability: AgentCapability, text: string) =>
   `  <capability id="${capability.id}">${text}</capability>`
@@ -209,28 +232,13 @@ export function createCapabilitiesExtension(options: {
 
   const describe = (): string => {
     const lines = [...byId.values()].map((item) => {
-      const { capability, state, tools, reason } = item
+      const { capability, tools } = item
       const toolList = tools.length > 0 ? ` tools: ${tools.map((t) => t.name).join(', ')};` : ''
-      const status =
-        state === 'active'
-          ? 'loaded'
-          : state === 'held-back'
-            ? 'not loaded'
-            : state === 'unavailable'
-              ? `unavailable: ${reason}`
-              : requestable(item, toolsByName.values())
-                ? 'switched off; activate asks the user to switch it on'
-                : 'switched off; only the user can switch it on, in Session Settings'
+      const status = statusText(item, 'loaded', requestable(item, toolsByName.values()))
       return `- ${capability.id} (${status}):${toolList} ${capability.summary}`
     })
-    const toolLines = [...toolsByName.values()].map(({ name, label, state, reason }) => {
-      const status =
-        state === 'active'
-          ? 'on'
-          : state === 'unavailable'
-            ? `unavailable: ${reason}`
-            : 'switched off; activate asks the user to switch it on'
-      return `- ${name} (tool "${label}", ${status})`
+    const toolLines = [...toolsByName.values()].map((tool) => {
+      return `- ${tool.name} (tool "${tool.label}", ${statusText(tool, 'on', true)})`
     })
     const all = [...lines, ...toolLines]
     return all.length > 0 ? all.join('\n') : 'No capabilities are enabled in this session.'

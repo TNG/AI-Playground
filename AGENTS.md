@@ -1512,6 +1512,39 @@ deliberate way out — instead of minting a new certificate and forgetting every
   a restored Trial Run's, is the workstation's to save. Still open: each renderer keeps its own
   copy of the tasks and saves whole tasks, so an edit on one side can be overwritten by the other's
   next save (a re-read before saving would not help: the workstation's copy is just as stale).
+- **Device or workstation: decide it per row.** Kernel state (Sessions, media, models, presets,
+  backends, GPU metrics, Channels, secrets) is the workstation's; the screen, the mouse, the local
+  disk and the person's look-and-feel are the device's. A row whose effect lands on "the" desktop
+  must not run on the workstation for a client. Rules, with their seams:
+  - **Client overrides** (`setClientOverrides`, `kernel/remoteKernel/thinClientOverrides.ts`) are
+    how a thin client handles a row itself instead of forwarding it: `typedHandle`/`typedOn` use
+    one only while a forwarder is set, and it can call the local handler or any remote row. Add one
+    when a remote row would open, reveal or play something, or would send the workstation a path
+    from this device.
+  - **Open, reveal, drag, save act on a local copy.** Workstation files reach the client through
+    `/media` (or the `/svc` tunnel for backend URLs) into a temp folder (`mediaCopies.ts`; the local
+    media rows take it as `thinClientMediaCopy`); an agent's written files come over
+    `agentMode:sessionFileBytes`. Games and the arcade open in a sandboxed client window whose own
+    session serves only `aipg-media://games`.
+  - **What cannot work on the client is refused, and its control says why.** Opening a workstation
+    folder, ComfyUI's own UI, the MCP config file, or picking a folder the workstation will use
+    (`pickWorkstationFolder` opens no dialog on a client): the override answers
+    `OPENS_ON_WORKSTATION` and the UI disables the control with a tooltip
+    (`WorkstationOnly.vue`, `useRendersWorkstation()`; `REMOTE_OPENS_ON_WORKSTATION` /
+    `REMOTE_FOLDERS_ON_WORKSTATION`), or leaves it out (Show in folder on a model, Show window
+    while the agent browses). `rendersWorkstation()` means connected now; `isThinClient()` also
+    counts a client that fell back to local, which matters only for Schedules.
+  - **Send bytes, never a client path.** A picked RAG document is uploaded
+    (`ragDocuments:upload`, kept under `rag/uploads/<hash>/`) and indexed by the workstation path
+    it answers; attachments already travel as bytes (`agentMode:importAttachment`).
+  - **Device preferences are the device's.** `DEVICE_PREFERENCE_SECTIONS` in `ipcRouting.ts`
+    (theme, promptBarStyle, chatAware, messageHiding, mediaModes, developerSettings) live in each
+    device's own preferences file — the client overrides merge them over the workstation's other
+    sections, and the workstation refuses a peer's write of them. Every other section is the
+    workstation's. Cloud Mode providers are workstation sections because their keys are
+    (`cloudProvider:*` is remote): a provider never exists without its key. A thin client never
+    uploads or drops its legacy localStorage key of a workstation section. A new section is
+    workstation-scoped unless it only describes how this device looks or behaves.
 - **A thin client decides at startup, before any window**, because its remote rows become
   forwarders when the registries register (`startClient` runs before `initEventHandle`; reordering
   that would let the renderer call rows before they are bound). So the probe is short — two tries,

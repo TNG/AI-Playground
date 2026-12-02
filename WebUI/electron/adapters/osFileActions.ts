@@ -1,11 +1,25 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
-import { BrowserWindow, dialog, nativeImage, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, shell, type WebContents } from 'electron'
 
 /** Open a file with the OS default application. */
 export function openFileWithSystem(filePath: string): Promise<string> {
   return shell.openPath(filePath)
+}
+
+/** The user's Downloads folder, the default place for a saved report. */
+export function downloadsDirectory(): string {
+  return app.getPath('downloads')
+}
+
+/** The OS save dialog; null when the user cancels it. */
+export async function chooseSavePath(options: {
+  defaultPath: string
+  filters?: { name: string; extensions: string[] }[]
+}): Promise<string | null> {
+  const result = await dialog.showSaveDialog(options)
+  return result.canceled ? null : (result.filePath ?? null)
 }
 
 /** Reveal a file in the OS file manager. */

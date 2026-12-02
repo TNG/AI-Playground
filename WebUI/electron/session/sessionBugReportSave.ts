@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { app, dialog } from 'electron'
+import { chooseSavePath, downloadsDirectory } from '../adapters/osFileActions'
 import { isDeveloperMode } from '../kernel/developerMode'
 import { readSessionFile } from '../persist/sessionFiles'
 import { bugReportFileName, writeSessionBugReport } from './sessionBugReport'
@@ -13,17 +13,15 @@ export async function saveSessionBugReport(sessionId: string): Promise<SaveBugRe
   if (read.status !== 'ok') throw new Error(`The Session ${sessionId} could not be read.`)
 
   const defaultPath = path.join(
-    app.getPath('downloads'),
+    downloadsDirectory(),
     bugReportFileName(read.file.title, new Date()),
   )
-  const result = await dialog.showSaveDialog({
+  const destination = await chooseSavePath({
     defaultPath,
     filters: [{ name: 'Zip archive', extensions: ['zip'] }],
   })
-  if (result.canceled || !result.filePath) return { path: null }
+  if (!destination) return { path: null }
 
-  const archive = await writeSessionBugReport(sessionId, result.filePath, {
-    now: () => new Date(),
-  })
+  const archive = await writeSessionBugReport(sessionId, destination, { now: () => new Date() })
   return { path: archive.path }
 }

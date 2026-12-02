@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { timingSafeEqual } from 'node:crypto'
 import { openAiApiBase } from '@/lib/inferenceApiBase'
 import { HERMES_PROXY_MODEL } from '../../adapters/backends/hermesConfig.ts'
+import { outputBudgetFor } from '../piOutputBudget.ts'
 
 // Hermes reads its `base_url` once, when the gateway starts, but AIPG's LLM server moves port on
 // every GPU swap. The proxy is the fixed address it is given; each request is re-rooted on the
@@ -18,6 +19,8 @@ export type HermesProxyTarget = {
   /** Recommended sampling for that model, merged over every completion body. */
   samplingParams?: Record<string, unknown>
   contextWindow?: number
+  /** Output cap for a request that names none; Hermes sends none, so a looping model runs to n_ctx. */
+  maxOutputTokens?: number
   /** Token counts of each completion the server answered, as it reported them. */
   onUsage?: (usage: CompletionUsage) => void
 }
@@ -76,6 +79,12 @@ export function rewriteCompletionBody(
     ...body,
     ...(target.samplingParams ?? {}),
     model: target.model,
+  }
+  const uncapped = body.max_tokens === undefined && body.max_completion_tokens === undefined
+  if (target.maxOutputTokens && uncapped) {
+    rewritten.max_tokens = target.contextWindow
+      ? outputBudgetFor(body, target.contextWindow, target.maxOutputTokens)
+      : target.maxOutputTokens
   }
   if (body.stream === true) {
     const options = (body.stream_options ?? {}) as Record<string, unknown>

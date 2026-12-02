@@ -1,7 +1,11 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { startHermesLlmProxy, type HermesLlmProxy } from '../../agent/hermes/hermesLlmProxy'
+import {
+  rewriteCompletionBody,
+  startHermesLlmProxy,
+  type HermesLlmProxy,
+} from '../../agent/hermes/hermesLlmProxy'
 
 // Hermes is given one fixed base URL for a whole app run; the proxy must follow AIPG's LLM server
 // when it moves port and rewrite every body to the model that server actually loaded.
@@ -143,5 +147,24 @@ describe('Hermes LLM proxy', () => {
       { prompt_tokens: 1200, completion_tokens: 34 },
       { prompt_tokens: 1200, completion_tokens: 34 },
     ])
+  })
+})
+
+describe('the output cap', () => {
+  const target = { baseUrl: () => 'http://x', model: 'm', contextWindow: 131072 }
+  const body = { model: 'hermes', messages: [{ role: 'user', content: 'hi' }] }
+
+  it('caps a request that names no limit, so a looping model cannot run to n_ctx', () => {
+    expect(rewriteCompletionBody(body, { ...target, maxOutputTokens: 32768 }).max_tokens).toBe(
+      32768,
+    )
+  })
+
+  it("keeps Hermes' own limit, and adds none without a cap", () => {
+    const capped = { ...body, max_completion_tokens: 2000 }
+    const rewritten = rewriteCompletionBody(capped, { ...target, maxOutputTokens: 32768 })
+    expect(rewritten.max_completion_tokens).toBe(2000)
+    expect(rewritten.max_tokens).toBeUndefined()
+    expect(rewriteCompletionBody(body, target).max_tokens).toBeUndefined()
   })
 })

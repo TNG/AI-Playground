@@ -22,6 +22,7 @@ import { agentTurns, type AgentTurn } from '../piAgentState.ts'
 import { sessionMediaOf, storedAttachmentsFolder } from '../piSessionLifecycle.ts'
 import { SANDBOX_ATTACHMENTS_DIR, type AttachmentsFolder } from '../workspaceAttachments.ts'
 import { piAgentDir } from '../piSessionStore.ts'
+import { outputTokenBudget } from '../piCompaction.ts'
 import { chatModelFromAgentConfig } from '../chatModelFromAgent.ts'
 import { resolveCapabilities } from '../capabilities/index.ts'
 import type { CapabilityHost } from '../capabilities/types.ts'
@@ -296,6 +297,7 @@ export async function startHermesTurn(
             model: modelConfig.model,
             samplingParams: copySamplingParams(modelConfig.samplingParams, undefined),
             contextWindow,
+            maxOutputTokens: outputTokenBudget(contextWindow, 'local'),
             onUsage,
           },
     )

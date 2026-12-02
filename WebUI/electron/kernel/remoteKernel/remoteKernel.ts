@@ -6,6 +6,7 @@ import type {
   RemoteKernelConfigUpdate,
   RemoteKernelMode,
   RemoteKernelPairRequest,
+  RemoteKernelProblem,
   RemoteKernelStatus,
 } from '@/types/remoteKernelIpc'
 import type { LocalSettings } from '../localSettings'
@@ -120,10 +121,18 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
   let clientProblem: string | null = null
   let hostProblem: string | null = null
   let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let retryPhase: 'retrying' | 'restarting' | null = null
 
   function stopRetrying(): void {
     if (retryTimer) clearTimeout(retryTimer)
     retryTimer = null
+    retryPhase = null
+  }
+
+  function problemOf(lastError: string | undefined): RemoteKernelProblem | undefined {
+    if (lastError?.startsWith(NO_LONGER_PAIRED)) return 'no-longer-paired'
+    if (lastError?.startsWith(CERTIFICATE_MISMATCH)) return 'certificate-mismatch'
+    return retryPhase ?? undefined
   }
 
   /** A client that started locally keeps probing and restarts once the workstation answers. */
@@ -138,6 +147,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
         const problem = errorText(error)
         if (isFinalProblem(problem)) {
           retryTimer = null
+          retryPhase = null
           clientProblem = `${problem}. Running locally; pair again`
           deps.log(`remote kernel client: ${problem}; no longer retrying`, 'warn')
           return
@@ -149,10 +159,12 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
       }
       if (!retryTimer) return
       retryTimer = null
+      retryPhase = 'restarting'
       clientProblem = 'The workstation is reachable again; restarting to connect'
       deps.log(`remote kernel client: ${target.hostname} is reachable again; restarting`)
       deps.relaunch()
     }
+    retryPhase = 'retrying'
     retryTimer = setTimeout(attempt, delay)
   }
 
@@ -252,6 +264,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
     const s = deps.settings()
     const clientState = client?.status()
     const paired = readOr(() => deps.files.pairedHost.read(), null)
+    const lastError = clientState?.lastError ?? clientProblem ?? hostProblem ?? undefined
     return {
       activeMode,
       configuredMode: effectiveMode(),
@@ -272,7 +285,8 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
         : null,
       connection: clientState?.connection ?? (clientProblem ? 'disconnected' : 'off'),
       remoteHostname: clientState?.remoteHostname,
-      lastError: clientState?.lastError ?? clientProblem ?? hostProblem ?? undefined,
+      lastError,
+      problem: problemOf(lastError),
     }
   }
 

@@ -1504,7 +1504,10 @@ deliberate way out — instead of minting a new certificate and forgetting every
   without its entry script, see below). A revoked token or a swapped certificate is final: no retry,
   at startup or on a live stream (`noteRevoked`), and the reason stays in the status until the device
   pairs again. The connection state is shown only in Settings → Remote inference; the title bar has
-  no chip for it yet.
+  no chip for it yet. Those client states travel as `RemoteKernelStatus.problem` codes that
+  Settings words with its own i18n keys (`src/lib/remoteKernelStatus.ts`); every other error —
+  pairing failures included, whose text comes from the workstation — still shows main's English
+  inside a translated sentence.
 - **A device set to client mode starts no backends and reaps no orphans**, paired or not
   (`isThinClientDevice`) — on one box the reap would kill the workstation's processes — and once
   connected its kernel bus only relays (`setKernelRelayOnly`).

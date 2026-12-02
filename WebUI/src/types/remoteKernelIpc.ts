@@ -2,6 +2,10 @@ export type RemoteKernelMode = 'off' | 'host' | 'client'
 
 export type RemoteKernelConnection = 'off' | 'connecting' | 'connected' | 'disconnected'
 
+/** The client problems Settings words itself; anything else shows `lastError` as it came. */
+export type RemoteKernelProblem =
+  'no-longer-paired' | 'certificate-mismatch' | 'retrying' | 'restarting'
+
 export type PairingWindowInfo = { code: string; expiresAt: number; attemptsLeft: number }
 
 export type PairedDeviceInfo = { id: string; name: string; pairedAt: number; lastSeenAt?: number }
@@ -36,6 +40,7 @@ export type RemoteKernelStatus = {
   connection: RemoteKernelConnection
   remoteHostname?: string
   lastError?: string
+  problem?: RemoteKernelProblem
 }
 
 export type RemoteKernelConfigUpdate = { mode: RemoteKernelMode; hostPort?: number }

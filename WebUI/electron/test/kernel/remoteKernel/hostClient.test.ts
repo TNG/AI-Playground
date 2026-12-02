@@ -732,7 +732,10 @@ describe('remote kernel client startup and revocation', () => {
     const relaunch = vi.fn()
     const kernel = thinClientKernel(target, relaunch)
     expect(await kernel.startClient(clientWiring)).toBe(false)
-    expect(kernel.status().lastError).toMatch(/retrying/)
+    expect(kernel.status()).toMatchObject({
+      lastError: expect.stringMatching(/retrying/),
+      problem: 'retrying',
+    })
     host = await startHost(identity, port)
     await vi.waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1), { timeout: 5000 })
     await kernel.close()
@@ -755,4 +758,19 @@ describe('remote kernel client startup and revocation', () => {
     expect(relay.connections()).toBe(knocks)
     expect(remote.status()).toMatchObject({ connection: 'disconnected' })
   }, 15_000)
+
+  it('names a revocation found at startup so Settings can word it', async () => {
+    const target = await pair()
+    devices.revoke(target.deviceId)
+    const relaunch = vi.fn()
+    const kernel = thinClientKernel(target, relaunch)
+    expect(await kernel.startClient(clientWiring)).toBe(false)
+    expect(kernel.status()).toMatchObject({
+      connection: 'disconnected',
+      problem: 'no-longer-paired',
+    })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(relaunch).not.toHaveBeenCalled()
+    await kernel.close()
+  })
 })

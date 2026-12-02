@@ -251,6 +251,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { createAppError } from '@/assets/js/errors/appError'
+import {
+  formatHostAddresses,
+  hostStartFailed,
+  remoteKernelStatusLine,
+  remoteKernelStatusTone,
+} from '@/lib/remoteKernelStatus'
 import type { DiscoveredHost, RemoteKernelMode, RemoteKernelStatus } from '@/types/remoteKernelIpc'
 
 const languages = useI18N().state
@@ -276,52 +282,16 @@ const modeOptions = computed(() => [
   { value: 'client' as const, label: languages.SETTINGS_REMOTE_KERNEL_MODE_CLIENT },
 ])
 
-const hostAddressList = computed(
-  () =>
-    status.value?.hostAddresses.map((address) => `${address}:${hostPort.value}`).join(', ') ?? '',
-)
+const hostAddressList = computed(() => (status.value ? formatHostAddresses(status.value) : ''))
 const secondsLeft = computed(() =>
   Math.max(0, Math.round(((status.value?.pairing?.expiresAt ?? 0) - now.value) / 1000)),
 )
 
-const hostFailed = computed(
-  () =>
-    status.value?.configuredMode === 'host' &&
-    status.value.activeMode !== 'host' &&
-    !!status.value.lastError,
+const hostFailed = computed(() => !!status.value && hostStartFailed(status.value))
+const statusTone = computed(() => (status.value ? remoteKernelStatusTone(status.value) : 'ok'))
+const statusLine = computed(() =>
+  status.value ? remoteKernelStatusLine(status.value, languages) : '',
 )
-const statusTone = computed(() =>
-  hostFailed.value ||
-  (status.value?.configuredMode === 'client' && status.value.connection !== 'connected')
-    ? 'warn'
-    : 'ok',
-)
-const statusLine = computed(() => {
-  const s = status.value
-  if (!s) return ''
-  if (s.activeMode === 'host') {
-    return languages.SETTINGS_REMOTE_KERNEL_STATUS_HOST.replace(
-      '{port}',
-      String(s.hostPort),
-    ).replace('{count}', String(s.hostPeers))
-  }
-  if (hostFailed.value) {
-    return languages.SETTINGS_REMOTE_KERNEL_STATUS_HOST_FAILED.replace('{error}', s.lastError ?? '')
-  }
-  if (s.activeMode !== 'client') {
-    return s.configuredMode === 'client' && s.lastError
-      ? languages.SETTINGS_REMOTE_KERNEL_STATUS_DISCONNECTED.replace('{error}', s.lastError)
-      : ''
-  }
-  if (s.connection === 'connected') {
-    return languages.SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED.replace(
-      '{hostname}',
-      s.remoteHostname ?? s.pairedHost?.hostname ?? '',
-    )
-  }
-  if (s.connection === 'connecting') return languages.SETTINGS_REMOTE_KERNEL_STATUS_CONNECTING
-  return languages.SETTINGS_REMOTE_KERNEL_STATUS_DISCONNECTED.replace('{error}', s.lastError ?? '')
-})
 
 const canPair = computed(
   () => !!clientHost.value.trim() && validPort(clientPort.value) && /^\d{4}$/.test(code.value),
@@ -355,7 +325,15 @@ function reportMessage(message: string, code: string) {
 }
 
 async function refresh() {
-  status.value = await window.electronAPI.remoteKernel.getStatus()
+  try {
+    status.value = await window.electronAPI.remoteKernel.getStatus()
+  } catch (error) {
+    errors.report(error, {
+      category: 'backend',
+      code: 'settings/remote-kernel-status-failed',
+      surface: 'silent',
+    })
+  }
 }
 
 let poll: ReturnType<typeof setInterval> | undefined
@@ -434,6 +412,8 @@ async function pair() {
       : languages.SETTINGS_REMOTE_KERNEL_PAIR_FAILED.replace('{error}', result.error)
     if (result.success) code.value = ''
     await refresh()
+  } catch (error) {
+    reportFailure(error, 'settings/remote-kernel-pair-failed')
   } finally {
     pairing.value = false
   }

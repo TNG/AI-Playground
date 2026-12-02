@@ -1463,6 +1463,12 @@ the client's paired host are three files in userData (`remote-kernel-tls.json`, 
   the device token, so it answers only under a per-boot secret (`/svc/<secret>/<port>`, carried by
   the rewritten URLs) and a `127.0.0.1`/`localhost` Host; the host proxies only ports the service
   registry runs (`servesPort`, child servers included via `subServerPorts`).
+- **A dead link is noticed by silence, not by an error.** A Wi-Fi drop or a sleeping workstation
+  sends no FIN, so the client treats 40 s without a byte on `/events` (the host pings every 15 s)
+  as a lost stream and reconnects with `since`. An RPC fails after 60 s of _silence_, not 60 s in
+  total: a handler still running after one heartbeat answers `200` early and pads the body with
+  whitespace every 15 s, so installs, downloads and prompts that wait on the user never time out
+  while the host is alive — no per-row exemption list to keep up to date.
 - **Both windows follow an agent turn live.** The window that sends passes its user message's id
   (`AgentModeTurnConfig.userMessageId`); main puts the prompt and that id on the turn's first
   `agent-turn-state` event (`origin`, ahead of every chunk), and any other window with that Harness

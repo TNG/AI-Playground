@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import http from 'node:http'
 import https from 'node:https'
+import net from 'node:net'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -69,7 +70,11 @@ function emitKernelEvent(seq: number): void {
   for (const tap of taps) tap({ type: 'activity', seq, scope: { kind: 'global' } } as never)
 }
 
-async function startHost(tls: TlsIdentity, port = 0): Promise<RemoteKernelHost> {
+async function startHost(
+  tls: TlsIdentity,
+  port = 0,
+  options: Partial<Parameters<typeof startRemoteKernelHost>[0]> = {},
+): Promise<RemoteKernelHost> {
   return startRemoteKernelHost({
     port,
     tls,
@@ -84,6 +89,7 @@ async function startHost(tls: TlsIdentity, port = 0): Promise<RemoteKernelHost> 
       return () => taps.delete(tap)
     },
     log: () => {},
+    ...options,
   })
 }
 
@@ -97,16 +103,50 @@ async function pair(code?: string): Promise<PairedTarget> {
   })
 }
 
-async function connectClient(target: PairedTarget): Promise<RemoteKernelClient> {
+async function connectClient(
+  target: PairedTarget,
+  options: { streamIdleMs?: number; rpcIdleMs?: number } = {},
+): Promise<RemoteKernelClient> {
   client = await startRemoteKernelClient({
     target,
     relayKernelEvent: (event) => relayed.push(event),
     deliverPush: (channel, payload) => pushes.push({ channel, payload }),
     rehydrate,
     log: () => {},
+    ...options,
   })
   return client
 }
+
+/** A TCP relay whose open connections can go silent, like a Wi-Fi drop: no FIN, no RST. */
+async function startRelay(targetPort: number) {
+  const links: { a: net.Socket; b: net.Socket; frozen: boolean }[] = []
+  let freezeNew = false
+  const server = net.createServer((a) => {
+    const link = { a, b: net.connect(targetPort, '127.0.0.1'), frozen: freezeNew }
+    links.push(link)
+    a.on('data', (data) => !link.frozen && link.b.write(data))
+    link.b.on('data', (data) => !link.frozen && a.write(data))
+    a.on('error', () => {})
+    link.b.on('error', () => {})
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return {
+    port: (server.address() as net.AddressInfo).port,
+    freezeOpenLinks: () => links.forEach((link) => (link.frozen = true)),
+    freezeAll: () => {
+      freezeNew = true
+      links.forEach((link) => (link.frozen = true))
+    },
+    stopReadingFromHost: () => links.forEach((link) => link.b.pause()),
+    close: () => {
+      links.forEach((link) => (link.a.destroy(), link.b.destroy()))
+      server.close()
+    },
+  }
+}
+
+let relayToClose: { close: () => void } | null = null
 
 function wrongCode(right: string): string {
   return right === '0000' ? '0001' : '0000'
@@ -140,6 +180,8 @@ beforeEach(async () => {
 afterEach(async () => {
   client?.close()
   client = null
+  relayToClose?.close()
+  relayToClose = null
   upstream?.close()
   upstream = null
   pairing.close()
@@ -447,5 +489,52 @@ describe('remote kernel host + client over pinned TLS', () => {
       timeout: 5000,
     })
     expect(rehydrate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('remote kernel link liveness', () => {
+  it('notices an event stream that went silent, reconnects and replays the gap', async () => {
+    await host.close()
+    host = await startHost(identity, 0, { heartbeatMs: 50 })
+    const target = await pair()
+    const relay = await startRelay(host.port)
+    relayToClose = relay
+    const remote = await connectClient({ ...target, port: relay.port }, { streamIdleMs: 400 })
+    await vi.waitFor(() => expect(remote.status().connection).toBe('connected'))
+    emitKernelEvent(1)
+    await vi.waitFor(() => expect(relayed).toHaveLength(1))
+
+    relay.freezeOpenLinks()
+    emitKernelEvent(2)
+    await vi.waitFor(
+      () => expect(remote.status().lastError).toBe('The workstation stopped answering'),
+      { timeout: 3000 },
+    )
+    await vi.waitFor(() => expect(relayed.map((event) => event.seq)).toEqual([1, 2]), {
+      timeout: 5000,
+    })
+    expect(remote.status().connection).toBe('connected')
+  })
+
+  it('fails an RPC whose link went silent instead of waiting forever', async () => {
+    recordInvokeHandler('getServices', (() => []) as never)
+    const target = await pair()
+    const relay = await startRelay(host.port)
+    relayToClose = relay
+    const remote = await connectClient({ ...target, port: relay.port }, { rpcIdleMs: 300 })
+    await expect(remote.forwarder.invoke('getServices', [])).resolves.toEqual([])
+    relay.freezeAll()
+    await expect(remote.forwarder.invoke('getServices', [])).rejects.toThrow(/Timed out/)
+  })
+
+  it('keeps a slow RPC alive past the idle timeout while the host works on it', async () => {
+    await host.close()
+    host = await startHost(identity, 0, { heartbeatMs: 50 })
+    recordInvokeHandler(
+      'setUpService',
+      (() => new Promise((resolve) => setTimeout(() => resolve({ done: true }), 1000))) as never,
+    )
+    const remote = await connectClient(await pair(), { rpcIdleMs: 300 })
+    await expect(remote.forwarder.invoke('setUpService', [])).resolves.toEqual({ done: true })
   })
 })

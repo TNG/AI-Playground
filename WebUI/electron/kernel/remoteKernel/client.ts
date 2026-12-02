@@ -36,6 +36,10 @@ export type RemoteKernelClientDeps = {
   /** The renderer missed events it cannot replay; it re-hydrates from a fresh snapshot. */
   rehydrate: () => void
   log: (message: string, level?: 'info' | 'warn' | 'error') => void
+  /** Stream silence longer than this means a dead link (the host pings every 15 s). */
+  streamIdleMs?: number
+  /** Silence on an RPC longer than this fails it; the host pads a slow answer to keep it alive. */
+  rpcIdleMs?: number
 }
 
 export type RemoteKernelClientStatus = {
@@ -55,6 +59,10 @@ type HttpResult = { status: number; text: string }
 
 export const CERTIFICATE_MISMATCH = 'The workstation certificate does not match the paired one'
 export const NO_LONGER_PAIRED = 'This device is no longer paired'
+export const WORKSTATION_SILENT = 'The workstation stopped answering'
+const STREAM_IDLE_MS = 40_000
+const RPC_IDLE_MS = 60_000
+const TCP_KEEPALIVE_MS = 10_000
 const VERIFY_ERRORS = new Set([
   'DEPTH_ZERO_SELF_SIGNED_CERT',
   'SELF_SIGNED_CERT_IN_CHAIN',
@@ -92,7 +100,7 @@ function requestText(
   route: string,
   body?: string,
   headers: Record<string, string> = {},
-  timeoutMs?: number,
+  idleMs?: number,
 ): Promise<HttpResult & { fingerprint?: string }> {
   return new Promise((resolve, reject) => {
     const req = https.request(
@@ -126,8 +134,8 @@ function requestText(
       },
     )
     req.on('error', (error) => reject(explainTlsError(error)))
-    if (timeoutMs) {
-      req.setTimeout(timeoutMs, () => req.destroy(new Error('Timed out reaching the workstation')))
+    if (idleMs) {
+      req.setTimeout(idleMs, () => req.destroy(new Error('Timed out reaching the workstation')))
     }
     if (body !== undefined) req.write(body)
     req.end()
@@ -328,6 +336,7 @@ export async function startRemoteKernelClient(
       '/rpc',
       encodeWire({ kind, channel, args }, rewrite.outbound),
       auth,
+      deps.rpcIdleMs ?? RPC_IDLE_MS,
     )
     const body = decodeWire<{ ok?: boolean; result?: unknown; error?: string }>(
       text,
@@ -429,6 +438,12 @@ export async function startRemoteKernelClient(
         res.on('close', () => onLost('stream closed'))
       },
     )
+    req.on('socket', (socket) => socket.setKeepAlive(true, TCP_KEEPALIVE_MS))
+    // A Wi-Fi drop or a sleeping workstation sends no FIN: only the missing pings tell.
+    req.setTimeout(deps.streamIdleMs ?? STREAM_IDLE_MS, () => {
+      onLost(WORKSTATION_SILENT)
+      req.destroy()
+    })
     req.on('error', (error) => onLost(explainTlsError(error).message))
     req.end()
     stream = req

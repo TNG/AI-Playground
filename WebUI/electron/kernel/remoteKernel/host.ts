@@ -25,6 +25,8 @@ export type RemoteKernelHostDeps = {
   isServicePort: (port: number) => boolean
   onKernelEvent: (tap: (event: KernelEvent) => void) => () => void
   log: (message: string, level?: 'info' | 'warn' | 'error') => void
+  /** SSE pings and RPC padding; the client counts silence longer than two as a dead link. */
+  heartbeatMs?: number
 }
 
 export type RemoteKernelHost = {
@@ -58,6 +60,11 @@ function refuse(res: http.ServerResponse, status: number, message: string): void
   sendJson(res, status, { ok: false, error: message })
 }
 
+function writeFrame(res: http.ServerResponse, frame: string): void {
+  if (res.writableEnded || res.destroyed) return
+  res.write(frame)
+}
+
 function readBody(req: http.IncomingMessage, limit: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
@@ -78,6 +85,7 @@ function readBody(req: http.IncomingMessage, limit: number): Promise<string> {
 
 export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<RemoteKernelHost> {
   const bootId = randomUUID()
+  const heartbeatMs = deps.heartbeatMs ?? HEARTBEAT_MS
   const failures = new Map<string, FailureRecord>()
   const replay: KernelEvent[] = []
   const streams = new Map<http.ServerResponse, string>()
@@ -86,7 +94,7 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
     replay.push(event)
     if (replay.length > EVENT_REPLAY) replay.shift()
     const frame = `event: kernel\ndata: ${encodeWire(event)}\n\n`
-    for (const stream of streams.keys()) stream.write(frame)
+    for (const stream of streams.keys()) writeFrame(stream, frame)
   })
 
   function rateLimited(ip: string): boolean {
@@ -128,6 +136,25 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
       sendJson(res, 400, { ok: false, error: 'Malformed call' })
       return
     }
+    // A slow handler (an install, a download prompt) answers 200 early and pads with
+    // whitespace JSON ignores, so the client's idle timeout only fires on a dead link.
+    let padding: ReturnType<typeof setInterval> | undefined
+    const startPadding = setTimeout(() => {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.write(' ')
+      padding = setInterval(() => writeFrame(res, ' '), heartbeatMs)
+    }, heartbeatMs)
+    const stopPadding = () => {
+      clearTimeout(startPadding)
+      clearInterval(padding)
+    }
+    res.on('close', stopPadding)
+    const answer = (status: number, body: unknown) => {
+      stopPadding()
+      if (res.destroyed) return
+      if (res.headersSent) res.end(encodeWire(body))
+      else sendJson(res, status, body)
+    }
     try {
       const result = await dispatchRemote(
         peerId,
@@ -136,12 +163,12 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
         Array.isArray(args) ? args : [],
         deps.sender(),
       )
-      sendJson(res, 200, { ok: true, result })
+      answer(200, { ok: true, result })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       const status = dispatchErrorStatus(error)
       if (status !== 500) deps.log(`remote ${kind} ${channel} refused: ${message}`, 'warn')
-      sendJson(res, status === 500 ? 200 : status, { ok: false, error: message })
+      answer(status === 500 ? 200 : status, { ok: false, error: message })
     }
   }
 
@@ -167,9 +194,9 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
     const removePeer = addRemotePeer({
       id: peerId,
       push: (channel, payload) =>
-        res.write(`event: push\ndata: ${encodeWire({ channel, payload })}\n\n`),
+        writeFrame(res, `event: push\ndata: ${encodeWire({ channel, payload })}\n\n`),
     })
-    const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS)
+    const heartbeat = setInterval(() => writeFrame(res, ': ping\n\n'), heartbeatMs)
     deps.devices.persistLastSeen()
     deps.log(`remote peer ${peerId} connected (${req.socket.remoteAddress})`)
     req.on('close', () => {

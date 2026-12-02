@@ -9,7 +9,22 @@
     "supportsCoding": true,
     "supportsAgentic": true,
     "supportsThinkingToggle": true,
-    "maxContextSize": 262144
+    "maxContextSize": 262144,
+    "inferenceDefaults": {
+      "topK": 20,
+      "minP": 0,
+      "repetitionPenalty": 1,
+      "thinking": {
+        "temperature": 1,
+        "topP": 0.95,
+        "presencePenalty": 1.5
+      },
+      "instruct": {
+        "temperature": 0.7,
+        "topP": 0.8,
+        "presencePenalty": 1.5
+      }
+    }
   },
   {
     "name": "unsloth/Qwen3.5-9B-MTP-GGUF/Qwen3.5-9B-UD-Q4_K_XL.gguf",
@@ -22,7 +37,22 @@
     "supportsAgentic": true,
     "supportsThinkingToggle": true,
     "maxContextSize": 262144,
-    "llamaCppArgs": "--spec-default --spec-type draft-mtp --spec-draft-n-max 6"
+    "llamaCppArgs": "--spec-default --spec-type draft-mtp --spec-draft-n-max 6",
+    "inferenceDefaults": {
+      "topK": 20,
+      "minP": 0,
+      "repetitionPenalty": 1,
+      "thinking": {
+        "temperature": 1,
+        "topP": 0.95,
+        "presencePenalty": 1.5
+      },
+      "instruct": {
+        "temperature": 0.7,
+        "topP": 0.8,
+        "presencePenalty": 1.5
+      }
+    }
   },
   {
     "name": "unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M.gguf",
@@ -34,7 +64,22 @@
     "supportsCoding": false,
     "supportsAgentic": true,
     "supportsThinkingToggle": true,
-    "maxContextSize": 262144
+    "maxContextSize": 262144,
+    "inferenceDefaults": {
+      "topK": 20,
+      "minP": 0,
+      "repetitionPenalty": 1,
+      "thinking": {
+        "temperature": 1,
+        "topP": 0.95,
+        "presencePenalty": 1.5
+      },
+      "instruct": {
+        "temperature": 0.7,
+        "topP": 0.8,
+        "presencePenalty": 1.5
+      }
+    }
   },
   {
     "name": "unsloth/Qwen3-VL-4B-Instruct-GGUF/Qwen3-VL-4B-Instruct-Q5_K_S.gguf",
@@ -309,7 +354,22 @@
     "supportsThinkingToggle": true,
     "largeMoe": true,
     "requiresPhison": true,
-    "maxContextSize": 262144
+    "maxContextSize": 262144,
+    "inferenceDefaults": {
+      "topK": 20,
+      "minP": 0,
+      "repetitionPenalty": 1,
+      "thinking": {
+        "temperature": 1,
+        "topP": 0.95,
+        "presencePenalty": 1.5
+      },
+      "instruct": {
+        "temperature": 0.7,
+        "topP": 0.8,
+        "presencePenalty": 1.5
+      }
+    }
   },
   {
     "name": "unsloth/Qwen3.5-122B-A10B-GGUF/Q5_K_M/Qwen3.5-122B-A10B-Q5_K_M-00001-of-00003.gguf",
@@ -322,7 +382,22 @@
     "supportsThinkingToggle": true,
     "largeMoe": true,
     "requiresPhison": true,
-    "maxContextSize": 262144
+    "maxContextSize": 262144,
+    "inferenceDefaults": {
+      "topK": 20,
+      "minP": 0,
+      "repetitionPenalty": 1,
+      "thinking": {
+        "temperature": 1,
+        "topP": 0.95,
+        "presencePenalty": 1.5
+      },
+      "instruct": {
+        "temperature": 0.7,
+        "topP": 0.8,
+        "presencePenalty": 1.5
+      }
+    }
   },
   {
     "name": "OpenVINO/Qwen3.5-9B-int4-ov",
@@ -335,7 +410,22 @@
     "supportsAgentic": true,
     "supportsThinkingToggle": true,
     "maxContextSize": 262144,
-    "enableMtp": true
+    "enableMtp": true,
+    "inferenceDefaults": {
+      "topK": 20,
+      "minP": 0,
+      "repetitionPenalty": 1,
+      "thinking": {
+        "temperature": 1,
+        "topP": 0.95,
+        "presencePenalty": 1.5
+      },
+      "instruct": {
+        "temperature": 0.7,
+        "topP": 0.8,
+        "presencePenalty": 1.5
+      }
+    }
   },
   {
     "name": "OpenVINO/Qwen3.5-4B-int4-ov",
@@ -348,7 +438,22 @@
     "supportsAgentic": true,
     "supportsThinkingToggle": true,
     "maxContextSize": 262144,
-    "enableMtp": true
+    "enableMtp": true,
+    "inferenceDefaults": {
+      "topK": 20,
+      "minP": 0,
+      "repetitionPenalty": 1,
+      "thinking": {
+        "temperature": 1,
+        "topP": 0.95,
+        "presencePenalty": 1.5
+      },
+      "instruct": {
+        "temperature": 0.7,
+        "topP": 0.8,
+        "presencePenalty": 1.5
+      }
+    }
   },
   {
     "name": "OpenVINO/Qwen3-VL-8B-Instruct-int4-ov",

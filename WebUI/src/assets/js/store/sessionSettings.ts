@@ -387,6 +387,9 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
       return
     }
     reloadActivePreset()
+    // The Agent preset's bag lives behind its port: load() is also where the open
+    // Session's own settings reach the live controls before a harness session exists.
+    agentMode.reloadOpenSessionSettings()
   }
 
   watch(

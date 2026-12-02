@@ -384,7 +384,10 @@ import {
   buildLifecycleSendRegistry,
 } from './kernel/registries/lifecycle'
 import { buildMediaItemsRegistry } from './kernel/registries/mediaItems'
-import { buildPreferencesRegistry } from './kernel/registries/preferences'
+import {
+  buildPreferencesRegistry,
+  buildPreferencesSendRegistry,
+} from './kernel/registries/preferences'
 import { buildRagDocumentsRegistry } from './kernel/registries/ragDocuments'
 import { buildSafeStorageRegistry } from './kernel/registries/safeStorage'
 import { buildDemoModeRegistry } from './kernel/registries/demoMode'
@@ -425,7 +428,9 @@ import {
   setPreferencesFileDeps,
   wipeDemoPreferences,
   writePreferenceSection,
+  drainPreferencesWriteChain,
 } from './persist/preferencesFile'
+import { askWindowToFlushPreferences, handlePreferencesFlushed } from './persist/preferencesFlush'
 
 import {
   migrateAgentWorkspaceState,
@@ -473,7 +478,7 @@ import {
 } from './agent/trialRuns'
 import { wireTrialRuns } from './agent/trialRunsWiring'
 import { saveGeneratedAudioFile } from './persist/audioFiles.ts'
-import { discardPath } from './persist/sessionFiles'
+import { discardPath, drainSessionWriteChains } from './persist/sessionFiles'
 import {
   arcadeCatalog,
   createGame,
@@ -1387,6 +1392,14 @@ appShutdown.register({
   run: () => tellQueuesDroppedOnQuit(channelsKernel.host.queuedWork()),
 })
 appShutdown.register({ name: 'channels', run: () => channelsKernel.stop() })
+// The window owns the debounced preference writes (fileBackedPreferences.ts),
+// and the helper windows step below destroys it without running its
+// `beforeunload`: ask it to flush while it can still answer, bounded so a
+// wedged window cannot stall the teardown.
+appShutdown.register({
+  name: 'renderer preferences',
+  run: () => askWindowToFlushPreferences(win),
+})
 appShutdown.register({ name: 'task runs', run: (cause) => settleTaskRunsOnQuit(cause) })
 appShutdown.register({ name: 'agent mode', run: () => shutdownAgentMode() })
 // After the agent, so no Trial Run turn still writes into a folder being removed.
@@ -1403,6 +1416,19 @@ appShutdown.register({
 appShutdown.register({ name: 'web browser', run: () => destroyWebBrowser() })
 // Withdraws the mDNS record, so clients stop listing a workstation that is gone.
 appShutdown.register({ name: 'remote kernel', run: () => remoteKernel.close() })
+// Awaits every preference write already queued on the file chain, so the
+// app.exit below cannot hard-exit with one in flight — and runs before the
+// demo wipe, which a late demo-file write would otherwise recreate.
+appShutdown.register({
+  name: 'preferences write chain',
+  run: () => drainPreferencesWriteChain(),
+})
+// The same await for the Session files (settings, History, records): the steps
+// above queue their writes main-side, and the demo wipes below must be last.
+appShutdown.register({
+  name: 'session write chains',
+  run: () => drainSessionWriteChains(),
+})
 // Demo conversations are session-scoped (§6.1): nothing demo-written may
 // survive the process that wrote it.
 appShutdown.register({ name: 'demo conversations', run: () => wipeDemoConversations() })
@@ -2223,6 +2249,9 @@ function initEventHandle() {
       migratePreferenceSection,
       writePreferenceSection,
     }),
+  )
+  registerSendHandlers(
+    buildPreferencesSendRegistry({ preferencesFlushed: handlePreferencesFlushed }),
   )
 
   // ── RAG documents (step 8, §6.1): the textInference store's indexed

@@ -412,6 +412,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       invoke('preferences:migrate', section, cloneForIpc(payload)),
     write: (section: string, value: unknown) =>
       invoke('preferences:write', section, cloneForIpc(value)),
+    onFlushAsk: (callback: (payload: { requestId: string }) => void) =>
+      onPush('preferences:flushAsk', callback),
+    flushDone: (payload: { requestId: string }) => send('preferences:flushDone', payload),
   },
   ragDocuments: {
     read: () => invoke('ragDocuments:read'),

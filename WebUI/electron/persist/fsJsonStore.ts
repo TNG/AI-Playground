@@ -69,27 +69,34 @@ export type WriteChains = {
   serialize<T>(id: string, run: () => Promise<T>): Promise<T>
   clear(): void
   pendingCountForTest(): number
+  /** Queues a no-op behind every chain with pending work; shutdown awaits it before exiting. */
+  drainAll(): Promise<void>
 }
 
 export function makeWriteChains(): WriteChains {
   const chains = new Map<string, Promise<unknown>>()
+  function serialize<T>(id: string, run: () => Promise<T>): Promise<T> {
+    const previous = chains.get(id) ?? Promise.resolve()
+    const next = previous.then(run, run)
+    chains.set(id, next)
+    void next
+      .finally(() => {
+        if (chains.get(id) === next) chains.delete(id)
+      })
+      .catch(() => {})
+    return next
+  }
   return {
-    serialize<T>(id: string, run: () => Promise<T>): Promise<T> {
-      const previous = chains.get(id) ?? Promise.resolve()
-      const next = previous.then(run, run)
-      chains.set(id, next)
-      void next
-        .finally(() => {
-          if (chains.get(id) === next) chains.delete(id)
-        })
-        .catch(() => {})
-      return next
-    },
+    serialize,
     clear(): void {
       chains.clear()
     },
     pendingCountForTest(): number {
       return chains.size
+    },
+    async drainAll(): Promise<void> {
+      const ids = [...chains.keys()]
+      await Promise.all(ids.map((id) => serialize(id, async () => {})))
     },
   }
 }

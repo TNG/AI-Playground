@@ -18,6 +18,7 @@ import { sessionRowStatus, type SessionRowStatus } from '@/lib/sessionRowStatus'
 import type { SessionTabLanding } from '@/lib/sessionTabs'
 import type { SessionDownload } from '@/assets/js/store/recordRows'
 import type { DesktopView } from '@/assets/js/store/channels/answerRouter'
+import type { SessionLastPreset } from '@/types/sessionIpc'
 
 /**
  * What happens around a Session's turns: opening one brings back the preset its prompt bar
@@ -47,6 +48,27 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
     },
   )
 
+  /**
+   * Puts the prompt bar on the preset a reopened Session starts on: the one its prompt bar
+   * last sat on, falling back to the one of its last turn.
+   */
+  async function restoreReopenPreset(last: SessionLastPreset | null, id: string): Promise<void> {
+    const known = presets.presets.map((preset) => preset.name)
+    const named = sessionReopenPreset(last, known, sessions.sessions[id]?.pickedAgentId)
+    await sessionSettings.whenLoaded()
+    // The preset the user's prompt bar last sat on outranks the last turn's.
+    const picked = sessionReopenPreset(sessionSettings.selectedPreset, known, undefined)
+    const target = picked ?? named
+    if (!target) return
+    const sameVariant =
+      !target.variant || presets.activeVariantName[target.preset] === target.variant
+    if (presets.activePresetName === target.preset && sameVariant) return
+    await presetSwitching.switchPreset(target.preset, {
+      variant: target.variant,
+      skipMemoryAlert: true,
+    })
+  }
+
   async function openSession(
     id: string,
     landing: SessionTabLanding = 'open-session',
@@ -58,20 +80,23 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
     // The created-files listing is what the transcript chips read: a refresh on
     // open catches files deleted outside the app since the last trigger.
     void sessionFiles.refresh()
-    const known = presets.presets.map((preset) => preset.name)
-    const last = sessionReopenPreset(opened, known, sessions.sessions[id]?.pickedAgentId)
-    await sessionSettings.whenLoaded()
-    // The preset the user's prompt bar last sat on outranks the last turn's.
-    const picked = sessionReopenPreset(sessionSettings.selectedPreset, known, undefined)
-    const target = picked ?? last
-    if (!target) return
-    const sameVariant =
-      !target.variant || presets.activeVariantName[target.preset] === target.variant
-    if (presets.activePresetName === target.preset && sameVariant) return
-    await presetSwitching.switchPreset(target.preset, {
-      variant: target.variant,
-      skipMemoryAlert: true,
-    })
+    await restoreReopenPreset(opened, id)
+  }
+
+  /**
+   * Boot and the delete fallback open a Session on their own; the same preset restore an
+   * explicit open does puts the prompt bar where that Session left it.
+   */
+  async function restoreOpenSessionPreset(): Promise<void> {
+    const id = sessions.openSessionId
+    if (!id) return
+    await restoreReopenPreset(sessions.lastOpenedPreset, id)
+  }
+
+  /** Deletes a Session and puts the prompt bar on the one that takes its place. */
+  async function removeSession(id: string): Promise<void> {
+    await sessions.remove(id)
+    await restoreOpenSessionPreset()
   }
 
   /**
@@ -180,7 +205,16 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
     return false
   }
 
-  return { openSession, openFromChannel, newSession, rowStatus, stopOpenTurn, stopTurnIn }
+  return {
+    openSession,
+    openFromChannel,
+    newSession,
+    removeSession,
+    restoreOpenSessionPreset,
+    rowStatus,
+    stopOpenTurn,
+    stopTurnIn,
+  }
 })
 
 if (import.meta.hot) {

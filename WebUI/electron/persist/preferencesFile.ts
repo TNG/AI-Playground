@@ -87,6 +87,16 @@ export async function writePreferenceSection(section: string, value: unknown): P
 }
 
 /**
+ * Shutdown drain: a no-op task queued behind every pending write, so
+ * `app.exit(0)` cannot hard-exit with a write still in flight. Runs before the
+ * demo wipe — a pending demo-file write landing after it would recreate the
+ * file the wipe removes.
+ */
+export async function drainPreferencesWriteChain(): Promise<void> {
+  await serialize(FILE_CHAIN, async () => {})
+}
+
+/**
  * One-shot legacy upload (§6.1: "localStorage migrates once, do not
  * dual-write"): writes the payload only when the section is absent, so a
  * retried or racing migrate can never overwrite what the files already own.

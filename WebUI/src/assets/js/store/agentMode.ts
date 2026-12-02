@@ -332,16 +332,17 @@ export const useAgentMode = defineStore(
 
     function bindSessionSettingsPort(port: AgentSettingsPort | null): void {
       settingsPort.value = port
-      if (!port || !heldBySession()) return
+      if (!port || !(heldBySession() || unlinkedSessionBag())) return
       void port.whenLoaded().then(() => {
-        if (heldBySession()) applyOpenSessionSettings(port.read(agentPresetName.value)?.settings)
+        if (heldBySession() || unlinkedSessionBag())
+          applyOpenSessionSettings(port.read(agentPresetName.value)?.settings)
       })
     }
 
     /** Main changed the open Session's stored settings: take them into the live controls. */
     function reloadOpenSessionSettings(): void {
       const port = settingsPort.value
-      if (port && heldBySession())
+      if (port && (heldBySession() || unlinkedSessionBag()))
         applyOpenSessionSettings(port.read(agentPresetName.value)?.settings)
     }
 
@@ -357,6 +358,20 @@ export const useAgentMode = defineStore(
       )
     }
 
+    /**
+     * The open Session holds the Agent preset's settings before a Harness Session is linked
+     * to it (ADR-0004: from first use), so edits made then — a fresh boot, before any turn —
+     * reach its bag instead of living only in the live controls until a turn links one.
+     */
+    function unlinkedSessionBag(): boolean {
+      return (
+        !!settingsPort.value &&
+        sessionScoped.value &&
+        !sessions.value[openSessionId.value] &&
+        !!sessionsStore.openSessionId
+      )
+    }
+
     function writeSessionSettings(sent: boolean): void {
       if (!openSettings.value) return
       settingsPort.value?.write(agentPresetName.value, cloneForIpc(openSettings.value), sent)
@@ -364,7 +379,8 @@ export const useAgentMode = defineStore(
 
     /** The open Harness Session has been sent: its stored settings are its own and are checked. */
     const sessionSent = computed(() => {
-      if (heldBySession()) return settingsPort.value?.read(agentPresetName.value)?.sent === true
+      if (heldBySession() || unlinkedSessionBag())
+        return settingsPort.value?.read(agentPresetName.value)?.sent === true
       return sessionScoped.value && (sessions.value[openSessionId.value]?.messages.length ?? 0) > 0
     })
 
@@ -473,7 +489,7 @@ export const useAgentMode = defineStore(
           editedSinceLoad = kept.edited
           openSettings.value = kept.settings
         }
-        if (heldBySession()) writeSessionSettings(sessionSent.value)
+        if (heldBySession() || unlinkedSessionBag()) writeSessionSettings(sessionSent.value)
       },
       pinned: () => sessionSent.value,
       loaded: (bag, embeddingBackend) => {
@@ -505,7 +521,7 @@ export const useAgentMode = defineStore(
     function resetToDefault(): void {
       if (!sessionScoped.value) return
       const keptHarness = sessionSent.value ? openSettings.value?.harness : undefined
-      if (heldBySession()) {
+      if (heldBySession() || unlinkedSessionBag()) {
         settingsPort.value?.drop(agentPresetName.value)
         openSettings.value = null
         textInference.loadSettingsForActivePreset()
@@ -532,7 +548,7 @@ export const useAgentMode = defineStore(
       embeddingBackend: 'llamaCPP' | 'openVINO',
     ): void {
       const record = sessions.value[openSessionId.value]
-      const inSession = heldBySession()
+      const inSession = heldBySession() || unlinkedSessionBag()
       if (inSession ? !sessionSent.value : !record || record.messages.length === 0) return
       if (!sessionsHydrated.value) return
       const fromDefaults: AgentSessionSettings = {
@@ -643,7 +659,7 @@ export const useAgentMode = defineStore(
     /** Change the open Harness Session's own settings and keep its record (if any) in step. */
     function updateOpenSettings(change: AgentSessionSettings): void {
       openSettings.value = { ...openSettings.value, ...change }
-      if (heldBySession()) {
+      if (heldBySession() || unlinkedSessionBag()) {
         writeSessionSettings(sessionSent.value)
         return
       }

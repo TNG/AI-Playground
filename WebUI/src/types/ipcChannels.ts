@@ -697,6 +697,21 @@ export const CHANNELS = {
     args: [] as unknown as readonly [string, unknown],
     result: null as unknown as IpcMutationResult,
   },
+  /**
+   * Shutdown-time flush ask: the renderer holds debounced preference writes, and
+   * the quit path (`BrowserWindow.destroy()`) never runs its `beforeunload`.
+   */
+  'preferences:flushAsk': {
+    kind: 'push',
+    owner: 'main',
+    payload: null as unknown as { requestId: string },
+  },
+  /** The window's flush ack, keyed by requestId; sent even when flushing failed. */
+  'preferences:flushDone': {
+    kind: 'send',
+    owner: 'main',
+    args: [] as unknown as readonly [{ requestId: string }],
+  },
   /** The indexed RAG document list; `section: null` means never-migrated, not failed. */
   'ragDocuments:read': {
     kind: 'invoke',

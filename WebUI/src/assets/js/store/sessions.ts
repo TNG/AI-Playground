@@ -63,6 +63,8 @@ export const useSessions = defineStore('sessions', () => {
   const groups = ref<SessionGroup[]>([])
   const showMore = ref<ShowMore>({ pinned: false, older: false })
   const openSessionId = ref<string | null>(null)
+  /** The last `sessions:open` result's last-turn preset, for the preset a reopen restores. */
+  const lastOpenedPreset = ref<SessionLastPreset | null>(null)
   const openTimeline = ref<unknown[]>([])
   /** The open Session's Overview Summary text and picture; the panel rows carry only its state. */
   const openOverviewSummary = ref<OverviewSummary | undefined>()
@@ -398,6 +400,7 @@ export const useSessions = defineStore('sessions', () => {
     openOverviewUpdates.value = []
     void loadOverviewUpdates(id)
     if (reveal) revealInGroup(summary)
+    lastOpenedPreset.value = result.lastPreset
     return result.lastPreset
   }
 
@@ -805,6 +808,7 @@ export const useSessions = defineStore('sessions', () => {
     groups,
     showMore,
     openSessionId,
+    lastOpenedPreset,
     openTimeline,
     openOverviewSummary,
     openOverviewUpdates,

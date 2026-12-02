@@ -171,11 +171,14 @@ type AgentPort = {
   drop: (preset: string) => void
   readStored: (sessionId: string, preset: string) => Promise<Record<string, unknown> | null>
 }
-const agent = vi.hoisted(() => ({ port: null as unknown }))
+const agent = vi.hoisted(() => ({ port: null as unknown, reloaded: 0 }))
 vi.mock('@/assets/js/store/agentMode', () => ({
   useAgentMode: () => ({
     bindSessionSettingsPort: (port: unknown) => {
       agent.port = port
+    },
+    reloadOpenSessionSettings: () => {
+      agent.reloaded++
     },
   }),
 }))
@@ -254,6 +257,7 @@ beforeEach(async () => {
   fakes.chat.settingsPerPreset = { Chat: { selectedModels: { llamaCPP: 'Qwen3-9B' } } }
   fakes.comfy.settingsPerPreset = { 'Fast Image:Fast': { seed: 42 } }
   fakes.comfy.comfyInputsPerPreset = {}
+  agent.reloaded = 0
   setActivePinia(createPinia())
 })
 
@@ -410,6 +414,15 @@ describe('Session Settings for every preset', () => {
 
     expect(await onDisk(fresh)).not.toHaveProperty('__selectedPreset__')
     expect(fresh).not.toBe(first)
+  })
+
+  it('hands the open Session to the Agent preset on every load', async () => {
+    const { sessions } = await setUp()
+    agent.reloaded = 0
+
+    await openSession(sessions, null)
+
+    expect(agent.reloaded).toBeGreaterThan(0)
   })
 
   it('hydrates the selection of the Session it opens, and answers for another Session', async () => {

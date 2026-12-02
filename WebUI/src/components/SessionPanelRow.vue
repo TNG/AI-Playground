@@ -14,7 +14,7 @@
     @rename="(title) => sessions.rename(session.id, title)"
     @pin="(pinned) => sessions.setPinned(session.id, pinned)"
     @move-to-group="(groupId) => sessions.moveToGroup(session.id, groupId)"
-    @delete="sessions.remove(session.id)"
+    @delete="lifecycle.removeSession(session.id)"
     @unhide-messages="sessions.unhideSessionMessages(session.id)"
     @new-session-with-settings="
       lifecycle.newSession({ groupId: session.groupId, settingsFrom: session.id })

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { submitArtifactRun, cancelArtifactRun } from '../kernel/orchestrator.ts'
+import { appLoggerInstance } from '../observability/logger.ts'
 import type { ArtifactRunResult } from './runner.ts'
 import { resolveComfyEntry, type PresetCatalog } from './catalog.ts'
 import type { ComfyInput, ComfyUiPreset, Preset } from '@/lib/presetSchemas'
@@ -341,32 +342,37 @@ export type InProcessComfyRequest = {
   signal?: AbortSignal
 }
 
+const LOG_SOURCE = 'comfy-tool'
+
+function refusal(request: InProcessComfyRequest, message: string): Record<string, unknown> {
+  appLoggerInstance.warn(
+    `${request.toolName ?? request.kind} refused: ${message}`,
+    LOG_SOURCE,
+    true,
+  )
+  return { success: false, message, images: [] }
+}
+
 export async function runInProcessComfyTool(
   request: InProcessComfyRequest,
 ): Promise<Record<string, unknown>> {
   if (!catalogProvider) {
-    return { success: false, message: 'No preset catalog is available in main.', images: [] }
+    return refusal(request, 'No preset catalog is available in main.')
   }
   const workflowName =
     typeof request.args.workflow === 'string' && request.args.workflow !== ''
       ? request.args.workflow
       : request.args.defaultWorkflow
   if (!workflowName) {
-    return {
-      success: false,
-      message: 'No workflow requested and none configured as default.',
-      images: [],
-    }
+    return refusal(request, 'No workflow requested and none configured as default.')
   }
 
   if (request.allowedWorkflows && !request.allowedWorkflows.includes(workflowName)) {
-    return {
-      success: false,
-      message:
-        `Workflow '${workflowName}' is not enabled for this agent. ` +
+    return refusal(
+      request,
+      `Workflow '${workflowName}' is not enabled for this agent. ` +
         `Enabled: ${request.allowedWorkflows.join(', ') || 'none'}`,
-      images: [],
-    }
+    )
   }
 
   const declined = declinedOutput(workflowName, request.toolName)
@@ -375,16 +381,12 @@ export async function runInProcessComfyTool(
   const catalog = await catalogProvider()
   const base = catalog.comfy.get(workflowName)
   if (!base) {
-    return { success: false, message: `Workflow "${workflowName}" is not available.`, images: [] }
+    return refusal(request, `Workflow "${workflowName}" is not available.`)
   }
   const variant = resolveVariant(base, request.args.variant)
   const preset = resolveComfyEntry(catalog, workflowName, variant)
   if (!preset) {
-    return {
-      success: false,
-      message: `Workflow "${workflowName}" could not be resolved.`,
-      images: [],
-    }
+    return refusal(request, `Workflow "${workflowName}" could not be resolved.`)
   }
 
   const isEdit = request.kind === 'edit'
@@ -464,6 +466,13 @@ export async function runInProcessComfyTool(
     return declined
   }
   const output = toolOutput(result)
+  if (result.state === 'failed') {
+    appLoggerInstance.warn(
+      `${request.toolName ?? request.kind} run failed: ${result.error ?? 'unknown error'}`,
+      LOG_SOURCE,
+      true,
+    )
+  }
   if (result.state === 'completed') {
     // The runner stamps the size the workflow actually produced on each item;
     // the requested params only stand in when it could not.

@@ -22,10 +22,12 @@ import {
   shouldDeferCapabilityTools,
   shapesSession,
   type AgentCapability,
+  type AgentToolSpec,
   type CapabilityAvailability,
   type CapabilityCommand,
   type CapabilityHost,
   type ResolvedCapability,
+  type ToolAvailability,
 } from './types.ts'
 
 // ── Capability registry ──────────────────────────────────────────────────────
@@ -92,7 +94,11 @@ export type CapabilityResolution = {
   /** Capability ids whose tools wait for the `capabilities` tool to load them. */
   dormantIds: string[]
   /** Brings a reused session in line with Session Settings; false when only a rebuild can. */
-  followSettings: (session: ToolLoadout, enabledIds: readonly string[]) => boolean
+  followSettings: (
+    session: ToolLoadout,
+    enabledIds: readonly string[],
+    toolSpecs?: readonly AgentToolSpec[],
+  ) => boolean
   /** Whether the Capability's tools are in the session, loaded or not. */
   isOn: (id: string) => boolean
   /**
@@ -126,6 +132,32 @@ function offeredWhenOff(capability: AgentCapability, host: CapabilityHost): bool
     return false
   }
   return capability.id !== FILES_CAPABILITY_ID || host.ownsPrompt === true
+}
+
+/**
+ * Takes a Capability's switched-off Tools out of what it loads, to be registered hidden on their
+ * own. A switched-off Capability left with no tools of its own keeps them, so its yes has a point.
+ */
+function splitOffTools(
+  built: ResolvedCapability,
+  host: CapabilityHost,
+  into: ToolAvailability[],
+  wanted: boolean,
+): ResolvedCapability {
+  const capabilityId = built.capability.id
+  const states = built.capability.toolStates?.(host) ?? []
+  const byName = new Map(built.tools.map((tool) => [tool.name, tool]))
+  const off = states.filter((state) => state.state === 'switched-off' && byName.has(state.name))
+  const offNames = new Set(off.map(({ name }) => name))
+  const kept = built.tools.filter((tool) => !offNames.has(tool.name))
+  const split = wanted || kept.length > 0
+  for (const state of states) {
+    if (state.state !== 'switched-off') into.push({ ...state, capabilityId })
+    else if (split && offNames.has(state.name)) {
+      into.push({ ...state, capabilityId, tool: byName.get(state.name)! })
+    }
+  }
+  return split ? { ...built, tools: kept } : built
 }
 
 async function buildCapability(
@@ -162,6 +194,7 @@ export async function resolveCapabilities(
   const resolved: ResolvedCapability[] = []
   const switchedOff: ResolvedCapability[] = []
   const availability: CapabilityAvailability[] = []
+  const toolAvailability: ToolAvailability[] = []
   for (const capability of catalog) {
     const wanted = wantedIds.has(capability.id)
     if (!wanted && (shaped || !offeredWhenOff(capability, host))) continue
@@ -177,8 +210,9 @@ export async function resolveCapabilities(
     }
     const built = await buildCapability(capability, host)
     if (!built) continue
-    if (wanted) resolved.push(built)
-    else switchedOff.push(built)
+    const split = splitOffTools(built, host, toolAvailability, wanted)
+    if (wanted) resolved.push(split)
+    else switchedOff.push(split)
   }
 
   const capabilityToolTokens = estimateToolTokens(resolved.flatMap((entry) => entry.tools))
@@ -209,6 +243,7 @@ export async function resolveCapabilities(
   const order = new Map(catalog.map((capability, index) => [capability.id, index]))
   availability.sort((a, b) => order.get(a.capability.id)! - order.get(b.capability.id)!)
 
+  const requestableTools = toolAvailability.filter((item) => item.state === 'switched-off')
   const extensionFactories: ExtensionFactory[] = [
     ...resolved.map(({ capability, tools }): ExtensionFactory => {
       return (pi) => {
@@ -221,6 +256,13 @@ export async function resolveCapabilities(
         for (const tool of tools) pi.registerTool(tool)
       }
     }),
+    ...(requestableTools.length > 0
+      ? [
+          ((pi) => {
+            for (const { tool } of requestableTools) pi.registerTool(tool!)
+          }) satisfies ExtensionFactory,
+        ]
+      : []),
   ]
   const extensionPaths = resolved.flatMap(
     ({ capability }) => capability.extensionPaths?.(host) ?? [],
@@ -228,7 +270,10 @@ export async function resolveCapabilities(
 
   const hidden = [...dormant, ...requestable]
   const hiddenToolNames = [
-    ...new Set(hidden.flatMap(({ tools }) => tools.map((tool) => tool.name))),
+    ...new Set([
+      ...hidden.flatMap(({ tools }) => tools.map((tool) => tool.name)),
+      ...requestableTools.map(({ name }) => name),
+    ]),
   ]
 
   // A session has one shape. Two capabilities that each define one used to
@@ -252,6 +297,7 @@ export async function resolveCapabilities(
   const core = createCapabilitiesExtension({
     sessionId: host.sessionId,
     availability,
+    tools: toolAvailability,
     skillLocations,
     promptSection: !ownSession,
   })
@@ -278,8 +324,8 @@ export async function resolveCapabilities(
       .flatMap(({ skills }) => skills.map((skill) => skill.name)),
     hiddenToolNames,
     dormantIds: [...dormantIds],
-    followSettings: (session, ids) =>
-      core.followSettings(session, new Set(expandCapabilityIds(catalog, ids))),
+    followSettings: (session, ids, toolSpecs) =>
+      core.followSettings(session, new Set(expandCapabilityIds(catalog, ids)), toolSpecs),
     isOn: core.isOn,
   }
 }

@@ -100,6 +100,8 @@ export type AgentCapability = {
   lazyEligible?: boolean
   /** May be switched on mid-Turn by an Enable Request: its value is its tools alone, built without side effects. */
   requestable?: boolean
+  /** Its Tools the assistant calls directly that the Session switches on or off. */
+  toolStates?: (host: CapabilityHost) => ToolState[]
   /**
    * Set by a capability that belongs to the preset that names it in
    * `agentCapabilities` rather than to a checkbox next to another preset's
@@ -165,6 +167,17 @@ export type CapabilityAvailability = {
   /** Why it is unavailable, for the model to pass on. */
   reason?: string
 }
+
+/** A Tool of a Capability the assistant calls directly and the Session switches on or off. */
+export type ToolState = {
+  name: string
+  label: string
+  state: 'active' | 'switched-off' | 'unavailable'
+  reason?: string
+}
+
+/** Where such a Tool stands in one session; a switched-off one carries its hidden definition. */
+export type ToolAvailability = ToolState & { capabilityId: string; tool?: ToolDefinition }
 
 /**
  * Add every required capability of every requested capability, keeping the

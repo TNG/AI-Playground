@@ -117,7 +117,7 @@ function configKeyOf(config: AgentModeTurnConfig, folders: TurnFolders): string 
   ])
 }
 
-/** A spec minus the Tool and Media Preset switches its tool reads per Turn (`directMediaTurnOf`). */
+/** A spec minus the Tool and Media Preset switches read per Turn (`directMediaTurnOf`, `followSettings`). */
 function registeredToolSpec(spec: AgentToolSpec): AgentToolSpec {
   const {
     allowedWorkflows: _allowed,
@@ -688,7 +688,11 @@ export async function ensureSession(requested: AgentModeTurnConfig): Promise<Act
   if (
     active &&
     active.configKey === configKey &&
-    active.capabilities.followSettings(active.session, enabledCapabilityIds(config))
+    active.capabilities.followSettings(
+      active.session,
+      enabledCapabilityIds(config),
+      config.toolSpecs ?? [],
+    )
   ) {
     active.documentSearch = active.capabilities.isOn('rag')
     await reassertPreviewUrl(active)

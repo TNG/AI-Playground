@@ -5,7 +5,13 @@ import { jsonSchemaParameters, textResult } from '../piCustomTools.ts'
 import { createEnableGate, type EnableGate } from '../../permissions/enableGate.ts'
 import type { EnableTarget } from '@/types/agentCapabilities'
 import { askEnableInRenderer } from './enableRequest.ts'
-import type { AgentCapability, CapabilityAvailability } from './types.ts'
+import { toolSpecIsOn } from '@/types/agentIpc'
+import type {
+  AgentCapability,
+  AgentToolSpec,
+  CapabilityAvailability,
+  ToolAvailability,
+} from './types.ts'
 
 // ── The capabilities meta-tool ───────────────────────────────────────────────
 //
@@ -35,7 +41,7 @@ const CAPABILITIES_INPUT_SCHEMA: Record<string, unknown> = {
     },
     id: {
       type: 'string',
-      description: 'Capability id to activate (required for action=activate).',
+      description: 'Capability id or tool name to activate (required for action=activate).',
     },
   },
   required: ['action'],
@@ -52,7 +58,11 @@ export type ToolLoadout = {
 export type CoreCapabilityExtension = {
   factory: ExtensionFactory
   /** Brings a reused session in line with Session Settings; false when only a rebuild can. */
-  followSettings: (session: ToolLoadout, wantedIds: ReadonlySet<string>) => boolean
+  followSettings: (
+    session: ToolLoadout,
+    wantedIds: ReadonlySet<string>,
+    toolSpecs?: readonly AgentToolSpec[],
+  ) => boolean
   /** Whether the Capability's tools are in this session, loaded or not. */
   isOn: (id: string) => boolean
 }
@@ -69,6 +79,9 @@ const targetOf = (capability: AgentCapability): EnableTarget => ({
 const capabilityLine = (capability: AgentCapability, text: string) =>
   `  <capability id="${capability.id}">${text}</capability>`
 
+const toolLine = (tool: ToolAvailability, text: string) =>
+  `  <tool id="${tool.name}">${text}</tool>`
+
 /**
  * The instructions' note on what is hidden, switched off or unavailable in this session: one
  * line each, '' when everything is on. `loadedSince` are the ones switched on or loaded after
@@ -77,12 +90,15 @@ const capabilityLine = (capability: AgentCapability, text: string) =>
 export function capabilitiesPromptSection(
   availability: CapabilityAvailability[],
   loadedSince: { capability: AgentCapability; skills: string[] }[] = [],
+  tools: ToolAvailability[] = [],
 ): string {
   const of = (state: CapabilityAvailability['state']) =>
     availability.filter((item) => item.state === state)
   const heldBack = of('held-back')
   const switchedOff = of('switched-off')
   const unavailable = of('unavailable')
+  const switchedOffTools = tools.filter((tool) => tool.state === 'switched-off')
+  const unavailableTools = tools.filter((tool) => tool.state === 'unavailable')
   const sections: string[] = []
   if (loadedSince.length > 0) {
     sections.push(
@@ -109,7 +125,7 @@ export function capabilitiesPromptSection(
       ].join('\n'),
     )
   }
-  if (switchedOff.length > 0) {
+  if (switchedOff.length + switchedOffTools.length > 0) {
     sections.push(
       [
         'Switched off in this Session. When the user’s request needs one, call the',
@@ -124,11 +140,12 @@ export function capabilitiesPromptSection(
               : `${item.capability.label} — only the user can switch it on, in Session Settings`,
           ),
         ),
+        ...switchedOffTools.map((tool) => toolLine(tool, tool.label)),
         '</switched_off>',
       ].join('\n'),
     )
   }
-  if (unavailable.length > 0) {
+  if (unavailable.length + unavailableTools.length > 0) {
     sections.push(
       [
         'Unavailable in this Session; no switch fixes these. If the request needs one, tell the',
@@ -137,6 +154,7 @@ export function capabilitiesPromptSection(
         ...unavailable.map(({ capability, reason }) =>
           capabilityLine(capability, `${capability.label}: ${reason}`),
         ),
+        ...unavailableTools.map((tool) => toolLine(tool, `${tool.label}: ${tool.reason}`)),
         '</unavailable>',
       ].join('\n'),
     )
@@ -151,6 +169,7 @@ export function capabilitiesPromptSection(
 export function createCapabilitiesExtension(options: {
   sessionId: string
   availability: CapabilityAvailability[]
+  tools?: ToolAvailability[]
   skillLocations: Record<string, string[]>
   /** False for a session whose Capability owns the whole prompt. */
   promptSection: boolean
@@ -158,10 +177,16 @@ export function createCapabilitiesExtension(options: {
   const { sessionId, availability, skillLocations } = options
   const byId = new Map(availability.map((item) => [item.capability.id, { ...item }]))
   const builtState = new Map(availability.map((item) => [item.capability.id, item.state]))
-  const hasHidden = availability.some((item) => item.state === 'held-back' || requestable(item))
-  const targets: EnableTarget[] = availability
-    .filter(requestable)
-    .map(({ capability }) => targetOf(capability))
+  const toolsByName = new Map((options.tools ?? []).map((tool) => [tool.name, { ...tool }]))
+  const hasHidden =
+    availability.some((item) => item.state === 'held-back' || requestable(item)) ||
+    [...toolsByName.values()].some((tool) => tool.state === 'switched-off')
+  const targets: EnableTarget[] = [
+    ...availability.filter(requestable).map(({ capability }) => targetOf(capability)),
+    ...[...toolsByName.values()]
+      .filter((tool) => tool.state === 'switched-off')
+      .map((tool): EnableTarget => ({ kind: 'tool', name: tool.name })),
+  ]
   // One gate per Turn: it asks each item once, and its answer holds until the Turn ends.
   let turnGate: { turnId: string | undefined; gate: EnableGate } | undefined
   const gateFor = (toolCallId: string): EnableGate => {
@@ -190,7 +215,48 @@ export function createCapabilitiesExtension(options: {
                 : 'switched off; only the user can switch it on, in Session Settings'
       return `- ${capability.id} (${status}):${toolList} ${capability.summary}`
     })
-    return lines.length > 0 ? lines.join('\n') : 'No capabilities are enabled in this session.'
+    const toolLines = [...toolsByName.values()].map(({ name, label, state, reason }) => {
+      const status =
+        state === 'active'
+          ? 'on'
+          : state === 'unavailable'
+            ? `unavailable: ${reason}`
+            : 'switched off; activate asks the user to switch it on'
+      return `- ${name} (tool "${label}", ${status})`
+    })
+    const all = [...lines, ...toolLines]
+    return all.length > 0 ? all.join('\n') : 'No capabilities are enabled in this session.'
+  }
+
+  const activateTool = async (
+    pi: ExtensionAPI,
+    tool: ToolAvailability,
+    toolCallId: string,
+    signal: AbortSignal | undefined,
+  ): Promise<string> => {
+    const { name, label } = tool
+    if (tool.state === 'active') return `"${name}" is already on; call it directly.`
+    if (tool.state === 'unavailable') {
+      return `"${label}" is unavailable in this Session: ${tool.reason} Tell the user what is missing.`
+    }
+    const owner = byId.get(tool.capabilityId)
+    if (owner?.state === 'switched-off') {
+      const ownerResult = await activate(pi, owner.capability.id, toolCallId, signal)
+      if (byId.get(owner.capability.id)?.state !== 'active') return ownerResult
+    }
+    const accepted = await gateFor(toolCallId).grant({ kind: 'tool', name }, signal)
+    if (toolsByName.get(name)?.state === 'active')
+      return `"${name}" is already on; call it directly.`
+    if (!accepted) {
+      return (
+        `The user declined to switch on "${label}" in this Turn. Do not ask again; answer as ` +
+        'well as you can without it.'
+      )
+    }
+    toolsByName.get(name)!.state = 'active'
+    pi.setActiveTools([...new Set([...pi.getActiveTools(), name])])
+    logger.info(`switched on tool '${name}'`, LOG_SOURCE)
+    return `Switched on "${label}". Its tool is now callable: ${name}.`
   }
 
   const load = (pi: ExtensionAPI, id: string, verb: string): string => {
@@ -235,8 +301,10 @@ export function createCapabilitiesExtension(options: {
     signal: AbortSignal | undefined,
   ): Promise<string> => {
     const item = byId.get(id)
+    const tool = toolsByName.get(id)
+    if (!item && tool) return activateTool(pi, tool, toolCallId, signal)
     if (!item) {
-      const known = [...byId.keys()].join(', ')
+      const known = [...byId.keys(), ...toolsByName.keys()].join(', ')
       return `No capability with id "${id}". Capabilities in this session: ${known || 'none'}.`
     }
     const { label } = item.capability
@@ -264,7 +332,7 @@ export function createCapabilitiesExtension(options: {
       })
       .map(({ capability }) => ({ capability, skills: skillLocations[capability.id] ?? [] }))
       .filter(({ skills }) => skills.length > 0)
-    return capabilitiesPromptSection([...byId.values()], loadedSince)
+    return capabilitiesPromptSection([...byId.values()], loadedSince, [...toolsByName.values()])
   }
 
   const isOn = (id: string) => {
@@ -272,19 +340,41 @@ export function createCapabilitiesExtension(options: {
     return state === 'active' || state === 'held-back'
   }
 
-  const followSettings = (session: ToolLoadout, wantedIds: ReadonlySet<string>): boolean => {
+  /** The Tools a Turn's specs switch on since the session was built; undefined when one went off. */
+  const toolsSwitchedOn = (
+    toolSpecs: readonly AgentToolSpec[],
+    wantedIds: ReadonlySet<string>,
+  ): ToolAvailability[] | undefined => {
+    const on = new Set(toolSpecs.filter(toolSpecIsOn).map(({ name }) => name))
+    const tools = [...toolsByName.values()].filter((tool) => tool.state !== 'unavailable')
+    if (tools.some((tool) => tool.state === 'active' && !on.has(tool.name))) return undefined
+    const switchedOn = tools.filter((tool) => tool.state === 'switched-off' && on.has(tool.name))
+    return switchedOn.every((tool) => wantedIds.has(tool.capabilityId)) ? switchedOn : undefined
+  }
+
+  const followSettings = (
+    session: ToolLoadout,
+    wantedIds: ReadonlySet<string>,
+    toolSpecs?: readonly AgentToolSpec[],
+  ): boolean => {
     const switchable = [...byId.values()].filter(({ capability }) => capability.requestable)
     if (switchable.some(({ capability }) => isOn(capability.id) && !wantedIds.has(capability.id)))
       return false
+    const toolsOn = toolSpecs ? toolsSwitchedOn(toolSpecs, wantedIds) : []
+    if (!toolsOn) return false
     const switchedOn = switchable.filter(
       (item) => requestable(item) && wantedIds.has(item.capability.id),
     )
-    if (switchedOn.length === 0) return true
+    if (switchedOn.length === 0 && toolsOn.length === 0) return true
     for (const item of switchedOn) item.state = 'active'
-    const toolNames = switchedOn.flatMap(({ tools }) => tools.map((tool) => tool.name))
+    for (const tool of toolsOn) tool.state = 'active'
+    const toolNames = [
+      ...switchedOn.flatMap(({ tools }) => tools.map((tool) => tool.name)),
+      ...toolsOn.map(({ name }) => name),
+    ]
     session.setActiveToolsByName([...new Set([...session.getActiveToolNames(), ...toolNames])])
     logger.info(
-      `switched on in Session Settings: ${switchedOn.map(({ capability }) => capability.id).join(', ')}`,
+      `switched on in Session Settings: ${[...switchedOn.map(({ capability }) => capability.id), ...toolsOn.map(({ name }) => name)].join(', ')}`,
       LOG_SOURCE,
     )
     return true

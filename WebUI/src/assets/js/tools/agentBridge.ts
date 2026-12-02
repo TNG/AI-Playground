@@ -118,54 +118,92 @@ function transcribeInputSchema(): z.ZodTypeAny {
   })
 }
 
-/** The speech tools, per the same per-preset toggles Chat reads. */
-function speechToolSpecs(enabled: (name: string) => boolean): AgentToolSpec[] {
-  const specs: AgentToolSpec[] = []
-  if (enabled('synthesizeTextToSpeech')) {
-    specs.push({
-      name: 'synthesizeTextToSpeech',
-      description: (synthesizeTextToSpeech.description ?? '') + TTS_FILES_NOTE,
-      inputSchema: asSchema(synthesizeTextToSpeech.inputSchema).jsonSchema as Record<
-        string,
-        unknown
-      >,
-    })
+/** Whether the app's speech engines are set up, which no Session switch can change. */
+export type SpeechReadiness = { synthesize: boolean; transcribe: boolean }
+
+const NO_TTS_ENGINE =
+  'No Text To Speech engine is set up; the user can set one up in the app’s speech settings.'
+const NO_STT_ENGINE =
+  'No Speech To Text engine is set up; the user can set one up in the app’s speech settings.'
+
+/** A Tool the assistant calls directly, shipped even when switched off so main can register it hidden. */
+function parentToolSpec(
+  spec: AgentToolSpec,
+  on: boolean,
+  unavailableReason: string | undefined,
+): AgentToolSpec {
+  return {
+    ...spec,
+    ...(on ? {} : { switchedOffTool: spec.name }),
+    ...(unavailableReason ? { unavailableReason } : {}),
   }
-  if (enabled('transcribeAudio')) {
-    specs.push({
-      name: 'transcribeAudio',
-      description: (transcribeAudio.description ?? '') + STT_SOURCE_NOTE,
-      inputSchema: asSchema(transcribeInputSchema()).jsonSchema as Record<string, unknown>,
-    })
-  }
-  return specs
 }
 
-/** Opt-in like Chat's; main drops it again for a model without vision. */
-function screenshotToolSpecs(enabled: (name: string) => boolean): AgentToolSpec[] {
-  if (!enabled('captureScreenshot')) return []
+/** The speech tools, per the same per-preset toggles Chat reads. */
+function speechToolSpecs(
+  enabled: (name: string) => boolean,
+  readiness: SpeechReadiness | undefined,
+): AgentToolSpec[] {
   return [
-    {
-      name: 'captureScreenshot',
-      description:
-        typeof captureScreenshot.description === 'string' ? captureScreenshot.description : '',
-      inputSchema: asSchema(captureScreenshot.inputSchema).jsonSchema as Record<string, unknown>,
-    },
+    parentToolSpec(
+      {
+        name: 'synthesizeTextToSpeech',
+        description: (synthesizeTextToSpeech.description ?? '') + TTS_FILES_NOTE,
+        inputSchema: asSchema(synthesizeTextToSpeech.inputSchema).jsonSchema as Record<
+          string,
+          unknown
+        >,
+      },
+      enabled('synthesizeTextToSpeech'),
+      readiness && !readiness.synthesize ? NO_TTS_ENGINE : undefined,
+    ),
+    parentToolSpec(
+      {
+        name: 'transcribeAudio',
+        description: (transcribeAudio.description ?? '') + STT_SOURCE_NOTE,
+        inputSchema: asSchema(transcribeInputSchema()).jsonSchema as Record<string, unknown>,
+      },
+      enabled('transcribeAudio'),
+      readiness && !readiness.transcribe ? NO_STT_ENGINE : undefined,
+    ),
   ]
 }
 
-/** `tools` are the settings stored on a session; the live ones are read when absent. */
-export function getAgentToolSpecs(tools?: ToolsForTurn): AgentToolSpec[] {
+/** Opt-in like Chat's; main names it unavailable for a model without vision. */
+function screenshotToolSpecs(enabled: (name: string) => boolean): AgentToolSpec[] {
+  return [
+    parentToolSpec(
+      {
+        name: 'captureScreenshot',
+        description:
+          typeof captureScreenshot.description === 'string' ? captureScreenshot.description : '',
+        inputSchema: asSchema(captureScreenshot.inputSchema).jsonSchema as Record<string, unknown>,
+      },
+      enabled('captureScreenshot'),
+      undefined,
+    ),
+  ]
+}
+
+/**
+ * `tools` are the settings stored on a session; the live ones are read when absent. Without
+ * `speech` the speech engines count as set up.
+ */
+export function getAgentToolSpecs(tools?: ToolsForTurn, speech?: SpeechReadiness): AgentToolSpec[] {
   return agentToolSpecsFor(
     tools ? turnMediaToolSettings(tools) : storeMediaToolSettings(useTextInference()),
+    speech,
   )
 }
 
 /** The tool specs a set of media tool settings yields: a turn's, or a draft Settings Template's. */
-export function agentToolSpecsFor(settings: MediaToolSettings): AgentToolSpec[] {
+export function agentToolSpecsFor(
+  settings: MediaToolSettings,
+  speech?: SpeechReadiness,
+): AgentToolSpec[] {
   return [
     ...mediaToolSpecs(settings),
-    ...speechToolSpecs(settings.isToolEnabled),
+    ...speechToolSpecs(settings.isToolEnabled, speech),
     ...screenshotToolSpecs(settings.isToolEnabled),
   ]
 }

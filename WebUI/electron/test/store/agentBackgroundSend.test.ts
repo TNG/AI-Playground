@@ -22,6 +22,11 @@ const AGENT: ChatPreset = {
 
 const GAME_AGENT: ChatPreset = { ...AGENT, name: 'Game Agent', agentWorkspace: 'games' }
 
+vi.mock('@/assets/js/speech/speechIO', () => ({
+  synthesizeToolAvailable: () => true,
+  transcriptionAvailable: () => true,
+}))
+
 vi.mock('@/assets/js/store/presets', () => ({
   usePresets: () => ({ presets: [AGENT, GAME_AGENT], activePresetWithVariant: AGENT }),
 }))

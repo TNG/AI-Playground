@@ -274,3 +274,31 @@ describe('a live turn', () => {
     ])
   })
 })
+
+describe('the Tools the assistant calls directly', () => {
+  const ready = { synthesize: true, transcribe: true }
+  const byName = (specs: ReturnType<typeof getAgentToolSpecs>, name: string) =>
+    specs.find((spec) => spec.name === name)
+
+  it('ships a switched-off one marked, for main to register hidden', () => {
+    const specs = getAgentToolSpecs(
+      stored({ builtinToolEnablement: { synthesizeTextToSpeech: false } }),
+      ready,
+    )
+    expect(byName(specs, 'synthesizeTextToSpeech')?.switchedOffTool).toBeTruthy()
+    expect(byName(specs, 'transcribeAudio')?.switchedOffTool).toBeUndefined()
+    expect(byName(specs, 'captureScreenshot')?.switchedOffTool).toBeTruthy()
+  })
+
+  it('ships the speech Tools switched off on an NPU unless the Session turned them on', () => {
+    const specs = getAgentToolSpecs(stored({ onNpu: true }), ready)
+    expect(byName(specs, 'synthesizeTextToSpeech')?.switchedOffTool).toBeTruthy()
+    expect(byName(specs, 'transcribeAudio')?.switchedOffTool).toBeTruthy()
+  })
+
+  it('says why a speech Tool cannot work when no engine is set up', () => {
+    const specs = getAgentToolSpecs(stored(), { synthesize: false, transcribe: true })
+    expect(byName(specs, 'synthesizeTextToSpeech')?.unavailableReason).toMatch(/engine/)
+    expect(byName(specs, 'transcribeAudio')?.unavailableReason).toBeUndefined()
+  })
+})

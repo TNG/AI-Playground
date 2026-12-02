@@ -329,11 +329,11 @@ describe('session reuse', () => {
 
     expect(createAgentSession).toHaveBeenCalledTimes(1)
     expect(disposed).toHaveLength(0)
-    expect(followSettings).toHaveBeenLastCalledWith(expect.anything(), [
-      'media',
-      'web',
-      'web-debug',
-    ])
+    expect(followSettings).toHaveBeenLastCalledWith(
+      expect.anything(),
+      ['media', 'web', 'web-debug'],
+      expect.anything(),
+    )
   })
 
   it('keeps the session when a yes switches a Media Preset on in the direct media specs', async () => {

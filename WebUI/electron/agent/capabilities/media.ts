@@ -1,10 +1,11 @@
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
-import type { AgentCapability, CapabilityHost } from './types.ts'
+import type { AgentCapability, AgentToolSpec, CapabilityHost, ToolState } from './types.ts'
 import type { SkillSource } from '../piCustomTools.ts'
 import { buildDelegatedMediaTool } from './mediaDelegation.ts'
 import { buildDirectMediaTools } from './mediaDirect.ts'
 import { buildSpeechTools, SPEECH_TOOL_NAMES } from './mediaSpeech.ts'
 import { buildScreenshotTools, SCREENSHOT_TOOL_NAME } from './mediaScreenshot.ts'
+import { toolSpecIsOn } from '@/types/agentIpc'
 
 // ── media capability ─────────────────────────────────────────────────────────
 //
@@ -126,23 +127,48 @@ export function mediaToolNames(host: CapabilityHost): string[] {
     .filter((name) => name === DELEGATION_TOOL_NAME || DIRECT_TOOL_NAMES.has(name))
 }
 
-/** The shipped specs this session can use: a screenshot is no use to a model without vision. */
-function usableSpecs(host: CapabilityHost): CapabilityHost['toolSpecs'] {
-  return host.toolSpecs.filter((spec) => spec.name !== SCREENSHOT_TOOL_NAME || host.supportsVision)
+const PARENT_TOOL_LABELS: Record<string, string> = {
+  synthesizeTextToSpeech: 'Text To Speech',
+  transcribeAudio: 'Speech To Text',
+  [SCREENSHOT_TOOL_NAME]: 'Capture screenshot',
+}
+
+const NO_VISION = 'This model cannot see images; choose a model with vision in Session Settings.'
+
+function unavailableReasonOf(host: CapabilityHost, spec: AgentToolSpec): string | undefined {
+  if (spec.unavailableReason) return spec.unavailableReason
+  return spec.name === SCREENSHOT_TOOL_NAME && !host.supportsVision ? NO_VISION : undefined
+}
+
+/** The shipped specs this session can build: on, or switched off for an Enable Request. */
+function buildableSpecs(host: CapabilityHost): AgentToolSpec[] {
+  return host.toolSpecs.filter((spec) => !unavailableReasonOf(host, spec))
+}
+
+/** Where the Tools the assistant calls directly stand in this session. */
+function parentToolStates(host: CapabilityHost): ToolState[] {
+  return host.toolSpecs.flatMap((spec): ToolState[] => {
+    const label = PARENT_TOOL_LABELS[spec.name]
+    if (!label) return []
+    const reason = unavailableReasonOf(host, spec)
+    if (reason) return [{ name: spec.name, label, state: 'unavailable', reason }]
+    return [{ name: spec.name, label, state: spec.switchedOffTool ? 'switched-off' : 'active' }]
+  })
 }
 
 /** Routes each shipped spec to its executor: delegation proxy, in-process run, speech or capture. */
 async function buildMediaTools(host: CapabilityHost): Promise<ToolDefinition[]> {
-  const delegationSpecs = host.toolSpecs.filter((spec) => spec.name === DELEGATION_TOOL_NAME)
-  const directSpecs = host.toolSpecs.filter((spec) => DIRECT_TOOL_NAMES.has(spec.name))
-  const speechSpecs = host.toolSpecs.filter((spec) => SPEECH_TOOL_NAMES.has(spec.name))
+  const specs = buildableSpecs(host)
+  const delegationSpecs = specs.filter((spec) => spec.name === DELEGATION_TOOL_NAME)
+  const directSpecs = specs.filter((spec) => DIRECT_TOOL_NAMES.has(spec.name))
+  const speechSpecs = specs.filter((spec) => SPEECH_TOOL_NAMES.has(spec.name))
   return [
     ...(await buildDirectMediaTools(host, directSpecs)),
     ...(await Promise.all(delegationSpecs.map((spec) => buildDelegatedMediaTool(host, spec)))),
     ...(await buildSpeechTools(host, speechSpecs)),
     ...(await buildScreenshotTools(
       host,
-      host.toolSpecs.filter((spec) => spec.name === SCREENSHOT_TOOL_NAME),
+      specs.filter((spec) => spec.name === SCREENSHOT_TOOL_NAME),
     )),
   ]
 }
@@ -166,12 +192,15 @@ export const mediaCapability: AgentCapability = {
             ),
           ]
         : []),
-      ...(host.toolSpecs.some((spec) => SPEECH_TOOL_NAMES.has(spec.name)) ? [SPEECH_SKILL] : []),
+      ...(host.toolSpecs.some((spec) => SPEECH_TOOL_NAMES.has(spec.name) && toolSpecIsOn(spec))
+        ? [SPEECH_SKILL]
+        : []),
     ]
   },
   buildTools: buildMediaTools,
+  toolStates: parentToolStates,
   unavailableReason: (host) =>
-    usableSpecs(host).length === 0
+    buildableSpecs(host).length === 0
       ? 'No media tools are enabled — install or enable a ComfyUI workflow, or switch on a speech tool.'
       : undefined,
   lazyEligible: true,

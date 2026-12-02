@@ -77,6 +77,7 @@ import { overviewChromeOf } from '@/lib/overviewChrome'
 import { ragEmbeddingPrepFailure } from '@/lib/ragEmbeddingPrep'
 import type { OverviewChrome } from '@/types/overviewChrome'
 import { requestDownload } from '@/assets/js/permissions/permissions'
+import { synthesizeToolAvailable, transcriptionAvailable } from '@/assets/js/speech/speechIO'
 import {
   DEFAULT_CAPABILITY_IDS,
   MCP_CAPABILITY_PREFIX,
@@ -1132,6 +1133,10 @@ export const useAgentMode = defineStore(
       )
     }
 
+    function speechReadiness() {
+      return { synthesize: synthesizeToolAvailable(), transcribe: transcriptionAvailable() }
+    }
+
     function liveTurnConfig(sessionId: string) {
       return buildTurnConfig({
         sessionId,
@@ -1156,6 +1161,7 @@ export const useAgentMode = defineStore(
         responseLocale: sessionResponseLocale(sessionId),
         overviewChrome: sessionOverviewChrome(sessionId),
         notifyUnverifiedAgentic,
+        speech: speechReadiness(),
         answer: turnContexts[sessionId]?.answer,
       })
     }
@@ -1206,6 +1212,7 @@ export const useAgentMode = defineStore(
         overviewChrome: sessionOverviewChrome(sessionId),
         notifyUnverifiedAgentic,
         tools: stored.tools,
+        speech: speechReadiness(),
         answer: context.answer,
         taskRun: context.taskRun && withTaskId(context.taskRun, sessions.value[sessionId]),
         followUp: context.followUp,

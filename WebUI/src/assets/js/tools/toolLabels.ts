@@ -5,6 +5,7 @@
 const FRIENDLY_LABELS: Record<string, string> = {
   captureScreenshot: 'Capture screenshot',
   synthesizeTextToSpeech: 'Synthesize speech',
+  transcribeAudio: 'Transcribe audio',
   comfyUI: 'Generate media',
   comfyUiImageEdit: 'Transform image',
   visualizeObjectDetections: 'Visualize detections',

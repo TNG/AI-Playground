@@ -17,7 +17,7 @@ import type { AgentFolderOverrides } from '@/types/agentSessionIpc'
 import { catalogModelToolUse } from '@/lib/modelToolUse'
 import type { ReasoningEffort } from '@/types/shared'
 import { extractMessage } from '../errors/appError'
-import { getAgentToolSpecs } from '../tools/agentBridge'
+import { getAgentToolSpecs, type SpeechReadiness } from '../tools/agentBridge'
 import { useDeveloperSettings } from './developerSettings'
 import { registerAgentModeIpc } from './agentModeIpc'
 import { CLOUD_DEFAULT_MODEL } from './cloudMode'
@@ -149,13 +149,15 @@ export async function buildTurnConfig(options: {
   overviewChrome?: OverviewChrome
   /** Tool settings stored on the session; the live ones when absent. */
   tools?: ToolsForTurn
+  /** Whether the speech engines are set up; absent counts them as set up. */
+  speech?: SpeechReadiness
   answer?: AgentAnswerOrigin
   /** The preset shows max tokens and temperature, so they bound every request. */
   userSampling?: boolean
   /** The store's sink for the unverified-agentic warning; absent stays silent. */
   notifyUnverifiedAgentic?: (model: string) => void
 }): Promise<AgentModeTurnConfig> {
-  const toolSpecs = getAgentToolSpecs(options.tools)
+  const toolSpecs = getAgentToolSpecs(options.tools, options.speech)
   const mediaAgent = toolSpecs.some((spec) => spec.name === 'media')
     ? (await import('../agents/mediaAgent')).serializeMediaAgentInner(
         options.tools && turnMediaToolSettings(options.tools),

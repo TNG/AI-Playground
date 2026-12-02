@@ -66,6 +66,15 @@ export async function submitPrompt(
   }
 }
 
+/** GET /object_info — the node types this ComfyUI process registered. */
+export async function fetchNodeTypes(baseUrl: string, deps: ComfyClientDeps): Promise<Set<string>> {
+  const result = await comfyFetch(baseUrl, deps, '/object_info')
+  if (result.status > 299) {
+    throw new Error(`ComfyUI /object_info responded with ${result.status}`)
+  }
+  return new Set(Object.keys((await result.json()) as Record<string, unknown>))
+}
+
 /** POST /interrupt — stop the executing prompt (best-effort). */
 export async function interruptExecution(baseUrl: string, deps: ComfyClientDeps): Promise<void> {
   await comfyFetch(baseUrl, deps, '/interrupt', {

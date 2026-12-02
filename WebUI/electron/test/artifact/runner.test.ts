@@ -28,6 +28,7 @@ vi.mock('../../artifact/comfyClient', async (importOriginal) => {
     clearQueue: vi.fn(async () => {}),
     uploadInputFile: vi.fn(async () => {}),
     getComfySocket: vi.fn(),
+    fetchNodeTypes: vi.fn(),
   }
 })
 
@@ -75,7 +76,12 @@ import {
   setKernelEventWindow,
   getKernelSnapshot,
 } from '../../kernel/kernelBus'
-import { submitPrompt, getComfySocket, interruptExecution } from '../../artifact/comfyClient'
+import {
+  submitPrompt,
+  getComfySocket,
+  interruptExecution,
+  fetchNodeTypes,
+} from '../../artifact/comfyClient'
 import type {
   ComfyClientDeps,
   ComfySocketHandle,
@@ -105,7 +111,8 @@ let statusListeners: ((status: string) => void)[]
 let consentRequests: number
 let consentApproved: boolean
 let missingModels: ArtifactMissingModel[]
-const setPresetParameters = vi.fn(async (_parameters: string[]) => {})
+let comfyUiVersions: { installed?: string; target: string }
+const setPresetParameters = vi.fn(async (_parameters: string[], _dropped?: string[]) => {})
 
 function deps(overrides: Partial<Parameters<typeof setArtifactRunnerDeps>[0]> = {}) {
   return {
@@ -127,6 +134,7 @@ function deps(overrides: Partial<Parameters<typeof setArtifactRunnerDeps>[0]> = 
         getTorchBackendEnv: () => ({}),
         comfyUiVariantName: 'cpu',
         setPresetParameters,
+        getComfyUiVersions: async () => comfyUiVersions,
       }) as unknown as RunnerComfyService,
     onServiceStatusChange: (cb: (status: string) => void) => {
       statusListeners.push(cb)
@@ -243,7 +251,10 @@ describe('artifact runner', () => {
     consentRequests = 0
     consentApproved = true
     missingModels = []
+    comfyUiVersions = { installed: 'v0.46.1', target: 'v0.46.1' }
     socketHandlers = null
+    vi.mocked(fetchNodeTypes).mockReset()
+    vi.mocked(fetchNodeTypes).mockResolvedValue({ has: () => true } as unknown as Set<string>)
     setPresetParameters.mockClear()
     saveMediaItems.mockClear()
     recordMediaTurn.mockClear()
@@ -317,6 +328,54 @@ describe('artifact runner', () => {
     )
     expect(kernelEvents.filter((event) => event.type === 'artifact-item')).toHaveLength(2 + 1 + 2)
     expect(saveMediaItems).not.toHaveBeenCalled()
+  })
+
+  it('fails before submitting when ComfyUI lacks a workflow node, naming the update', async () => {
+    vi.mocked(fetchNodeTypes).mockResolvedValue(new Set(['EmptyImage']))
+    comfyUiVersions = { installed: 'v0.34.0', target: 'v0.46.1' }
+    setArtifactRunnerDeps(deps())
+
+    const result = await submitArtifactRun(payload())
+
+    expect(result.state).toBe('failed')
+    expect(result.state === 'failed' && result.error).toBe(
+      '"Test Image" needs ComfyUI nodes that are not available: KSampler. ' +
+        "Update ComfyUI to v0.46.1 (installed: v0.34.0) from the ComfyUI backend's options.",
+    )
+    expect(submittedPrompts).toHaveLength(0)
+  })
+
+  it('asks ComfyUI for its nodes once per backend process', async () => {
+    vi.mocked(fetchNodeTypes).mockResolvedValue(new Set(['EmptyImage', 'KSampler']))
+    setArtifactRunnerDeps(deps())
+
+    for (const runId of ['run-1', 'run-2']) {
+      const request = payload({ runId, params: { ...payload().params, batchSize: 1 } })
+      const run = submitArtifactRun({ ...request, items: itemsFor(request) })
+      await vi.waitFor(() => expect(socketHandlers).not.toBeNull())
+      await vi.waitFor(() => expect(submittedPrompts.length).toBeGreaterThan(0))
+      socketHandlers!.onJson({
+        type: 'executed',
+        data: {
+          node: '2',
+          output: { images: [{ filename: 'o.png', subfolder: '', type: 'output' }] },
+        },
+      })
+      expect((await run).state).toBe('completed')
+      submittedPrompts = []
+      socketHandlers = null
+    }
+
+    expect(fetchNodeTypes).toHaveBeenCalledTimes(1)
+  })
+
+  it('submits anyway when the node list cannot be fetched', async () => {
+    vi.mocked(fetchNodeTypes).mockRejectedValue(new Error('401'))
+    setArtifactRunnerDeps(deps())
+    const request = payload()
+    void submitArtifactRun({ ...request, items: itemsFor(request) })
+
+    await vi.waitFor(() => expect(submittedPrompts).toHaveLength(2))
   })
 
   it('settles a panel run in a Session into that Session', async () => {
@@ -512,11 +571,12 @@ describe('artifact runner', () => {
     request.preset = {
       ...preset(),
       requiredComfyUiParameters: ['--use-quad-cross-attention'],
+      droppedComfyUiParameters: ['--lowvram'],
     } as ComfyUiPreset
     const run = submitArtifactRun({ ...request, items: itemsFor(request) })
 
     await vi.waitFor(() => expect(submittedPrompts).toHaveLength(2))
-    expect(setPresetParameters).toHaveBeenCalledWith(['--use-quad-cross-attention'])
+    expect(setPresetParameters).toHaveBeenCalledWith(['--use-quad-cross-attention'], ['--lowvram'])
 
     socketHandlers!.onJson({ type: 'execution_start' })
     socketHandlers!.onJson({

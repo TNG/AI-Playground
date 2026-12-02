@@ -30,6 +30,12 @@ describe('Pro 2 Image (aiDAPTIV) preset', () => {
     expect(existsSync(path.join(presetsDir, 'z-image-aidaptiv.png'))).toBe(true)
   })
 
+  it('is offered to the agent create tool and the Home Agent picker, like Pro 2 Image', () => {
+    expect(aidaptiv.toolCategory).toBe('create-images')
+    expect(aidaptiv.toolInstructions).toBe(zImage.toolInstructions)
+    expect(aidaptiv.excludeFromHomeAgentPicker).toBeUndefined()
+  })
+
   it('leaves Pro 2 Image with only its ComfyUI variant', () => {
     expect(zImage.variants?.map((v) => v.name)).toEqual(['Standard'])
     expect(workflowUsesSdCppImage(zImage.comfyUiApiWorkflow)).toBe(false)

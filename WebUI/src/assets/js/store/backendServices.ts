@@ -110,6 +110,18 @@ export const useBackendServices = defineStore('backendServices', () => {
     phisonSsdDetected.value = false
   })
 
+  // Reactive copy of settings.json `disabledBackends`; the setup wizard owns the list.
+  const userDisabledBackends = ref<string[]>([])
+
+  function setUserDisabledBackends(names: readonly string[]) {
+    userDisabledBackends.value = [...names]
+  }
+
+  Promise.resolve()
+    .then(() => window.electronAPI.getLocalSettings())
+    .then((s) => setUserDisabledBackends(s?.disabledBackends ?? []))
+    .catch(() => setUserDisabledBackends([]))
+
   // Effective parameters: user override or default
   const effectiveLlamaCppParameters = computed(() => {
     if (llamaCppParameters.value !== null) {
@@ -908,6 +920,8 @@ export const useBackendServices = defineStore('backendServices', () => {
     effectiveOvmsKvCachePrecision,
     phisonSsdDetected,
     refreshPhisonSsdDetection,
+    userDisabledBackends,
+    setUserDisabledBackends,
     updateLastUsedBackend,
     resetLastUsedInferenceBackend,
     startAllSetUpServices,

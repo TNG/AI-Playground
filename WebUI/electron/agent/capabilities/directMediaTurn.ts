@@ -32,7 +32,7 @@ export function holdDirectMediaTurn(
   bySession.set(sessionId, {
     turnId,
     specs,
-    gate: createEnableGate(offered, askEnableInRenderer(sessionId, turnId)),
+    gate: createEnableGate(offered, askEnableInRenderer(sessionId)),
   })
 }
 

@@ -31,10 +31,10 @@ import {
 // screenshot / web-browse stay on the renderer bridge.
 
 /** Asks the Session's window; a yes also switches the item on for the Session's next `media` call. */
-function askEnableInSession(sessionId: string, toolCallId: string): AskEnable {
-  const ask = askEnableInRenderer(sessionId, toolCallId)
-  return async (target, signal) => {
-    if (!(await ask(target, signal))) return false
+function askEnableInSession(sessionId: string): AskEnable {
+  const ask = askEnableInRenderer(sessionId)
+  return async (target, toolCallId, signal) => {
+    if (!(await ask(target, toolCallId, signal))) return false
     const held = mediaSpecialistOf(sessionId)
     if (held) {
       const switchOn = target.kind === 'tool' ? withMediaToolOn : withMediaPresetOn
@@ -90,7 +90,7 @@ export async function buildDelegatedMediaTool(
           repairData: specialist.catalog.repairData,
           keepModelsLoaded: specialist.keepModelsLoaded,
           declinedWorkflows,
-          askEnable: askEnableInSession(host.sessionId, toolCallId),
+          askEnable: askEnableInSession(host.sessionId),
         },
         signal ?? undefined,
       )

@@ -150,6 +150,26 @@ describe('Enable Request for a Media Preset with delegation off', () => {
     }
   })
 
+  it('asks each Media Preset under the tool call that asked for it', async () => {
+    holdDirectMediaTurn(SESSION, 'turn-1', [
+      { ...GENERATE, switchedOffWorkflows: ['Fancy', 'Noir'] },
+    ])
+    setMediaCatalogProvider(async () => ({
+      comfy: new Map(['Draft Image', 'Fancy', 'Noir'].map((name) => [name, preset(name)])),
+      chat: new Map(),
+    }))
+    executeToolInRenderer.mockResolvedValue({ enabled: false })
+    const tool = await generateTool()
+
+    await tool.execute('c1', { workflow: 'Fancy', prompt: 'x' }, signal)
+    await tool.execute('c2', { workflow: 'Noir', prompt: 'y' }, signal)
+
+    expect(executeToolInRenderer.mock.calls.map(([, , , toolCallId]) => toolCallId)).toEqual([
+      'c1',
+      'c2',
+    ])
+  })
+
   it('asks again in the next Turn after a no', async () => {
     executeToolInRenderer.mockResolvedValue({ enabled: false })
     const tool = await generateTool()

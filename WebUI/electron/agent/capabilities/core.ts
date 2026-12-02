@@ -198,15 +198,11 @@ export function createCapabilitiesExtension(options: {
       .map(({ capability }) => targetOf(capability)),
     ...[...toolsByName.values()].filter((tool) => tool.state === 'switched-off').map(toolTargetOf),
   ]
-  // One gate per Turn: it asks each item once, and its answer holds until the Turn ends.
   let turnGate: { turnId: string | undefined; gate: EnableGate } | undefined
-  const gateFor = (toolCallId: string): EnableGate => {
+  const turnGateOf = (): EnableGate => {
     const turnId = agentTurns.get(sessionId)?.turnId
     if (!turnGate || turnGate.turnId !== turnId) {
-      turnGate = {
-        turnId,
-        gate: createEnableGate(targets, askEnableInRenderer(sessionId, toolCallId)),
-      }
+      turnGate = { turnId, gate: createEnableGate(targets, askEnableInRenderer(sessionId)) }
     }
     return turnGate.gate
   }
@@ -256,7 +252,7 @@ export function createCapabilitiesExtension(options: {
       const ownerResult = await activate(pi, owner.capability.id, toolCallId, signal)
       if (byId.get(owner.capability.id)?.state !== 'active') return ownerResult
     }
-    const accepted = await gateFor(toolCallId).grant(toolTargetOf(tool), signal)
+    const accepted = await turnGateOf().grant(toolTargetOf(tool), toolCallId, signal)
     if (toolsByName.get(name)?.state === 'active')
       return `"${name}" is already on; call it directly.`
     if (!accepted) {
@@ -300,7 +296,7 @@ export function createCapabilitiesExtension(options: {
     signal: AbortSignal | undefined,
   ): Promise<string> => {
     const { id, label } = item.capability
-    const accepted = await gateFor(toolCallId).grant(targetOf(item.capability), signal)
+    const accepted = await turnGateOf().grant(targetOf(item.capability), toolCallId, signal)
     if (byId.get(id)?.state === 'active')
       return `"${id}" is already loaded; call its tools directly.`
     if (!accepted) {

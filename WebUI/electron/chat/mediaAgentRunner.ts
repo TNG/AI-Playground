@@ -342,7 +342,11 @@ async function runMediaAgentBracket(
     if (
       isComfyToolName(spec.name) &&
       repairData?.[spec.name]?.toolSwitchedOff &&
-      !(await inner.enableGate?.grant({ kind: 'tool', name: spec.name }, controller.signal))
+      !(await inner.enableGate?.grant(
+        { kind: 'tool', name: spec.name },
+        request.runKey,
+        controller.signal,
+      ))
     ) {
       const declined = toolDeclinedOutput(spec.name)
       captured.push({ toolName: spec.name, input, output: declined })

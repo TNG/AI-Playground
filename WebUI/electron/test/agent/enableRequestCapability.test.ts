@@ -41,17 +41,20 @@ const { ENABLE_REQUEST_TOOL } = await import('@/types/agentCapabilities')
 
 type Host = Parameters<typeof resolveCapabilities>[0]
 type RendererCall = { toolName: string; input: Record<string, unknown> }
+type BridgePayload = RendererCall & { requestId: string; toolCallId: string }
 
 const SESSION_ID = 'harness-1'
 
 let rendererCalls: RendererCall[] = []
+let askedUnder: string[] = []
 let answer: boolean | 'error' = true
 
 // The main→renderer tool boundary: the window answers every Enable Request with `answer`.
 setToolBridgeWindow({
   webContents: {
-    send: (_channel: string, payload: RendererCall & { requestId: string }) => {
+    send: (_channel: string, payload: BridgePayload) => {
       rendererCalls.push({ toolName: payload.toolName, input: payload.input })
+      askedUnder.push(payload.toolCallId)
       queueMicrotask(() =>
         answer === 'error'
           ? submitAgentToolResult(payload.requestId, undefined, 'No answer from the window.')
@@ -65,6 +68,7 @@ afterAll(() => fs.rmSync(tempRoot, { recursive: true, force: true }))
 
 beforeEach(() => {
   rendererCalls = []
+  askedUnder = []
   answer = true
   search.mockClear()
   agentTurns.clear()
@@ -145,10 +149,11 @@ async function startTurn(host: Host, enabledIds: string[], turnId = 'turn-1') {
   return { session, faux, requests, recorded, resolution }
 }
 
-const activate = (id: string) =>
-  fauxAssistantMessage(fauxToolCall('capabilities', { action: 'activate', id }), {
-    stopReason: 'toolUse',
-  })
+const activate = (id: string, toolCallId?: string) =>
+  fauxAssistantMessage(
+    fauxToolCall('capabilities', { action: 'activate', id }, toolCallId ? { id: toolCallId } : {}),
+    { stopReason: 'toolUse' },
+  )
 
 describe('an Enable Request for a switched-off Capability', () => {
   it('asks once, and after a yes the next request of the same Turn lists the web tools', async () => {
@@ -211,6 +216,20 @@ describe('an Enable Request for a switched-off Capability', () => {
     expect(requests).toHaveLength(2)
     expect(requests[1].tools).not.toContain('web_search')
     expect(requests[1].toolResults.at(-1)).toContain('declined')
+  }, 30000)
+
+  it('asks each Enable Request of a Turn under the tool call that asked it', async () => {
+    answer = false
+    const { session, faux, recorded } = await startTurn(hostWith(), ['media'])
+    faux.setResponses([
+      recorded(() => activate('web', 'call-web')),
+      recorded(() => activate('notify', 'call-notify')),
+      recorded(() => fauxAssistantMessage(fauxText('Neither, then.'))),
+    ])
+
+    await session.prompt('Search the web and ping me.')
+
+    expect(askedUnder).toEqual(['call-web', 'call-notify'])
   }, 30000)
 
   it('asks again in a later Turn after an earlier no', async () => {

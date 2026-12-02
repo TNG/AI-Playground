@@ -7,8 +7,8 @@ import {
 } from '@/types/agentCapabilities'
 
 /** Asks the Session's window an Enable Request; a yes has already switched the item on there. */
-export function askEnableInRenderer(sessionId: string, toolCallId: string): AskEnable {
-  return async (target: EnableTarget, signal?: AbortSignal) => {
+export function askEnableInRenderer(sessionId: string): AskEnable {
+  return async (target: EnableTarget, toolCallId: string, signal?: AbortSignal) => {
     try {
       const answer = (await executeToolInRenderer(
         sessionId,

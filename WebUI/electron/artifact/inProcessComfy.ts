@@ -379,7 +379,10 @@ export async function runInProcessComfyTool(
           `Enabled: ${request.allowedWorkflows.join(', ') || 'none'}`,
       )
     }
-    if (!(await request.enableGate.grant(target, request.signal))) {
+    const owner = request.owner?.kind === 'tool' ? request.owner : undefined
+    // A nested run asks under the parent's tool call, the one the Session's Turn shows.
+    const askedBy = owner?.parentToolCallId ?? owner?.toolCallId ?? ''
+    if (!(await request.enableGate.grant(target, askedBy, request.signal))) {
       return enableDeclinedOutput(workflowName, request.toolName)
     }
   }

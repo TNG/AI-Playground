@@ -1425,12 +1425,12 @@ function wireArtifactRunner(settings: LocalSettings): void {
 
   // The in-process media tools resolve workflows from the same catalog the
   // runner trusts (bundle + user presets, dummies behind the debug gate).
-  setMediaCatalogProvider(async () =>
+  const sharedUseCatalog = async () =>
     applySharedUsePolicyToCatalog(
       await getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()),
       sharedUsePolicyOf(settings),
-    ),
-  )
+    )
+  setMediaCatalogProvider(sharedUseCatalog)
 
   setArtifactRunnerDeps({
     getComfyService: comfyService,
@@ -1461,6 +1461,8 @@ function wireArtifactRunner(settings: LocalSettings): void {
     readMediaAsDataUri: readAipgMediaAsDataUri,
     getPlatform: () => process.platform,
     devPresetsEnabled: () => isDeveloperMode(),
+    sharedUsePolicy: () => sharedUsePolicyOf(settings),
+    trustedCatalog: sharedUseCatalog,
   })
 
   // The orchestrator owns GPU policy (step 7): every run — panel, chat tool,

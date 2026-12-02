@@ -8,6 +8,8 @@ import { buildPresetCatalog, type PresetFile } from '../../artifact/catalog'
 import {
   applySharedUsePolicyToCatalog,
   applySharedUsePolicyToFiles,
+  enforceSharedUseOnRun,
+  lockSafetyStrength,
 } from '../../artifact/sharedUsePolicy'
 import {
   CLASSROOM_OPTIONS,
@@ -16,6 +18,7 @@ import {
   type SharedUseOptions,
 } from '@/lib/sharedUsePolicy'
 import { devPresets } from '@/lib/devPresetWorkflows'
+import { findKeysByTitle } from '@/lib/comfyWorkflow'
 import type { ComfyInput, ComfyUiPreset, Setting } from '@/lib/presetSchemas'
 
 const presetsDir = path.resolve(__dirname, '../../../../modes/base/presets')
@@ -138,5 +141,50 @@ describe('applySharedUsePolicyToCatalog', () => {
     expect(patched.comfy.has('Dummy Edit (test)')).toBe(true)
     expect(patched.comfy.has('Dummy Video (test)')).toBe(false)
     expect(devPresets.find((p) => p.name === 'Dummy Image (test)')).toBeDefined()
+  })
+})
+
+describe('enforceSharedUseOnRun on the bundled catalog', () => {
+  const classroom = policy(CLASSROOM_OPTIONS)
+  const trusted = () =>
+    applySharedUsePolicyToCatalog(
+      buildPresetCatalog(bundledFiles(), { includeDevPresets: true }),
+      classroom,
+    )
+  const draft = () => buildPresetCatalog(bundledFiles(), {}).comfy.get('Draft Image')!
+
+  it('accepts a variant that keeps the safety checker and runs its graph', () => {
+    const decision = enforceSharedUseOnRun(
+      { preset: draft(), variant: 'Standard', inputs: [], showPreview: true },
+      classroom,
+      trusted(),
+    )
+    expect(decision).toMatchObject({ ok: true, showPreview: false })
+    if (!decision.ok) return
+    expect(decision.trusted?.comfyUiApiWorkflow).toEqual(decision.preset.comfyUiApiWorkflow)
+  })
+
+  it.each(['OpenVINO Standard', 'Made Up'])('refuses the %s variant', (variant) => {
+    const decision = enforceSharedUseOnRun(
+      { preset: draft(), variant, inputs: [] },
+      classroom,
+      trusted(),
+    )
+    expect(decision).toMatchObject({ ok: false, error: expect.stringMatching(/safety checker/) })
+  })
+
+  it('refuses everything while the trusted catalog is unavailable', () => {
+    expect(enforceSharedUseOnRun({ preset: draft(), inputs: [] }, classroom, null)).toMatchObject({
+      ok: false,
+    })
+  })
+
+  it('restores the safety node and sets the locked strength after a rewrite', () => {
+    const entry = trusted().comfy.get('Draft Image')!
+    const workflow = structuredClone(entry.comfyUiApiWorkflow)
+    const [key] = findKeysByTitle(workflow, 'SafetyCheckerStrength')
+    workflow[key].inputs = { op: 'Add', a: 0, b: 0 }
+    lockSafetyStrength(workflow, entry, 0.75)
+    expect(workflow[key].inputs).toEqual({ op: 'Sub', a: 1, b: 0.75 })
   })
 })

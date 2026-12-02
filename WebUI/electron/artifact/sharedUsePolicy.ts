@@ -2,11 +2,17 @@ import {
   applySharedUsePolicy,
   applySharedUsePolicyToPreset,
   contentPolicyOf,
+  isPresetDisabledByList,
+  SAFETY_NODE_TITLE,
+  workflowHasSafetyNode,
   type PolicyPreset,
   type SharedUseContentPolicy,
 } from '@/lib/sharedUsePolicy'
+import { findKeysByTitle } from '@/lib/comfyWorkflow'
+import type { ComfyInput, ComfyUiPreset, ComfyUIApiWorkflow } from '@/lib/presetSchemas'
 import type { LocalSettings } from '../kernel/localSettings'
-import type { PresetCatalog, PresetFile } from './catalog'
+import { resolveComfyEntry, type PresetCatalog, type PresetFile } from './catalog'
+import type { ArtifactRunInput } from './workflowRewrite'
 
 export function sharedUsePolicyOf(settings: LocalSettings): SharedUseContentPolicy | null {
   return contentPolicyOf(settings)
@@ -28,6 +34,104 @@ export function applySharedUsePolicyToFiles(
     const patched = applySharedUsePolicyToPreset(parsed, policy)
     return patched ? [{ ...file, content: JSON.stringify(patched) }] : []
   })
+}
+
+export type SharedUseRunRequest = {
+  preset: ComfyUiPreset
+  variant?: string
+  inputs: ArtifactRunInput[]
+  showPreview?: boolean
+}
+
+export type SharedUseRunDecision =
+  | {
+      ok: true
+      preset: ComfyUiPreset
+      inputs: ArtifactRunInput[]
+      showPreview?: boolean
+      /** Main's own entry the graph came from; set only while the safety checker is locked. */
+      trusted?: ComfyUiPreset
+    }
+  | { ok: false; error: string }
+
+function trustedEntry(
+  catalog: PresetCatalog,
+  name: string,
+  variant: string | undefined,
+): ComfyUiPreset | null {
+  const base = catalog.comfy.get(name)
+  if (!base) return null
+  if (variant && base.variants?.length && !base.variants.some((v) => v.name === variant)) {
+    return null
+  }
+  return resolveComfyEntry(catalog, name, variant)
+}
+
+function safetyInputOf(preset: ComfyUiPreset): ComfyInput | undefined {
+  return preset.settings.find(
+    (s): s is ComfyInput => 'nodeTitle' in s && s.nodeTitle === SAFETY_NODE_TITLE,
+  )
+}
+
+/**
+ * What a run may execute while Shared Use is on. With the safety checker locked the graph is
+ * main's own catalog entry, never the one the request carried, and only the inputs that entry
+ * declares get through — so nothing sent from the window can re-wire or re-tune the checker.
+ * `catalog` is the policy-filtered one.
+ */
+export function enforceSharedUseOnRun(
+  request: SharedUseRunRequest,
+  policy: SharedUseContentPolicy | null,
+  catalog: PresetCatalog | null,
+): SharedUseRunDecision {
+  const showPreview = policy?.previewDisabled ? false : request.showPreview
+  if (!policy) return { ok: true, preset: request.preset, inputs: request.inputs, showPreview }
+  const name = request.preset.name
+  if (isPresetDisabledByList(policy.options, name)) {
+    return { ok: false, error: `"${name}" is turned off in Shared Use Mode.` }
+  }
+  if (policy.safetyStrength === null) {
+    return { ok: true, preset: request.preset, inputs: request.inputs, showPreview }
+  }
+  const trusted = catalog ? trustedEntry(catalog, name, request.variant) : null
+  if (!trusted || !workflowHasSafetyNode(trusted.comfyUiApiWorkflow)) {
+    return {
+      ok: false,
+      error: `"${name}" has no safety checker, so it is not available in Shared Use Mode.`,
+    }
+  }
+  const declared = new Set(
+    trusted.settings
+      .filter((s): s is ComfyInput => 'nodeTitle' in s && s.nodeTitle !== SAFETY_NODE_TITLE)
+      .map((s) => `${s.nodeTitle}\u0000${s.nodeInput}`),
+  )
+  const inputs = request.inputs.filter((input) =>
+    declared.has(`${input.nodeTitle}\u0000${input.nodeInput}`),
+  )
+  return {
+    ok: true,
+    preset: trusted,
+    inputs,
+    showPreview,
+    trusted,
+  }
+}
+
+/** Sets the locked strength on every safety node after the rewrite, restoring its other inputs. */
+export function lockSafetyStrength(
+  workflow: ComfyUIApiWorkflow,
+  trusted: ComfyUiPreset,
+  strength: number,
+): void {
+  const nodeInput = safetyInputOf(trusted)?.nodeInput
+  for (const key of findKeysByTitle(workflow, SAFETY_NODE_TITLE)) {
+    const original = trusted.comfyUiApiWorkflow[key]
+    const node = workflow[key]
+    if (!node) continue
+    const inputs = { ...(original?.inputs ?? node.inputs) } as Record<string, unknown>
+    const target = nodeInput ?? ('b' in inputs ? 'b' : 'value')
+    node.inputs = { ...inputs, [target]: strength } as typeof node.inputs
+  }
 }
 
 export function applySharedUsePolicyToCatalog(

@@ -38,8 +38,7 @@ import {
   setAgentTraceContext,
 } from '../observability/laminarAttributes.ts'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
-import { chatModelFromAgentConfig } from './chatModelFromAgent.ts'
-import { setMediaSpecialistTurn } from './capabilities/mediaDelegation.ts'
+import { releaseMediaSpecialist } from './capabilities/mediaSpecialistCatalog.ts'
 import {
   piAgentDir,
   piSessionDir,
@@ -128,13 +127,14 @@ export async function endActiveSession(): Promise<void> {
   setActive(null)
   clearAgentTraceContext()
   clearAgentRunIdentity()
-  setMediaSpecialistTurn(null)
   if (!current) return
   await disposeSession(current)
 }
 
 /** Tears one live session down; the per-call globals are the caller's business. */
 export async function disposeSession(current: ActiveSession): Promise<void> {
+  const turn = agentTurns.get(current.sessionId)
+  if (!turn || turn.live === current) releaseMediaSpecialist(current.sessionId)
   rejectPendingToolCalls('Agent session ended.', current.sessionId)
   current.unsubscribe()
   await shutdownSessionExtensions(current.session)
@@ -288,8 +288,6 @@ async function createSession(
     mountedFolders,
     ...(workspaceMount ? { workspaceMount } : {}),
     toolSpecs: config.toolSpecs ?? [],
-    mediaAgent: config.mediaAgent,
-    chatModel: chatModelFromAgentConfig(config.modelConfig),
     agentDir: piAgentDir(),
     contextWindow: config.modelConfig.contextWindow,
     supportsVision: config.modelConfig.supportsVision === true,
@@ -658,18 +656,6 @@ function hideDormantTools(session: AgentSession, dormantToolNames: string[]): vo
   session.setActiveToolsByName(session.getActiveToolNames().filter((name) => !dormant.has(name)))
 }
 
-function applyMediaSpecialistTurn(config: AgentModeTurnConfig): void {
-  setMediaSpecialistTurn(
-    config.mediaAgent
-      ? {
-          mediaAgent: config.mediaAgent,
-          chatModel: chatModelFromAgentConfig(config.modelConfig),
-          keepModelsLoaded: config.keepModelsLoaded ?? false,
-        }
-      : null,
-  )
-}
-
 // The renderer's opt-in is persisted, so a stale one must not outlive developer mode.
 function withShellPolicy(config: AgentModeTurnConfig): AgentModeTurnConfig {
   if (!config.unsandboxed || isDeveloperMode()) return config
@@ -689,7 +675,6 @@ export async function ensureSession(requested: AgentModeTurnConfig): Promise<Act
   assertMountedFoldersApart(config.workspaceDir, folders.mounted)
   const configKey = configKeyOf(config, folders)
   if (active && active.configKey === configKey) {
-    applyMediaSpecialistTurn(config)
     await reassertPreviewUrl(active)
     return active
   }
@@ -698,7 +683,6 @@ export async function ensureSession(requested: AgentModeTurnConfig): Promise<Act
   if (active && agentTurns.get(active.sessionId)?.live === active) setActive(null)
   await endActiveSession()
   const next = await createSession(config, folders)
-  applyMediaSpecialistTurn(config)
   setActive(next)
   return next
 }
@@ -714,7 +698,6 @@ export async function reapplySession(
 ): Promise<void> {
   await registerModel(config.modelConfig)
   setAgentTraceContext(current.traceContext)
-  applyMediaSpecialistTurn(config)
   await reassertPreviewUrl(current)
 }
 

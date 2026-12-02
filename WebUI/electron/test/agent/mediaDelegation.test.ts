@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import path from 'node:path'
 import os from 'node:os'
 import fs from 'node:fs'
@@ -34,8 +34,9 @@ vi.mock('../../agent/piCustomTools.ts', async (importOriginal) => {
   }
 })
 
-const { buildDelegatedMediaTool, resetMediaSpecialistTurnForTest } =
-  await import('../../agent/capabilities/mediaDelegation.ts')
+const { buildDelegatedMediaTool } = await import('../../agent/capabilities/mediaDelegation.ts')
+const { holdMediaSpecialist, releaseMediaSpecialist } =
+  await import('../../agent/capabilities/mediaSpecialistCatalog.ts')
 
 const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-delegation-'))
 
@@ -65,8 +66,6 @@ function hostWith(overrides: Record<string, unknown> = {}) {
     toolSpecs: [MEDIA_SPEC],
     agentDir: workspaceDir,
     keepModelsLoaded: false,
-    mediaAgent: MEDIA_AGENT,
-    chatModel: CHAT_MODEL,
     ...overrides,
   }
 }
@@ -80,10 +79,16 @@ function specialistResult(images: unknown[] = []) {
 
 describe('mediaDelegation (in-process media tool)', () => {
   beforeEach(() => {
-    resetMediaSpecialistTurnForTest()
+    holdMediaSpecialist('session-1', 'turn-1', {
+      catalog: MEDIA_AGENT,
+      chatModel: CHAT_MODEL,
+      keepModelsLoaded: false,
+    })
     runMediaAgentInMainMock.mockReset()
     saveMediaMock.mockReset().mockImplementation(async (result) => result)
   })
+
+  afterEach(() => releaseMediaSpecialist('session-1'))
 
   it('runs the specialist in main and saves the condensed result', async () => {
     runMediaAgentInMainMock.mockResolvedValueOnce(
@@ -405,10 +410,8 @@ describe('mediaDelegation (in-process media tool)', () => {
   })
 
   it('fails clearly when the turn did not ship a specialist catalog', async () => {
-    const tool = (await buildDelegatedMediaTool(
-      hostWith({ mediaAgent: undefined, chatModel: undefined }),
-      MEDIA_SPEC,
-    )) as unknown as {
+    releaseMediaSpecialist('session-1')
+    const tool = (await buildDelegatedMediaTool(hostWith(), MEDIA_SPEC)) as unknown as {
       execute: (id: string, params: unknown, signal: AbortSignal) => Promise<unknown>
     }
 

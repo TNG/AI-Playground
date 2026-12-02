@@ -2,7 +2,6 @@ import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-age
 import type { SessionMediaTarget, SkillSource } from '../piCustomTools.ts'
 import type { PlanningEnd } from '../planningPhase.ts'
 import type { AgentToolSpec } from '@/types/agentIpc'
-import type { ChatModelConfig, ChatToolSpec, WorkflowRepairData } from '@/types/chatIpc'
 import type { ResolvedMountedFolder } from '@/lib/mountedFolders'
 import type { ModelToolUse } from '@/lib/modelToolUse'
 import type { OverviewChrome } from '@/types/overviewChrome'
@@ -34,20 +33,6 @@ export type CapabilityHost = {
   workspaceMount?: string
   /** Bridged renderer tool contracts shipped with the turn. */
   toolSpecs: AgentToolSpec[]
-  /**
-   * NL `media` specialist catalog (step 12). Present when the turn shipped
-   * the thin media tool; inner Comfy runs in-process from this payload.
-   */
-  mediaAgent?: {
-    system: string
-    toolSpecs: ChatToolSpec[]
-    repairData?: {
-      comfyUI?: WorkflowRepairData
-      comfyUiImageEdit?: WorkflowRepairData
-    }
-  }
-  /** Chat-shaped model config for the nested specialist LLM loop. */
-  chatModel?: ChatModelConfig
   /** Where app-owned agent state lives ({userData}/pi/agent). */
   agentDir: string
   /** Whether the session's model takes images; the screenshot tool is offered only then. */

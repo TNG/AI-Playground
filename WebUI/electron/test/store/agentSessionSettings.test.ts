@@ -980,3 +980,121 @@ describe('Agent Session Settings', () => {
     })
   })
 })
+
+describe('switching things on in a Session by its ID', () => {
+  const enable = {
+    capabilities: ['web'],
+    tools: ['synthesizeTextToSpeech'],
+    mediaPresets: ['Dummy Image (test)'],
+  }
+
+  beforeEach(() => {
+    chat.state.settingsPerPreset.Assistant = {
+      ...chat.state.settingsPerPreset.Assistant,
+      agentCapabilities: ['files'],
+      agentPlanningThinkingOnly: true,
+    }
+  })
+
+  it('writes a Capability, a Tool and a Media Preset to a Session that is not open', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const first = store.openSessionId
+    await store.newSession()
+    const second = store.openSessionId
+    const defaults = JSON.parse(JSON.stringify(chat.state.settingsPerPreset))
+
+    expect(await store.enableInSessionSettings(first, enable)).toBe(true)
+
+    expect(savedSettings(first)).toMatchObject({
+      capabilities: ['files', 'web'],
+      builtinToolEnablement: { synthesizeTextToSpeech: true },
+      builtinToolPresetEnablement: { 'Dummy Image (test)': true },
+    })
+    expect(store.openSessionId).toBe(second)
+    expect(store.capabilities).not.toContain('web')
+    expect(chat.state.live.builtinToolEnablement).toBeUndefined()
+    expect(chat.state.settingsPerPreset).toEqual(defaults)
+  })
+
+  it('shows the change in the open Session and keeps its record in step', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const open = store.openSessionId
+    const defaults = JSON.parse(JSON.stringify(chat.state.settingsPerPreset))
+
+    expect(await store.enableInSessionSettings(open, enable)).toBe(true)
+
+    expect(store.capabilities).toEqual(['files', 'web'])
+    expect(chat.state.live).toMatchObject({
+      builtinToolEnablement: { synthesizeTextToSpeech: true },
+      builtinToolPresetEnablement: { 'Dummy Image (test)': true },
+    })
+    expect(store.sessions[open].settings).toMatchObject({
+      capabilities: ['files', 'web'],
+      builtinToolEnablement: { synthesizeTextToSpeech: true },
+    })
+    expect(chat.state.settingsPerPreset).toEqual(defaults)
+  })
+
+  const storedRecord = (id: string, overrides: Record<string, unknown>) => ({
+    id,
+    workspaceDir: '/work',
+    title: id,
+    createdAt: 1,
+    updatedAt: 2,
+    presetName: 'Assistant',
+    messages: [{ id: `m-${id}`, role: 'user', parts: [{ type: 'text', text: 'hi' }] }],
+    ...overrides,
+  })
+
+  it('keeps what the Session would resolve today where its settings leave it out', async () => {
+    chat.state.settingsPerPreset.Assistant = {
+      ...chat.state.settingsPerPreset.Assistant,
+      builtinToolEnablement: { transcribeAudio: false },
+    }
+    bootstrap = {
+      status: 'ok',
+      activeSessionId: 'aipg-agent-open',
+      sessions: [
+        storedRecord('aipg-agent-open', { settings: { backend: 'llamaCPP' } }),
+        storedRecord('aipg-agent-filled', { settings: { backend: 'llamaCPP' } }),
+        storedRecord('aipg-agent-legacy', { capabilities: ['rag'] }),
+      ],
+    }
+    const store = useAgentMode()
+    await store.init()
+
+    await store.enableInSessionSettings('aipg-agent-filled', enable)
+    await store.enableInSessionSettings('aipg-agent-legacy', enable)
+
+    expect(store.sessions['aipg-agent-filled'].settings).toMatchObject({
+      capabilities: ['files', 'web'],
+      builtinToolEnablement: { transcribeAudio: false, synthesizeTextToSpeech: true },
+    })
+    expect(store.sessions['aipg-agent-legacy'].settings?.capabilities).toEqual(['rag', 'web'])
+    expect(store.sessions['aipg-agent-legacy'].capabilities).toBeUndefined()
+  })
+
+  it("changes an Agent Run's own record, never the Settings Template it started from", async () => {
+    const template = { backend: 'llamaCPP' as const, capabilities: ['rag'] }
+    const store = await startedStore()
+    const run = store.createSession({
+      workspaceDir: '/work',
+      title: 'Morning news',
+      settings: template,
+      taskId: 'agent-news',
+      taskRun: { taskId: 'agent-news', taskName: 'Morning news', startedAt: 1 },
+    })
+
+    expect(await store.enableInSessionSettings(run, enable)).toBe(true)
+
+    expect(store.sessions[run].settings?.capabilities).toEqual(['rag', 'web'])
+    expect(template).toEqual({ backend: 'llamaCPP', capabilities: ['rag'] })
+  })
+
+  it('refuses a Harness Session it does not know', async () => {
+    const store = await startedStore()
+    expect(await store.enableInSessionSettings('aipg-agent-missing', enable)).toBe(false)
+  })
+})

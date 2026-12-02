@@ -52,6 +52,9 @@ import {
   sessionSettingsToBag,
   updateSessionSettingsFromBag,
   usesSessionSettings,
+  withEnabledInSessionSettings,
+  type SessionSettingsEnable,
+  type SessionSettingsEnableBase,
 } from '@/lib/agentSessionSettings'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 import { sessionHarness, type AgentHarness } from '@/lib/agentHarness'
@@ -326,6 +329,12 @@ export const useAgentMode = defineStore(
       drop: (presetName: string) => void
       /** Another Session's copy, for a turn sent to a Harness Session that is not open. */
       readStored: (sessionRef: string, presetName: string) => Promise<AgentSessionSettings | null>
+      /** Store another Session's copy as sent; the open Session's goes through `write`. */
+      writeStored: (
+        sessionRef: string,
+        presetName: string,
+        settings: AgentSessionSettings,
+      ) => Promise<void>
       whenLoaded: () => Promise<void>
     }
     const settingsPort = shallowRef<AgentSettingsPort | null>(null)
@@ -669,6 +678,60 @@ export const useAgentMode = defineStore(
       const session = sessions.value[openSessionId.value]
       if (!session) return
       rewriteSession(openSessionId.value, { ...session, capabilities: next })
+    }
+
+    function enableBase(capabilityIds: readonly string[]): SessionSettingsEnableBase {
+      const bag = textInference.settingsPerPreset?.[HARNESS_CHAT_PRESET] ?? {}
+      return {
+        capabilities: capabilityIds,
+        builtinToolEnablement: bag.builtinToolEnablement as Record<string, boolean> | undefined,
+        builtinToolPresetEnablement: bag.builtinToolPresetEnablement as
+          Record<string, boolean> | undefined,
+      }
+    }
+
+    /**
+     * Switch things on in one Harness Session's Session Settings, open or not; never in the
+     * Default Settings or an Agent's Settings Template. False when it has none to write to.
+     */
+    async function enableInSessionSettings(
+      sessionId: string,
+      enable: SessionSettingsEnable,
+    ): Promise<boolean> {
+      const record = sessions.value[sessionId]
+      const open = sessionId === openSessionId.value && sessionScoped.value && !record?.taskRun
+      if (open) {
+        const next = withEnabledInSessionSettings(
+          openSettings.value ?? {},
+          enable,
+          enableBase(capabilities.value),
+        )
+        applyOpenSessionSettings(next)
+        if (heldBySession()) writeSessionSettings(sessionSent.value)
+        else if (record) rewriteSession(sessionId, { ...record, settings: { ...next } })
+        return true
+      }
+      if (!record || !nameUsesSessionSettings(record.presetName)) return false
+      const port = settingsPort.value
+      const presetName = record.presetName ?? HARNESS_CHAT_PRESET
+      if (record.sessionRef && port && !record.taskRun) {
+        const stored =
+          (await port.readStored(record.sessionRef, presetName)) ?? record.settings ?? {}
+        const base = enableBase(stored.capabilities ?? readAgentDefaults().capabilities)
+        const next = withEnabledInSessionSettings(stored, enable, base)
+        await port.writeStored(record.sessionRef, presetName, cloneForIpc(next))
+        return true
+      }
+      const settings = record.settings ?? {}
+      const base = enableBase(
+        settings.capabilities ?? record.capabilities ?? readAgentDefaults().capabilities,
+      )
+      const { capabilities: _legacy, ...rest } = record
+      rewriteSession(sessionId, {
+        ...rest,
+        settings: withEnabledInSessionSettings(settings, enable, base),
+      })
+      return true
     }
 
     /**
@@ -2708,6 +2771,7 @@ export const useAgentMode = defineStore(
       planningPhaseSupported,
       setCapabilityEnabled,
       setCapabilities,
+      enableInSessionSettings,
       resetPresetSettings,
       migrateMcpServerIds,
       adoptWebCapability,

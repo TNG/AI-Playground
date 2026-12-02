@@ -228,6 +228,7 @@ describe('the Agent preset in a Session', () => {
       },
       drop: (preset) => delete held[preset],
       readStored: async () => null,
+      writeStored: async () => {},
       whenLoaded: async () => {},
     })
     await openSessionRef('s1')
@@ -250,6 +251,71 @@ describe('the Agent preset in a Session', () => {
       sessionRef: 's1',
       workspaceDir: '/sessions/s1/files',
       presetName: 'Assistant',
+    })
+  })
+
+  describe('switching things on in a Session by its ID', () => {
+    type Held = { settings: Record<string, unknown>; sent: boolean }
+    const enable = { capabilities: ['web'], tools: ['synthesizeTextToSpeech'] }
+
+    function bindPort(stored: Record<string, Record<string, unknown>>) {
+      const held: Record<string, Held> = {}
+      const writeStored = vi.fn(
+        async (sessionRef: string, preset: string, settings: Record<string, unknown>) => {
+          stored[`${sessionRef}/${preset}`] = settings
+        },
+      )
+      store.bindSessionSettingsPort({
+        read: (preset) => held[preset],
+        write: (preset, settings, sent) => {
+          held[preset] = { settings, sent }
+        },
+        drop: (preset) => delete held[preset],
+        readStored: async (sessionRef, preset) =>
+          (stored[`${sessionRef}/${preset}`] as never) ?? null,
+        writeStored,
+        whenLoaded: async () => {},
+      })
+      return { held, writeStored }
+    }
+
+    it("writes to the asking Session's own settings while another Session is open", async () => {
+      const stored = { 's1/Assistant': { capabilities: ['files'], thinkingEnabled: false } }
+      const { held, writeStored } = bindPort(stored)
+      await openSessionRef('s1')
+      await store.generate('build a page')
+      await openSessionRef('s2')
+      const s2Before = structuredClone(held.Assistant)
+
+      expect(await store.enableInSessionSettings('aipg-agent-s1-Assistant', enable)).toBe(true)
+
+      expect(writeStored).toHaveBeenCalledTimes(1)
+      expect(stored['s1/Assistant']).toEqual({
+        capabilities: ['files', 'web'],
+        thinkingEnabled: false,
+        builtinToolEnablement: { synthesizeTextToSpeech: true },
+        builtinToolPresetEnablement: {},
+      })
+      expect(held.Assistant).toEqual(s2Before)
+      expect(store.sessions['aipg-agent-s1-Assistant'].settings).toBeUndefined()
+    })
+
+    it("keeps an Agent Run's change on its own record, not in its Session's settings", async () => {
+      const { writeStored } = bindPort({})
+      await openSessionRef('s1')
+      const run = store.createSession({
+        sessionRef: 's1',
+        workspaceDir: '/sessions/s1/files',
+        title: 'Morning news',
+        settings: { capabilities: ['rag'] },
+        taskId: 'agent-news',
+        taskRun: { taskId: 'agent-news', taskName: 'Morning news', startedAt: 1 },
+      })
+
+      expect(await store.enableInSessionSettings(run, enable)).toBe(true)
+
+      expect(writeStored).not.toHaveBeenCalled()
+      expect(store.sessions[run].settings?.capabilities).toEqual(['rag', 'web'])
     })
   })
 })

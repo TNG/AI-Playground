@@ -170,6 +170,11 @@ type AgentPort = {
   write: (preset: string, settings: Record<string, unknown>, sent: boolean) => void
   drop: (preset: string) => void
   readStored: (sessionId: string, preset: string) => Promise<Record<string, unknown> | null>
+  writeStored: (
+    sessionId: string,
+    preset: string,
+    settings: Record<string, unknown>,
+  ) => Promise<void>
 }
 const agent = vi.hoisted(() => ({ port: null as unknown, reloaded: 0 }))
 vi.mock('@/assets/js/store/agentMode', () => ({
@@ -385,6 +390,37 @@ describe('Session Settings for every preset', () => {
     agentPort().drop('Agent')
     await flushPromises()
     expect((await onDisk(first)).Agent).toEqual({ bags: {} })
+  })
+
+  it("writes the Agent preset's settings into a Session that is not open, keeping its others", async () => {
+    const { sessions } = await setUp()
+    const first = sessions.openSessionId!
+    agentPort().write('Agent', { capabilities: ['files'] }, true)
+    await flushPromises()
+    await openSession(sessions, null)
+    const second = sessions.openSessionId!
+
+    await agentPort().writeStored(first, 'Agent', { capabilities: ['files', 'web'] })
+    await flushPromises()
+
+    expect((await onDisk(first)).Agent).toEqual({
+      bags: { Agent: { values: { capabilities: ['files', 'web'] }, fromDefaults: false } },
+    })
+    expect((await onDisk(first))['Fast Image']).toBeDefined()
+    expect(await agentPort().readStored(second, 'Agent')).toBeNull()
+  })
+
+  it("writes the open Session's copy in place, so its view and its file agree", async () => {
+    const { sessions } = await setUp()
+    const open = sessions.openSessionId!
+
+    await agentPort().writeStored(open, 'Agent', { capabilities: ['web'] })
+    await flushPromises()
+
+    expect(agentPort().read('Agent')).toEqual({ settings: { capabilities: ['web'] }, sent: true })
+    expect((await onDisk(open)).Agent).toEqual({
+      bags: { Agent: { values: { capabilities: ['web'] }, fromDefaults: false } },
+    })
   })
 
   it("records the prompt bar's preset and variant as the Session's selection", async () => {

@@ -223,3 +223,41 @@ export function keepUneditedSettings(
   }
   return { settings, edited }
 }
+
+/** What an Enable Request switches on in a Session's Session Settings. */
+export type SessionSettingsEnable = {
+  capabilities?: readonly string[]
+  tools?: readonly string[]
+  mediaPresets?: readonly string[]
+}
+
+/** What the Session resolves today where its own settings leave a field out. */
+export type SessionSettingsEnableBase = {
+  capabilities: readonly string[]
+  builtinToolEnablement?: Record<string, boolean>
+  builtinToolPresetEnablement?: Record<string, boolean>
+}
+
+const switchedOn = (names: readonly string[] | undefined) =>
+  Object.fromEntries((names ?? []).map((name) => [name, true]))
+
+export function withEnabledInSessionSettings(
+  settings: AgentSessionSettings,
+  enable: SessionSettingsEnable,
+  base: SessionSettingsEnableBase,
+): AgentSessionSettings {
+  return {
+    ...settings,
+    capabilities: [
+      ...new Set([...(settings.capabilities ?? base.capabilities), ...(enable.capabilities ?? [])]),
+    ],
+    builtinToolEnablement: {
+      ...(settings.builtinToolEnablement ?? base.builtinToolEnablement),
+      ...switchedOn(enable.tools),
+    },
+    builtinToolPresetEnablement: {
+      ...(settings.builtinToolPresetEnablement ?? base.builtinToolPresetEnablement),
+      ...switchedOn(enable.mediaPresets),
+    },
+  }
+}

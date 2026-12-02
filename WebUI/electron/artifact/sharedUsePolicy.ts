@@ -13,6 +13,7 @@ import {
 import { findKeysByTitle } from '@/lib/comfyWorkflow'
 import type { ComfyInput, ComfyUiPreset, ComfyUIApiWorkflow } from '@/lib/presetSchemas'
 import type { LocalSettings } from '../kernel/localSettings'
+import type { DemoPresetOverrides } from '../persist/demoProfile'
 import { resolveComfyEntry, type PresetCatalog, type PresetFile } from './catalog'
 import type { ArtifactRunInput } from './workflowRewrite'
 
@@ -36,6 +37,68 @@ export function applySharedUsePolicyToFiles(
     const patched = applySharedUsePolicyToPreset(parsed, policy)
     return patched ? [{ ...file, content: JSON.stringify(patched) }] : []
   })
+}
+
+type OverridableSetting = { label?: string } & Record<string, unknown>
+type OverridablePreset = {
+  name?: string
+  settings?: OverridableSetting[]
+  variants?: { overrides?: { settings?: OverridableSetting[] } }[]
+}
+
+function overrideSettings(
+  settings: OverridableSetting[] | undefined,
+  patches: DemoPresetOverrides[string]['settings'],
+): OverridableSetting[] | undefined {
+  return settings?.map((setting) => {
+    const patch = setting.label ? patches[setting.label] : undefined
+    return patch ? { ...setting, ...patch } : setting
+  })
+}
+
+/** The profile's per-preset tweaks (locked demo images and the like), keyed by setting label. */
+export function applyDemoPresetOverrides(
+  files: PresetFile[],
+  overrides: DemoPresetOverrides | undefined,
+): PresetFile[] {
+  if (!overrides || Object.keys(overrides).length === 0) return files
+  return files.map((file) => {
+    let parsed: OverridablePreset
+    try {
+      parsed = JSON.parse(file.content)
+    } catch {
+      return file
+    }
+    const patches = parsed.name ? overrides[parsed.name]?.settings : undefined
+    if (!patches) return file
+    const patched: OverridablePreset = {
+      ...parsed,
+      settings: overrideSettings(parsed.settings, patches),
+      variants: parsed.variants?.map((variant) =>
+        variant.overrides?.settings
+          ? {
+              ...variant,
+              overrides: {
+                ...variant.overrides,
+                settings: overrideSettings(variant.overrides.settings, patches),
+              },
+            }
+          : variant,
+      ),
+    }
+    return { ...file, content: JSON.stringify(patched) }
+  })
+}
+
+/** Preset files for the window: the content policy, then the profile's tweaks when guidance is on. */
+export function presetFilesForWindow(
+  files: PresetFile[],
+  settings: LocalSettings,
+  profile: { presetOverrides?: DemoPresetOverrides } | null,
+): PresetFile[] {
+  const filtered = applySharedUsePolicyToFiles(files, sharedUsePolicyOf(settings))
+  if (!settings.isDemoModeEnabled || !settings.demoModeGuidance) return filtered
+  return applyDemoPresetOverrides(filtered, profile?.presetOverrides)
 }
 
 export type SharedUseRunRequest = {

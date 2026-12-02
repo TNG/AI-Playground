@@ -71,7 +71,7 @@ import type {
   loadPresetFiles,
   readPresetsFromDir,
 } from '../../artifact/catalog'
-import { applySharedUsePolicyToFiles, sharedUsePolicyOf } from '../../artifact/sharedUsePolicy'
+import { presetFilesForWindow } from '../../artifact/sharedUsePolicy'
 import type { filterPartnerPresets, updateIntelPresets } from '../../adapters/updateIntelPresets'
 import type {
   getGitHubRepoUrl,
@@ -1455,9 +1455,10 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       }
       deps.invalidatePresetCatalog()
       try {
-        return applySharedUsePolicyToFiles(
+        return presetFilesForWindow(
           await deps.loadPresetFiles(config),
-          sharedUsePolicyOf(deps.settings),
+          deps.settings,
+          deps.getDemoProfile(),
         )
       } catch (error) {
         deps.appLogger.error(`Failed to load presets: ${error}`, 'electron-backend')
@@ -1478,7 +1479,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
         const userDataPath = app.getPath('documents')
         const presetsPath = path.join(userDataPath, 'AI Playground', 'presets')
         const presets = await deps.readPresetsFromDir(presetsPath)
-        return applySharedUsePolicyToFiles([...presets.values()], sharedUsePolicyOf(deps.settings))
+        return presetFilesForWindow([...presets.values()], deps.settings, deps.getDemoProfile())
       } catch (error) {
         deps.appLogger.error(`Failed to load user presets: ${error}`, 'electron-backend')
         return []

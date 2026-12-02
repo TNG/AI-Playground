@@ -11,7 +11,10 @@ import {
   enforceSharedUseOnRun,
   listSharedUsePresets,
   lockSafetyStrength,
+  presetFilesForWindow,
 } from '../../artifact/sharedUsePolicy'
+import { LocalSettingsSchema } from '../../kernel/localSettings'
+import { DemoProfileSchema } from '../../persist/demoProfile'
 import {
   CLASSROOM_OPTIONS,
   contentPolicyOf,
@@ -198,5 +201,39 @@ describe('listSharedUsePresets', () => {
     expect(byName.get('Draft Image')).toMatchObject({ kind: 'comfy', hasSafetyNode: true })
     expect(byName.get('Upscale')).toMatchObject({ kind: 'comfy', hasSafetyNode: false })
     expect(entries.length).toBe(bundledFiles().length)
+  })
+})
+
+describe('presetFilesForWindow', () => {
+  const profile = DemoProfileSchema.parse(
+    JSON.parse(
+      fs.readFileSync(path.resolve(presetsDir, '../../studio/demo/_profile.json'), 'utf-8'),
+    ),
+  )
+  const settingOf = (files: PresetFile[], preset: string, label: string) =>
+    files
+      .map((file) => JSON.parse(file.content))
+      .find((p) => p.name === preset)
+      ?.settings.find((s: { label?: string }) => s.label === label)
+
+  it('locks the preloaded demo images while guidance is on', () => {
+    const settings = LocalSettingsSchema.parse({ ...TRADE_SHOW_OPTIONS, isDemoModeEnabled: true })
+    const files = presetFilesForWindow(bundledFiles(), settings, profile)
+    expect(settingOf(files, 'Sketch to Photo', 'Reference Image').modifiable).toBe(false)
+    expect(settingOf(files, 'Inpaint', 'Input Image').modifiable).toBe(false)
+    expect(settingOf(files, 'Edit by Prompt 2', 'Reference Image (2)').modifiable).toBe(false)
+  })
+
+  it('leaves the images editable in a Classroom, which has no guidance', () => {
+    const settings = LocalSettingsSchema.parse({ ...CLASSROOM_OPTIONS, isDemoModeEnabled: true })
+    const files = presetFilesForWindow(bundledFiles(), settings, profile)
+    expect(settingOf(files, 'Sketch to Photo', 'Reference Image').modifiable).toBe(true)
+    expect(settingOf(files, 'Inpaint', 'Input Image').modifiable).toBe(true)
+  })
+
+  it('passes the files through untouched while Shared Use is off', () => {
+    const files = bundledFiles()
+    const settings = LocalSettingsSchema.parse({ isDemoModeEnabled: false })
+    expect(presetFilesForWindow(files, settings, profile)).toEqual(files)
   })
 })

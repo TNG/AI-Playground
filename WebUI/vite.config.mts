@@ -70,6 +70,17 @@ export default defineConfig(({ command, mode }) => {
   const isTest = mode === 'test'
   const sourcemap = isServe || !!process.env.VSCODE_DEBUG
   const dependenciesToBeTranspiled = ['get-port']
+  // The Electron builds get none of this config (configFile: false), so they need the alias too:
+  // without it `@/` resolves through tsconfig paths to backslash ids on Windows, and a module also
+  // imported relatively is bundled twice, each copy with its own state.
+  const alias = [
+    { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
+    // Only the `electron/` prefix — a bare `electron` must stay the npm package.
+    {
+      find: /^electron\//,
+      replacement: `${path.resolve(import.meta.dirname, './electron')}/`,
+    },
+  ]
   return {
     build: {
       outDir: isServe ? 'dist' : '../build/dist', // Output Vue.js build to build/dist/renderer
@@ -111,6 +122,7 @@ export default defineConfig(({ command, mode }) => {
                   }
                 },
                 vite: {
+                  resolve: { alias },
                   build: {
                     sourcemap,
                     minify: isBuild,
@@ -131,6 +143,7 @@ export default defineConfig(({ command, mode }) => {
                   options.reload()
                 },
                 vite: {
+                  resolve: { alias },
                   build: {
                     sourcemap: sourcemap ? 'inline' : undefined, // #332
                     minify: isBuild,
@@ -144,6 +157,7 @@ export default defineConfig(({ command, mode }) => {
               {
                 entry: 'electron/adapters/backends/langchain.ts',
                 vite: {
+                  resolve: { alias },
                   build: {
                     sourcemap: sourcemap ? 'inline' : undefined,
                     minify: isBuild,
@@ -157,16 +171,7 @@ export default defineConfig(({ command, mode }) => {
             ]),
           ]),
     ],
-    resolve: {
-      alias: [
-        { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
-        // Only the `electron/` prefix — a bare `electron` must stay the npm package.
-        {
-          find: /^electron\//,
-          replacement: `${path.resolve(import.meta.dirname, './electron')}/`,
-        },
-      ],
-    },
+    resolve: { alias },
     server: {
       host: '127.0.0.1',
       port: 25413,

@@ -4,11 +4,13 @@ import type { LocalSettings } from '../localSettings'
 const SECRET_SETTINGS = ['demoModePasscode'] as const satisfies (keyof LocalSettings)[]
 
 /**
- * What a paired device may change on the workstation: the inference knobs its Settings edit.
- * Endpoints, backend switches, Demo Mode, storage security and the remote kernel's own mode stay
- * with whoever sits at the workstation.
+ * What a paired device may change on the workstation: the inference knobs its Settings edit and
+ * what its Setup Wizard sets (backends, hardware mode). Endpoints, Demo Mode, storage security
+ * and the remote kernel's own mode stay with whoever sits at the workstation.
  */
 const REMOTE_UPDATABLE_SETTINGS = new Set<keyof LocalSettings>([
+  'disabledBackends',
+  'productMode',
   'preferredDevice',
   'versionOverrides',
   'comfyUiParameters',

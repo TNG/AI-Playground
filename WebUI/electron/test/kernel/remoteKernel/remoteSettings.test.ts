@@ -74,10 +74,8 @@ describe('workstation settings seen from a paired device', () => {
     { remoteKernelHostPort: 1234 },
     { allowPlaintextSecretStorage: true },
     { huggingfaceEndpoint: 'https://evil.example' },
-    { disabledBackends: ['comfyui-backend'] },
     { showDebugSettingsInUI: true },
     { remoteRepository: 'someone/else' },
-    { productMode: 'nvidia' },
   ] satisfies Partial<LocalSettings>[])(
     'refuses %o from a paired device and changes nothing',
     async (updates) => {
@@ -87,6 +85,15 @@ describe('workstation settings seen from a paired device', () => {
       expect(persist).not.toHaveBeenCalled()
     },
   )
+
+  it("applies what a thin client's Setup Wizard sets", async () => {
+    const result = await remote('updateLocalSettings', {
+      disabledBackends: ['comfyui-backend'],
+      productMode: 'nvidia',
+    })
+    expect(result).toEqual({ success: true })
+    expect(settings).toMatchObject({ disabledBackends: ['comfyui-backend'], productMode: 'nvidia' })
+  })
 
   it('refuses a mixed update as a whole', async () => {
     const result = await remote('updateLocalSettings', {

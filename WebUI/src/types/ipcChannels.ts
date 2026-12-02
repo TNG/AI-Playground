@@ -777,6 +777,13 @@ export const CHANNELS = {
     args: [] as unknown as readonly [unknown],
     result: null as unknown as AgentSessionBootstrap | IpcStatusError,
   },
+  /** One session record as saved; null when it has no file. Another window saved it. */
+  'agentMode:readSession': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [string],
+    result: null as unknown as AgentSessionRecordWire | null | IpcFail,
+  },
   /** Upsert one session record file plus its index entry. */
   'agentMode:saveSession': {
     kind: 'invoke',

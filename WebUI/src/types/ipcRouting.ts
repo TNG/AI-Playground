@@ -83,6 +83,7 @@ export const INVOKE_ROUTES = {
   'agentMode:deleteTurns': 'remote',
   'agentMode:bootstrapSessions': 'remote',
   'agentMode:migrateSessions': 'remote',
+  'agentMode:readSession': 'remote',
   'agentMode:saveSession': 'remote',
   'agentMode:saveActiveSessionId': 'remote',
   'agentMode:readWorkspaceState': 'remote',

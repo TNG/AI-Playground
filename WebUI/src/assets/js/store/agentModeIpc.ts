@@ -36,6 +36,8 @@ type AgentModeIpcHandlers = {
   /** A text run's Turn Queue position; `position` is absent once it holds the place. */
   onQueuePosition: (data: AgentTurnRef & { position?: number }) => void
   onExecuteTool: (data: AgentToolExecuteRequest) => void | Promise<void>
+  /** A session record file was written, by any window. */
+  onSessionStored?: (sessionId: string) => void
   /**
    * The kernel snapshot, at install time — before buffered events are applied.
    * This is where a renderer that (re)connected mid-turn adopts it.
@@ -95,6 +97,9 @@ export function registerAgentModeIpc(handlers: AgentModeIpcHandlers): void {
           break
         case 'agent-turn-done':
           handlers.onTurnDone({ sessionId: event.sessionId, turnId: event.turnId })
+          break
+        case 'stored':
+          if (event.kind === 'session' && event.id) handlers.onSessionStored?.(event.id)
           break
         case 'queue-event':
           if (event.kind !== 'text' || !event.conversationKey) break

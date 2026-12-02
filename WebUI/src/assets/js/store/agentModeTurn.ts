@@ -773,6 +773,8 @@ export function createAgentTurnRuntimes(options: {
   onTurnPaused?: (sessionId: string) => void
   /** A failed turn whose caller records the failure itself is not toasted. */
   quietTurnErrors?: (sessionId: string) => boolean
+  /** A session record file was written, by this window or another one. */
+  onSessionStored?: (sessionId: string) => void
 }) {
   const runtimes = shallowRef<Record<string, SessionRuntime>>({})
   const runningTools = new Map<string, { sessionId: string; abort: AbortController }>()
@@ -880,6 +882,7 @@ export function createAgentTurnRuntimes(options: {
         runningTools.delete(requestId)
       }
     },
+    onSessionStored: (sessionId) => options.onSessionStored?.(sessionId),
     onSnapshot: (snapshot) => {
       for (const turn of snapshot.state.agentTurns) {
         if (finishedTurns.has(turn.turnId)) continue

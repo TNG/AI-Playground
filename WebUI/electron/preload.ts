@@ -485,6 +485,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     deleteTurns: (request: DeleteAgentTurnsRequest) => invoke('agentMode:deleteTurns', request),
     bootstrapSessions: () => invoke('agentMode:bootstrapSessions'),
     migrateSessions: (legacy: unknown) => invoke('agentMode:migrateSessions', cloneForIpc(legacy)),
+    readSession: (id: string) => invoke('agentMode:readSession', id),
     saveSession: (record: AgentSessionRecordWire) =>
       invoke('agentMode:saveSession', cloneForIpc(record)),
     saveActiveSessionId: (id: string | null) => invoke('agentMode:saveActiveSessionId', id),

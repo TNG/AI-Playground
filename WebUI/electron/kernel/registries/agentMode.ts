@@ -32,6 +32,7 @@ import type {
   bootstrapAgentSessions,
   deleteAgentSessionRecord,
   migrateLegacyAgentSessions,
+  readAgentSession,
   saveAgentSession,
   saveAgentSessionActiveId,
 } from '../../persist/agentSessionFiles'
@@ -79,6 +80,7 @@ export type AgentModeDeps = {
   openWorkspaceFolder: (dir: string) => Promise<void>
   bootstrapAgentSessions: typeof bootstrapAgentSessions
   migrateLegacyAgentSessions: typeof migrateLegacyAgentSessions
+  readAgentSession: typeof readAgentSession
   saveAgentSession: typeof saveAgentSession
   saveAgentSessionActiveId: typeof saveAgentSessionActiveId
   deleteAgentSessionRecord: typeof deleteAgentSessionRecord
@@ -122,6 +124,13 @@ export function buildAgentModeRegistry(deps: AgentModeDeps) {
         return await deps.migrateLegacyAgentSessions(LegacyAgentSessionStateSchema.parse(payload))
       } catch (e) {
         return { status: 'error' as const, error: ipcErrorText(e) }
+      }
+    },
+    'agentMode:readSession': async (_event, id) => {
+      try {
+        return await deps.readAgentSession(id)
+      } catch (e) {
+        return ipcFail(e)
       }
     },
     'agentMode:saveSession': async (_event, payload) => {

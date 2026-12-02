@@ -24,6 +24,7 @@ const {
   bootstrapAgentSessions,
   deleteAgentSessionRecord,
   migrateLegacyAgentSessions,
+  readAgentSession,
   resetAgentSessionFilesForTest,
   saveAgentSession,
   saveAgentSessionActiveId,
@@ -214,6 +215,18 @@ describe('migrateLegacyAgentSessions', () => {
 })
 
 describe('saveAgentSession', () => {
+  it('reads back what was saved, for a window that did not save it', async () => {
+    const pending = saveAgentSession(record('aipg-agent-1', { updatedAt: 7 }))
+    // Queued behind the write, so it never sees the record before it.
+    expect(await readAgentSession('aipg-agent-1')).toMatchObject({
+      id: 'aipg-agent-1',
+      updatedAt: 7,
+    })
+    await pending
+    expect(await readAgentSession('aipg-agent-missing')).toBeNull()
+    expect(await readAgentSession('../escape')).toBeNull()
+  })
+
   it('keeps the channel an Answer came from across a reload', async () => {
     const answer = {
       id: 'm2',

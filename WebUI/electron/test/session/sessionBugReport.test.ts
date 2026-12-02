@@ -128,6 +128,21 @@ describe('Session Bug Report archive', () => {
     expect(await fs.readdir(destination)).toEqual([])
   })
 
+  it('fails on an unreadable Session without leaving a partial archive', async () => {
+    const id = 'broken'
+    const folder = path.join(dirs.real, id)
+    await fs.mkdir(folder, { recursive: true })
+    await fs.writeFile(path.join(folder, 'session.json'), '{not json')
+    await fs.writeFile(path.join(folder, 'session-history.jsonl'), '')
+
+    const target = path.join(destination, 'report.zip')
+    await expect(writeSessionBugReport(id, target, { now: fixedNow })).rejects.toThrow(
+      /could not be read/i,
+    )
+    await expect(fs.access(target)).rejects.toThrow()
+    expect(await fs.readdir(destination)).toEqual([])
+  })
+
   it('reads demo roots when Demo Mode is on', async () => {
     demo = true
     const id = 'demo-session'

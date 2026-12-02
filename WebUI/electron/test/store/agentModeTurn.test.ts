@@ -26,14 +26,14 @@ const chatResume = vi.hoisted(() => {
   }
 })
 
-const toolSpecsMock = vi.hoisted(() => vi.fn((_tools?: unknown): unknown[] => []))
+const toolSpecsMock = vi.hoisted(() => vi.fn((..._args: unknown[]): unknown[] => []))
 vi.mock('@/assets/js/tools/agentBridge', () => ({
-  getAgentToolSpecs: (tools?: unknown) => toolSpecsMock(tools),
+  getAgentToolSpecs: (...args: unknown[]) => toolSpecsMock(...args),
 }))
 
-const serializeInnerMock = vi.hoisted(() => vi.fn((_settings?: unknown) => undefined))
+const serializeInnerMock = vi.hoisted(() => vi.fn((..._args: unknown[]) => undefined))
 vi.mock('@/assets/js/agents/mediaAgent', () => ({
-  serializeMediaAgentInner: (settings?: unknown) => serializeInnerMock(settings),
+  serializeMediaAgentInner: (...args: unknown[]) => serializeInnerMock(...args),
 }))
 
 vi.mock('@/assets/js/store/developerSettings', () => ({
@@ -83,13 +83,13 @@ function localInference(overrides: Record<string, unknown> = {}) {
 }
 
 describe('buildTurnConfig media specialist', () => {
-  const turn = (tools?: ToolsForTurn) =>
+  const turn = (tools?: ToolsForTurn, capabilities: string[] = []) =>
     buildTurnConfig({
       sessionId: 'aipg-agent-1',
       workspaceDir: '/tmp/ws',
       presetName: 'Agent',
       instructions: 'Be helpful.',
-      capabilities: [],
+      capabilities,
       unsandboxed: false,
       planningThinkingOnly: false,
       textInference: localInference() as never,
@@ -120,8 +120,21 @@ describe('buildTurnConfig media specialist', () => {
   it("builds a live turn's specialist from the window's settings", async () => {
     toolSpecsMock.mockReturnValueOnce([{ name: 'media' }])
     await turn()
-    expect(serializeInnerMock).toHaveBeenLastCalledWith(undefined)
+    expect(serializeInnerMock).toHaveBeenLastCalledWith(undefined, { offerSwitchedOff: true })
   })
+
+  it.each(['game-studio', 'game-studio-quick'])(
+    'offers a session %s shapes nothing switched off',
+    async (shaper) => {
+      toolSpecsMock.mockReturnValueOnce([{ name: 'media' }])
+      await turn(undefined, [shaper, 'media'])
+
+      expect(toolSpecsMock).toHaveBeenLastCalledWith(undefined, undefined, {
+        offerSwitchedOff: false,
+      })
+      expect(serializeInnerMock).toHaveBeenLastCalledWith(undefined, { offerSwitchedOff: false })
+    },
+  )
 })
 
 describe('buildTurnConfig readiness (step 15)', () => {

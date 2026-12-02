@@ -387,3 +387,25 @@ describe('an Enable Request for a switched-off Tool of Media generation', () => 
     expect(requests[1].tools).not.toContain('synthesizeTextToSpeech')
   }, 30000)
 })
+
+describe('a Game Agent session', () => {
+  it('registers no switched-off Tool and has nothing to ask for', async () => {
+    const host = hostWith({
+      supportsVision: true,
+      toolSpecs: [
+        spec('media'),
+        switchedOff('synthesizeTextToSpeech'),
+        switchedOff('captureScreenshot'),
+      ],
+    })
+    const { session, faux, requests, recorded, resolution } = await startTurn(host, ['game-studio'])
+    faux.setResponses([recorded(() => fauxAssistantMessage(fauxText('Hi.')))])
+    await session.prompt('Make me a game.')
+
+    expect(requests[0].tools).toContain('media')
+    expect(requests[0].tools).not.toContain('capabilities')
+    expect(requests[0].tools).not.toContain('synthesizeTextToSpeech')
+    expect(requests[0].system).not.toContain('<switched_off>')
+    expect(resolution.hiddenToolNames).toEqual([])
+  }, 30000)
+})

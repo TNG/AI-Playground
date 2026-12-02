@@ -46,6 +46,12 @@ export const HERMES_UNSUPPORTED_CAPABILITY_IDS: readonly string[] = [
   GAME_STUDIO_QUICK_ID,
 ]
 
+/** The Capabilities that shape their session (`shapesSession` in main): it offers nothing switched off. */
+export const SESSION_SHAPING_CAPABILITY_IDS: readonly string[] = [
+  GAME_STUDIO_ID,
+  GAME_STUDIO_QUICK_ID,
+]
+
 /**
  * Renderer-side name of the tool Quick Coder offers the switch to Game Agent
  * with. The offer is a card in the transcript and the switch is Pinia state, so

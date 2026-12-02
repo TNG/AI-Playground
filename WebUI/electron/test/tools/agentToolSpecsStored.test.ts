@@ -56,6 +56,7 @@ vi.mock('@/assets/js/store/models', () => ({ useModels: () => ({}) }))
 vi.mock('@/assets/js/toast.ts', () => ({}))
 
 const { getAgentToolSpecs } = await import('@/assets/js/tools/agentBridge')
+type SpeechReadiness = Parameters<typeof getAgentToolSpecs>[1]
 const { serializeMediaAgentInner } = await import('@/assets/js/agents/mediaAgent')
 
 function stored(overrides: Partial<ToolsForTurn> = {}): ToolsForTurn {
@@ -68,6 +69,10 @@ function stored(overrides: Partial<ToolsForTurn> = {}): ToolsForTurn {
     ...overrides,
   }
 }
+
+/** An Assistant turn's specs: switched-off items ship, for Enable Requests. */
+const assistantSpecs = (tools?: ToolsForTurn, speech?: SpeechReadiness) =>
+  getAgentToolSpecs(tools, speech, { offerSwitchedOff: true })
 
 const onlyHdImage = { 'Draft Image': false, 'Pro Image': false }
 
@@ -89,7 +94,7 @@ beforeEach(() => {
 
 describe('a stored turn with delegation off', () => {
   it('lists generateImage every Media Preset, naming the switched-off ones apart', () => {
-    const specs = getAgentToolSpecs(
+    const specs = assistantSpecs(
       stored({ toolDelegationEnabled: false, builtinToolPresetEnablement: onlyHdImage }),
     )
     const generate = specs.find((spec) => spec.name === 'generateImage')
@@ -101,10 +106,10 @@ describe('a stored turn with delegation off', () => {
   })
 
   it('changes only the on/off lists when a Media Preset is switched on', () => {
-    const before = getAgentToolSpecs(
+    const before = assistantSpecs(
       stored({ toolDelegationEnabled: false, builtinToolPresetEnablement: onlyHdImage }),
     )
-    const after = getAgentToolSpecs(
+    const after = assistantSpecs(
       stored({
         toolDelegationEnabled: false,
         builtinToolPresetEnablement: { 'Draft Image': false },
@@ -121,7 +126,7 @@ describe('a stored turn with delegation off', () => {
 
   it("uses the stored default workflows, not the window's", () => {
     live.defaults = { 'comfyUI:image': 'Pro Image' }
-    const specs = getAgentToolSpecs(
+    const specs = assistantSpecs(
       stored({
         toolDelegationEnabled: false,
         builtinToolDefaultPresets: { 'comfyUI:image': 'HD Image' },
@@ -131,7 +136,7 @@ describe('a stored turn with delegation off', () => {
   })
 
   it('lists editImage its switched-off edit workflows apart', () => {
-    const specs = getAgentToolSpecs(
+    const specs = assistantSpecs(
       stored({
         toolDelegationEnabled: false,
         builtinToolPresetEnablement: { 'Image To 3D Model': false },
@@ -145,7 +150,7 @@ describe('a stored turn with delegation off', () => {
   })
 
   it('lets the model omit workflow and batch size, which main fills from the defaults', () => {
-    const specs = getAgentToolSpecs(stored({ toolDelegationEnabled: false }))
+    const specs = assistantSpecs(stored({ toolDelegationEnabled: false }))
     const generate = specs.find((spec) => spec.name === 'generateImage')
     const edit = specs.find((spec) => spec.name === 'editImage')
     expect(requiredOf(generate)).not.toContain('workflow')
@@ -154,7 +159,7 @@ describe('a stored turn with delegation off', () => {
   })
 
   it('lists generateImage marked as the switched-off Generate media Tool, for an Enable Request', () => {
-    const specs = getAgentToolSpecs(
+    const specs = assistantSpecs(
       stored({ toolDelegationEnabled: false, builtinToolEnablement: { comfyUI: false } }),
     )
     expect(specs.find((spec) => spec.name === 'generateImage')?.switchedOffTool).toBe('comfyUI')
@@ -162,7 +167,7 @@ describe('a stored turn with delegation off', () => {
   })
 
   it('gets no image tool when its settings enable none of its workflows', () => {
-    const specs = getAgentToolSpecs(
+    const specs = assistantSpecs(
       stored({
         toolDelegationEnabled: false,
         builtinToolPresetEnablement: { ...onlyHdImage, 'HD Image': false },
@@ -179,14 +184,14 @@ describe('a stored turn with delegation on', () => {
       offerSwitchedOff: true,
     })
 
-    expect(getAgentToolSpecs(tools).map((spec) => spec.name)).toContain('media')
+    expect(assistantSpecs(tools).map((spec) => spec.name)).toContain('media')
     expect(inner?.repairData.comfyUI?.toolSwitchedOff).toBe(true)
     expect(inner?.repairData.comfyUiImageEdit?.toolSwitchedOff).toBe(true)
   })
 
   it('gets no media tool when no Media Preset is switched on', () => {
     const none = { 'HD Image': false, 'Edit By Prompt': false, 'Image To 3D Model': false }
-    const specs = getAgentToolSpecs(
+    const specs = assistantSpecs(
       stored({ builtinToolPresetEnablement: { ...onlyHdImage, ...none } }),
     )
     expect(specs.map((spec) => spec.name)).not.toContain('media')
@@ -194,7 +199,7 @@ describe('a stored turn with delegation on', () => {
 
   it("keeps the media tool when the window's toggles are off but its own are on", () => {
     live.tools = { comfyUI: false, comfyUiImageEdit: false }
-    expect(getAgentToolSpecs(stored()).map((spec) => spec.name)).toContain('media')
+    expect(assistantSpecs(stored()).map((spec) => spec.name)).toContain('media')
   })
 
   it("hands the specialist only the turn's enabled workflows", () => {
@@ -257,7 +262,7 @@ describe('a live turn', () => {
     live.toolDelegationEnabled = false
     live.workflows = { 'Pro Image': false }
     live.defaults = { 'comfyUI:image': 'HD Image' }
-    const generate = getAgentToolSpecs().find((spec) => spec.name === 'generateImage')
+    const generate = assistantSpecs().find((spec) => spec.name === 'generateImage')
 
     expect(workflowEnum(generate)).toEqual(['Draft Image', 'HD Image', 'Pro Image'])
     expect(generate?.switchedOffWorkflows).toEqual(['Pro Image'])
@@ -281,7 +286,7 @@ describe('the Tools the assistant calls directly', () => {
     specs.find((spec) => spec.name === name)
 
   it('ships a switched-off one marked, for main to register hidden', () => {
-    const specs = getAgentToolSpecs(
+    const specs = assistantSpecs(
       stored({ builtinToolEnablement: { synthesizeTextToSpeech: false } }),
       ready,
     )
@@ -291,14 +296,43 @@ describe('the Tools the assistant calls directly', () => {
   })
 
   it('ships the speech Tools switched off on an NPU unless the Session turned them on', () => {
-    const specs = getAgentToolSpecs(stored({ onNpu: true }), ready)
+    const specs = assistantSpecs(stored({ onNpu: true }), ready)
     expect(byName(specs, 'synthesizeTextToSpeech')?.switchedOffTool).toBeTruthy()
     expect(byName(specs, 'transcribeAudio')?.switchedOffTool).toBeTruthy()
   })
 
   it('says why a speech Tool cannot work when no engine is set up', () => {
-    const specs = getAgentToolSpecs(stored(), { synthesize: false, transcribe: true })
+    const specs = assistantSpecs(stored(), { synthesize: false, transcribe: true })
     expect(byName(specs, 'synthesizeTextToSpeech')?.unavailableReason).toMatch(/engine/)
     expect(byName(specs, 'transcribeAudio')?.unavailableReason).toBeUndefined()
+  })
+})
+
+describe('a turn that offers nothing switched off', () => {
+  const ready = { synthesize: true, transcribe: true }
+  const offerNothing = { offerSwitchedOff: false }
+
+  it('ships no switched-off Tool or Media Preset', () => {
+    const specs = getAgentToolSpecs(
+      stored({
+        toolDelegationEnabled: false,
+        builtinToolEnablement: { synthesizeTextToSpeech: false, comfyUiImageEdit: false },
+        builtinToolPresetEnablement: onlyHdImage,
+      }),
+      ready,
+      offerNothing,
+    )
+    const generate = specs.find((spec) => spec.name === 'generateImage')
+
+    expect(specs.map((spec) => spec.name)).toEqual(['generateImage', 'transcribeAudio'])
+    expect(workflowEnum(generate)).toEqual(['HD Image'])
+    expect(generate?.switchedOffWorkflows).toBeUndefined()
+  })
+
+  it('gets no media tool when both media Tools are switched off', () => {
+    const tools = stored({ builtinToolEnablement: { comfyUI: false, comfyUiImageEdit: false } })
+    expect(getAgentToolSpecs(tools, ready, offerNothing).map((spec) => spec.name)).not.toContain(
+      'media',
+    )
   })
 })

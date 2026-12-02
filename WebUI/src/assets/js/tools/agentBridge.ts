@@ -185,27 +185,37 @@ function screenshotToolSpecs(enabled: (name: string) => boolean): AgentToolSpec[
   ]
 }
 
+/** Whether switched-off Tools and Media Presets ship too, for main to offer Enable Requests. */
+export type SwitchedOffOffer = { offerSwitchedOff: boolean }
+
 /**
  * `tools` are the settings stored on a session; the live ones are read when absent. Without
  * `speech` the speech engines count as set up.
  */
-export function getAgentToolSpecs(tools?: ToolsForTurn, speech?: SpeechReadiness): AgentToolSpec[] {
+export function getAgentToolSpecs(
+  tools: ToolsForTurn | undefined,
+  speech: SpeechReadiness | undefined,
+  offer: SwitchedOffOffer,
+): AgentToolSpec[] {
   return agentToolSpecsFor(
     tools ? turnMediaToolSettings(tools) : storeMediaToolSettings(useTextInference()),
     speech,
+    offer,
   )
 }
 
 /** The tool specs a set of media tool settings yields: a turn's, or a draft Settings Template's. */
 export function agentToolSpecsFor(
   settings: MediaToolSettings,
-  speech?: SpeechReadiness,
+  speech: SpeechReadiness | undefined,
+  { offerSwitchedOff }: SwitchedOffOffer,
 ): AgentToolSpec[] {
-  return [
-    ...mediaToolSpecs(settings),
+  const specs = [
+    ...mediaToolSpecs(settings, offerSwitchedOff),
     ...speechToolSpecs(settings.isToolEnabled, speech),
     ...screenshotToolSpecs(settings.isToolEnabled),
   ]
+  return offerSwitchedOff ? specs : specs.filter((spec) => !spec.switchedOffTool)
 }
 
 /** Lists every Media Preset while defaults still resolve among the switched-on ones. */
@@ -239,13 +249,13 @@ function toolSwitch(
   return settings.isToolEnabled(toolName) ? {} : { switchedOffTool: toolName }
 }
 
-function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
+function mediaToolSpecs(settings: MediaToolSettings, offerSwitchedOff: boolean): AgentToolSpec[] {
   // With tool delegation on (the default), the agent sees a single thin
   // `media` tool backed by the nested media agent (agents/mediaAgent.ts).
   // NOTE: the tool set is part of the Pi session's configKey, so flipping the
   // toggle starts a new Pi session on the next turn.
   if (settings.delegationEnabled()) {
-    if (!mediaAgentHasTools(settings, { offerSwitchedOff: true })) return []
+    if (!mediaAgentHasTools(settings, { offerSwitchedOff })) return []
     return [
       {
         name: 'media',
@@ -257,7 +267,7 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
   }
   // Every Media Preset and both Tools are listed whatever their switches, so a yes to an Enable
   // Request changes only `allowedWorkflows` / `switchedOffWorkflows` / `switchedOffTool`.
-  const listed = everyPresetListed(settings)
+  const listed = offerSwitchedOff ? everyPresetListed(settings) : settings
   const specs: AgentToolSpec[] = []
   const workflows = getAvailableWorkflows(listed.isWorkflowEnabled)
   const enabled = workflows.filter((w) => settings.isWorkflowEnabled(w.name))

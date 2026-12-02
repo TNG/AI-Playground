@@ -206,7 +206,8 @@ export async function resolveCapabilities(
     }
     const built = await buildCapability(capability, host)
     if (!built) continue
-    const split = splitOffTools(built, host, toolAvailability)
+    // A Capability-shaped session asks nothing: its switched-off Tools are dropped, not hidden.
+    const split = splitOffTools(built, host, shaped ? [] : toolAvailability)
     if (wanted) resolved.push(split)
     else switchedOff.push(split)
   }

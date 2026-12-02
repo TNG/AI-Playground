@@ -164,10 +164,10 @@ export const useModelLibrary = defineStore('modelLibrary', () => {
         scanned: scanned.value,
         requiredModels: requiredModels.value,
         speechModels: speechModels.value,
-        // The chat store's cloud models, already capability-resolved (provider
-        // data plus the user's per-model overrides). Reactively follows the
-        // provider list, so a refresh or an edit re-keys the rows by itself.
-        cloudModels: textInference.llmModels.filter((model) => model.type === 'cloud'),
+        // The chat store's cloud models, in the shape buildEntries consumes.
+        // Reactively follows the provider list, so a refresh or an edit
+        // re-keys the rows by itself.
+        cloudModels: cloudModels.value,
         preferences: modelPreferences.preferences,
       }),
       nvidiaMode.value,

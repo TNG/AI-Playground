@@ -266,22 +266,21 @@ export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
     })
   }
 
-  // Hybrid Cloud models: remote ids with no disk presence of their own. They
-  // arrive already capability-resolved (the chat store merges provider data
-  // with user overrides), and read as 0-byte so the size column answers
-  // "needs nothing" rather than "unknown".
-  for (const model of input.cloudModels) {
+  // Hybrid Cloud models: remote ids with no disk presence of their own, present
+  // only while a provider is selected. The provider's advertised caps are the
+  // base layer; the user's per-model overrides merge on top like for any other
+  // row. They read as 0-byte so the size column answers "needs nothing" rather
+  // than "unknown".
+  for (const model of input.cloudModels ?? []) {
     push({
       name: model.name,
       useCase: 'llm',
       pathKey: CLOUD_MODEL_PATH_KEY,
       serviceBackend: 'cloud',
-      // 'catalog' in the sense that the app did not add these by hand; it also
-      // keeps "remove from list" away, which has no meaning for a provider's id.
       source: 'cloud',
       downloaded: true,
       sizeBytes: 0,
-      baseCapabilities: mergeCapabilities(model),
+      baseCapabilities: mergeCapabilities(model.capabilities),
     })
   }
 

@@ -327,9 +327,24 @@ _Avoid_: global settings
 
 **App Settings**:
 The dialog holding app-wide preferences: language, prompt bar style, HuggingFace access,
-Permissions, developer toggles, the Component Manager and the Model Library. Opened from the
-header, never from inside a Session.
+Permissions, the Developer Access controls, the Component Manager and the Model Library. Opened
+from the header, never from inside a Session.
 _Avoid_: global settings, preferences
+
+## Developer
+
+**Developer Access**:
+Whether this build exposes developer-only controls: on in a build run from source, or in a
+packaged build whose Debug Controls switch is on. It reveals the extra Settings → Developer rows
+and the other developer-only entry points, the Bug Report among them.
+_Avoid_: developer mode, debug mode, dev mode, dev-only, debug build
+
+**Bug Report**:
+A developer-only, per-Session bundle the user saves and attaches to a bug report. It carries the
+Session's record, its history ledger, the app logs that overlap the Session, the harness records
+it references, and the machine's environment. Conversation text is included; attachments and
+Workspace media never are.
+_Avoid_: support bundle, diagnostics bundle, log dump, export
 
 ## Components
 

@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { OVERVIEW_CHROME_KEYS, type OverviewChrome } from '@/types/overviewChrome'
 import {
   overviewFileName,
@@ -10,6 +11,10 @@ import {
   type OverviewSection,
 } from '../../session/overviewHtml'
 import { OVERVIEW_WORK_COUNT_ORDER, type OverviewWorkCounts } from '../../session/overviewCounts'
+import { scriptBodies } from '../overviewFixtures'
+
+// The fixtures module reaches the session layer, which reads Electron's app paths.
+vi.mock('electron', () => ({ app: { isPackaged: false } }))
 
 // The Overview page is produced by code, never by the model: one resolved Overview
 // in, a self-contained HTML string out. One card per Session — its type icon, Title
@@ -128,7 +133,78 @@ describe('overview HTML renderer', () => {
     expect(html.match(/<h1>/g)).toHaveLength(1)
   })
 
-  it('escapes every interpolated string and carries no script', () => {
+  it('puts a localized dark-mode switch in the header beside the title', () => {
+    const html = renderOverviewHtml(documentOf([section({})]), english)
+
+    const header = html.match(/<header class="head">[\s\S]*?<\/header>/)?.[0] ?? ''
+    expect(header).toContain('role="switch"')
+    expect(header).toContain('type="button"')
+    expect(header).toContain(`aria-label="${english.strings.OVERVIEW_THEME_DARK}"`)
+    expect(header).toMatch(/aria-checked="(true|false)"/)
+
+    // Title on the left, switch on the right: the control follows the heading.
+    expect(header.indexOf('<h1>')).toBeLessThan(header.indexOf('role="switch"'))
+  })
+
+  it('draws a two-position sun/moon toggle hidden from the accessibility tree', () => {
+    const html = renderOverviewHtml(documentOf([section({})]), english)
+
+    expect(html).toContain('class="toggle-knob" aria-hidden="true"')
+    expect(html).toMatch(/<svg class="icon-sun"[^>]*aria-hidden="true"/)
+    expect(html).toMatch(/<svg class="icon-moon"[^>]*aria-hidden="true"/)
+    // One source for the knob position and the icon emphasis, driven by the scheme in effect.
+    expect(html).toMatch(/\.theme-toggle \.icon-sun\s*\{\s*opacity:\s*var\(--sun-opacity\)/)
+    expect(html).toMatch(/\.theme-toggle \.icon-moon\s*\{\s*opacity:\s*var\(--moon-opacity\)/)
+    expect(html).toContain('--knob: 0rem')
+    expect(html).toContain('--knob: 1.8rem')
+  })
+
+  it('pins the scheme from data-theme and takes the accent from light-dark', () => {
+    const html = renderOverviewHtml(documentOf([section({})]), english)
+
+    expect(html).toContain(":root[data-theme='light'] { color-scheme: light; }")
+    expect(html).toContain(":root[data-theme='dark'] { color-scheme: dark; }")
+    expect(html).toContain('--accent: #5b4be6;')
+    expect(html).toContain('--accent: light-dark(#5b4be6, #a99bff)')
+    expect(html).not.toMatch(/@media \(prefers-color-scheme: dark\) \{ :root \{ --accent/)
+  })
+
+  it('hides the switch when the page is printed', () => {
+    const html = renderOverviewHtml(documentOf([section({})]), english)
+
+    expect(html).toMatch(/@media print[\s\S]*?\.theme-toggle\s*\{[^}]*display:\s*none/)
+  })
+
+  it('admits exactly the shipped theme script by hash', () => {
+    const html = renderOverviewHtml(documentOf([section({})]), english)
+
+    const scripts = scriptBodies(html)
+    expect(scripts).toHaveLength(1)
+    const hash = createHash('sha256').update(scripts[0]).digest('base64')
+
+    const csp =
+      html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/)?.[1] ?? ''
+    expect(csp).toContain("default-src 'none'")
+    expect(csp).toContain("style-src 'unsafe-inline'")
+    expect(csp).toContain('img-src data:')
+    expect(csp).toContain(`script-src 'sha256-${hash}'`)
+    expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/)
+  })
+
+  it('mirrors the OS theme until the switch is clicked, then pins the choice', () => {
+    const html = renderOverviewHtml(documentOf([section({})]), english)
+    const script = scriptBodies(html)[0]
+
+    expect(script).toContain('prefers-color-scheme')
+    expect(script).toContain('matchMedia')
+    expect(script).toContain("addEventListener('change'")
+    // The switch is wired: a click pins the theme and the change listener stops following the OS.
+    expect(script).toContain("addEventListener('click'")
+    expect(script).toMatch(/pinned/)
+    expect(script).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie/)
+  })
+
+  it('escapes every interpolated string and admits only the fixed theme script', () => {
     const html = renderOverviewHtml(
       documentOf([
         section({
@@ -139,7 +215,7 @@ describe('overview HTML renderer', () => {
       english,
     )
 
-    expect(html).not.toMatch(/<script/i)
+    expect(scriptBodies(html)).toHaveLength(1)
     expect(html).not.toContain('<img src=x')
     expect(html).not.toContain('<b>')
     expect(html).toContain(
@@ -251,7 +327,7 @@ describe('overview HTML renderer', () => {
 
     expect(html).toContain('<p class="note behind">')
     expect(notes(html)).toContain('Behind &lt;script&gt;alert(1)&lt;/script&gt;')
-    expect(html).not.toMatch(/<script/i)
+    expect(scriptBodies(html)).toHaveLength(1)
     expect(html).not.toMatch(/\{sessions\}/)
   })
 
@@ -312,7 +388,9 @@ describe('overview HTML renderer', () => {
       // A visible `{count}` means a translation dropped a placeholder or the
       // renderer never resolved a key.
       expect(html).not.toMatch(/\{[a-zA-Z]+\}/)
-      expect(html).not.toMatch(/<script/i)
+      expect(scriptBodies(html)).toHaveLength(1)
+      // The new chrome string is resolved into the page in this locale.
+      expect(html).toContain(chrome.strings.OVERVIEW_THEME_DARK)
 
       // The locale's own words are in the page, not the key that named them.
       for (const key of OVERVIEW_CHROME_KEYS) {

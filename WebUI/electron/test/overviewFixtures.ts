@@ -112,6 +112,10 @@ export function hostFor(options: {
   }
 }
 
+export function scriptBodies(html: string): string[] {
+  return [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((match) => match[1])
+}
+
 export function textOf(result: unknown): string {
   return ((result as { content: { text: string }[] }).content ?? [])
     .map((part) => part.text)

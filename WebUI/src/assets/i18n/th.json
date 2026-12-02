@@ -172,6 +172,7 @@
   "OVERVIEW_COUNT_AUDIO": "คลิปเสียง",
   "OVERVIEW_COUNT_TRANSCRIPTIONS": "การถอดเสียง",
   "OVERVIEW_COUNT_AGENT_RUNS": "การทำงานของเอเจนต์",
+  "OVERVIEW_THEME_DARK": "โหมดมืด",
   "SESSIONS_SCHEDULE_PAUSED": "เอเจนต์ในเซสชันนี้มีกำหนดเวลาที่หยุดชั่วคราว",
   "SESSIONS_COLLAPSE": "ยุบแผงเซสชัน",
   "SESSIONS_EXPAND": "ขยายแผงเซสชัน",

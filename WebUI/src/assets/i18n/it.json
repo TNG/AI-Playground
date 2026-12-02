@@ -172,6 +172,7 @@
   "OVERVIEW_COUNT_AUDIO": "Clip audio",
   "OVERVIEW_COUNT_TRANSCRIPTIONS": "Trascrizioni",
   "OVERVIEW_COUNT_AGENT_RUNS": "Esecuzioni degli agenti",
+  "OVERVIEW_THEME_DARK": "Modalità scura",
   "SESSIONS_SCHEDULE_PAUSED": "Un agente di questa sessione ha una pianificazione in pausa",
   "SESSIONS_COLLAPSE": "Comprimi il pannello Sessioni",
   "SESSIONS_EXPAND": "Espandi il pannello Sessioni",

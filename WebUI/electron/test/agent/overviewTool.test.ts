@@ -61,6 +61,7 @@ const {
   historyEntry,
   seedSession,
   hostFor: fixtureHostFor,
+  scriptBodies,
   textOf,
   toolNamed,
 } = await import('../overviewFixtures')
@@ -79,6 +80,7 @@ const CHROME: OverviewChrome = {
     OVERVIEW_COUNT_AUDIO: 'Audio clips',
     OVERVIEW_COUNT_TRANSCRIPTIONS: 'Transcriptions',
     OVERVIEW_COUNT_AGENT_RUNS: 'Agent runs',
+    OVERVIEW_THEME_DARK: 'Dark mode',
   },
 }
 
@@ -317,7 +319,7 @@ describe('the page', () => {
     expect(html).toContain('<p class="summary">It shipped the thing and fixed two bugs.</p>')
     // No pictures yet, and no turn or prompt text.
     expect(html).not.toMatch(/<img\b/)
-    expect(html).not.toMatch(/<script/i)
+    expect(scriptBodies(html)).toHaveLength(1)
     expect(html).not.toContain('class="turn"')
   })
 
@@ -374,7 +376,7 @@ describe('the page', () => {
 
     expect(html).toContain('&lt;b&gt;Bold&lt;/b&gt; &amp; &quot;quoted&quot;')
     expect(html).toContain('It shipped &lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt; the thing.')
-    expect(html).not.toMatch(/<script/i)
+    expect(scriptBodies(html)).toHaveLength(1)
     expect(html).not.toContain('<b>Bold</b>')
   })
 
@@ -438,6 +440,7 @@ describe('the page', () => {
         OVERVIEW_COUNT_AUDIO: 'Audioclips',
         OVERVIEW_COUNT_TRANSCRIPTIONS: 'Transkriptionen',
         OVERVIEW_COUNT_AGENT_RUNS: 'Agentenläufe',
+        OVERVIEW_THEME_DARK: 'Dunkelmodus',
       },
     }
 

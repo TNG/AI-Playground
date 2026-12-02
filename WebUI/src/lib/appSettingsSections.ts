@@ -72,7 +72,7 @@ export function appSettingsSections(state: {
     heading: section.heading,
     parts: section.parts
       .filter((part) => !(state.demoMode && part.demo === 'hide'))
-      // Remote inference is a developer preview; the same flag hides it as the debug controls.
+      // Remote inference is a developer preview, gated on this device's own developer mode.
       .filter((part) => part.id !== 'remoteKernel' || state.developerMode)
       .map((part) => ({
         id: part.id,

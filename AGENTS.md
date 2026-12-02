@@ -1420,7 +1420,9 @@ Automated coverage: `electron/test/channels/` and
 
 One AI Playground can render another's kernel over the LAN: Settings → App → **Remote inference**
 picks `off` / `host` (workstation) / `client` (thin client), stored as `remoteKernel*` keys in
-`settings.json`; a change applies on restart. The workstation's certificate, its paired devices and
+`settings.json`; a change applies on restart. It is a developer preview: outside developer mode main
+treats the saved mode as `off` (`effectiveMode` in `remoteKernel.ts`), and the section follows this
+device's own developer mode (`remoteKernel:getStatus`), not a paired workstation's. The workstation's certificate, its paired devices and
 the client's paired host are three files in userData (`remote-kernel-tls.json`, `-devices.json`,
 `-paired-host.json`), encrypted with safeStorage when a keyring exists.
 

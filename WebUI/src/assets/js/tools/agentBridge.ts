@@ -194,13 +194,20 @@ function presetSwitches(
   }
 }
 
+function toolSwitch(
+  toolName: string,
+  settings: MediaToolSettings,
+): Pick<AgentToolSpec, 'switchedOffTool'> {
+  return settings.isToolEnabled(toolName) ? {} : { switchedOffTool: toolName }
+}
+
 function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
   // With tool delegation on (the default), the agent sees a single thin
   // `media` tool backed by the nested media agent (agents/mediaAgent.ts).
   // NOTE: the tool set is part of the Pi session's configKey, so flipping the
   // toggle starts a new Pi session on the next turn.
   if (settings.delegationEnabled()) {
-    if (!mediaAgentHasTools(settings)) return []
+    if (!mediaAgentHasTools(settings, { offerSwitchedOff: true })) return []
     return [
       {
         name: 'media',
@@ -210,13 +217,13 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
       },
     ]
   }
-  // Every Media Preset is listed whatever its switch, so a yes to an Enable Request changes
-  // only `allowedWorkflows` / `switchedOffWorkflows`.
+  // Every Media Preset and both Tools are listed whatever their switches, so a yes to an Enable
+  // Request changes only `allowedWorkflows` / `switchedOffWorkflows` / `switchedOffTool`.
   const listed = everyPresetListed(settings)
   const specs: AgentToolSpec[] = []
   const workflows = getAvailableWorkflows(listed.isWorkflowEnabled)
   const enabled = workflows.filter((w) => settings.isWorkflowEnabled(w.name))
-  if (settings.isToolEnabled('comfyUI') && enabled.length > 0) {
+  if (enabled.length > 0) {
     const imageNames = enabled.filter((w) => w.mediaType !== 'video').map((w) => w.name)
     const generate = comfyUIFor(listed)
     specs.push({
@@ -227,13 +234,11 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
       // the default is what the description already tells the model to use.
       defaultWorkflow: resolveDefaultImageWorkflow(imageNames, settings),
       ...presetSwitches(workflows, settings),
+      ...toolSwitch('comfyUI', settings),
     })
   }
   const editWorkflows = getAvailableEditWorkflows(listed.isWorkflowEnabled)
-  if (
-    settings.isToolEnabled('comfyUiImageEdit') &&
-    editWorkflows.some((w) => settings.isWorkflowEnabled(w.name))
-  ) {
+  if (editWorkflows.some((w) => settings.isWorkflowEnabled(w.name))) {
     const edit = comfyUiImageEditFor(listed)
     specs.push({
       name: 'editImage',
@@ -245,6 +250,7 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
       workspacePathInputs: ['sourceImagePath'],
       defaultWorkflow: createEditToolRepairData(settings)?.defaultWorkflow,
       ...presetSwitches(editWorkflows, settings),
+      ...toolSwitch('comfyUiImageEdit', settings),
     })
   }
   return specs

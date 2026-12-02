@@ -175,4 +175,5 @@ export const mediaCapability: AgentCapability = {
       ? 'No media tools are enabled — install or enable a ComfyUI workflow, or switch on a speech tool.'
       : undefined,
   lazyEligible: true,
+  requestable: true,
 }

@@ -30,7 +30,7 @@ export function useCapabilityCatalog(query: MaybeRefOrGetter<CapabilityCatalogQu
       return [
         workspaceDir,
         embeddingModel,
-        mediaAgentHasTools(mediaTools),
+        mediaAgentHasTools(mediaTools, { offerSwitchedOff: true }),
         mediaTools.delegationEnabled(),
         mediaTools.isToolEnabled('synthesizeTextToSpeech'),
         mediaTools.isToolEnabled('transcribeAudio'),

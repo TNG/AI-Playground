@@ -153,12 +153,12 @@ describe('a stored turn with delegation off', () => {
     expect(requiredOf(edit)).not.toContain('workflow')
   })
 
-  it('gets no image tool when its settings turn the image tool off', () => {
+  it('lists generateImage marked as the switched-off Generate media Tool, for an Enable Request', () => {
     const specs = getAgentToolSpecs(
       stored({ toolDelegationEnabled: false, builtinToolEnablement: { comfyUI: false } }),
     )
-    expect(specs.map((spec) => spec.name)).not.toContain('generateImage')
-    expect(specs.map((spec) => spec.name)).toContain('editImage')
+    expect(specs.find((spec) => spec.name === 'generateImage')?.switchedOffTool).toBe('comfyUI')
+    expect(specs.find((spec) => spec.name === 'editImage')?.switchedOffTool).toBeUndefined()
   })
 
   it('gets no image tool when its settings enable none of its workflows', () => {
@@ -173,9 +173,21 @@ describe('a stored turn with delegation off', () => {
 })
 
 describe('a stored turn with delegation on', () => {
-  it("gets no media tool when its settings turn both media tools off, whatever the window's", () => {
+  it('keeps the media tool with both media Tools switched off, for the Media Specialist to ask', () => {
+    const tools = stored({ builtinToolEnablement: { comfyUI: false, comfyUiImageEdit: false } })
+    const inner = serializeMediaAgentInner(turnMediaToolSettings(tools), {
+      offerSwitchedOff: true,
+    })
+
+    expect(getAgentToolSpecs(tools).map((spec) => spec.name)).toContain('media')
+    expect(inner?.repairData.comfyUI?.toolSwitchedOff).toBe(true)
+    expect(inner?.repairData.comfyUiImageEdit?.toolSwitchedOff).toBe(true)
+  })
+
+  it('gets no media tool when no Media Preset is switched on', () => {
+    const none = { 'HD Image': false, 'Edit By Prompt': false, 'Image To 3D Model': false }
     const specs = getAgentToolSpecs(
-      stored({ builtinToolEnablement: { comfyUI: false, comfyUiImageEdit: false } }),
+      stored({ builtinToolPresetEnablement: { ...onlyHdImage, ...none } }),
     )
     expect(specs.map((spec) => spec.name)).not.toContain('media')
   })

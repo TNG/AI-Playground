@@ -1,6 +1,7 @@
 import { createEnableGate, type EnableGate } from '../../permissions/enableGate.ts'
 import { askEnableInRenderer } from './enableRequest.ts'
 import type { AgentToolSpec } from './types.ts'
+import type { EnableTarget } from '@/types/agentCapabilities'
 
 const DIRECT_MEDIA_TOOLS = new Set(['generateImage', 'editImage'])
 
@@ -25,9 +26,10 @@ export function holdDirectMediaTurn(
     bySession.delete(sessionId)
     return
   }
-  const offered = [...specs.values()].flatMap((spec) =>
-    (spec.switchedOffWorkflows ?? []).map((name) => ({ kind: 'mediaPreset' as const, name })),
-  )
+  const offered = [...specs.values()].flatMap((spec): EnableTarget[] => [
+    ...(spec.switchedOffTool ? [{ kind: 'tool' as const, name: spec.switchedOffTool }] : []),
+    ...(spec.switchedOffWorkflows ?? []).map((name) => ({ kind: 'mediaPreset' as const, name })),
+  ])
   bySession.set(sessionId, {
     turnId,
     specs,

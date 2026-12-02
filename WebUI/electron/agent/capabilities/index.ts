@@ -112,8 +112,8 @@ const MODEL_GATE_TEXT: Record<ModelGateReason, string> = {
   AGENT_CAPABILITY_NOT_AGENTIC: 'Needs a model suited to agent work; choose another model.',
 }
 
-// A switched-off Capability no Enable Request can ask for is judged on the model alone: the
-// renderer leaves out what it needs (media's tool specs), so its own check would misfire.
+// A switched-off Capability no Enable Request can ask for is judged on the model alone: only
+// the user can switch it on, so whatever else it lacks is theirs to see in Session Settings.
 function unavailableReasonOf(capability: AgentCapability, host: CapabilityHost, wanted: boolean) {
   const gate = host.modelToolUse && capabilityModelGateReason(capability.id, host.modelToolUse)
   if (gate) return MODEL_GATE_TEXT[gate]

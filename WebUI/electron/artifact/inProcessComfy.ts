@@ -506,6 +506,19 @@ export async function runInProcessComfyTool(
   return output
 }
 
+/** The neutral result of a no to switching on the Tool the model called. */
+export function toolDeclinedOutput(toolName: string): Record<string, unknown> {
+  return {
+    success: false,
+    state: 'cancelled',
+    declined: true,
+    message:
+      `The user chose not to switch on the ${toolName} tool, so it is unavailable. ` +
+      `Do not call ${toolName} again; tell the user it was not used.`,
+    images: [],
+  }
+}
+
 function enableDeclinedOutput(
   workflowName: string,
   toolName = 'this tool',

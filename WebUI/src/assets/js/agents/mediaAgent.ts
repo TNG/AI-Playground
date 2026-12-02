@@ -139,10 +139,9 @@ export function serializeMediaAgentInner(
   options: { offerSwitchedOff?: boolean } = {},
 ): MediaAgentInnerTools | undefined {
   const isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled
-  const enabled = buildMediaAgentTools(settings, isToolEnabled)
-  if (Object.keys(enabled).length === 0) return undefined
   const offer = options.offerSwitchedOff === true
-  const tools = offer ? buildMediaAgentTools(settings, () => true) : enabled
+  const tools = buildMediaAgentTools(settings, offer ? () => true : isToolEnabled)
+  if (Object.keys(tools).length === 0) return undefined
   const create = createToolRepairData(settings)
   const edit = createEditToolRepairData(settings)
   return {
@@ -176,12 +175,16 @@ export function serializeMediaAgentInner(
 }
 
 // Re-exported so callers (agent bridge) can pre-flight without running a turn.
-// `settings` defaults to the chat store's live media tool settings.
+// `settings` defaults to the chat store's live media tool settings; `offerSwitchedOff` counts a
+// switched-off media Tool too, which an agent turn's specialist may ask for.
 export function mediaAgentHasTools(
   settings?: Pick<MediaToolSettings, 'isToolEnabled' | 'isWorkflowEnabled'>,
+  options: { offerSwitchedOff?: boolean } = {},
 ): boolean {
   const textInference = useTextInference()
-  const isToolEnabled = settings?.isToolEnabled ?? textInference.isBuiltinToolEnabled
+  const isToolEnabled = options.offerSwitchedOff
+    ? () => true
+    : (settings?.isToolEnabled ?? textInference.isBuiltinToolEnabled)
   const isWorkflowEnabled = settings?.isWorkflowEnabled
   return (
     (isToolEnabled('comfyUI') && getAvailableWorkflows(isWorkflowEnabled).length > 0) ||

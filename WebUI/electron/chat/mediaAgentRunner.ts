@@ -22,6 +22,7 @@ import { runMediaRequest } from '../kernel/orchestrator'
 import { markDelegatedMediaRun, noteMainChatTurnContext } from '../observability/laminar'
 import { createMainChatModel } from './chatModelMain'
 import { executeChatComfyTool } from './chatComfyTool'
+import { toolDeclinedOutput } from '../artifact/inProcessComfy'
 import { createEnableGate, type AskEnable, type EnableGate } from '../permissions/enableGate'
 import { SWITCHED_OFF_MEDIA_PRESET_NOTE, type EnableTarget } from '@/types/agentCapabilities'
 
@@ -170,18 +171,6 @@ function switchedOffTargets(repairData: RepairData): EnableTarget[] {
     ...switchedOffTools(repairData).map((name) => ({ kind: 'tool', name }) as const),
     ...switchedOffPresets(repairData).map((name) => ({ kind: 'mediaPreset', name }) as const),
   ]
-}
-
-function toolDeclinedOutput(toolName: string): Record<string, unknown> {
-  return {
-    success: false,
-    state: 'cancelled',
-    declined: true,
-    message:
-      `The user chose not to switch on the ${toolName} tool, so it is unavailable. ` +
-      `Do not call ${toolName} again; tell the user it was not used.`,
-    images: [],
-  }
 }
 
 function switchedOffPresets(repairData: RepairData): string[] {

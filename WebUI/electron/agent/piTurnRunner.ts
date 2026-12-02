@@ -483,7 +483,13 @@ export async function startAgentTurn(
     turnId,
     'queued',
     undefined,
-    config.userMessageId ? { prompt, userMessageId: config.userMessageId } : undefined,
+    config.userMessageId
+      ? {
+          prompt,
+          userMessageId: config.userMessageId,
+          ...(config.rewindTurnId ? { rewindTurnId: config.rewindTurnId } : {}),
+        }
+      : undefined,
   )
   const verbose = verboseLogging()
   // The journal and the answer stamp record the shell the turn really runs

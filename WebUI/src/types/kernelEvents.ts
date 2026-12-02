@@ -58,7 +58,12 @@ export type KernelAgentToolImageEvent = {
 /** The turn settled (success, error or abort); its stream can close. */
 /** The turn moved within the Turn Queue (queued → running when it takes the place). */
 /** What started a turn, so a window that did not start it can show it from its first event. */
-export type AgentTurnOrigin = { prompt: string; userMessageId: string }
+export type AgentTurnOrigin = {
+  prompt: string
+  userMessageId: string
+  /** A regenerate's: the harness turn it replaces, whose answers leave every window's view. */
+  rewindTurnId?: string
+}
 
 export type KernelAgentTurnStateEvent = {
   type: 'agent-turn-state'

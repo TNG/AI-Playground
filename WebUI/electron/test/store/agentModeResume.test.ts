@@ -90,6 +90,7 @@ afterEach(async () => {
 })
 
 const onAdoptedTurnDone = vi.fn()
+const onAdoptedRewound = vi.fn()
 
 async function freshRuntimes(initialMessages: unknown[] = []) {
   const { createAgentTurnRuntimes } = await import('@/assets/js/store/agentModeTurn')
@@ -98,6 +99,7 @@ async function freshRuntimes(initialMessages: unknown[] = []) {
     buildTurnConfig: async (sessionId) => ({ sessionId }) as never,
     initialMessages: () => initialMessages as never,
     onAdoptedTurnDone,
+    onAdoptedRewound,
   })
   return {
     runtimes,
@@ -320,6 +322,83 @@ describe('following a turn another window started', () => {
       expect(runtime.chat.messages.map((message) => message.role)).toEqual(['user', 'assistant']),
     )
     expect(runtime.chat.messages.at(-1)?.id).toBe(`${turnId}-reply`)
+  })
+
+  describe("another window's regenerate", () => {
+    const OLD_TURN = 'old-harness-turn'
+    const asked = { id: 'u0', role: 'user', parts: [{ type: 'text', text: 'Cheese?' }] }
+    const oldAnswer = {
+      id: `${OLD_TURN}-reply`,
+      role: 'assistant',
+      metadata: { harnessTurnId: OLD_TURN },
+      parts: [{ type: 'text', text: 'OLD ANSWER' }],
+    }
+
+    async function followRegenerate(prompt: string, rewound: boolean) {
+      const { runtimes } = await connected([asked, oldAnswer])
+      runtimes.runtimeFor(SESSION_ID)
+      const origin = { prompt, userMessageId: 'u0', rewindTurnId: OLD_TURN }
+      pushKernelEvent(
+        event({ type: 'agent-turn-state', turnId: OTHER_TURN, state: 'queued', origin }, 6),
+      )
+      if (rewound) {
+        pushKernelEvent(
+          event({ type: 'agent-turn-rewound', turnId: OTHER_TURN, rewoundTurnId: OLD_TURN }, 7),
+        )
+      }
+      const runtime = runtimes.runtimeOf(SESSION_ID)!
+      await vi.waitFor(() => expect(runtime.processing.value).toBe(true))
+      return runtime
+    }
+
+    function streamReply(text: string) {
+      const chunks = [
+        { type: 'start', messageId: `${OTHER_TURN}-reply` },
+        { type: 'text-start', id: 't1' },
+        { type: 'text-delta', id: 't1', delta: text },
+      ]
+      chunks.forEach((chunk, i) =>
+        pushKernelEvent(event({ type: 'agent-chunk', turnId: OTHER_TURN, chunk }, 8 + i)),
+      )
+      pushKernelEvent(event({ type: 'agent-turn-done', turnId: OTHER_TURN }, 20))
+    }
+
+    it('replaces the rewound answer, and the timeline does not get it back', async () => {
+      const runtime = await followRegenerate('Cheese?', true)
+      streamReply('NEW')
+      await vi.waitFor(() => expect(runtime.processing.value).toBe(false))
+
+      expect(runtime.chat.messages.map((message) => message.id)).toEqual([
+        'u0',
+        `${OTHER_TURN}-reply`,
+      ])
+      expect(JSON.stringify(runtime.chat.messages)).not.toContain('OLD ANSWER')
+      expect(onAdoptedRewound).toHaveBeenCalledWith(SESSION_ID, [oldAnswer.id])
+      const { withLiveAgentTurn } = await import('@/lib/sessionTimeline')
+      const tag = { presetName: 'Assistant', harnessSessionId: SESSION_ID }
+      const merged = withLiveAgentTurn([asked], tag, runtime.chat.messages)
+      expect(merged.map((message) => (message as { id: string }).id)).toEqual([
+        'u0',
+        `${OTHER_TURN}-reply`,
+      ])
+    })
+
+    it('shows the edited prompt in place of the old text', async () => {
+      const runtime = await followRegenerate('Brie? (edited)', true)
+      streamReply('NEW')
+      await vi.waitFor(() => expect(runtime.processing.value).toBe(false))
+
+      expect(runtime.chat.messages[0].id).toBe('u0')
+      expect(runtime.chat.messages[0].parts).toEqual([{ type: 'text', text: 'Brie? (edited)' }])
+    })
+
+    it('gives the old answer back when main refused before rewinding', async () => {
+      const runtime = await followRegenerate('Cheese?', false)
+      pushKernelEvent(event({ type: 'agent-turn-done', turnId: OTHER_TURN }, 8))
+      await vi.waitFor(() => expect(runtime.processing.value).toBe(false))
+
+      expect(runtime.chat.messages.map((message) => message.id)).toEqual(['u0', oldAnswer.id])
+    })
   })
 
   it('ignores a turn event without an origin (a turn main started itself)', async () => {

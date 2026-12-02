@@ -65,6 +65,16 @@ export function userMessagePrompt(message: UIMessage | undefined): string {
   )
 }
 
+/** An edited prompt's text in place of the old one; its attachments stay. */
+function withPromptText(parts: UIMessage['parts'], text: string): UIMessage['parts'] {
+  const at = parts.findIndex((part) => part.type === 'text')
+  const others = parts.filter((part) => part.type !== 'text')
+  if (!text) return others
+  const textPart = { type: 'text' as const, text }
+  if (at < 0) return [...others, textPart]
+  return [...parts.slice(0, at), textPart, ...others.slice(at)]
+}
+
 export function buildSamplingParams(textInference: InferenceForTurn): Record<string, unknown> {
   const params: Record<string, unknown> = {
     ...textInference.samplingRequestBody,
@@ -385,6 +395,7 @@ function createSessionRuntime(options: {
   // A turn another window started, followed live from its first event. The window that
   // started it saves the transcript, so this one only shows it.
   let observedTurnId: string | null = null
+  let observedRewind: { turnId: string; rewindTurnId: string; before: UIMessage[] } | null = null
 
   const transport: ChatTransport<UIMessage> = {
     sendMessages: async ({ messages, abortSignal, body }) => {
@@ -625,6 +636,7 @@ function createSessionRuntime(options: {
           processing.value = false
         }
         if (observedTurnId === turn.turnId) observedTurnId = null
+        settleObservedRewind(turn.turnId)
         options.errors.report(error, {
           category: 'inference',
           code: 'agent/resume-failed',
@@ -640,6 +652,7 @@ function createSessionRuntime(options: {
         // The stream is fully consumed here, so the transcript is complete; it
         // is saved before the turn counts as settled.
         adoptedTurnId = null
+        settleObservedRewind(turn.turnId)
         if (observedTurnId === turn.turnId) observedTurnId = null
         else options.onAdoptedTurnDone?.(sessionId)
         processing.value = false
@@ -653,14 +666,50 @@ function createSessionRuntime(options: {
    */
   function observe(turnId: string, origin: AgentTurnOrigin): void {
     if (activeTurn || pendingResume || finishedTurns.has(turnId)) return
-    if (!chat.messages.some((message) => message.id === origin.userMessageId)) {
+    showAskingMessage(turnId, origin)
+    observedTurnId = turnId
+    resume({ sessionId, turnId, state: 'queued', chunks: [], toolProgress: {}, toolImages: {} })
+  }
+
+  /**
+   * The asking message as its window sent it. A known one is a regenerate or a resend, which
+   * drops what followed it there, and an edit also changed its text.
+   */
+  function showAskingMessage(turnId: string, origin: AgentTurnOrigin): void {
+    const at = chat.messages.findIndex((message) => message.id === origin.userMessageId)
+    if (at < 0) {
       chat.messages = [
         ...chat.messages,
         { id: origin.userMessageId, role: 'user', parts: [{ type: 'text', text: origin.prompt }] },
       ]
+      return
     }
-    observedTurnId = turnId
-    resume({ sessionId, turnId, state: 'queued', chunks: [], toolProgress: {}, toolImages: {} })
+    const before = chat.messages
+    const asked = before[at]
+    const dropped = before.slice(at + 1)
+    const shown =
+      userMessagePrompt(asked) === origin.prompt
+        ? asked
+        : { ...asked, parts: withPromptText(asked.parts, origin.prompt) }
+    if (dropped.length === 0 && shown === asked) return
+    chat.messages = [...before.slice(0, at), shown]
+    if (origin.rewindTurnId) observedRewind = { turnId, rewindTurnId: origin.rewindTurnId, before }
+    if (dropped.length > 0) {
+      options.onAdoptedRewound?.(
+        sessionId,
+        dropped.map((message) => message.id),
+      )
+    }
+  }
+
+  /** Main refused a followed regenerate before its rewind: the view gets its answers back. */
+  function settleObservedRewind(turnId: string): void {
+    const rewind = observedRewind
+    if (rewind?.turnId !== turnId) return
+    observedRewind = null
+    if (rewoundTurnIds.has(rewind.rewindTurnId)) return
+    if (chat.messages.at(-1)?.role === 'assistant') return
+    chat.messages = rewind.before
   }
 
   async function cancel(): Promise<void> {

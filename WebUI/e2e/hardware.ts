@@ -48,6 +48,12 @@ export function onSmallGpu(): boolean {
   return gb !== null && gb < HEAVY_GPU_MEMORY_GB
 }
 
+/** A GPU known to reach the heavy-test threshold; a machine of unknown size is not large. */
+export function onLargeGpu(): boolean {
+  const gb = gpuMemoryGb()
+  return gb !== null && gb >= HEAVY_GPU_MEMORY_GB
+}
+
 /** Skips the current test on a GPU too small for it; a machine of unknown size runs it. */
 export function skipIfTooHeavy(what: string): void {
   const gb = gpuMemoryGb()

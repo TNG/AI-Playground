@@ -4,7 +4,7 @@ import { BACKEND_DISPLAY_NAMES } from './backends'
 import { MainPage } from './pages/MainPage'
 import { HarnessSettingsPage } from './pages/HarnessSettingsPage'
 import { type AssistantCapability } from './pages/AssistantSettingsPage'
-import { onSmallGpu, skipOpenVinoOnNvidia } from './hardware'
+import { onLargeGpu, onSmallGpu, skipOpenVinoOnNvidia } from './hardware'
 import { hermesStreamDrops } from './mainProcessLog'
 import type { SessionSummary } from '@/types/sessionIpc'
 
@@ -80,6 +80,19 @@ export class HermesDriver {
     OpenVINO: 'Qwen3.5-4B-int4-ov',
   }
 
+  /** The default 9B loops on Hermes' long multi-step runs (int4 on OVMS above all); 3B active keeps this fast. */
+  private static readonly LARGE_GPU_MODEL: Record<HermesBackend['label'], string> = {
+    'llamaCPP - GGUF': 'Qwen3.6-35B-A3B-UD-Q3_K_XL.gguf',
+    OpenVINO: 'Qwen3.6-35B-A3B-int4-ov',
+  }
+
+  /** The model the suite pins on this GPU, or null to keep the preset's default. */
+  private static pinnedModel(backend: HermesBackend['label']): string | null {
+    if (onSmallGpu()) return HermesDriver.SMALL_GPU_MODEL[backend]
+    if (onLargeGpu()) return HermesDriver.LARGE_GPU_MODEL[backend]
+    return null
+  }
+
   readonly harness: HarnessSettingsPage
 
   constructor(
@@ -130,9 +143,9 @@ export class HermesDriver {
     configure?: () => Promise<void>
   }): Promise<boolean> {
     if (!(await this.app.prepareAgentPreset(opts.backend.label))) return false
-    if (onSmallGpu()) {
-      const model = HermesDriver.SMALL_GPU_MODEL[opts.backend.label]
-      await test.step(`Pin ${model}, which fits a small GPU at Hermes' context`, async () => {
+    const model = HermesDriver.pinnedModel(opts.backend.label)
+    if (model) {
+      await test.step(`Pin ${model} for this GPU at Hermes' context`, async () => {
         await this.app.settings.open('Inferencing')
         await this.app.settings.selectModel(model)
       })
@@ -223,12 +236,8 @@ export class HermesDriver {
         const offered = await this.app.settings.availableBackends(panel)
         if (offered.length > 0 && !offered.includes(opts.backend.label)) return false
         if (offered.length > 0) await this.app.settings.selectBackend(opts.backend.label, panel)
-        if (onSmallGpu()) {
-          await this.app.settings.selectModel(
-            HermesDriver.SMALL_GPU_MODEL[opts.backend.label],
-            panel,
-          )
-        }
+        const model = HermesDriver.pinnedModel(opts.backend.label)
+        if (model) await this.app.settings.selectModel(model, panel)
         await library.harness.select('Hermes Agent')
         return true
       })

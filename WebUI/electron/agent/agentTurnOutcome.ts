@@ -3,9 +3,12 @@ import { LOG_SOURCE } from './piAgentLog.ts'
 
 export type AgentTurnOutcome = 'completed' | 'failed' | 'cancelled'
 
-/** `error` is the text the app shows for the failure; `reply` is the turn's last assistant text. */
+/**
+ * `error` is the text the app shows for the failure; `reply` is the turn's last assistant text;
+ * `createdFiles` are the absolute paths of the files the turn created in its writable roots.
+ */
 export type AgentTurnEnd = { sessionId: string; turnId: string } & (
-  | { outcome: 'completed'; reply?: string }
+  | { outcome: 'completed'; reply?: string; createdFiles?: string[] }
   | { outcome: 'cancelled' }
   | { outcome: 'failed'; error: string; missingWorkspace?: true }
 )

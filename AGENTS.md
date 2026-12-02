@@ -162,7 +162,8 @@ page's own JS — login, EventSource, send, reply/media rendering — is caught)
 
 - **Start every test with the shared setup method:** `await app.installAllBackends()`. It's
   idempotent (handles fresh-wizard and already-running starts) and is where reusable setup
-  belongs. Keep flows on the driver / page objects, not inlined in specs.
+  belongs. It ends on a new Session, so no test inherits the turns or agent history of the
+  Session an earlier run left open. Keep flows on the driver / page objects, not inlined in specs.
 - **Selectors = interact like a user: role + accessible name/text only.** Use `getByRole`,
   `getByText`, `getByLabel`. **No test-ids, no CSS classes/`#id`, no xpath/ancestor walking.**
   If an element has no accessible name (icon-only buttons, anonymous rows), **add minimal
@@ -179,6 +180,11 @@ page's own JS — login, EventSource, send, reply/media rendering — is caught)
 - **Fresh app per test** (fixture launches+closes Electron each test): don't depend on
   prior-test state and don't over-engineer end-of-test cleanup.
 - **Use long timeouts** for install/update waits (`SetupWizardPage.INSTALL_TIMEOUT`).
+- **Heavy tests skip on a small GPU.** `skipIfTooHeavy()` (`e2e/hardware.ts`) skips below 16 GB
+  of GPU memory: the app's high-memory presets, every video preset, the 128k-context game agents
+  and the two image → edit → video flows. Memory comes from `nvidia-smi`, or `E2E_GPU_MEMORY_GB`
+  (set it on Intel shared memory, which is not detected). Call it at describe scope — inside a
+  test body the `app` fixture has already launched Electron.
 
 **Domain gotchas (learned the hard way):**
 
@@ -212,7 +218,7 @@ page's own JS — login, EventSource, send, reply/media rendering — is caught)
 - **Per-preset smoke tests** (`preset-chat/image/video.spec.ts`) are data-driven: each selects
   one preset via `AppDriver.runChatPreset`/`runComfyPreset`, which `test.skip`s presets absent
   in the running product mode. Reference-image presets load `e2e/fixtures/input.png` into the
-  Attributes tab's `LoadImage` inputs (accessible name = the field label); chat vision/RAG
+  Attributes tab's `LoadImage` inputs (accessible name "Load Image: <field label>"); chat vision/RAG
   presets attach a fixture via the prompt-area "+" input (`aria-label="Attach image or document"`).
 - **Settings are tabs, not a sidebar.** The open Session's view (`SessionTabView.vue`) is a
   `tablist` named "Session" whose tabs are Viewport, Inferencing, Attributes, Artifacts
@@ -791,6 +797,12 @@ and the next llama.cpp request still overflows `n_ctx`. We pass window-scaled se
 `keep + reserve` under the window) into `SettingsManager.inMemory()`, and `outputTokenBudget` is
 capped so the post-compact tail plus generation still fits. A 32k session that did not auto-compact,
 or compacted a split Game Agent turn to "No prior history.", is this mismatch — not dropped context.
+
+**pi-ai starves small windows of output.** It clamps each request's `max_tokens` to
+`window − estimated prompt − 4096`, floored at 1, so at 8k any prompt past ~4k gets one token: the
+step ends empty, with no error anywhere, long before compaction fires. `electron/agent/piOutputBudget.ts`
+re-sizes it per request (local models only) with the window-scaled slack of `piCompaction.ts`. An
+agent turn that "just stops" right after a capability activation at 8k is this.
 
 ### Error & generation state architecture
 

@@ -28,6 +28,7 @@ import {
 } from './mountedFolderTurn.ts'
 import { buildWorkspaceInstructions, ensureWorkspaceRuntime } from './piWorkspaceRuntime.ts'
 import { createSamplingExtension } from './piSampling.ts'
+import { createOutputBudgetExtension } from './piOutputBudget.ts'
 import { laminarPiExtensionPath } from '../observability/laminar.ts'
 import { llmServerMtpArmed } from '../adapters/llmServerSnapshot.ts'
 import { withLiveEndpoint } from './piLocalEndpoint.ts'
@@ -61,6 +62,7 @@ import {
   copySamplingParams,
   ensureModelRuntime,
   modelContextWindow,
+  modelMaxTokens,
   registerModel,
   traceContext,
 } from './piModelRuntime.ts'
@@ -422,6 +424,14 @@ async function createSession(
     extensionFactories: [
       ...capabilities.extensionFactories,
       beforeModelCall(sessionId),
+      ...(config.modelConfig.source === 'local'
+        ? [
+            createOutputBudgetExtension(
+              modelContextWindow(config.modelConfig),
+              modelMaxTokens(config.modelConfig),
+            ),
+          ]
+        : []),
       // Pi's agent path ignores `Model.samplingParams`, so the turn's sampling
       // is merged into each request here instead (piSampling.ts).
       createSamplingExtension(

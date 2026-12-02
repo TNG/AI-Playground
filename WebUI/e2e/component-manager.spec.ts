@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures'
 import type { BackendDisplayName } from './backends'
 import { ChannelsPage } from './pages/ChannelsPage'
+import { onNvidiaMachine } from './hardware'
 
 // One test: launching the app and installing backends costs minutes, so every
 // Component Manager assertion rides the single installed state that
@@ -9,6 +10,7 @@ import { ChannelsPage } from './pages/ChannelsPage'
 // off and back on.
 test('the Component Manager shows the machine as it is and toggles a Component', async ({
   app,
+  window,
 }) => {
   test.setTimeout(40 * 60_000)
   await app.installAllBackends()
@@ -68,14 +70,24 @@ test('the Component Manager shows the machine as it is and toggles a Component',
     // Re-picking the current mode is not a change.
     await expect(app.components.applyHardwareModeButton).toBeDisabled()
 
-    await app.components.applyHardwareMode(target)
-    await expect(app.components.hardwareModeRow).toContainText(modeLabelFor(target))
-    // The picker is gone: the app is still running and the tab is still open.
-    await expect(app.shell.header).toBeVisible()
-    await expect(app.components.tabPanel).toBeVisible()
+    // Every other mode is an Intel one, and leaving NVIDIA rebuilds the backends for it.
+    if (onNvidiaMachine()) {
+      await window.keyboard.press('Escape')
+      await expect(app.components.hardwareModeDialog).toBeHidden()
+      return
+    }
 
-    await app.components.openHardwareModeDialog()
-    await app.components.applyHardwareMode(original)
+    await app.components.applyHardwareMode(target)
+    // The mode outlives the test, so a failure below must still switch back.
+    try {
+      await expect(app.components.hardwareModeRow).toContainText(modeLabelFor(target))
+      // The picker is gone: the app is still running and the tab is still open.
+      await expect(app.shell.header).toBeVisible()
+      await expect(app.components.tabPanel).toBeVisible()
+    } finally {
+      await app.components.openHardwareModeDialog()
+      await app.components.applyHardwareMode(original)
+    }
     await expect(app.components.hardwareModeRow).toContainText(modeLabelFor(original))
   })
 
@@ -93,18 +105,17 @@ test('the Component Manager shows the machine as it is and toggles a Component',
       await expect(app.components.row(name)).toBeVisible()
     }
 
-    await expect(app.components.row('Core Services')).toContainText('Running')
+    await expect(app.components.status('Core Services')).toHaveAccessibleName('Running')
 
     await app.components.expandCoreServices()
-    await expect(app.components.row('Speech To Text (Standalone Whisper)')).toContainText(
+    await expect(app.components.status('Speech To Text (Standalone Whisper)')).toHaveAccessibleName(
       'Installed',
     )
   })
 
   await test.step('a Component that is not on disk offers Install and keeps its switch off', async () => {
     const name = 'Channels'
-    const rowText = await app.components.row(name).innerText()
-    if (/Not Installed/i.test(rowText)) {
+    if (/Not Installed/i.test(await app.components.statusText(name))) {
       await expect(app.components.installButton(name)).toBeVisible()
       const toggle = app.components.toggle(name)
       await expect(toggle).not.toBeChecked()
@@ -115,12 +126,16 @@ test('the Component Manager shows the machine as it is and toggles a Component',
   })
 
   await test.step('an optional Component offers Uninstall in its options menu behind a confirmation; a required one never does', async () => {
-    await app.components.optionsButton('Core Services').click()
-    await expect(app.components.uninstallMenuItem('Core Services')).toHaveCount(0)
-    await app.components.closeOptions()
+    // A row whose menu would be empty shows no options button at all.
+    const coreOptions = app.components.optionsButton('Core Services')
+    if ((await coreOptions.count()) > 0) {
+      await coreOptions.click()
+      await expect(app.components.uninstallMenuItem('Core Services')).toHaveCount(0)
+      await app.components.closeOptions()
+    }
 
     for (const name of ['ComfyUI', 'Llama.cpp - GGUF'] as BackendDisplayName[]) {
-      if (/Not Installed/i.test(await app.components.row(name).innerText())) continue
+      if (/Not Installed/i.test(await app.components.statusText(name))) continue
 
       await app.components.optionsButton(name).click()
       const uninstall = app.components.uninstallMenuItem(name)
@@ -146,7 +161,7 @@ test('the Component Manager shows the machine as it is and toggles a Component',
 
   await test.step('only a failed Component offers Repair and its error log', async () => {
     for (const name of ['ComfyUI', 'Llama.cpp - GGUF'] as BackendDisplayName[]) {
-      const failed = /Failed/i.test(await app.components.row(name).innerText())
+      const failed = /Failed/i.test(await app.components.statusText(name))
       if (failed) {
         await expect(app.components.repairButton(name)).toBeVisible()
         await expect(app.components.errorLogButton(name)).toBeVisible()
@@ -183,20 +198,20 @@ test('the Component Manager shows the machine as it is and toggles a Component',
     const name = 'Llama.cpp - GGUF'
     const toggle = app.components.toggle(name)
 
+    // The switch outlives the run: one that failed while it was off left the next one there.
+    if (!(await toggle.isChecked())) await toggle.click()
     await expect(toggle).toBeChecked()
 
     await toggle.click()
-    await expect(toggle).not.toBeChecked()
-    await expect(app.components.row(name)).toContainText('Disabled')
-
-    await toggle.click()
+    try {
+      await expect(toggle).not.toBeChecked()
+      await expect(app.components.status(name)).toHaveAccessibleName('Disabled')
+    } finally {
+      if (!(await toggle.isChecked())) await toggle.click()
+    }
     await expect(toggle).toBeChecked()
-    // Coming back up is progress text on the row, then the settled status.
-    await expect(app.components.row(name)).toContainText(/Starting|Running|Installed/, {
-      timeout: 120_000,
-    })
-    await expect(app.components.row(name)).toContainText(/Running|Installed/, {
-      timeout: 120_000,
+    await expect(app.components.status(name)).toHaveAccessibleName(/Running|Installed/, {
+      timeout: 240_000,
     })
   })
 
@@ -287,5 +302,6 @@ function modeOptionNameFor(rowText: string): string {
 function modeLabelFor(optionName: string): RegExp {
   if (/essentials/.test(optionName)) return /essentials/i
   if (/NVIDIA/.test(optionName)) return /NVIDIA|CUDA/i
-  return /\bstudio\b/i
+  // The row's text content runs its parts together ("AI PLAYGROUNDstudio"), so no \b here.
+  return /studio/i
 }

@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { skipOpenVinoOnNvidia } from './hardware'
 
 // Quick agentic smoke — the reference flow for `npm run e2e:fast`. Installs backends,
 // selects the "Assistant" preset (which runs on the Pi agent harness), then runs two
@@ -27,19 +28,22 @@ const PROMPTS = {
 
 test.describe('Agentic smoke', () => {
   for (const backend of CHAT_BACKENDS) {
-    test(`writes a haiku and turns it into an image on ${backend.name}`, async ({ app }) => {
-      // Install + a text turn + one real image generation exceed the default timeout.
-      test.setTimeout(30 * 60_000)
+    test.describe(() => {
+      if (backend.name === 'OpenVINO') skipOpenVinoOnNvidia('The OpenVINO smoke')
+      test(`writes a haiku and turns it into an image on ${backend.name}`, async ({ app }) => {
+        // Install + a text turn + one real image generation exceed the default timeout.
+        test.setTimeout(30 * 60_000)
 
-      await app.installAllBackends()
+        await app.installAllBackends()
 
-      const ran = await app.runAgentPreset({
-        prompt: PROMPTS.haiku,
-        imagePrompt: PROMPTS.toImage,
-        backend: backend.label,
+        const ran = await app.runAgentPreset({
+          prompt: PROMPTS.haiku,
+          imagePrompt: PROMPTS.toImage,
+          backend: backend.label,
+        })
+        expect(ran || backend.optional, `the ${backend.name} backend is not offered`).toBe(true)
+        test.skip(!ran, `${backend.name} chat backend is not available in this product mode`)
       })
-      expect(ran || backend.optional, `the ${backend.name} backend is not offered`).toBe(true)
-      test.skip(!ran, `${backend.name} chat backend is not available in this product mode`)
     })
   }
 })

@@ -174,10 +174,19 @@ export class SetupWizardPage {
    * the wizard's "Close" button shares the name "Close" with the header's
    * window-close (X) control, so it's avoided.
    */
+  /** Stage a Hardware Mode by its subtitle; applied on continue. False when the wizard shows none. */
+  async selectHardwareMode(subtitle: string): Promise<boolean> {
+    const option = this.page.getByText(subtitle, { exact: true })
+    if ((await option.count()) === 0) return false
+    await option.click()
+    return true
+  }
+
   async continueOut(): Promise<void> {
     await expect(this.primaryButton).toBeEnabled()
     await this.primaryButton.click()
-    await expect(this.heading).toBeHidden({ timeout: 60_000 })
+    // Continuing installs whatever a Hardware Mode change left to rebuild.
+    await expect(this.heading).toBeHidden({ timeout: SetupWizardPage.INSTALL_TIMEOUT })
   }
 
   private gear(displayName: BackendDisplayName): Locator {

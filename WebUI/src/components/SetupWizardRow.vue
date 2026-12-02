@@ -98,6 +98,8 @@ const available = computed(() => props.row.availableInCurrentMode ?? true)
       <Tooltip>
         <TooltipTrigger as-child>
           <span
+            role="img"
+            :aria-label="row.statusText"
             class="w-2.5 h-2.5 rounded-full shrink-0"
             :style="{ backgroundColor: row.statusColor }"
           ></span>

@@ -26,7 +26,7 @@ export class MainPage {
 
   /** Visible only when idle; replaced by a Stop button while a turn is running. */
   get sendButton(): Locator {
-    return this.page.getByRole('button', { name: 'Send' })
+    return this.page.getByRole('button', { name: 'Send', exact: true })
   }
 
   /**
@@ -38,12 +38,14 @@ export class MainPage {
    * button and the transient disabled "Stopping" button.
    */
   get busyButton(): Locator {
-    return this.page.getByRole('button', { name: 'Stop generating' }).or(this.stoppingButton)
+    return this.page
+      .getByRole('button', { name: 'Stop generating', exact: true })
+      .or(this.stoppingButton)
   }
 
   /** The disabled spinner between Stop and Send, while main releases a stopped Turn. */
   get stoppingButton(): Locator {
-    return this.page.getByRole('button', { name: 'Stopping' })
+    return this.page.getByRole('button', { name: 'Stopping', exact: true })
   }
 
   /**
@@ -160,14 +162,14 @@ export class MainPage {
   }
 
   /**
-   * Fingerprint of a rendered TTS result's audio — the player's `src` is a data URI
-   * holding the whole WAV, so equal fingerprints mean byte-identical audio.
+   * Fingerprint of a rendered TTS result's audio — a hash of the bytes the player's `src`
+   * serves, so equal fingerprints mean byte-identical audio.
    * `index` counts from the end when negative (-1 = the most recent result).
    *
    * Used to prove a saved voice is reproducible: the same text spoken by the same
    * saved voice must come back identical, because the voice's seed is pinned
    * (`ttsVoiceSeed.ts` → `/api/synthesize` `seed` → `torch.manual_seed`). Hashed
-   * in-page (djb2 over the data URI, prefixed with its length) so multi-MB WAVs
+   * in-page (djb2 over the bytes, prefixed with their length) so multi-MB WAVs
    * aren't shipped across the CDP bridge.
    */
   async ttsAudioFingerprint(index: number = -1): Promise<string> {
@@ -177,13 +179,14 @@ export class MainPage {
     await expect(target, 'expected a rendered TTS audio player to fingerprint').toBeVisible({
       timeout: 15_000,
     })
-    return target.evaluate((el) => {
+    return target.evaluate(async (el) => {
       const src = (el as HTMLAudioElement).getAttribute('src') ?? ''
+      const bytes = new Uint8Array(await (await fetch(src)).arrayBuffer())
       let hash = 5381
-      for (let i = 0; i < src.length; i++) {
-        hash = ((hash * 33) ^ src.charCodeAt(i)) >>> 0
+      for (let i = 0; i < bytes.length; i++) {
+        hash = ((hash * 33) ^ bytes[i]) >>> 0
       }
-      return `${src.length}:${hash.toString(16)}`
+      return `${bytes.length}:${hash.toString(16)}`
     })
   }
 
@@ -302,11 +305,11 @@ export class MainPage {
    * Deliberately NOT the accessible name: that is `oemBranding.presetLabel()`,
    * which prefixes the co-branded presets on Acer systems ("Acer Game Agent"), so
    * a test looking one up by name would find nothing on exactly the hardware the
-   * preset ships on. `data-aipg-preset-name` is the unbranded name. Only the open
-   * picker is mounted, so this stays unambiguous across modes.
+   * preset ships on. `data-aipg-preset-name` is the unbranded name. The hidden
+   * Inferencing tab's preset card carries it too, so only visible matches count.
    */
   private presetCard(name: string): Locator {
-    return this.page.locator(`[data-aipg-preset-name="${name}"]`)
+    return this.page.locator(`[data-aipg-preset-name="${name}"]`).filter({ visible: true })
   }
 
   /**
@@ -512,8 +515,9 @@ export class MainPage {
 
   /** Tool-call cards named after one of `toolNames`, in the open turn details. */
   toolCallCards(toolNames: readonly string[]): Locator {
+    // An MCP tool is labelled with its server first, e.g. "Tool call: datetime - get_current_time".
     return this.page.getByRole('group', {
-      name: new RegExp(`^Tool call: (${toolNames.join('|')})$`),
+      name: new RegExp(`^Tool call: (?:\\S+ - )?(${toolNames.join('|')})$`),
     })
   }
 

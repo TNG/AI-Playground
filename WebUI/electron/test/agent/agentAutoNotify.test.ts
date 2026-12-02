@@ -1403,6 +1403,48 @@ describe('the turn an Answer started', () => {
     })
   }, 30000)
 
+  it('sends the files the turn created after its reply, once each, skipping hidden and uploads', async () => {
+    const config = answerTurn()
+    const workspace = config.workspaceDir
+    fs.mkdirSync(path.join(workspace, 'generated'), { recursive: true })
+    fs.writeFileSync(path.join(workspace, 'existing.txt'), 'before')
+    const journal = await import('../../agent/workspaceJournal')
+    const media = await import('../../agent/generatedMedia')
+    const write = (relative: string, bytes = 'bytes') => {
+      const file = path.join(workspace, relative)
+      journal.recordWorkspaceWrite(SESSION, file)
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, bytes)
+    }
+    await withWaitingTurn(
+      SESSION,
+      async () => {
+        write('generated/cover.png')
+        media.noteGeneratedMedia(workspace, ['generated/cover.png'])
+        write('report.md', '# done')
+        write('existing.txt', 'after')
+        write('.cache/state.json')
+        write('attachments/upload.pdf')
+        write('empty.log', '')
+        await vi.waitFor(() => expect(sent).toHaveLength(1))
+      },
+      config,
+    )
+    const header = '💬 Assistant · "Morning news"'
+    await vi.waitFor(() =>
+      expect(sent).toEqual([
+        { kind: 'telegram', text: header, replyTo: 'answer-77', media: 'photo:cover.png' },
+        {
+          kind: 'telegram',
+          text: `${header}
+done`,
+          replyTo: 'answer-77',
+        },
+        { kind: 'telegram', text: '', replyTo: 'answer-77', media: 'document:report.md' },
+      ]),
+    )
+  }, 30000)
+
   it('sends a 3D model without its screenshot when the window cannot render one', async () => {
     const config = answerTurn()
     const generated = path.join(config.workspaceDir, 'generated')

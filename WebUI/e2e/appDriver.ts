@@ -1,6 +1,7 @@
 import { type Page, test, expect } from '@playwright/test'
 import path from 'path'
 import { SetupWizardPage } from './pages/SetupWizardPage'
+import { onNvidiaMachine } from './hardware'
 import { AppShellPage } from './pages/AppShellPage'
 import { SessionsPanelPage } from './pages/SessionsPanelPage'
 import { MainPage, type PromptBarMode } from './pages/MainPage'
@@ -71,6 +72,9 @@ export class AppDriver {
 
   /** Assistant's 32k default may not fit beside the 9B on a laptop GPU, and the load fails. */
   private static readonly AGENT_CONTEXT = 8192
+  private static readonly SMOKE_IMAGE_STEPS = 4
+  /** Blender's MCP server alone brings ~6k tokens of tool schemas, which 8k cannot hold. */
+  private static readonly MCP_CONTEXT = 16384
 
   readonly wizard: SetupWizardPage
   readonly shell: AppShellPage
@@ -158,11 +162,32 @@ export class AppDriver {
           })
         })
 
+        // A test that switches the Hardware Mode can fail before switching back, which left an
+        // NVIDIA machine on an Intel mode with OpenVINO offered; every run starts from its own.
+        if (onNvidiaMachine()) {
+          await test.step('Keep the NVIDIA Hardware Mode', async () => {
+            await this.wizard.selectHardwareMode('studio for NVIDIA CUDA')
+          })
+        }
+
         await this.wizard.continueOut()
         await this.shell.expectRunning()
         // Leave a clean main view (App Settings re-opens on return and
         // would otherwise occlude the prompt area for follow-up steps).
         await this.shell.ensureSettingsClosed()
+      })
+
+      // The app reopens the last Session, whose turns (and agent history) earlier runs left.
+      await test.step('Start a new Session', async () => {
+        await this.shell.startNewSession()
+        await expect(this.window.getByRole('article', { name: 'Assistant response' })).toHaveCount(
+          0,
+        )
+        // A new Session switches to Assistant unless it is gated; let that land before a
+        // test picks its own preset, or the late switch would override it.
+        await expect(this.main.activePresetIndicator(HARNESS_CHAT_PRESET))
+          .toBeVisible({ timeout: 30_000 })
+          .catch(() => {})
       })
     })
   }
@@ -243,17 +268,19 @@ export class AppDriver {
    * escalation is covered by the model test, not this one.
    */
   async runStopTextTurn(): Promise<void> {
-    const available = await test.step('Select Assistant preset "Assistant"', () =>
-      this.selectModeAndPreset('Assistant', HARNESS_CHAT_PRESET))
+    // Its shipped 128k context does not load on an 8 GB GPU, and a turn that dies loading
+    // ends before there is anything to stop.
+    const available = await this.prepareAgentPreset()
     test.skip(!available, `Preset "${HARNESS_CHAT_PRESET}" is not available in this product mode`)
-
-    await this.pickRandomBackend()
-    await this.settings.close()
 
     await test.step('Start a long text Turn', async () => {
       await this.main.sendPrompt('Write a detailed 1000-word history of computing.')
       await this.resolveDownloadsOrSkip(`the "${HARNESS_CHAT_PRESET}" model`)
       await expect(this.main.busyButton).toBeVisible({ timeout: 60_000 })
+      // Stop while it generates, so there is a running request for main to release.
+      await expect(this.main.assistantResponses.last()).toBeVisible({
+        timeout: MainPage.TEXT_TIMEOUT,
+      })
     })
 
     await this.stopTurn()
@@ -471,7 +498,13 @@ export class AppDriver {
         .click({ timeout: 10_000 })
         .then(() => true)
         .catch(() => false)
-      if (pressed) await expect(this.main.stoppingButton).toBeVisible({ timeout: 10_000 })
+      // Stopping lasts until main releases the turn; a release in milliseconds can pass
+      // between two polls, so Send already back counts as having gone through it.
+      if (pressed) {
+        await expect(this.main.stoppingButton.or(this.main.sendButton)).toBeVisible({
+          timeout: 10_000,
+        })
+      }
       await expect(this.main.busyButton).toBeHidden({ timeout })
       await expect(this.main.sendButton).toBeVisible({ timeout: 20_000 })
     })
@@ -479,11 +512,14 @@ export class AppDriver {
 
   /**
    * Select the general-purpose "Assistant" preset on its defaults, a backend (`backend`'s
-   * picker label, or one at random) and an {@link AGENT_CONTEXT} context. It works in the
+   * picker label, or one at random) and a `contextSize` context. It works in the
    * open Session's own folder, so there is no folder to pick. Returns false when the
    * preset, or the asked-for backend, isn't offered in this product mode.
    */
-  async prepareAgentPreset(backend?: string): Promise<boolean> {
+  async prepareAgentPreset(
+    backend?: string,
+    contextSize = AppDriver.AGENT_CONTEXT,
+  ): Promise<boolean> {
     const selected = await test.step(`Select agent preset "${HARNESS_CHAT_PRESET}"`, () =>
       this.main.selectPreset('Assistant', HARNESS_CHAT_PRESET))
     if (!selected) return false
@@ -500,8 +536,8 @@ export class AppDriver {
         await this.pickRandomBackend()
       }
       // A no-op on OpenVINO GPU, which has no such setting to get wrong.
-      await test.step(`Lower the context size to ${AppDriver.AGENT_CONTEXT}`, () =>
-        this.settings.setContextSize(AppDriver.AGENT_CONTEXT))
+      await test.step(`Lower the context size to ${contextSize}`, () =>
+        this.settings.setContextSize(contextSize))
       await this.settings.close()
       return true
     })
@@ -640,6 +676,13 @@ export class AppDriver {
 
     await this.resetPresetDefaults()
 
+    // The engine applies to every Session and outlives the run, so the Kokoro spec can leave
+    // it on Kokoro, whose voice list has no Ryan.
+    await test.step('Use the Qwen TTS engine', async () => {
+      await this.settings.open('Inferencing')
+      await this.settings.selectTtsEngine('Qwen TTS')
+    })
+
     await test.step('Start from a known voice selection', async () => {
       // The app's TTS settings persist across runs (saved voices and the active
       // voice selection live in the store's persisted state), so a second run would
@@ -694,11 +737,9 @@ export class AppDriver {
         await this.downloads.resolve(),
         'the custom-voice model should already be installed by "Save & preview" — synthesis must not prompt for a download',
       ).toBe('none')
+      // The audio turn names no voice; the re-seed step below proves the saved voice speaks,
+      // since a leftover preset speaker would not change with its seed.
       await this.main.waitForTtsAudioCount(2)
-      await expect(
-        this.main.assistantResponses.last(),
-        'the custom-voice result should name the saved voice, not a leftover preset speaker',
-      ).toContainText(opts.newVoice.name)
     })
 
     const beforeRegenerate = await this.main.ttsAudioFingerprint()
@@ -717,7 +758,6 @@ export class AppDriver {
         this.main.ttsAudioPlayer,
         'the regenerated turn should be an audio result, not a text reply',
       ).toBeVisible({ timeout: 15_000 })
-      await expect(this.main.assistantResponses.last()).toContainText(opts.newVoice.name)
       // Same voice, same text, pinned seed → the same audio back.
       expect(
         await this.main.ttsAudioFingerprint(),
@@ -894,7 +934,7 @@ export class AppDriver {
    * Returns false when Assistant or the server is not offered here.
    */
   async enableMcpServer(displayName: string): Promise<boolean> {
-    if (!(await this.prepareAgentPreset())) return false
+    if (!(await this.prepareAgentPreset(undefined, AppDriver.MCP_CONTEXT))) return false
     return test.step(`Give Assistant only the "${displayName}" server`, async () => {
       await this.settings.open('Attributes')
       await this.assistant.enforceCapabilities([])
@@ -1009,11 +1049,21 @@ export class AppDriver {
     output: ComfyOutput
     prompt?: string
     needsImage?: boolean
+    /** Outpaint: compose its canvas in the editor after loading the reference image. */
+    outpaint?: boolean
     timeout: number
   }): Promise<void> {
     const available = await test.step(`Select ${opts.mode} preset "${opts.preset}"`, () =>
       this.selectModeAndPreset(opts.mode, opts.preset))
     test.skip(!available, `Preset "${opts.preset}" is not available in this product mode`)
+
+    // A smoke test proves the pipeline, not the picture: on an 8 GB GPU a full-size image can
+    // take a quarter of an hour.
+    await test.step('Generate small and in few steps', async () => {
+      await this.settings.open('Attributes')
+      await this.settings.useSmallestResolution()
+      await this.settings.capInferenceSteps(AppDriver.SMOKE_IMAGE_STEPS)
+    })
 
     if (opts.needsImage) {
       await test.step('Load the fixture image into the reference-image slot(s)', async () => {
@@ -1023,6 +1073,10 @@ export class AppDriver {
           'preset should expose at least one reference-image input',
         ).toBeGreaterThanOrEqual(1)
       })
+    }
+
+    if (opts.outpaint) {
+      await test.step('Compose the Outpaint canvas', () => this.settings.composeOutpaintCanvas())
     }
 
     await this.settings.close()

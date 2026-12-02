@@ -39,6 +39,7 @@ import { useUIStore } from './ui'
 import { createAppError, extractMessage, isCancellation } from '@/assets/js/errors/appError'
 import { requestDownload, requestMissingWorkspace } from '@/assets/js/permissions/permissions'
 import { editableFolders, withWorkspaceAt } from '@/lib/agentFolderOverrides'
+import { pickWorkstationFolder } from '@/lib/thinClient'
 import {
   folderBaseName,
   mountedFolderRefusal,
@@ -1477,8 +1478,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     let hostPath: string | undefined
     let refusal: MountedFolderRefusal | undefined
     try {
-      const picked = await window.electronAPI.showOpenDialog({ properties: ['openDirectory'] })
-      hostPath = picked.canceled ? undefined : picked.filePaths[0]
+      hostPath = await pickWorkstationFolder()
       const agent = savedAgent(agentId)
       if (!hostPath || !agent) return 'cancelled'
       refusal = mountedFolderRefusal(hostPath, {

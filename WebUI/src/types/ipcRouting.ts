@@ -75,6 +75,7 @@ export const INVOKE_ROUTES = {
   'ragDocuments:read': 'remote',
   'ragDocuments:migrate': 'remote',
   'ragDocuments:write': 'remote',
+  'ragDocuments:upload': 'remote',
   'agentMode:startTurn': 'remote',
   'agentMode:cancel': 'remote',
   'agentMode:resetSession': 'remote',

@@ -27,6 +27,16 @@ export function rendersWorkstation(): Promise<boolean> {
   return renders
 }
 
+/**
+ * Pick a folder for the workstation to use. A thin client's own dialog would name a folder on
+ * this device, which the workstation cannot reach, so there it opens none.
+ */
+export async function pickWorkstationFolder(): Promise<string | undefined> {
+  if (await rendersWorkstation()) return undefined
+  const picked = await window.electronAPI.showOpenDialog({ properties: ['openDirectory'] })
+  return picked.canceled ? undefined : picked.filePaths[0]
+}
+
 let shared: Ref<boolean> | null = null
 
 /** `rendersWorkstation()` for a template: false until the answer arrives. */

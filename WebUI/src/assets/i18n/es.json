@@ -1499,5 +1499,6 @@
   "SESSION_WORKSPACE_USE_OWN": "Volver a usar el Workspace inicial",
   "SESSION_FOLDER_OPEN": "Abrir carpeta",
   "SESSION_FOLDER_OPEN_NAMED": "Abrir {folder}",
-  "REMOTE_OPENS_ON_WORKSTATION": "Esto se abre en la pantalla de la estación de trabajo, no en este dispositivo. Úsalo en la estación de trabajo."
+  "REMOTE_OPENS_ON_WORKSTATION": "Esto se abre en la pantalla de la estación de trabajo, no en este dispositivo. Úsalo en la estación de trabajo.",
+  "REMOTE_FOLDERS_ON_WORKSTATION": "Estas carpetas están en la estación de trabajo. Agrégalas o elígelas en la estación de trabajo."
 }

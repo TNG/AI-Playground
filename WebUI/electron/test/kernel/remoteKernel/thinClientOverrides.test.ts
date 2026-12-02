@@ -27,6 +27,9 @@ const workstation = {
         entryPath: String.raw`C:\Users\ws\Documents\AI-Playground\games\space-rocks\index.html`,
       }
     }
+    if (channel === 'ragDocuments:upload') {
+      return { success: true, path: '/ws/rag/uploads/ab/plan.md' }
+    }
     if (channel === 'agentMode:sessionFileBytes') {
       return { success: true, name: 'notes.md', bytes: new Uint8Array([104, 105]) }
     }
@@ -40,6 +43,9 @@ const desktop = {
   openPath: vi.fn(async () => ''),
   reveal: vi.fn(),
   openPage: vi.fn(),
+  readLocalFile: vi.fn(async (filePath: string) =>
+    filePath === '/home/me/plan.md' ? new Uint8Array([35, 32, 112]) : null,
+  ),
 }
 
 function asThinClient() {
@@ -50,6 +56,7 @@ function asThinClient() {
       openPath: desktop.openPath,
       reveal: desktop.reveal,
       openPage: desktop.openPage,
+      readLocalFile: desktop.readLocalFile,
     }),
   )
 }
@@ -150,6 +157,37 @@ describe('thin-client desktop actions', () => {
     expect(workstation.invoke).not.toHaveBeenCalled()
     expect(workstation.send).not.toHaveBeenCalled()
     expect(desktop.openPath).not.toHaveBeenCalled()
+  })
+
+  it("indexes a document picked on this device from its bytes, not from this device's path", async () => {
+    const document = {
+      filename: 'plan.md',
+      filepath: '/home/me/plan.md',
+      type: 'md',
+      splitDB: [],
+      hash: '',
+      isChecked: true,
+    }
+
+    await call('addDocumentToRAGList', document)
+
+    expect(workstation.invoke).toHaveBeenNthCalledWith(1, 'ragDocuments:upload', [
+      'plan.md',
+      new Uint8Array([35, 32, 112]),
+    ])
+    expect(workstation.invoke).toHaveBeenNthCalledWith(2, 'addDocumentToRAGList', [
+      { ...document, filepath: '/ws/rag/uploads/ab/plan.md' },
+      undefined,
+    ])
+  })
+
+  it('indexes a document that is already on the workstation as it is', async () => {
+    const document = { filename: 'a.md', filepath: '/ws/rag/uploads/a.md', type: 'md' }
+
+    await call('addDocumentToRAGList', document)
+
+    expect(workstation.invoke).toHaveBeenCalledTimes(1)
+    expect(workstation.invoke).toHaveBeenCalledWith('addDocumentToRAGList', [document, undefined])
   })
 
   it('still forwards every other remote row', async () => {

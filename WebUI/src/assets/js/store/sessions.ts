@@ -24,6 +24,7 @@ import { cloneForIpc } from '@/lib/cloneForIpc'
 import { workspaceEntryOf, type MountedFolderRefusal } from '@/lib/mountedFolders'
 import type { MountedFolderAccess } from '@/types/agentSessionIpc'
 import { groupToRevealOnOpen } from '@/lib/sessionSections'
+import { pickWorkstationFolder } from '@/lib/thinClient'
 import type { GroupNameProblem } from '@/lib/sessionGroupName'
 import type { MediaTurnData } from '@/types/sessionTimeline'
 
@@ -564,8 +565,7 @@ export const useSessions = defineStore('sessions', () => {
   ): Promise<'located' | 'cancelled' | MountedFolderRefusal> {
     let hostPath: string | undefined
     try {
-      const picked = await window.electronAPI.showOpenDialog({ properties: ['openDirectory'] })
-      hostPath = picked.canceled ? undefined : picked.filePaths[0]
+      hostPath = await pickWorkstationFolder()
     } catch (error) {
       errors.report(error, { code: 'sessions/locate-workspace-failed', surface: 'toast' })
     }

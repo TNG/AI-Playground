@@ -1499,5 +1499,6 @@
   "SESSION_WORKSPACE_USE_OWN": "Gunakan Workspace awal lagi",
   "SESSION_FOLDER_OPEN": "Buka folder",
   "SESSION_FOLDER_OPEN_NAMED": "Buka {folder}",
-  "REMOTE_OPENS_ON_WORKSTATION": "Ini terbuka di layar workstation, bukan di perangkat ini. Gunakan di workstation."
+  "REMOTE_OPENS_ON_WORKSTATION": "Ini terbuka di layar workstation, bukan di perangkat ini. Gunakan di workstation.",
+  "REMOTE_FOLDERS_ON_WORKSTATION": "Folder ini ada di workstation. Tambahkan atau pilih di workstation."
 }

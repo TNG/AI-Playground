@@ -19,7 +19,7 @@
           </Label>
         </div>
         <div class="flex min-w-0 items-center gap-2">
-          <RadioGroupItem id="agent-workspace-own" value="own" :disabled="demo" />
+          <RadioGroupItem id="agent-workspace-own" value="own" :disabled="demo || remote" />
           <Label for="agent-workspace-own" class="cursor-pointer font-normal whitespace-nowrap">
             {{ languages.AGENT_FOLDERS_WORKSPACE_OWN }}
           </Label>
@@ -30,15 +30,17 @@
             <FolderIcon class="size-4 flex-none text-muted-foreground" aria-hidden="true" />
             <span class="break-all">{{ overrides.workspace.hostPath }}</span>
           </span>
-          <Button
-            variant="secondary"
-            class="px-3 py-1 rounded text-sm"
-            :disabled="demo"
-            :aria-label="languages.AGENT_FOLDERS_WORKSPACE_CHOOSE_LABEL"
-            @click="pickWorkspace"
-          >
-            {{ languages.AGENT_FOLDERS_WORKSPACE_CHOOSE }}
-          </Button>
+          <WorkstationOnly v-slot="{ disabled }" :reason="languages.REMOTE_FOLDERS_ON_WORKSTATION">
+            <Button
+              variant="secondary"
+              class="px-3 py-1 rounded text-sm"
+              :disabled="demo || disabled"
+              :aria-label="languages.AGENT_FOLDERS_WORKSPACE_CHOOSE_LABEL"
+              @click="pickWorkspace"
+            >
+              {{ languages.AGENT_FOLDERS_WORKSPACE_CHOOSE }}
+            </Button>
+          </WorkstationOnly>
         </div>
       </RadioGroup>
       <p v-if="refusalText" role="alert" class="text-xs text-warning">{{ refusalText }}</p>
@@ -94,6 +96,8 @@ import {
 } from '@/lib/agentFolderOverrides'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
 import { mountedFolderRefusal, type MountedFolderRefusal } from '@/lib/mountedFolders'
+import { pickWorkstationFolder, useRendersWorkstation } from '@/lib/thinClient'
+import WorkstationOnly from '@/components/WorkstationOnly.vue'
 import type { AgentFolderOverrides, MountedFolder } from '@/types/agentSessionIpc'
 
 type WorkspaceChoice = 'inherit' | 'own'
@@ -106,6 +110,7 @@ const languages = useI18N().state
 const errors = useErrors()
 const demoMode = useDemoMode()
 const demo = computed(() => demoMode.enabled)
+const remote = useRendersWorkstation()
 const refusal = ref<MountedFolderRefusal>()
 const refusalText = computed(() => mountedFolderRefusalText(refusal.value, languages))
 
@@ -118,8 +123,7 @@ function chooseWorkspace(choice: WorkspaceChoice): void {
 async function pickWorkspace(): Promise<void> {
   refusal.value = undefined
   try {
-    const result = await window.electronAPI.showOpenDialog({ properties: ['openDirectory'] })
-    const hostPath = result.canceled ? undefined : result.filePaths[0]
+    const hostPath = await pickWorkstationFolder()
     if (!hostPath) return
     refusal.value = mountedFolderRefusal(hostPath, {
       homeFolder: await window.electronAPI.getHomePath(),

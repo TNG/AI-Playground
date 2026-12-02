@@ -1499,5 +1499,6 @@
   "SESSION_WORKSPACE_USE_OWN": "Usa di nuovo il Workspace iniziale",
   "SESSION_FOLDER_OPEN": "Apri cartella",
   "SESSION_FOLDER_OPEN_NAMED": "Apri {folder}",
-  "REMOTE_OPENS_ON_WORKSTATION": "Si apre sullo schermo della workstation, non su questo dispositivo. Usalo sulla workstation."
+  "REMOTE_OPENS_ON_WORKSTATION": "Si apre sullo schermo della workstation, non su questo dispositivo. Usalo sulla workstation.",
+  "REMOTE_FOLDERS_ON_WORKSTATION": "Queste cartelle si trovano sulla workstation. Aggiungile o sceglile sulla workstation."
 }

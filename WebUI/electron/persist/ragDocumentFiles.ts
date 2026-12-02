@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises'
+import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { appLoggerInstance } from '../observability/logger'
-import { getRagDocumentsDemoFile, getRagDocumentsFile } from './userDataPaths.ts'
+import { getRagDocumentsDemoFile, getRagDocumentsFile, getRagUploadsDir } from './userDataPaths.ts'
 import { RagDocumentsFileSchema, RagDocumentSectionSchema } from '@/types/ragDocumentIpc'
 import { atomicWriteJson, makeWriteChains, readJson } from './fsJsonStore'
 
@@ -105,6 +107,22 @@ export async function migrateRagDocumentSection(payload: unknown): Promise<boole
     await atomicWriteJson(ragFile(), { schemaVersion: 1, documents: ragList })
     return true
   })
+}
+
+/** Keep a document a thin client sent as `<root>/<content hash>/<name>`; answers its path. */
+export async function saveRagUpload(
+  name: string,
+  bytes: Uint8Array,
+  root = getRagUploadsDir(),
+): Promise<string> {
+  const base = typeof name === 'string' ? path.basename(name.replace(/\\/g, '/')) : ''
+  if (!base || base === '.' || base === '..') throw new Error('invalid document name')
+  if (!(bytes instanceof Uint8Array)) throw new Error('document bytes missing')
+  const folder = path.join(root, createHash('sha256').update(bytes).digest('hex').slice(0, 16))
+  await fs.mkdir(folder, { recursive: true })
+  const file = path.join(folder, base)
+  await fs.writeFile(file, bytes)
+  return file
 }
 
 /** §6.1: demo RAG documents are session-scoped; wipe on exit (and boot, for a crash tail). */

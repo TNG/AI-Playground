@@ -417,6 +417,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     read: () => invoke('ragDocuments:read'),
     migrate: (payload: unknown) => invoke('ragDocuments:migrate', cloneForIpc(payload)),
     write: (value: unknown) => invoke('ragDocuments:write', cloneForIpc(value)),
+    upload: (name: string, bytes: Uint8Array) => invoke('ragDocuments:upload', name, bytes),
   },
   getBackendLaunchSettings: () => invoke('getBackendLaunchSettings'),
   migrateBackendLaunchSettings: (payload: unknown) =>

@@ -450,6 +450,7 @@ import {
 import {
   migrateRagDocumentSection,
   readRagDocumentSection,
+  saveRagUpload,
   setRagDocumentFilesDeps,
   wipeDemoRagDocuments,
   writeRagDocumentSection,
@@ -2232,6 +2233,7 @@ function initEventHandle() {
       readRagDocumentSection,
       migrateRagDocumentSection,
       writeRagDocumentSection,
+      saveRagUpload,
     }),
   )
 
@@ -2462,6 +2464,13 @@ app.whenReady().then(async () => {
           openPath: (filePath) => shell.openPath(filePath),
           reveal: revealFileInFolder,
           openPage: openWorkstationPage,
+          readLocalFile: async (filePath) => {
+            if (!path.isAbsolute(filePath)) return null
+            return fs.promises.readFile(filePath).then(
+              (bytes) => new Uint8Array(bytes),
+              () => null,
+            )
+          },
         }),
       )
     }

@@ -1499,5 +1499,6 @@
   "SESSION_WORKSPACE_USE_OWN": "Use the initial Workspace again",
   "SESSION_FOLDER_OPEN": "Open folder",
   "SESSION_FOLDER_OPEN_NAMED": "Open {folder}",
-  "REMOTE_OPENS_ON_WORKSTATION": "This opens on the workstation's screen, not on this device. Use it on the workstation."
+  "REMOTE_OPENS_ON_WORKSTATION": "This opens on the workstation's screen, not on this device. Use it on the workstation.",
+  "REMOTE_FOLDERS_ON_WORKSTATION": "These folders are on the workstation. Add or choose them on the workstation."
 }

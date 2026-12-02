@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { isThinClient, rendersWorkstation, resetThinClientForTest } from './thinClient'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  isThinClient,
+  pickWorkstationFolder,
+  rendersWorkstation,
+  resetThinClientForTest,
+} from './thinClient'
 
 function status(activeMode: string, configuredMode: string) {
   ;(globalThis as Record<string, unknown>).window = {
@@ -19,6 +24,20 @@ describe('thin client detection', () => {
     status('off', 'client')
     expect(await rendersWorkstation()).toBe(false)
     expect(await isThinClient()).toBe(true)
+  })
+
+  it("never opens this device's folder dialog for a folder the workstation will use", async () => {
+    const showOpenDialog = vi.fn(async () => ({ canceled: false, filePaths: ['/home/me/x'] }))
+    status('client', 'client')
+    ;(window.electronAPI as Record<string, unknown>).showOpenDialog = showOpenDialog
+
+    expect(await pickWorkstationFolder()).toBeUndefined()
+    expect(showOpenDialog).not.toHaveBeenCalled()
+
+    resetThinClientForTest()
+    status('off', 'off')
+    ;(window.electronAPI as Record<string, unknown>).showOpenDialog = showOpenDialog
+    expect(await pickWorkstationFolder()).toBe('/home/me/x')
   })
 
   it('is a plain app when the status cannot be read', async () => {

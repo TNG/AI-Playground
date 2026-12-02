@@ -1499,5 +1499,6 @@
   "SESSION_WORKSPACE_USE_OWN": "İlk Workspace’i yeniden kullan",
   "SESSION_FOLDER_OPEN": "Klasörü aç",
   "SESSION_FOLDER_OPEN_NAMED": "{folder} klasörünü aç",
-  "REMOTE_OPENS_ON_WORKSTATION": "Bu, bu cihazda değil, iş istasyonunun ekranında açılır. İş istasyonunda kullanın."
+  "REMOTE_OPENS_ON_WORKSTATION": "Bu, bu cihazda değil, iş istasyonunun ekranında açılır. İş istasyonunda kullanın.",
+  "REMOTE_FOLDERS_ON_WORKSTATION": "Bu klasörler iş istasyonunda. Onları iş istasyonunda ekleyin veya seçin."
 }

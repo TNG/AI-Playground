@@ -1499,5 +1499,6 @@
   "SESSION_WORKSPACE_USE_OWN": "처음 Workspace 다시 사용",
   "SESSION_FOLDER_OPEN": "폴더 열기",
   "SESSION_FOLDER_OPEN_NAMED": "{folder} 열기",
-  "REMOTE_OPENS_ON_WORKSTATION": "이 항목은 이 기기가 아닌 워크스테이션 화면에서 열립니다. 워크스테이션에서 사용하세요."
+  "REMOTE_OPENS_ON_WORKSTATION": "이 항목은 이 기기가 아닌 워크스테이션 화면에서 열립니다. 워크스테이션에서 사용하세요.",
+  "REMOTE_FOLDERS_ON_WORKSTATION": "이 폴더들은 워크스테이션에 있습니다. 워크스테이션에서 추가하거나 선택하세요."
 }

@@ -14,6 +14,8 @@ export type ThinClientOverrideDeps = {
   reveal: (filePath: string) => unknown
   /** Show a workstation page (`aipg-media://games/…`) in a window on this device. */
   openPage: (url: string, title: string) => void
+  /** A file on this device, or null when the path names none (e.g. a workstation path). */
+  readLocalFile: (filePath: string) => Promise<Uint8Array | null>
 }
 
 const refused = (): IpcFail => ({ success: false, error: OPENS_ON_WORKSTATION })
@@ -77,6 +79,18 @@ export function buildThinClientOverrides(deps: ThinClientOverrideDeps): ClientOv
       'games:openArcade': async () => {
         deps.openPage(ARCADE_PAGE_URL, 'Arcade')
         return { success: true, path: ARCADE_PAGE_URL }
+      },
+      // A document picked or dropped here: the workstation indexes the bytes, not this path.
+      addDocumentToRAGList: async ({ args: [document, phisonKmConfig], forward }) => {
+        const bytes = await deps.readLocalFile(document.filepath)
+        if (!bytes) return forward('addDocumentToRAGList', document, phisonKmConfig)
+        const uploaded = await forward('ragDocuments:upload', document.filename, bytes)
+        if (!uploaded.success) throw new Error(uploaded.error)
+        return forward(
+          'addDocumentToRAGList',
+          { ...document, filepath: uploaded.path },
+          phisonKmConfig,
+        )
       },
       'games:openFolder': async () => undefined,
       'sessions:openFolder': async () => refused(),

@@ -718,6 +718,16 @@ export const CHANNELS = {
     args: [] as unknown as readonly [unknown],
     result: null as unknown as IpcMutationResult,
   },
+  /**
+   * Keep a document a remote-kernel thin client sent (its name and bytes) where the indexer can
+   * read it; answers the path to index. The client's own path means nothing on this machine.
+   */
+  'ragDocuments:upload': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [string, Uint8Array],
+    result: null as unknown as { success: true; path: string } | IpcFail,
+  },
   /** Run one agent turn on the Pi harness; the stream crosses the kernel bus. */
   'agentMode:startTurn': {
     kind: 'invoke',

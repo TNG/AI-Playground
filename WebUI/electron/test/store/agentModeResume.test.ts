@@ -401,6 +401,49 @@ describe('following a turn another window started', () => {
     })
   })
 
+  it('follows a turn the snapshot says another window sent, and leaves saving to it', async () => {
+    const { adopted } = await freshRuntimes(previous)
+    resolveSnapshot(
+      snapshotWithTurn(5, {
+        ...RUNNING_TURN,
+        origin: { prompt: 'Brie?', userMessageId: 'u1' },
+        startedElsewhere: true,
+      }),
+    )
+    const runtime = await adopted()
+    await vi.waitFor(() =>
+      expect(runtime.chat.messages.map((message) => message.role)).toEqual([
+        'user',
+        'assistant',
+        'user',
+        'assistant',
+      ]),
+    )
+    expect(runtime.chat.messages.map((message) => message.id).slice(0, 3)).toEqual([
+      'u0',
+      'a0',
+      'u1',
+    ])
+    expect(JSON.stringify(runtime.chat.messages.at(-1))).toContain('hello ')
+
+    pushKernelEvent(kernelEventOf({ type: 'agent-turn-done', turnId: TURN_ID }, 6))
+    await vi.waitFor(() => expect(runtime.processing.value).toBe(false))
+    expect(onAdoptedTurnDone).not.toHaveBeenCalled()
+  })
+
+  it('still saves a turn it adopts after reloading itself', async () => {
+    const { adopted } = await freshRuntimes(previous)
+    resolveSnapshot(
+      snapshotWithTurn(5, { ...RUNNING_TURN, origin: { prompt: 'Brie?', userMessageId: 'u1' } }),
+    )
+    const runtime = await adopted()
+    await vi.waitFor(() => expect(runtime.processing.value).toBe(true))
+
+    pushKernelEvent(kernelEventOf({ type: 'agent-turn-done', turnId: TURN_ID }, 6))
+    await vi.waitFor(() => expect(runtime.processing.value).toBe(false))
+    expect(onAdoptedTurnDone).toHaveBeenCalledWith(SESSION_ID)
+  })
+
   it('ignores a turn event without an origin (a turn main started itself)', async () => {
     const { runtimes } = await connected()
     pushKernelEvent(event({ type: 'agent-turn-state', turnId: OTHER_TURN, state: 'queued' }, 6))

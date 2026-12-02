@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import { appLoggerInstance } from '../observability/logger'
+import { startedByOtherRenderer, type RendererActor } from './rendererSinks'
 import type {
   AgentTurnOrigin,
   AgentTurnSnapshot,
@@ -169,6 +170,7 @@ export function emitAgentTurnState(
     turn.state = state
     if (reason) turn.pauseReason = reason
     else delete turn.pauseReason
+    if (origin) turn.origin = origin
   }
   emit(
     {
@@ -274,9 +276,10 @@ export function emitAgentTurnRewound(
   )
 }
 
-function agentTurnSnapshots(): AgentTurnSnapshot[] {
+function agentTurnSnapshots(viewer: RendererActor): AgentTurnSnapshot[] {
   return [...agentTurns.values()].map((turn) => ({
     ...turn,
+    ...(startedByOtherRenderer(turn.sessionId, viewer) ? { startedElsewhere: true as const } : {}),
     chunks: [...turn.chunks],
     toolProgress: { ...turn.toolProgress },
     toolImages: { ...turn.toolImages },
@@ -671,9 +674,10 @@ export function getActiveChatTurns(): ChatTurnSnapshot[] {
 /**
  * The projection's hydration state. `sequence` is the bus's last stamped seq:
  * the renderer applies only buffered events above it, so nothing recorded in
- * this snapshot can be double-applied.
+ * this snapshot can be double-applied. `viewer` is the renderer asking: it is told which
+ * turns another one started.
  */
-export function getKernelSnapshot(): KernelSnapshot {
+export function getKernelSnapshot(viewer: RendererActor = 'window'): KernelSnapshot {
   // Flush pending chat deltas first: they emit and bump `sequence`, and the
   // watermark must be captured after that so a resumed renderer does not also
   // apply the just-flushed chunks as live events.
@@ -683,7 +687,7 @@ export function getKernelSnapshot(): KernelSnapshot {
     sequence,
     state: {
       services: [...services.values()],
-      agentTurns: agentTurnSnapshots(),
+      agentTurns: agentTurnSnapshots(viewer),
       activeArtifactRun: activeArtifactRun ? { ...activeArtifactRun } : null,
       chatTurns: chatTurnSnapshots,
       activities: [...activeActivities.values()],

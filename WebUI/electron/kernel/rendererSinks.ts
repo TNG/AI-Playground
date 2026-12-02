@@ -52,6 +52,13 @@ export function workOwner(key: string): RendererActor | undefined {
   return workOwners.get(key)
 }
 
+/** Another renderer started this work and is still connected; the window always is. */
+export function startedByOtherRenderer(key: string, viewer: RendererActor): boolean {
+  const owner = workOwners.get(key)
+  if (!owner || owner === viewer) return false
+  return owner === 'window' || peers.has(owner)
+}
+
 /** A revoked device's work falls to the window now, held pushes included. */
 export function forgetRemotePeer(id: string): void {
   for (const [key, actor] of workOwners) if (actor === id) workOwners.set(key, 'window')

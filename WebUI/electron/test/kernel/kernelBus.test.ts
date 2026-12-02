@@ -31,6 +31,8 @@ const {
   setInferenceProfileSnapshot,
   emitQueueEvent,
 } = await import('../../kernel/kernelBus')
+const { addRemotePeer, noteWorkOwner, resetRendererSinksForTest } =
+  await import('../../kernel/rendererSinks')
 
 function fakeWindow(): { win: BrowserWindow; sent: KernelEvent[] } {
   const sent: KernelEvent[] = []
@@ -43,6 +45,7 @@ function fakeWindow(): { win: BrowserWindow; sent: KernelEvent[] } {
 
 beforeEach(() => {
   resetKernelBusForTest()
+  resetRendererSinksForTest()
 })
 
 describe('kernel bus', () => {
@@ -232,6 +235,29 @@ describe('kernel bus', () => {
     expect(getKernelSnapshot().state.agentTurns[0].queuePosition).toBe(2)
     emitQueueEvent({ ...queued, action: 'started' })
     expect(getKernelSnapshot().state.agentTurns[0].queuePosition).toBeUndefined()
+  })
+
+  it('keeps what asked for a turn, and tells each renderer whether another one sent it', () => {
+    const origin = { prompt: 'More cheese', userMessageId: 'u1' }
+    beginAgentTurnSnapshot('s1', 'turn-a')
+    emitAgentTurnState('s1', 'turn-a', 'queued', undefined, origin)
+    emitAgentTurnState('s1', 'turn-a', 'running')
+    noteWorkOwner(['s1'], 'phone')
+    const disconnect = addRemotePeer({ id: 'phone', push: () => {} })
+
+    expect(getKernelSnapshot('window').state.agentTurns[0]).toMatchObject({
+      origin,
+      startedElsewhere: true,
+    })
+    // The sender reloaded: it adopts its own turn again.
+    expect(getKernelSnapshot('phone').state.agentTurns[0].startedElsewhere).toBeUndefined()
+    // The sender is gone: nobody else would save it.
+    disconnect()
+    expect(getKernelSnapshot('window').state.agentTurns[0].startedElsewhere).toBeUndefined()
+
+    noteWorkOwner(['s1'], 'window')
+    expect(getKernelSnapshot('phone').state.agentTurns[0].startedElsewhere).toBe(true)
+    expect(getKernelSnapshot().state.agentTurns[0].startedElsewhere).toBeUndefined()
   })
 
   it('stamps session and turn id on every agent event', () => {

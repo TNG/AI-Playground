@@ -354,7 +354,7 @@ type SessionRuntime = AgentSessionRuntime & {
   onTurnDone: (turnId: string) => void
   onQueuePosition: (turnId: string, position: number | undefined) => void
   resume: (turn: AgentTurnSnapshot) => void
-  observe: (turnId: string, origin: AgentTurnOrigin) => void
+  observe: (turnId: string, origin?: AgentTurnOrigin, turn?: AgentTurnSnapshot) => void
   dispose: () => void
 }
 
@@ -660,15 +660,27 @@ function createSessionRuntime(options: {
   }
 
   /**
-   * Follow a turn another window started (the remote kernel's other device). Called with
-   * its first event, ahead of every chunk, so nothing is missed. The asking message goes in
-   * first: a resumed stream otherwise continues whatever assistant message came last.
+   * Follow a turn another window started (the remote kernel's other device): from its first
+   * event, ahead of every chunk, or from the kernel snapshot halfway through. The asking
+   * message goes in first: a resumed stream otherwise continues whatever assistant message
+   * came last.
    */
-  function observe(turnId: string, origin: AgentTurnOrigin): void {
+  function observe(
+    turnId: string,
+    origin: AgentTurnOrigin | undefined,
+    turn: AgentTurnSnapshot = {
+      sessionId,
+      turnId,
+      state: 'queued',
+      chunks: [],
+      toolProgress: {},
+      toolImages: {},
+    },
+  ): void {
     if (activeTurn || pendingResume || finishedTurns.has(turnId)) return
-    showAskingMessage(turnId, origin)
+    if (origin) showAskingMessage(turnId, origin)
     observedTurnId = turnId
-    resume({ sessionId, turnId, state: 'queued', chunks: [], toolProgress: {}, toolImages: {} })
+    resume(turn)
   }
 
   /**
@@ -886,7 +898,9 @@ export function createAgentTurnRuntimes(options: {
     onSnapshot: (snapshot) => {
       for (const turn of snapshot.state.agentTurns) {
         if (finishedTurns.has(turn.turnId)) continue
-        ensureRuntime(turn.sessionId).resume(turn)
+        const runtime = ensureRuntime(turn.sessionId)
+        if (turn.startedElsewhere) runtime.observe(turn.turnId, turn.origin, turn)
+        else runtime.resume(turn)
       }
     },
   })

@@ -384,6 +384,13 @@ export type AgentTurnSnapshot = {
    * stale record put them back. Only while this turn is in flight.
    */
   rewoundTurnId?: string
+  /** What asked for the turn, when its window named its message. */
+  origin?: AgentTurnOrigin
+  /**
+   * Another renderer that is still connected started it: this one follows it and leaves
+   * saving to that one. Absent for a turn this renderer started before it reloaded.
+   */
+  startedElsewhere?: true
   chunks: unknown[]
   toolProgress: Record<string, string>
   toolImages: Record<string, KernelAgentToolImageEvent[]>

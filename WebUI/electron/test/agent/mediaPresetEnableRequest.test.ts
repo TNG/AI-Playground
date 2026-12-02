@@ -263,6 +263,29 @@ describe('Enable Request for a named Media Preset', () => {
     expect(result.details?.failure).toEqual({ state: 'cancelled' })
   })
 
+  it("holds a no for the Turn's next media call, and asks again in the next Turn", async () => {
+    executeToolInRenderer.mockResolvedValue({ enabled: false })
+    const tool = await mediaTool()
+    scriptedSpecialist(['Fancy'])
+    await tool.execute('m1', { request: 'a castle with Fancy' }, signal)
+
+    const seen = scriptedSpecialist(['Fancy'])
+    await tool.execute('m2', { request: 'Fancy, please' }, signal)
+    expect(executeToolInRenderer).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(seen[1].toolResults)).toContain('"declined":true')
+
+    releaseMediaSpecialist(SESSION, 'turn-1')
+    holdMediaSpecialist(SESSION, 'turn-2', {
+      catalog: structuredClone(CATALOG),
+      chatModel: { backend: 'llamaCPP', modelId: 'm', baseUrl: 'http://127.0.0.1:39101' },
+      keepModelsLoaded: false,
+    })
+    scriptedSpecialist(['Fancy'])
+    await tool.execute('m3', { request: 'Fancy now?' }, signal)
+    expect(executeToolInRenderer).toHaveBeenCalledTimes(2)
+    expect(submitArtifactRun).not.toHaveBeenCalled()
+  })
+
   it('counts an Enable Request the window could not answer as no', async () => {
     scriptedSpecialist(['Fancy'])
     executeToolInRenderer.mockRejectedValue(new Error('No answer from the window.'))

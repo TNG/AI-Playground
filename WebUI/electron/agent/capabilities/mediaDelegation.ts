@@ -7,14 +7,7 @@ import {
 } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
 import type { AgentToolSpec, CapabilityHost } from './types.ts'
-import {
-  mediaSpecialistOf,
-  replaceMediaSpecialistCatalog,
-  withMediaPresetOn,
-  withMediaToolOn,
-} from './mediaSpecialistCatalog.ts'
-import type { AskEnable } from '../../permissions/enableGate.ts'
-import { askEnableInRenderer } from './enableRequest.ts'
+import { mediaSpecialistOf } from './mediaSpecialistCatalog.ts'
 import {
   condenseMediaAgentRun,
   slimCondensedMedia,
@@ -29,20 +22,6 @@ import {
 // chain steps. Inner Comfy tools run in-process against the Artifact runner
 // (step 12). The catalog is the Session's own for its Turn (mediaSpecialistCatalog.ts);
 // screenshot / web-browse stay on the renderer bridge.
-
-/** Asks the Session's window; a yes also switches the item on for the Session's next `media` call. */
-function askEnableInSession(sessionId: string): AskEnable {
-  const ask = askEnableInRenderer(sessionId)
-  return async (target, toolCallId, signal) => {
-    if (!(await ask(target, toolCallId, signal))) return false
-    const held = mediaSpecialistOf(sessionId)
-    if (held) {
-      const switchOn = target.kind === 'tool' ? withMediaToolOn : withMediaPresetOn
-      replaceMediaSpecialistCatalog(sessionId, switchOn(held.catalog, target.name))
-    }
-    return true
-  }
-}
 
 function sourceImageFromInput(value: unknown): string | undefined {
   return typeof value === 'string' && value.startsWith('data:image/') ? value : undefined
@@ -90,7 +69,7 @@ export async function buildDelegatedMediaTool(
           repairData: specialist.catalog.repairData,
           keepModelsLoaded: specialist.keepModelsLoaded,
           declinedWorkflows,
-          askEnable: askEnableInSession(host.sessionId),
+          enableGate: specialist.enableGate,
         },
         signal ?? undefined,
       )

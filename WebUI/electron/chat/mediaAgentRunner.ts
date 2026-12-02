@@ -23,8 +23,13 @@ import { markDelegatedMediaRun, noteMainChatTurnContext } from '../observability
 import { createMainChatModel } from './chatModelMain'
 import { executeChatComfyTool } from './chatComfyTool'
 import { toolDeclinedOutput } from '../artifact/inProcessComfy'
-import { createEnableGate, type AskEnable, type EnableGate } from '../permissions/enableGate'
-import { SWITCHED_OFF_MEDIA_PRESET_NOTE, type EnableTarget } from '@/types/agentCapabilities'
+import type { EnableGate } from '../permissions/enableGate'
+import { SWITCHED_OFF_MEDIA_PRESET_NOTE } from '@/types/agentCapabilities'
+import {
+  MEDIA_SPECIALIST_TOOLS,
+  isMediaSpecialistTool,
+  switchedOffTools,
+} from '@/lib/mediaSpecialistSwitches'
 
 // ── Nested media specialist, run in main (docs/architecture-target.md §8) ───
 //
@@ -37,21 +42,15 @@ import { SWITCHED_OFF_MEDIA_PRESET_NOTE, type EnableTarget } from '@/types/agent
 
 const appLogger = appLoggerInstance
 
-const INNER_COMFY_TOOLS = new Set(['comfyUI', 'comfyUiImageEdit'])
-
 type MediaAgentRunArgs = MediaAgentRunRequest & {
   readMediaAsDataUri?: (url: string) => Promise<string>
   /** Workflows whose download the user declined; the caller keeps them for its session. */
   declinedWorkflows?: Set<string>
-  /** Asks to switch on a switched-off Media Preset; without it those presets are not offered. */
-  askEnable?: AskEnable
+  /** The Turn's Enable Requests; without it nothing switched off is offered. */
+  enableGate?: EnableGate
 }
 
-type InnerRunArgs = MediaAgentRunArgs & { enableGate?: EnableGate }
-
 type RepairData = MediaAgentRunRequest['repairData']
-
-const COMFY_TOOL_NAMES = ['comfyUI', 'comfyUiImageEdit'] as const
 
 const SWITCHED_OFF_TOOL_NOTE =
   'switched off in this Session — calling it when the request needs it asks the user to switch it on'
@@ -98,7 +97,7 @@ function allowedWorkflowsOf(
 }
 
 async function executeInnerComfy(
-  request: InnerRunArgs,
+  request: MediaAgentRunArgs,
   toolName: string,
   input: unknown,
   execOptions: InnerExecOptions,
@@ -158,28 +157,9 @@ function withoutSwitchedOff(repairData: RepairData): RepairData {
   }
 }
 
-function isComfyToolName(name: string): name is (typeof COMFY_TOOL_NAMES)[number] {
-  return (COMFY_TOOL_NAMES as readonly string[]).includes(name)
-}
-
-function switchedOffTools(repairData: RepairData): string[] {
-  return COMFY_TOOL_NAMES.filter((tool) => repairData?.[tool]?.toolSwitchedOff)
-}
-
-function switchedOffTargets(repairData: RepairData): EnableTarget[] {
-  return [
-    ...switchedOffTools(repairData).map((name) => ({ kind: 'tool', name }) as const),
-    ...switchedOffPresets(repairData).map((name) => ({ kind: 'mediaPreset', name }) as const),
-  ]
-}
-
-function switchedOffPresets(repairData: RepairData): string[] {
-  return COMFY_TOOL_NAMES.flatMap((tool) => repairData?.[tool]?.switchedOff ?? [])
-}
-
 function switchedOffSection(repairData: RepairData): string {
   const tools = switchedOffTools(repairData).map((tool) => `- ${tool} (${SWITCHED_OFF_TOOL_NOTE})`)
-  const presets = COMFY_TOOL_NAMES.flatMap((tool) =>
+  const presets = MEDIA_SPECIALIST_TOOLS.flatMap((tool) =>
     (repairData?.[tool]?.switchedOff ?? []).map(
       (name) => `- ${tool}: ${name} (${SWITCHED_OFF_MEDIA_PRESET_NOTE})`,
     ),
@@ -313,17 +293,13 @@ async function runMediaAgentBracket(
   request: MediaAgentRunArgs,
   controller: AbortController,
 ): Promise<MediaAgentRunResult> {
-  const repairData = request.askEnable ? request.repairData : withoutSwitchedOff(request.repairData)
-  const switchedOff = switchedOffTargets(repairData)
-  const inner: InnerRunArgs = {
+  const repairData = request.enableGate
+    ? request.repairData
+    : withoutSwitchedOff(request.repairData)
+  const inner: MediaAgentRunArgs = {
     ...request,
     repairData,
     declinedWorkflows: request.declinedWorkflows ?? new Set<string>(),
-    ...(request.askEnable && switchedOff.length > 0
-      ? {
-          enableGate: createEnableGate(switchedOff, request.askEnable),
-        }
-      : {}),
   }
   const priorMessages: ModelMessage[] = request.sourceImage
     ? [sourceImageMessage(request.sourceImage)]
@@ -331,16 +307,15 @@ async function runMediaAgentBracket(
   const captured: MediaAgentRunResult['steps'] = []
   const toolSpecs = request.toolSpecs.filter(
     (spec) =>
-      request.askEnable ||
-      !isComfyToolName(spec.name) ||
+      request.enableGate ||
+      !isMediaSpecialistTool(spec.name) ||
       !request.repairData?.[spec.name]?.toolSwitchedOff,
   )
   const tools = innerComfyTools(toolSpecs, repairData, async (spec, input, exec) => {
-    if (!INNER_COMFY_TOOLS.has(spec.name)) {
+    if (!isMediaSpecialistTool(spec.name)) {
       throw new Error(`${spec.name} is not a media specialist tool`)
     }
     if (
-      isComfyToolName(spec.name) &&
       repairData?.[spec.name]?.toolSwitchedOff &&
       !(await inner.enableGate?.grant(
         { kind: 'tool', name: spec.name },

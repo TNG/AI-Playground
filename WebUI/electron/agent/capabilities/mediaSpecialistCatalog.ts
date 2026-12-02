@@ -1,4 +1,7 @@
 import { chatModelFromAgentConfig } from '../chatModelFromAgent.ts'
+import { createEnableGate, type AskEnable, type EnableGate } from '../../permissions/enableGate.ts'
+import { askEnableInRenderer } from './enableRequest.ts'
+import { switchedOffTargets } from '@/lib/mediaSpecialistSwitches'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
 import type { ChatModelConfig, MediaAgentCatalog, WorkflowRepairData } from '@/types/chatIpc'
 
@@ -18,7 +21,7 @@ export function mediaSpecialistSetup(config: AgentModeTurnConfig): MediaSpeciali
   }
 }
 
-type Held = MediaSpecialistSetup & { turnId: string }
+type Held = MediaSpecialistSetup & { turnId: string; enableGate: EnableGate }
 
 const bySession = new Map<string, Held>()
 
@@ -27,8 +30,27 @@ export function holdMediaSpecialist(
   turnId: string,
   setup: MediaSpecialistSetup | null,
 ): void {
-  if (setup) bySession.set(sessionId, { ...setup, turnId })
-  else bySession.delete(sessionId)
+  if (!setup) {
+    bySession.delete(sessionId)
+    return
+  }
+  const offered = switchedOffTargets(setup.catalog.repairData)
+  const enableGate = createEnableGate(offered, askEnableInSession(sessionId))
+  bySession.set(sessionId, { ...setup, turnId, enableGate })
+}
+
+/** A yes also switches the item on in the catalog the Turn's next `media` call runs with. */
+function askEnableInSession(sessionId: string): AskEnable {
+  const ask = askEnableInRenderer(sessionId)
+  return async (target, toolCallId, signal) => {
+    if (!(await ask(target, toolCallId, signal))) return false
+    const held = bySession.get(sessionId)
+    if (held) {
+      const switchOn = target.kind === 'tool' ? withMediaToolOn : withMediaPresetOn
+      replaceMediaSpecialistCatalog(sessionId, switchOn(held.catalog, target.name))
+    }
+    return true
+  }
 }
 
 /** Swaps the catalog for the rest of the Session's Turn; false when no Turn holds one. */
@@ -73,7 +95,9 @@ export function withMediaToolOn(catalog: MediaAgentCatalog, tool: string): Media
   return { ...catalog, repairData: { ...repairData, [tool]: on } }
 }
 
-export function mediaSpecialistOf(sessionId: string): MediaSpecialistSetup | null {
+export function mediaSpecialistOf(
+  sessionId: string,
+): (MediaSpecialistSetup & { enableGate: EnableGate }) | null {
   return bySession.get(sessionId) ?? null
 }
 

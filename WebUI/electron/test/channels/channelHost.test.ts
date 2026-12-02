@@ -8,7 +8,7 @@ import { answerRouterTextFrom } from '@/lib/answerRouterWording'
 import type { ChannelPortAsk, ChannelPortState } from '@/types/channelHostIpc'
 import type { ChannelInboundMessage } from '@/types/channelIpc'
 
-const portState = (): ChannelPortState => ({
+const portState = (over: Partial<ChannelPortState> = {}): ChannelPortState => ({
   existing: [],
   reachable: [],
   activity: {},
@@ -18,6 +18,7 @@ const portState = (): ChannelPortState => ({
   agentNames: {},
   typedQuestionKinds: [],
   copy: answerRouterTextFrom(english),
+  ...over,
 })
 
 const store: ChannelStore = {
@@ -65,7 +66,13 @@ async function setup(inbox: ChannelInboundMessage[]) {
     log: () => {},
     pollIntervalMs: 10,
   })
-  return { host, windowPort, asks, poll, sent, writePointers }
+  /** The window answers `subscribe` with its first mirror. */
+  const open = (state = portState()) => {
+    void windowPort.subscribe()
+    const ask = asks.pop()!
+    windowPort.answer({ requestId: ask.requestId, result: null, state })
+  }
+  return { host, windowPort, asks, poll, sent, writePointers, open }
 }
 
 describe('channelHost', () => {
@@ -84,8 +91,8 @@ describe('channelHost', () => {
   })
 
   it('routes a Channel’s message and answers on that Channel', async () => {
-    const { host, windowPort, sent } = await setup([{ text: '/help', chat_id: 'browser-1' }])
-    windowPort.mirror(portState())
+    const { host, open, sent } = await setup([{ text: '/help', chat_id: 'browser-1' }])
+    open()
 
     await host.pollOnce('local-web')
 
@@ -96,6 +103,38 @@ describe('channelHost', () => {
         payload: { text: expect.stringContaining('/sessions') },
       },
     ])
+  })
+
+  it('asks the next page to subscribe after a reload, whatever the page going away still sent', async () => {
+    vi.useFakeTimers()
+    const { host, windowPort, asks, open } = await setup([])
+    open()
+
+    windowPort.reset('The app window reloaded')
+    windowPort.mirror(portState())
+    await host.start()
+    await vi.advanceTimersByTimeAsync(10)
+    host.stop()
+
+    expect(asks.map((ask) => ask.call.op)).toEqual(['subscribe'])
+  })
+
+  it('reads a Channel again after a call went out while the window was reloading', async () => {
+    const inbox: ChannelInboundMessage[] = [{ text: 'hello', chat_id: 'browser-1' }]
+    const { host, windowPort, asks, poll, open } = await setup(inbox)
+    open(portState({ existing: ['s-1'], reachable: ['s-1'] }))
+    host.setChannelSession('local-web', 's-1')
+
+    const first = host.pollOnce('local-web')
+    await vi.waitFor(() => expect(asks[0]?.call.op).toBe('isReachable'))
+    windowPort.answer({ requestId: asks[0].requestId, result: true })
+    windowPort.reset('The app window reloaded')
+    await first
+
+    open()
+    inbox.push({ text: '/help', chat_id: 'browser-1' })
+    await host.pollOnce('local-web')
+    expect(poll).toHaveBeenCalledTimes(2)
   })
 
   it('keeps each Channel’s Channel Session, a pointer set before the file was read included', async () => {

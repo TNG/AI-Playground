@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createWindowPort } from '../../channels/windowPort'
+import { createWindowPort, type WindowPortDeps } from '../../channels/windowPort'
 import english from '@/assets/i18n/en-US.json'
 import { answerRouterTextFrom } from '@/lib/answerRouterWording'
 import type { ChannelAdapter } from '@/assets/js/store/channels/adapter'
@@ -22,7 +22,7 @@ function mirror(overrides: Partial<ChannelPortState> = {}): ChannelPortState {
 
 const adapter = { kind: 'telegram' } as ChannelAdapter
 
-function setup() {
+function setup(deps: Partial<WindowPortDeps> = {}) {
   const asks: ChannelPortAsk[] = []
   const port = createWindowPort({
     post: (ask) => {
@@ -32,8 +32,15 @@ function setup() {
     lookup: async () => null,
     recordStartPromptRequest: async () => {},
     log: () => {},
+    ...deps,
   })
-  return { port, asks }
+  /** A page subscribes and sends its first mirror; its ask is taken off `asks`. */
+  const open = (state = mirror()) => {
+    void port.subscribe()
+    const ask = asks.pop()!
+    port.answer({ requestId: ask.requestId, result: null, state })
+  }
+  return { port, asks, open }
 }
 
 describe('windowPort', () => {
@@ -80,8 +87,8 @@ describe('windowPort', () => {
   })
 
   it('answers the router’s synchronous questions from the mirror', () => {
-    const { port } = setup()
-    port.mirror(mirror({ activity: { 's-1': { kind: 'turn' } } }))
+    const { port, open } = setup()
+    open(mirror({ activity: { 's-1': { kind: 'turn' } } }))
     const sessions = port.port()!
 
     expect(sessions.activity('s-1')).toEqual({ kind: 'turn' })
@@ -94,8 +101,8 @@ describe('windowPort', () => {
   })
 
   it('takes the mirror an answer carries before the call resolves', async () => {
-    const { port, asks } = setup()
-    port.mirror(mirror())
+    const { port, asks, open } = setup()
+    open(mirror())
     const sessions = port.port()!
 
     const sent = sessions.send({ sessionRef: 's-1' }, 'hello', { channel: 'telegram' })
@@ -110,10 +117,8 @@ describe('windowPort', () => {
   })
 
   it('tells the router a Session settled, lost reachability or was deleted', () => {
-    const { port } = setup()
-    port.mirror(
-      mirror({ activity: { 's-1': { kind: 'turn' }, 's-2': { kind: 'agent-run', name: 'X' } } }),
-    )
+    const { port, open } = setup()
+    open(mirror({ activity: { 's-1': { kind: 'turn' }, 's-2': { kind: 'agent-run', name: 'X' } } }))
     const changes: [string, string][] = []
     port.port()!.onSessionChange((sessionRef, change) => changes.push([sessionRef, change]))
 
@@ -128,8 +133,8 @@ describe('windowPort', () => {
   })
 
   it('tells the router a Trial Run was thrown away before any settle', () => {
-    const { port } = setup()
-    port.mirror(mirror({ trialRuns: { 't-1': { kind: 'turn' }, 't-2': { kind: 'turn' } } }))
+    const { port, open } = setup()
+    open(mirror({ trialRuns: { 't-1': { kind: 'turn' }, 't-2': { kind: 'turn' } } }))
     const changes: [string, string][] = []
     port.port()!.onTrialRunChange((id, change) => changes.push([id, change]))
 
@@ -142,8 +147,8 @@ describe('windowPort', () => {
   })
 
   it('claims a button tap for the window’s Channel Question and a typed yes/no only while one is open', () => {
-    const { port, asks } = setup()
-    port.mirror(mirror())
+    const { port, asks, open } = setup()
+    open(mirror())
     const { handleInbound } = port.questions
 
     expect(handleInbound(adapter, { callback: 'confirm:abc:yes' })).toBe(true)
@@ -162,8 +167,8 @@ describe('windowPort', () => {
   })
 
   it('waits for a speech model download through a second call', async () => {
-    const { port, asks } = setup()
-    port.mirror(mirror())
+    const { port, asks, open } = setup()
+    open(mirror())
 
     const prepared = port.speech.prepare(adapter)
     port.answer({ requestId: asks[0].requestId, result: { downloadToken: 'tok' } })
@@ -176,8 +181,8 @@ describe('windowPort', () => {
   })
 
   it('fails every call in flight and forgets the mirror when the window is replaced', async () => {
-    const { port } = setup()
-    port.mirror(mirror())
+    const { port, open } = setup()
+    open(mirror())
     const created = port.port()!.create()
 
     port.reset('The app window was replaced')
@@ -187,14 +192,14 @@ describe('windowPort', () => {
   })
 
   it('settles a Session that finished while the window was reloading', () => {
-    const { port } = setup()
-    port.mirror(mirror({ activity: { 's-1': { kind: 'turn' } } }))
+    const { port, open } = setup()
+    open(mirror({ activity: { 's-1': { kind: 'turn' } } }))
     const changes: [string, string][] = []
     port.port()!.onSessionChange((sessionRef, change) => changes.push([sessionRef, change]))
 
     port.reset('The app window reloaded')
     expect(port.ready()).toBe(false)
-    port.mirror(mirror({ activity: {} }))
+    open(mirror({ activity: {} }))
 
     expect(changes).toEqual([['s-1', 'settled']])
     port.mirror(mirror({ activity: {} }))
@@ -202,8 +207,8 @@ describe('windowPort', () => {
   })
 
   it('stops claiming typed answers for a question the reloaded window no longer has', () => {
-    const { port } = setup()
-    port.mirror(mirror({ typedQuestionKinds: ['telegram'] }))
+    const { port, open } = setup()
+    open(mirror({ typedQuestionKinds: ['telegram'] }))
 
     port.reset('The app window reloaded')
 
@@ -211,25 +216,81 @@ describe('windowPort', () => {
   })
 
   it('words a queue position in the window’s language after the mirror crossed IPC as JSON', () => {
-    const { port } = setup()
+    const { port, open } = setup()
     const sent = mirror({ copy: answerRouterTextFrom(english, 'de-DE') })
 
-    port.mirror(JSON.parse(JSON.stringify(sent)) as ChannelPortState)
+    open(JSON.parse(JSON.stringify(sent)) as ChannelPortState)
 
     expect(port.copy()!.ordinal(2)).toBe('2.')
     expect(port.copy()!.queued).toBe(english.AGENT_ANSWER_QUEUED)
   })
 
   it('fails a call at once when there is no window to post it to', async () => {
-    const log = vi.fn()
-    const port = createWindowPort({
-      post: () => false,
-      lookup: async () => null,
-      recordStartPromptRequest: async () => {},
-      log,
+    let windowThere = true
+    const { port, asks, open } = setup({
+      post: (ask) => {
+        asks.push(ask)
+        return windowThere
+      },
     })
-    port.mirror(mirror())
+    open()
+    windowThere = false
 
     await expect(port.port()!.listReachable()).rejects.toThrow('No app window')
+  })
+
+  it('hears nothing from a page going away, so the next page is asked to subscribe', () => {
+    const { port, asks, open } = setup()
+    open(mirror({ activity: { 's-1': { kind: 'turn' } } }))
+    const sessions = port.port()!
+    const changes: [string, string][] = []
+    sessions.onSessionChange((sessionRef, change) => changes.push([sessionRef, change]))
+    const sent = sessions.send({ sessionRef: 's-1' }, 'hello', { channel: 'telegram' })
+    void sent.catch(() => {})
+
+    port.reset('The app window reloaded')
+    port.mirror(mirror({ activity: {} }))
+    port.answer({ requestId: asks[0].requestId, result: { ok: true, queuePosition: null } })
+
+    expect(port.ready()).toBe(false)
+    expect(port.port()).toBeNull()
+    expect(changes).toEqual([])
+    open(mirror({ activity: {} }))
+    expect(port.ready()).toBe(true)
+    expect(changes).toEqual([['s-1', 'settled']])
+  })
+
+  it('fails a call at once while no page listens, instead of leaving it unanswered', async () => {
+    const { port, asks, open } = setup()
+    open()
+    const sessions = port.port()!
+
+    port.reset('The app window reloaded')
+
+    await expect(
+      sessions.send({ sessionRef: 's-1' }, 'hello', { channel: 'telegram' }),
+    ).rejects.toThrow('not listening')
+    expect(asks).toEqual([])
+  })
+
+  it('fails a call the window never answers, but waits on a speech download for as long as it takes', async () => {
+    vi.useFakeTimers()
+    try {
+      const { port, asks, open } = setup({ callTimeoutMs: 1000 })
+      open()
+
+      const created = port.port()!.create()
+      const failed = expect(created).rejects.toThrow('did not answer')
+      const prepared = port.speech.prepare(adapter)
+      port.answer({ requestId: asks[1].requestId, result: { downloadToken: 'tok' } })
+      const preparation = (await prepared) as { downloading: Promise<boolean> }
+      await vi.advanceTimersByTimeAsync(10_000)
+      await failed
+
+      port.answer({ requestId: asks[2].requestId, result: true })
+      await expect(preparation.downloading).resolves.toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

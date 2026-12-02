@@ -27,9 +27,12 @@ export type WindowPortDeps = {
   log: (message: string, error: unknown) => void
   /** How long the window has to answer `subscribe`; a window still loading misses the ask. */
   subscribeTimeoutMs?: number
+  /** How long any other call may go unanswered before it fails. */
+  callTimeoutMs?: number
 }
 
 const SUBSCRIBE_TIMEOUT_MS = 5000
+const CALL_TIMEOUT_MS = 60_000
 
 export type WindowPort = {
   /** Null until the window has sent its first mirror, so the router drops nothing on purpose. */
@@ -39,8 +42,9 @@ export type WindowPort = {
   /** Asks the window to start mirroring; resolves once the first mirror has arrived. */
   subscribe: () => Promise<void>
   answer: (payload: ChannelPortAnswer) => void
+  /** Taken only from the page that answered `subscribe`. */
   mirror: (state: ChannelPortState) => void
-  /** The window went away: every call in flight fails and the mirror is dropped. */
+  /** The window went away: calls in flight fail and the mirror is dropped until it subscribes. */
   reset: (reason: string) => void
   ready: () => boolean
   /** The router's wording in the window's language, once mirrored. */
@@ -56,9 +60,11 @@ const IDLE: SessionActivity = { kind: 'idle' }
 export function createWindowPort(deps: WindowPortDeps): WindowPort {
   const pending = new Map<
     string,
-    { resolve: (value: unknown) => void; reject: (e: Error) => void }
+    { op: Op; resolve: (value: unknown) => void; reject: (e: Error) => void }
   >()
   let state: ChannelPortState | null = null
+  // Only the page that answered `subscribe` is heard: a page going away can still push or answer.
+  let subscribed = false
   // What the window last showed before it went away, so a Session that settled meanwhile still
   // settles for the router when the next window sends its first mirror.
   let beforeReset: ChannelPortState | null = null
@@ -67,12 +73,15 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
 
   function call<O extends Op>(
     request: Extract<ChannelPortCall, { op: O }>,
-    timeoutMs?: number,
+    timeoutMs: number | null = deps.callTimeoutMs ?? CALL_TIMEOUT_MS,
   ): Promise<ChannelPortResults[O]> {
+    if (request.op !== 'subscribe' && !subscribed) {
+      return Promise.reject(new Error('The app window is not listening for the Channels yet'))
+    }
     const requestId = randomUUID()
     return new Promise((resolve, reject) => {
       const timer =
-        timeoutMs === undefined
+        timeoutMs === null
           ? undefined
           : setTimeout(() => {
               pending.delete(requestId)
@@ -80,6 +89,7 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
             }, timeoutMs)
       const settle = () => clearTimeout(timer)
       pending.set(requestId, {
+        op: request.op,
         resolve: (value) => {
           settle()
           ;(resolve as (value: unknown) => void)(value)
@@ -120,7 +130,7 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
 
   // Same order as the window's own watch: losing reachability first, so a queue dropped for it
   // is not also run by the settle that comes with it.
-  function mirror(next: ChannelPortState): void {
+  function applyMirror(next: ChannelPortState): void {
     const previous = state ?? beforeReset
     beforeReset = null
     state = next
@@ -150,16 +160,22 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
     }
   }
 
+  function mirror(next: ChannelPortState): void {
+    if (subscribed) applyMirror(next)
+  }
+
   function answer(payload: ChannelPortAnswer): void {
-    if (payload.state) mirror(payload.state)
     const entry = pending.get(payload.requestId)
     if (!entry) return
+    if (entry.op === 'subscribe' && !('error' in payload)) subscribed = true
+    if (payload.state) mirror(payload.state)
     pending.delete(payload.requestId)
     if ('error' in payload) entry.reject(new Error(payload.error))
     else entry.resolve(payload.result)
   }
 
   function reset(reason: string): void {
+    subscribed = false
     beforeReset = state ?? beforeReset
     state = null
     for (const entry of pending.values()) entry.reject(new Error(reason))
@@ -223,7 +239,9 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
         ...(meta ? { meta } : {}),
       })
       if ('ready' in prepared) return prepared
-      return { downloading: call({ op: 'speechDownload', token: prepared.downloadToken }) }
+      // No backstop: it waits on the user's download.
+      const download = call({ op: 'speechDownload', token: prepared.downloadToken }, null)
+      return { downloading: download }
     },
     transcribe: (adapter, audio, meta) =>
       call({ op: 'speechTranscribe', kind: adapter.kind, audio, ...(meta ? { meta } : {}) }),

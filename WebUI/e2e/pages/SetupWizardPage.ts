@@ -183,7 +183,8 @@ export class SetupWizardPage {
   }
 
   async continueOut(): Promise<void> {
-    await expect(this.primaryButton).toBeEnabled()
+    // A backend still starting (ComfyUI fetching its registry) holds the button at "Installing...".
+    await expect(this.primaryButton).toBeEnabled({ timeout: SetupWizardPage.INSTALL_TIMEOUT })
     await this.primaryButton.click()
     // Continuing installs whatever a Hardware Mode change left to rebuild.
     await expect(this.heading).toBeHidden({ timeout: SetupWizardPage.INSTALL_TIMEOUT })

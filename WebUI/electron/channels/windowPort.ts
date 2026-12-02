@@ -9,6 +9,7 @@ import type {
 import { answerRouterCopyOf, type AnswerRouterCopy } from '@/lib/answerRouterWording'
 import type { ChannelQuestionRegistry } from '@/assets/js/store/channels/channelQuestions'
 import { parseConfirmationReply } from '@/assets/js/store/confirmationReply'
+import { windowGoneError } from '@/assets/js/store/channels/windowGone'
 import type {
   ChannelPortAnswer,
   ChannelPortAsk,
@@ -60,7 +61,7 @@ const IDLE: SessionActivity = { kind: 'idle' }
 export function createWindowPort(deps: WindowPortDeps): WindowPort {
   const pending = new Map<
     string,
-    { op: Op; resolve: (value: unknown) => void; reject: (e: Error) => void }
+    { request: ChannelPortCall; resolve: (value: unknown) => void; reject: (e: Error) => void }
   >()
   let state: ChannelPortState | null = null
   // Only the page that answered `subscribe` is heard: a page going away can still push or answer.
@@ -68,6 +69,9 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
   // What the window last showed before it went away, so a Session that settled meanwhile still
   // settles for the router when the next window sends its first mirror.
   let beforeReset: ChannelPortState | null = null
+  // Whose send or Agent start the window lost: settled for the router once a page mirrors again,
+  // so a batch put back for it is sent even though no turn ever ran.
+  const interrupted = { sessions: new Set<string>(), trialRuns: new Set<string>() }
   const sessionListeners = new Set<(sessionRef: string, change: SessionChange) => void>()
   const trialRunListeners = new Set<(harnessSessionId: string, change: TrialRunChange) => void>()
 
@@ -76,7 +80,8 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
     timeoutMs: number | null = deps.callTimeoutMs ?? CALL_TIMEOUT_MS,
   ): Promise<ChannelPortResults[O]> {
     if (request.op !== 'subscribe' && !subscribed) {
-      return Promise.reject(new Error('The app window is not listening for the Channels yet'))
+      noteInterrupted(request)
+      return Promise.reject(windowGoneError('The app window is not listening for the Channels yet'))
     }
     const requestId = randomUUID()
     return new Promise((resolve, reject) => {
@@ -89,7 +94,7 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
             }, timeoutMs)
       const settle = () => clearTimeout(timer)
       pending.set(requestId, {
-        op: request.op,
+        request,
         resolve: (value) => {
           settle()
           ;(resolve as (value: unknown) => void)(value)
@@ -111,9 +116,18 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
       if (!posted) {
         pending.delete(requestId)
         settle()
-        reject(new Error('No app window to reach the Sessions through'))
+        noteInterrupted(request)
+        reject(windowGoneError('No app window to reach the Sessions through'))
       }
     })
+  }
+
+  function noteInterrupted(request: ChannelPortCall): void {
+    if (request.op === 'startAgent') interrupted.sessions.add(request.sessionRef)
+    if (request.op !== 'send') return
+    if ('trialRunSessionId' in request.target) {
+      interrupted.trialRuns.add(request.target.trialRunSessionId)
+    } else interrupted.sessions.add(request.target.sessionRef)
   }
 
   function busy(next: ChannelPortState | null): Set<string> {
@@ -134,6 +148,9 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
     const previous = state ?? beforeReset
     beforeReset = null
     state = next
+    const lost = { sessions: [...interrupted.sessions], trialRuns: [...interrupted.trialRuns] }
+    interrupted.sessions.clear()
+    interrupted.trialRuns.clear()
     if (!previous) return
     const reachable = new Set(next.reachable)
     const existing = new Set(next.existing)
@@ -145,7 +162,7 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
       tell(sessionRef, existing.has(sessionRef) ? 'unreachable' : 'deleted')
     }
     const nowBusy = busy(next)
-    for (const sessionRef of busy(previous))
+    for (const sessionRef of new Set([...busy(previous), ...lost.sessions]))
       if (!nowBusy.has(sessionRef)) tell(sessionRef, 'settled')
 
     const tellTrial = (harnessSessionId: string, change: TrialRunChange) => {
@@ -155,7 +172,7 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
     for (const id of Object.keys(previous.trialRuns))
       if (!live.has(id)) tellTrial(id, 'thrown-away')
     const trialBusy = busyTrialRuns(next)
-    for (const id of busyTrialRuns(previous)) {
+    for (const id of new Set([...busyTrialRuns(previous), ...lost.trialRuns])) {
       if (!trialBusy.has(id) && live.has(id)) tellTrial(id, 'settled')
     }
   }
@@ -167,7 +184,7 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
   function answer(payload: ChannelPortAnswer): void {
     const entry = pending.get(payload.requestId)
     if (!entry) return
-    if (entry.op === 'subscribe' && !('error' in payload)) subscribed = true
+    if (entry.request.op === 'subscribe' && !('error' in payload)) subscribed = true
     if (payload.state) mirror(payload.state)
     pending.delete(payload.requestId)
     if ('error' in payload) entry.reject(new Error(payload.error))
@@ -178,8 +195,12 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
     subscribed = false
     beforeReset = state ?? beforeReset
     state = null
-    for (const entry of pending.values()) entry.reject(new Error(reason))
+    const cutOff = [...pending.values()]
     pending.clear()
+    for (const entry of cutOff) {
+      noteInterrupted(entry.request)
+      entry.reject(windowGoneError(reason))
+    }
   }
 
   const quoted = (labels: Record<string, string> | undefined, id: string) => labels?.[id] ?? ''

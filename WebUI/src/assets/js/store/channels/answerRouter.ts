@@ -43,6 +43,7 @@ import { createChannelAgents } from './channelAgents'
 import { createChannelStartPrompts } from './channelStartPrompts'
 import { createStartPromptRequests, type StartPromptRequests } from './startPromptRequests'
 import type { ChannelKind, InboundMeta, RemoteAudio, RemoteDocument, RemoteImage } from './types'
+import { isWindowGone, windowGoneError } from './windowGone'
 
 /** How sending into a Session went; `queuePosition` is set while it waits its turn. */
 export type SessionSendResult =
@@ -181,7 +182,8 @@ export type AnswerRouter = {
   /**
    * Routes everything a Channel sends: a button tap to its Channel Question or command, a
    * command, a reply to a Session's message to that Harness Session as an Answer, a typed yes/no
-   * to an open confirmation, and anything else to the Channel's Channel Session.
+   * to an open confirmation, and anything else to the Channel's Channel Session. Rejects with a
+   * window-gone error when the Sessions could not be reached, for the caller to route it again.
    */
   route: (adapter: ChannelAdapter, msg: InboundChannelMessage, meta?: InboundMeta) => Promise<void>
 }
@@ -200,7 +202,7 @@ export type ChannelSpeech = {
 }
 
 export type AnswerRouterDeps = {
-  /** Null until the window has registered it; messages are dropped until then. */
+  /** Null until the window has registered it; `route` rejects until then. */
   sessions: () => SessionPort | null
   pointers: ChannelSessionPointers
   questions: Pick<ChannelQuestionRegistry, 'handleInbound'>
@@ -337,6 +339,7 @@ export function createAnswerRouter(deps: AnswerRouterDeps): AnswerRouter {
     try {
       return await sessions.send(target, text, origin)
     } catch (e) {
+      if (isWindowGone(e)) throw e
       return { ok: false, reason: 'error', message: e instanceof Error ? e.message : String(e) }
     }
   }
@@ -374,6 +377,7 @@ export function createAnswerRouter(deps: AnswerRouterDeps): AnswerRouter {
     try {
       return await sessions.startAgent(sessionRef, agent.agentId, origin, prompt)
     } catch (e) {
+      if (isWindowGone(e)) throw e
       return { ok: false, reason: 'error', message: e instanceof Error ? e.message : String(e) }
     }
   }
@@ -525,7 +529,14 @@ export function createAnswerRouter(deps: AnswerRouterDeps): AnswerRouter {
     const replyTo = batch.findLast((entry) => entry.item.origin.replyTo)?.item.origin.replyTo
     const voice = batch.some((entry) => entry.item.origin.voice)
     const origin = { ...last.origin, ...(replyTo ? { replyTo } : {}), ...(voice ? { voice } : {}) }
-    const outcome = await run(sessions, { ...last, origin }, combineMessages(messages).text)
+    let outcome: Awaited<ReturnType<typeof run>>
+    try {
+      outcome = await run(sessions, { ...last, origin }, combineMessages(messages).text)
+    } catch (e) {
+      if (!isWindowGone(e)) throw e
+      // The next page's first mirror settles the Session, which sends the batch again.
+      outcome = 'busy'
+    }
     const busy = outcome === 'busy'
     if (busy) lane.queue.putBack(lane.id, batch)
     return busy
@@ -797,10 +808,7 @@ export function createAnswerRouter(deps: AnswerRouterDeps): AnswerRouter {
       await deps.questions.handleInbound(adapter, msg, meta)
       return
     }
-    if (!sessions) {
-      log('answerRouter: a channel message arrived before Sessions were reachable', null)
-      return
-    }
+    if (!sessions) throw windowGoneError('A channel message arrived before Sessions were reachable')
     if (waitingForSpeech.has(adapter.kind)) {
       // A typed answer to the download question cannot wait behind that download.
       if (deps.questions.handleInbound(adapter, msg, meta)) return

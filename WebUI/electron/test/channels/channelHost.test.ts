@@ -30,12 +30,14 @@ const store: ChannelStore = {
   inject: async () => ({ status: 'ok' }),
 }
 
-async function setup(inbox: ChannelInboundMessage[]) {
+async function setup(inbox: ChannelInboundMessage[], onPost?: () => void) {
   const sent: { kind: string; action: string; payload: Record<string, unknown> }[] = []
   setChannelTransport(async (kind, action, payload) => {
     sent.push({ kind, action, payload })
+    onPost?.()
     return { success: true }
   })
+  const logs: string[] = []
   const asks: ChannelPortAsk[] = []
   const windowPort = createWindowPort({
     post: (ask) => {
@@ -63,7 +65,7 @@ async function setup(inbox: ChannelInboundMessage[]) {
     readPointers: async () => ({ telegram: 's-old' }),
     writePointers,
     publishQueues: () => {},
-    log: () => {},
+    log: (message) => logs.push(message),
     pollIntervalMs: 10,
   })
   /** The window answers `subscribe` with its first mirror. */
@@ -72,7 +74,7 @@ async function setup(inbox: ChannelInboundMessage[]) {
     const ask = asks.pop()!
     windowPort.answer({ requestId: ask.requestId, result: null, state })
   }
-  return { host, windowPort, asks, poll, sent, writePointers, open }
+  return { host, windowPort, asks, poll, sent, logs, writePointers, open }
 }
 
 describe('channelHost', () => {
@@ -119,9 +121,9 @@ describe('channelHost', () => {
     expect(asks.map((ask) => ask.call.op)).toEqual(['subscribe'])
   })
 
-  it('reads a Channel again after a call went out while the window was reloading', async () => {
+  it('routes a message again once the next page subscribes when the window went away under it', async () => {
     const inbox: ChannelInboundMessage[] = [{ text: 'hello', chat_id: 'browser-1' }]
-    const { host, windowPort, asks, poll, open } = await setup(inbox)
+    const { host, windowPort, asks, poll, sent, open } = await setup(inbox)
     open(portState({ existing: ['s-1'], reachable: ['s-1'] }))
     host.setChannelSession('local-web', 's-1')
 
@@ -130,11 +132,91 @@ describe('channelHost', () => {
     windowPort.answer({ requestId: asks[0].requestId, result: true })
     windowPort.reset('The app window reloaded')
     await first
+    expect(sent).toEqual([])
 
-    open()
-    inbox.push({ text: '/help', chat_id: 'browser-1' })
+    open(portState({ existing: ['s-1'], reachable: ['s-1'] }))
+    const second = host.pollOnce('local-web')
+    await vi.waitFor(() => expect(asks[1]?.call.op).toBe('isReachable'))
+    windowPort.answer({ requestId: asks[1].requestId, result: true })
+    await vi.waitFor(() => expect(asks[2]?.call).toMatchObject({ op: 'send', message: 'hello' }))
+    windowPort.answer({ requestId: asks[2].requestId, result: { ok: true, queuePosition: null } })
+    await second
+    expect(poll).toHaveBeenCalledTimes(1)
+
     await host.pollOnce('local-web')
     expect(poll).toHaveBeenCalledTimes(2)
+  })
+
+  it('routes the rest of a batch after one message’s call failed', async () => {
+    const inbox: ChannelInboundMessage[] = [
+      { text: 'hello', chat_id: 'browser-1' },
+      { text: '/help', chat_id: 'browser-1' },
+    ]
+    const { host, windowPort, asks, sent, logs, open } = await setup(inbox)
+    open()
+    host.setChannelSession('local-web', 's-1')
+
+    const polled = host.pollOnce('local-web')
+    await vi.waitFor(() => expect(asks[0]?.call.op).toBe('isReachable'))
+    windowPort.answer({ requestId: asks[0].requestId, error: 'The Sessions are not ready yet' })
+    await polled
+
+    expect(logs).toContain('channels: routing a local-web message failed:')
+    expect(sent).toEqual([
+      expect.objectContaining({ payload: { text: expect.stringContaining('/sessions') } }),
+    ])
+  })
+
+  it('keeps the rest of a batch for the next page when the window reloads mid-batch', async () => {
+    const inbox: ChannelInboundMessage[] = [
+      { text: '/help', chat_id: 'browser-1' },
+      { text: '/help', chat_id: 'browser-1' },
+    ]
+    let reload = true
+    const ctx = await setup(inbox, () => {
+      if (reload) ctx.windowPort.reset('The app window reloaded')
+      reload = false
+    })
+    ctx.open()
+
+    await ctx.host.pollOnce('local-web')
+    expect(ctx.sent).toHaveLength(1)
+
+    ctx.open()
+    await ctx.host.pollOnce('local-web')
+    expect(ctx.sent).toHaveLength(2)
+    expect(ctx.poll).toHaveBeenCalledTimes(1)
+  })
+
+  it('puts a queued batch back when the window goes away while it is sent', async () => {
+    const inbox: ChannelInboundMessage[] = [{ text: 'hello', chat_id: 'browser-1' }]
+    const { host, windowPort, asks, sent, open } = await setup(inbox)
+    const busy = portState({
+      existing: ['s-1'],
+      reachable: ['s-1'],
+      activity: { 's-1': { kind: 'turn' } },
+    })
+    open(busy)
+    host.setChannelSession('local-web', 's-1')
+    const polled = host.pollOnce('local-web')
+    await vi.waitFor(() => expect(asks[0]?.call.op).toBe('isReachable'))
+    windowPort.answer({ requestId: asks[0].requestId, result: true })
+    await polled
+    expect(host.queues().queued['s-1']).toHaveLength(1)
+
+    const sends = () => asks.filter((ask) => ask.call.op === 'send')
+    windowPort.mirror(portState({ existing: ['s-1'], reachable: ['s-1'] }))
+    await vi.waitFor(() => expect(sends()).toHaveLength(1))
+    windowPort.reset('The app window reloaded')
+    await vi.waitFor(() => expect(host.queues().sending).toEqual([]))
+
+    expect(host.queues().queued['s-1']).toHaveLength(1)
+    expect(sent.map(({ payload }) => String(payload.text))).not.toContainEqual(
+      expect.stringContaining('Not sent'),
+    )
+    open(portState({ existing: ['s-1'], reachable: ['s-1'] }))
+    await vi.waitFor(() => expect(sends()).toHaveLength(2))
+    expect(sends()[1].call).toMatchObject({ message: 'hello' })
   })
 
   it('keeps each Channel’s Channel Session, a pointer set before the file was read included', async () => {

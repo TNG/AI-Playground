@@ -5,6 +5,7 @@ import type { ChannelKind } from '@/assets/js/store/channels/types'
 import { createTelegramAdapter } from '@/assets/js/store/channels/telegramAdapter'
 import { createSlackAdapter } from '@/assets/js/store/channels/slackAdapter'
 import { createLocalWebAdapter } from '@/assets/js/store/channels/localWebAdapter'
+import { isWindowGone } from '@/assets/js/store/channels/windowGone'
 import { answerRouterCopy } from '@/lib/answerRouterWording'
 import type { ChannelInboundMessage } from '@/types/channelIpc'
 import type { ChannelQueuesState } from '@/types/channelHostIpc'
@@ -52,6 +53,8 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
   const queued: Record<string, QueuedChannelMessage[]> = {}
   const sending = new Set<string>()
   const busy = new Set<ChannelKind>()
+  // Read off a Channel but not routed when the window went away; routed before the next read.
+  const held: Partial<Record<ChannelKind, ChannelInboundMessage[]>> = {}
   let timer: ReturnType<typeof setInterval> | null = null
   let subscribing: Promise<void> | null = null
 
@@ -96,21 +99,33 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
     if (!adapter || busy.has(kind)) return
     busy.add(kind)
     try {
-      const messages = await deps.poll(kind)
-      for (const msg of messages ?? []) {
+      const waiting = held[kind] ?? []
+      delete held[kind]
+      const messages = waiting.length > 0 ? waiting : ((await deps.poll(kind)) ?? [])
+      for (const [index, msg] of messages.entries()) {
         if (!deps.state.activeKinds().includes(kind)) break
         const meta =
           msg.channel || msg.ts || msg.chat_id
             ? { channel: msg.channel, ts: msg.ts, chatId: msg.chat_id }
             : undefined
-        await router.route(
-          adapter,
-          { ...msg, replyTo: msg.reply_to, replyTarget: msg.reply_target },
-          meta,
-        )
+        try {
+          await router.route(
+            adapter,
+            { ...msg, replyTo: msg.reply_to, replyTarget: msg.reply_target },
+            meta,
+          )
+        } catch (error) {
+          if (!isWindowGone(error)) {
+            deps.log(`channels: routing a ${kind} message failed:`, error)
+            continue
+          }
+          held[kind] = messages.slice(index)
+          deps.log(`channels: ${kind} messages wait for the app window:`, error)
+          return
+        }
       }
     } catch (error) {
-      deps.log(`channels: routing ${kind} messages failed:`, error)
+      deps.log(`channels: reading ${kind} messages failed:`, error)
     } finally {
       busy.delete(kind)
     }

@@ -13,6 +13,8 @@ import type { AgentCapability, CapabilityAvailability } from './types.ts'
 // small context window (loaded on request), or switched off in Session Settings
 // (loaded after the user says yes to an Enable Request). Loading is sticky, since
 // `setActiveTools` makes Pi rebuild the system prompt and so costs one cache miss.
+// The instructions' note on all this is its own prompt section, set at each Turn's
+// start, so a reused session patches that section instead of being rebuilt.
 
 const logger = appLoggerInstance
 const LOG_SOURCE = 'capabilities/core'
@@ -39,8 +41,20 @@ const CAPABILITIES_INPUT_SCHEMA: Record<string, unknown> = {
   required: ['action'],
 }
 
+const PROMPT_SECTION = 'capabilities'
+
+/** What a reused session's tools can be switched with. */
+export type ToolLoadout = {
+  getActiveToolNames(): string[]
+  setActiveToolsByName(names: string[]): void
+}
+
 export type CoreCapabilityExtension = {
   factory: ExtensionFactory
+  /** Brings a reused session in line with Session Settings; false when only a rebuild can. */
+  followSettings: (session: ToolLoadout, wantedIds: ReadonlySet<string>) => boolean
+  /** Whether the Capability's tools are in this session, loaded or not. */
+  isOn: (id: string) => boolean
 }
 
 const requestable = (item: CapabilityAvailability) =>
@@ -57,15 +71,31 @@ const capabilityLine = (capability: AgentCapability, text: string) =>
 
 /**
  * The instructions' note on what is hidden, switched off or unavailable in this session: one
- * line each, '' when everything is on. Fixed at session build, so the prompt prefix stays put.
+ * line each, '' when everything is on. `loadedSince` are the ones switched on or loaded after
+ * the session was built, whose skills the instructions never announced.
  */
-export function capabilitiesPromptSection(availability: CapabilityAvailability[]): string {
+export function capabilitiesPromptSection(
+  availability: CapabilityAvailability[],
+  loadedSince: { capability: AgentCapability; skills: string[] }[] = [],
+): string {
   const of = (state: CapabilityAvailability['state']) =>
     availability.filter((item) => item.state === state)
   const heldBack = of('held-back')
   const switchedOff = of('switched-off')
   const unavailable = of('unavailable')
   const sections: string[] = []
+  if (loadedSince.length > 0) {
+    sections.push(
+      [
+        'Loaded since this Session started; read their skills before using them.',
+        '<loaded_since>',
+        ...loadedSince.map(({ capability, skills }) =>
+          capabilityLine(capability, skills.join(', ')),
+        ),
+        '</loaded_since>',
+      ].join('\n'),
+    )
+  }
   if (heldBack.length > 0) {
     sections.push(
       [
@@ -122,9 +152,13 @@ export function createCapabilitiesExtension(options: {
   sessionId: string
   availability: CapabilityAvailability[]
   skillLocations: Record<string, string[]>
+  /** False for a session whose Capability owns the whole prompt. */
+  promptSection: boolean
 }): CoreCapabilityExtension {
   const { sessionId, availability, skillLocations } = options
   const byId = new Map(availability.map((item) => [item.capability.id, { ...item }]))
+  const builtState = new Map(availability.map((item) => [item.capability.id, item.state]))
+  const hasHidden = availability.some((item) => item.state === 'held-back' || requestable(item))
   const targets: EnableTarget[] = availability
     .filter(requestable)
     .map(({ capability }) => targetOf(capability))
@@ -222,7 +256,48 @@ export function createCapabilitiesExtension(options: {
     return switchOn(pi, item, toolCallId, signal)
   }
 
+  const promptSection = () => {
+    const loadedSince = [...byId.values()]
+      .filter(({ capability, state }) => {
+        const built = builtState.get(capability.id)
+        return state === 'active' && built !== 'active'
+      })
+      .map(({ capability }) => ({ capability, skills: skillLocations[capability.id] ?? [] }))
+      .filter(({ skills }) => skills.length > 0)
+    return capabilitiesPromptSection([...byId.values()], loadedSince)
+  }
+
+  const isOn = (id: string) => {
+    const state = byId.get(id)?.state
+    return state === 'active' || state === 'held-back'
+  }
+
+  const followSettings = (session: ToolLoadout, wantedIds: ReadonlySet<string>): boolean => {
+    const switchable = [...byId.values()].filter(({ capability }) => capability.requestable)
+    if (switchable.some(({ capability }) => isOn(capability.id) && !wantedIds.has(capability.id)))
+      return false
+    const switchedOn = switchable.filter(
+      (item) => requestable(item) && wantedIds.has(item.capability.id),
+    )
+    if (switchedOn.length === 0) return true
+    for (const item of switchedOn) item.state = 'active'
+    const toolNames = switchedOn.flatMap(({ tools }) => tools.map((tool) => tool.name))
+    session.setActiveToolsByName([...new Set([...session.getActiveToolNames(), ...toolNames])])
+    logger.info(
+      `switched on in Session Settings: ${switchedOn.map(({ capability }) => capability.id).join(', ')}`,
+      LOG_SOURCE,
+    )
+    return true
+  }
+
   const factory: ExtensionFactory = (pi) => {
+    if (options.promptSection) {
+      pi.on('before_agent_start', (event) => {
+        const text = promptSection()
+        if (text) event.systemPromptOptions.sections[PROMPT_SECTION] = text
+      })
+    }
+    if (!hasHidden) return
     pi.registerTool({
       name: CAPABILITIES_TOOL_NAME,
       label: CAPABILITIES_TOOL_NAME,
@@ -241,5 +316,5 @@ export function createCapabilitiesExtension(options: {
     })
   }
 
-  return { factory }
+  return { factory, followSettings, isOn }
 }

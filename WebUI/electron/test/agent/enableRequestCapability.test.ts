@@ -114,7 +114,6 @@ async function startTurn(host: Host, enabledIds: string[], turnId = 'turn-1') {
     noSkills: true,
     skillsOverride: () => ({ skills: [], diagnostics: [] }),
     extensionFactories: resolution.extensionFactories,
-    appendSystemPrompt: [resolution.capabilitiesPromptSection].filter(Boolean),
   })
   await resourceLoader.reload()
   const { session } = await pi.createAgentSession({
@@ -254,5 +253,80 @@ describe('an Enable Request for a switched-off Capability', () => {
     expect(rendererCalls).toEqual([])
     expect(requests[1].toolResults.at(-1)).toContain('Session Settings')
     expect(requests[2].toolResults.at(-1)).toContain('No embedding model selected')
+  }, 30000)
+})
+
+/** The ids the instructions list under `tag`, as of the latest system section. */
+function listed(system: string, tag: string): string[] {
+  const lists = [...system.matchAll(new RegExp(`<${tag}>(.*?)</${tag}>`, 'g'))]
+  const last = lists.at(-1)?.[1] ?? ''
+  return [...last.matchAll(/id=\\"([a-z-]+)\\"/g)].map((match) => match[1])
+}
+
+describe('the Turn after an Enable Request', () => {
+  const nextTurn = (turnId: string) =>
+    agentTurns.set(SESSION_ID, { sessionId: SESSION_ID, turnId } as never)
+
+  it('reuses the session after a yes, keeps the tools and stops calling it switched off', async () => {
+    const { session, faux, requests, recorded, resolution } = await startTurn(hostWith(), ['media'])
+    faux.setResponses([
+      recorded(() => activate('web')),
+      recorded(() => fauxAssistantMessage(fauxText('Switched on.'))),
+    ])
+    await session.prompt('Search the web for the weather.')
+    expect(listed(requests[0].system, 'switched_off')).toContain('web')
+
+    expect(resolution.followSettings(session, ['media', 'web'])).toBe(true)
+    nextTurn('turn-2')
+    faux.setResponses([recorded(() => fauxAssistantMessage(fauxText('Again.')))])
+    await session.prompt('And tomorrow?')
+
+    const turn2 = requests.at(-1)!
+    expect(turn2.tools).toContain('web_search')
+    expect(listed(turn2.system, 'switched_off')).not.toContain('web')
+    expect(listed(turn2.system, 'loaded_since')).toEqual(['web'])
+    expect(rendererCalls).toHaveLength(1)
+  }, 30000)
+
+  it('loads a Capability switched on in Session Settings between Turns, without asking', async () => {
+    const { session, faux, requests, recorded, resolution } = await startTurn(hostWith(), ['media'])
+    faux.setResponses([recorded(() => fauxAssistantMessage(fauxText('Hi.')))])
+    await session.prompt('Hello')
+
+    expect(resolution.followSettings(session, ['media', 'web'])).toBe(true)
+    nextTurn('turn-2')
+    faux.setResponses([recorded(() => fauxAssistantMessage(fauxText('Searching.')))])
+    await session.prompt('Search the web.')
+
+    expect(requests[0].tools).not.toContain('web_search')
+    expect(requests[1].tools).toContain('web_search')
+    expect(listed(requests[1].system, 'switched_off')).not.toContain('web')
+    expect(rendererCalls).toEqual([])
+  }, 30000)
+
+  it('asks for a rebuild when a Capability is switched off in Session Settings after a yes', async () => {
+    const { session, faux, recorded, resolution } = await startTurn(hostWith(), ['media'])
+    faux.setResponses([
+      recorded(() => activate('web')),
+      recorded(() => fauxAssistantMessage(fauxText('Switched on.'))),
+    ])
+    await session.prompt('Search the web for the weather.')
+
+    expect(resolution.followSettings(session, ['media'])).toBe(false)
+  }, 30000)
+
+  it('changes nothing on a Session whose settings did not change', async () => {
+    const { session, faux, requests, recorded, resolution } = await startTurn(hostWith(), ['media'])
+    faux.setResponses([recorded(() => fauxAssistantMessage(fauxText('Hi.')))])
+    await session.prompt('Hello')
+    const before = session.getActiveToolNames()
+
+    expect(resolution.followSettings(session, ['media'])).toBe(true)
+    nextTurn('turn-2')
+    faux.setResponses([recorded(() => fauxAssistantMessage(fauxText('Hi again.')))])
+    await session.prompt('Hello again')
+
+    expect(session.getActiveToolNames()).toEqual(before)
+    expect(requests[1].system).toEqual(requests[0].system)
   }, 30000)
 })

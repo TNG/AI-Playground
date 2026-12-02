@@ -1,7 +1,7 @@
 import type { ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { appLoggerInstance } from '../../observability/logger.ts'
 import type { SkillSource } from '../piCustomTools.ts'
-import { capabilitiesPromptSection, createCapabilitiesExtension } from './core.ts'
+import { createCapabilitiesExtension, type ToolLoadout } from './core.ts'
 import { filesCapability } from './files.ts'
 import { gameStudioCapability, gameStudioQuickCapability } from './gameStudio.ts'
 import { mediaCapability } from './media.ts'
@@ -91,8 +91,10 @@ export type CapabilityResolution = {
   hiddenToolNames: string[]
   /** Capability ids whose tools wait for the `capabilities` tool to load them. */
   dormantIds: string[]
-  /** The instructions' note on held-back, switched-off and unavailable capabilities. */
-  capabilitiesPromptSection: string
+  /** Brings a reused session in line with Session Settings; false when only a rebuild can. */
+  followSettings: (session: ToolLoadout, enabledIds: readonly string[]) => boolean
+  /** Whether the Capability's tools are in the session, loaded or not. */
+  isOn: (id: string) => boolean
   /**
    * Set when one of the capabilities owns the session: the preset's instructions
    * are the whole system prompt and the builtin toolbox is cut to these tools
@@ -229,28 +231,6 @@ export async function resolveCapabilities(
     ...new Set(hidden.flatMap(({ tools }) => tools.map((tool) => tool.name))),
   ]
 
-  if (hidden.length > 0) {
-    const skillLocations = Object.fromEntries(
-      hidden.map(({ capability, skills }) => [
-        capability.id,
-        skills.map((skill) => `${skill.name}/SKILL.md`),
-      ]),
-    )
-    const core = createCapabilitiesExtension({
-      sessionId: host.sessionId,
-      availability,
-      skillLocations,
-    })
-    extensionFactories.push(core.factory)
-  }
-  if (dormant.length > 0) {
-    logger.info(
-      `capability tools (~${capabilityToolTokens} tokens) exceed the context budget; ` +
-        `keeping ${[...dormantIds].join(', ')} dormant`,
-      LOG_SOURCE,
-    )
-  }
-
   // A session has one shape. Two capabilities that each define one used to
   // silently first-wins; fail the build instead so a mixed preset is visible.
   const shapers = resolved.filter(({ capability }) => shapesSession(capability))
@@ -262,6 +242,27 @@ export async function resolveCapabilities(
   const ownSession = shapers[0]?.capability.ownSession
   const planningEnd = shapers[0]?.capability.planningEnd
   const planHandoff = shapers[0]?.capability.planHandoff
+
+  const skillLocations = Object.fromEntries(
+    hidden.map(({ capability, skills }) => [
+      capability.id,
+      skills.map((skill) => `${skill.name}/SKILL.md`),
+    ]),
+  )
+  const core = createCapabilitiesExtension({
+    sessionId: host.sessionId,
+    availability,
+    skillLocations,
+    promptSection: !ownSession,
+  })
+  extensionFactories.push(core.factory)
+  if (dormant.length > 0) {
+    logger.info(
+      `capability tools (~${capabilityToolTokens} tokens) exceed the context budget; ` +
+        `keeping ${[...dormantIds].join(', ')} dormant`,
+      LOG_SOURCE,
+    )
+  }
 
   return {
     resolved,
@@ -277,8 +278,27 @@ export async function resolveCapabilities(
       .flatMap(({ skills }) => skills.map((skill) => skill.name)),
     hiddenToolNames,
     dormantIds: [...dormantIds],
-    capabilitiesPromptSection: capabilitiesPromptSection(availability),
+    followSettings: (session, ids) =>
+      core.followSettings(session, new Set(expandCapabilityIds(catalog, ids))),
+    isOn: core.isOn,
   }
+}
+
+/**
+ * The enabled ids that decide what a session registers, which is what identifies it. A
+ * requestable Capability is registered whether it is on or off, so switching it does not count,
+ * unless a Capability shapes the session and nothing switched off is registered at all.
+ */
+export function capabilityRegistrationKey(enabledIds: readonly string[]): string[] {
+  const catalog = capabilityCatalog(enabledIds)
+  const wanted = new Set(expandCapabilityIds(catalog, enabledIds))
+  if (catalog.some((capability) => wanted.has(capability.id) && shapesSession(capability))) {
+    return [...enabledIds]
+  }
+  const requestable = new Set(
+    catalog.filter((capability) => capability.requestable).map(({ id }) => id),
+  )
+  return enabledIds.filter((id) => !requestable.has(id))
 }
 
 export { CAPABILITIES_TOOL_NAME } from './core.ts'

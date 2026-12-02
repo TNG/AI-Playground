@@ -47,13 +47,15 @@ vi.mock('../../adapters/mcp/mcpManager.ts', () => ({
 const {
   DEFAULT_CAPABILITY_IDS,
   capabilityCatalog,
+  capabilityRegistrationKey,
   listCapabilities,
   resolveCapabilities,
   CAPABILITIES_TOOL_NAME,
 } = await import('../../agent/capabilities/index.ts')
 const { expandCapabilityIds, estimateToolTokens, shouldDeferCapabilityTools } =
   await import('../../agent/capabilities/types.ts')
-const { createCapabilitiesExtension } = await import('../../agent/capabilities/core.ts')
+const { capabilitiesPromptSection, createCapabilitiesExtension } =
+  await import('../../agent/capabilities/core.ts')
 const { hideCapabilityTools } = await import('../../agent/capabilities/hiddenTools.ts')
 const { testables: memoryTestables } = await import('../../agent/capabilities/memory.ts')
 
@@ -572,7 +574,7 @@ describe('resolveCapabilities', () => {
     expect(resolution.hiddenToolNames).toEqual(['browser', 'media'])
     // Dormant capabilities are described in one line each instead of a schema,
     // and their skills are not advertised until they are activated.
-    expect(resolution.capabilitiesPromptSection).toContain('<capability id="media">')
+    expect(capabilitiesPromptSection(resolution.availability)).toContain('<capability id="media">')
     expect(resolution.announcedSkillNames).toEqual(['html-game-studio'])
     expect(resolution.skillSources.map((skill) => skill.name)).toContain('media-generation')
 
@@ -623,6 +625,7 @@ describe('the capabilities meta-tool', () => {
       sessionId: 'session-1',
       availability: availability as never,
       skillLocations: { media: ['media-skill/SKILL.md'] },
+      promptSection: true,
     })
     extension.factory(api.api as never)
     const tool = api.tools.find(
@@ -697,5 +700,25 @@ describe('the memory capability', () => {
     fs.writeFileSync(path.join(dir, 'SKILL.md'), 'no frontmatter here\n')
     expect(memoryTestables.readGeneratedSkills(hostWith())).toEqual([])
     expect(memoryTestables.readSkillFile(path.join(dir, 'missing.md'))).toBeUndefined()
+  })
+})
+
+describe('what identifies a session', () => {
+  it('ignores switching a requestable Capability, which is registered either way', () => {
+    expect(capabilityRegistrationKey(['media', 'web', 'notify'])).toEqual(
+      capabilityRegistrationKey(['media']),
+    )
+  })
+
+  it('counts a Capability only a rebuild can add', () => {
+    expect(capabilityRegistrationKey(['media', 'memory'])).not.toEqual(
+      capabilityRegistrationKey(['media']),
+    )
+  })
+
+  it('counts everything in a session a Capability shapes, which registers nothing switched off', () => {
+    expect(capabilityRegistrationKey(['game-studio', 'web'])).not.toEqual(
+      capabilityRegistrationKey(['game-studio']),
+    )
   })
 })

@@ -14,7 +14,11 @@ import {
   writeAgentSkills,
   type SessionMediaTarget,
 } from './piCustomTools.ts'
-import { resolveCapabilities, type CapabilityHost } from './capabilities/index.ts'
+import {
+  capabilityRegistrationKey,
+  resolveCapabilities,
+  type CapabilityHost,
+} from './capabilities/index.ts'
 import { hideCapabilityTools } from './capabilities/hiddenTools.ts'
 import { enabledCapabilityIds, FILES_CAPABILITY_ID } from '@/types/agentCapabilities'
 import { mountedFolderSandboxPath, type ResolvedMountedFolder } from '@/lib/mountedFolders'
@@ -99,7 +103,8 @@ function configKeyOf(config: AgentModeTurnConfig, folders: TurnFolders): string 
     // the preset's instructions (or switching preset) has to rebuild.
     config.instructions ?? '',
     config.ownsPrompt ?? false,
-    enabledCapabilityIds(config),
+    // What is registered, not what is on: a yes to an Enable Request must not rebuild.
+    capabilityRegistrationKey(enabledCapabilityIds(config)),
     config.unsandboxed ?? false,
     folders,
     config.planningThinkingOnly ?? false,
@@ -414,7 +419,6 @@ async function createSession(
       ? [
           (config.instructions ?? '').trim() || FALLBACK_OWN_PROMPT,
           ...(presetFileTools ? [instructions, skillsSection] : []),
-          capabilities.capabilitiesPromptSection,
         ]
           .filter((section) => section !== '')
           .join('\n\n')
@@ -479,7 +483,6 @@ async function createSession(
       // The preset's own instructions come last so they read as the task the app
       // was opened for, after the environment it is working in.
       skillsSection,
-      capabilities.capabilitiesPromptSection,
       (config.instructions ?? '').trim(),
     ].filter((section) => section !== ''),
   })
@@ -550,7 +553,8 @@ async function createSession(
     // starts empty. A resumed one is past the point where a plan is what is
     // wanted, and the request it reopens with is a change to a finished game.
     planPending: Boolean(capabilities.planHandoff) && !sessionFilePath,
-    documentSearch: capabilities.resolved.some(({ capability }) => capability.id === 'rag'),
+    documentSearch: capabilities.isOn('rag'),
+    capabilities,
     folders,
     mountedFolders: sandboxFolders,
     workdir: access.cwd,
@@ -669,7 +673,12 @@ export async function ensureSession(requested: AgentModeTurnConfig): Promise<Act
   assertMountedFoldersPresent(folders.mounted)
   assertMountedFoldersApart(config.workspaceDir, folders.mounted)
   const configKey = configKeyOf(config, folders)
-  if (active && active.configKey === configKey) {
+  if (
+    active &&
+    active.configKey === configKey &&
+    active.capabilities.followSettings(active.session, enabledCapabilityIds(config))
+  ) {
+    active.documentSearch = active.capabilities.isOn('rag')
     await reassertPreviewUrl(active)
     return active
   }

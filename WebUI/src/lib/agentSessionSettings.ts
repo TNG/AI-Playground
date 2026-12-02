@@ -160,13 +160,16 @@ export function sessionSettingsToBag(
     'contextSizeEdited',
     'thinkingEnabled',
     'toolDelegationEnabled',
-    'builtinToolEnablement',
-    'builtinToolPresetEnablement',
     'builtinToolDefaultPresets',
     'cloudProviderId',
     ...SAMPLING_AND_PROMPT_KEYS,
   ] as const) {
     if (settings[key] !== undefined) bag[key] = settings[key]
+  }
+  // A template that pins one switch must not drop the Defaults' other switches.
+  for (const key of ['builtinToolEnablement', 'builtinToolPresetEnablement'] as const) {
+    const entries = asRecord<boolean>(settings[key])
+    if (entries) bag[key] = { ...asRecord<boolean>(base[key]), ...entries }
   }
   // A recommendation the Defaults adopted says nothing about the session's own value.
   if (settings.temperature !== undefined) bag.temperatureFromModel = settings.temperatureFromModel

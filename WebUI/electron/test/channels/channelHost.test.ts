@@ -30,7 +30,12 @@ const store: ChannelStore = {
   inject: async () => ({ status: 'ok' }),
 }
 
-async function setup(inbox: ChannelInboundMessage[], onPost?: () => void) {
+/** `askQuestions` leaves the window's Channel Question verdicts to the test; else none is open. */
+async function setup(
+  inbox: ChannelInboundMessage[],
+  onPost?: () => void,
+  { askQuestions = false } = {},
+) {
   const sent: { kind: string; action: string; payload: Record<string, unknown> }[] = []
   setChannelTransport(async (kind, action, payload) => {
     sent.push({ kind, action, payload })
@@ -41,7 +46,9 @@ async function setup(inbox: ChannelInboundMessage[], onPost?: () => void) {
   const asks: ChannelPortAsk[] = []
   const windowPort = createWindowPort({
     post: (ask) => {
-      asks.push(ask)
+      if (ask.call.op === 'questionInbound' && !askQuestions) {
+        queueMicrotask(() => windowPort.answer({ requestId: ask.requestId, result: false }))
+      } else asks.push(ask)
       return true
     },
     lookup: async () => null,
@@ -217,6 +224,22 @@ describe('channelHost', () => {
     open(portState({ existing: ['s-1'], reachable: ['s-1'] }))
     await vi.waitFor(() => expect(sends()).toHaveLength(2))
     expect(sends()[1].call).toMatchObject({ message: 'hello' })
+  })
+
+  it('routes a typed yes to the Session when the window has no question open for it', async () => {
+    const inbox: ChannelInboundMessage[] = [{ text: 'yes', chat_id: 'browser-1' }]
+    const { host, windowPort, asks, open } = await setup(inbox, undefined, { askQuestions: true })
+    open(portState({ existing: ['s-1'], reachable: ['s-1'], typedQuestionKinds: ['local-web'] }))
+    host.setChannelSession('local-web', 's-1')
+
+    const polled = host.pollOnce('local-web')
+    await vi.waitFor(() => expect(asks[0]?.call.op).toBe('questionInbound'))
+    windowPort.answer({ requestId: asks[0].requestId, result: false })
+    await vi.waitFor(() => expect(asks[1]?.call.op).toBe('isReachable'))
+    windowPort.answer({ requestId: asks[1].requestId, result: true })
+    await vi.waitFor(() => expect(asks[2]?.call).toMatchObject({ op: 'send', message: 'yes' }))
+    windowPort.answer({ requestId: asks[2].requestId, result: { ok: true, queuePosition: null } })
+    await polled
   })
 
   it('keeps each Channel’s Channel Session, a pointer set before the file was read included', async () => {

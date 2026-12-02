@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type {
+  ChannelQuestionInbound,
   ChannelSpeech,
   SessionActivity,
   SessionChange,
@@ -7,8 +8,6 @@ import type {
   TrialRunChange,
 } from '@/assets/js/store/channels/answerRouter'
 import { answerRouterCopyOf, type AnswerRouterCopy } from '@/lib/answerRouterWording'
-import type { ChannelQuestionRegistry } from '@/assets/js/store/channels/channelQuestions'
-import { parseConfirmationReply } from '@/assets/js/store/confirmationReply'
 import { windowGoneError } from '@/assets/js/store/channels/windowGone'
 import type {
   ChannelPortAnswer,
@@ -19,6 +18,7 @@ import type {
 } from '@/types/channelHostIpc'
 
 type Op = ChannelPortCall['op']
+type QuestionInbound = ChannelQuestionInbound['handleInbound']
 
 export type WindowPortDeps = {
   /** Hands one call to the window; false when there is no window to take it. */
@@ -39,7 +39,7 @@ export type WindowPort = {
   /** Null until the window has sent its first mirror, so the router drops nothing on purpose. */
   port: () => SessionPort | null
   speech: ChannelSpeech
-  questions: Pick<ChannelQuestionRegistry, 'handleInbound'>
+  questions: { handleInbound: (...args: Parameters<QuestionInbound>) => Promise<boolean> }
   /** Asks the window to start mirroring; resolves once the first mirror has arrived. */
   subscribe: () => Promise<void>
   answer: (payload: ChannelPortAnswer) => void
@@ -268,27 +268,22 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
       call({ op: 'speechTranscribe', kind: adapter.kind, audio, ...(meta ? { meta } : {}) }),
   }
 
-  // A question lives in the window that asked it; whether a message answers one is decided here,
-  // from the mirror, and the answer goes back to the window to settle it.
-  const questions: Pick<ChannelQuestionRegistry, 'handleInbound'> = {
-    handleInbound: (adapter, msg, meta) => {
-      const forward = () =>
-        void call({
+  // A question lives in the window that asked it, and only that window knows whether one is
+  // still open: a mirror can be older than the question.
+  const questions: WindowPort['questions'] = {
+    handleInbound: async (adapter, msg, meta) => {
+      if (msg.callback && !msg.callback.startsWith('confirm:')) return false
+      try {
+        return await call({
           op: 'questionInbound',
           kind: adapter.kind,
           msg,
           ...(meta ? { meta } : {}),
-        }).catch((error: unknown) =>
-          deps.log('channels: answering a Channel Question failed:', error),
-        )
-      if (msg.callback) {
-        if (!msg.callback.startsWith('confirm:')) return false
-        forward()
-        return true
+        })
+      } catch (error) {
+        deps.log('channels: answering a Channel Question failed:', error)
+        return false
       }
-      if (!state?.typedQuestionKinds.includes(adapter.kind)) return false
-      forward()
-      return parseConfirmationReply(msg.text ?? '') !== null
     },
   }
 

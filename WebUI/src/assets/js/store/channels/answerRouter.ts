@@ -19,7 +19,7 @@ import {
 } from '@/lib/answerButton'
 import type { ChannelAdapter, RawPart } from './adapter'
 import { helpText, parseCommand, type ChannelCommand } from './channelCommands'
-import type { ChannelQuestionRegistry, InboundAnswer } from './channelQuestions'
+import type { InboundAnswer } from './channelQuestions'
 import {
   answerMeta,
   attachedPrompt,
@@ -201,11 +201,20 @@ export type ChannelSpeech = {
   ) => Promise<string | null>
 }
 
+/** Settles the Channel Question a message answers; true when the message was its answer. */
+export type ChannelQuestionInbound = {
+  handleInbound: (
+    adapter: ChannelAdapter,
+    msg: InboundAnswer,
+    meta?: InboundMeta,
+  ) => boolean | Promise<boolean>
+}
+
 export type AnswerRouterDeps = {
   /** Null until the window has registered it; `route` rejects until then. */
   sessions: () => SessionPort | null
   pointers: ChannelSessionPointers
-  questions: Pick<ChannelQuestionRegistry, 'handleInbound'>
+  questions: ChannelQuestionInbound
   /** Voice messages are dropped without it. */
   speech?: ChannelSpeech
   /** The Channels an agent's download question is asked on; empty when only the computer asks. */
@@ -811,7 +820,7 @@ export function createAnswerRouter(deps: AnswerRouterDeps): AnswerRouter {
     if (!sessions) throw windowGoneError('A channel message arrived before Sessions were reachable')
     if (waitingForSpeech.has(adapter.kind)) {
       // A typed answer to the download question cannot wait behind that download.
-      if (deps.questions.handleInbound(adapter, msg, meta)) return
+      if (await deps.questions.handleInbound(adapter, msg, meta)) return
       afterSpeech(adapter.kind, () => inbound(adapter, sessions, msg, meta, true))
       return
     }

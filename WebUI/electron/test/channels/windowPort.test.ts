@@ -146,23 +146,26 @@ describe('windowPort', () => {
     ])
   })
 
-  it('claims a button tap for the window’s Channel Question and a typed yes/no only while one is open', () => {
+  it('leaves a typed yes/no or a confirm tap to the window’s verdict, whatever the mirror says', async () => {
     const { port, asks, open } = setup()
-    open(mirror())
+    open(mirror({ typedQuestionKinds: [] }))
     const { handleInbound } = port.questions
+    const verdict = async (msg: { text?: string; callback?: string }, result: boolean) => {
+      const claimed = handleInbound(adapter, msg)
+      port.answer({ requestId: asks[asks.length - 1].requestId, result })
+      return claimed
+    }
 
-    expect(handleInbound(adapter, { callback: 'confirm:abc:yes' })).toBe(true)
-    expect(handleInbound(adapter, { callback: 'answer:1' })).toBe(false)
-    expect(handleInbound(adapter, { text: 'yes' })).toBe(false)
-
+    await expect(handleInbound(adapter, { callback: 'answer:1' })).resolves.toBe(false)
+    expect(asks).toEqual([])
+    await expect(verdict({ text: 'yes' }, true)).resolves.toBe(true)
     port.mirror(mirror({ typedQuestionKinds: ['telegram'] }))
-    expect(handleInbound(adapter, { text: 'yes' })).toBe(true)
-    expect(handleInbound(adapter, { text: 'tell me more' })).toBe(false)
-
-    expect(asks.map((ask) => ask.call.op)).toEqual([
-      'questionInbound',
-      'questionInbound',
-      'questionInbound',
+    await expect(verdict({ text: 'yes' }, false)).resolves.toBe(false)
+    await expect(verdict({ callback: 'confirm:abc:yes' }, true)).resolves.toBe(true)
+    expect(asks.map((ask) => ask.call)).toEqual([
+      { op: 'questionInbound', kind: 'telegram', msg: { text: 'yes' } },
+      { op: 'questionInbound', kind: 'telegram', msg: { text: 'yes' } },
+      { op: 'questionInbound', kind: 'telegram', msg: { callback: 'confirm:abc:yes' } },
     ])
   })
 
@@ -206,13 +209,13 @@ describe('windowPort', () => {
     expect(changes).toHaveLength(1)
   })
 
-  it('stops claiming typed answers for a question the reloaded window no longer has', () => {
+  it('stops claiming typed answers for a question the reloaded window no longer has', async () => {
     const { port, open } = setup()
     open(mirror({ typedQuestionKinds: ['telegram'] }))
 
     port.reset('The app window reloaded')
 
-    expect(port.questions.handleInbound(adapter, { text: 'yes' })).toBe(false)
+    await expect(port.questions.handleInbound(adapter, { text: 'yes' })).resolves.toBe(false)
   })
 
   it('words a queue position in the window’s language after the mirror crossed IPC as JSON', () => {

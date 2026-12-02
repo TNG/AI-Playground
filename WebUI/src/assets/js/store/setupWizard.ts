@@ -713,12 +713,14 @@ export const useSetupWizard = defineStore('setupWizard', () => {
           (allBackendServiceNames as readonly string[]).includes(n),
         ),
       )
+      backendServices.setUserDisabledBackends([...disabledBackends.value])
     } catch (e) {
       console.warn(`Failed to restore disabled components: ${e}`)
     }
   }
 
   function persistDisabledBackends() {
+    backendServices.setUserDisabledBackends([...disabledBackends.value])
     void updateLocalSettingsReported({ disabledBackends: [...disabledBackends.value] }, 'silent')
   }
 

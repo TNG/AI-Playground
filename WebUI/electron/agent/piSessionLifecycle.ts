@@ -42,7 +42,7 @@ import {
   clearAgentTraceContext,
   setAgentTraceContext,
 } from '../observability/laminarAttributes.ts'
-import type { AgentModeTurnConfig } from '@/types/agentIpc'
+import type { AgentModeTurnConfig, AgentToolSpec } from '@/types/agentIpc'
 import { releaseMediaSpecialist } from './capabilities/mediaSpecialistCatalog.ts'
 import { releaseDirectMediaTurn } from './capabilities/directMediaTurn.ts'
 import {
@@ -98,7 +98,7 @@ function configKeyOf(config: AgentModeTurnConfig, folders: TurnFolders): string 
     config.sessionId,
     config.workspaceDir,
     modelKeyOf(config.modelConfig),
-    config.toolSpecs ?? [],
+    (config.toolSpecs ?? []).map(registeredToolSpec),
     // Part of the system prompt, which is fixed once the session exists: editing
     // the preset's instructions (or switching preset) has to rebuild.
     config.instructions ?? '',
@@ -115,6 +115,17 @@ function configKeyOf(config: AgentModeTurnConfig, folders: TurnFolders): string 
     // Decides whether session_history is among the frozen tools.
     config.taskRun ? '' : (config.sessionRef ?? ''),
   ])
+}
+
+/** A spec minus the Media Preset switches its tool reads per Turn (`directMediaTurnOf`). */
+function registeredToolSpec(spec: AgentToolSpec): AgentToolSpec {
+  const {
+    allowedWorkflows: _allowed,
+    switchedOffWorkflows: _off,
+    defaultWorkflow: _default,
+    ...registered
+  } = spec
+  return registered
 }
 
 /**

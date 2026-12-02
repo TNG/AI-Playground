@@ -336,6 +336,30 @@ describe('session reuse', () => {
     ])
   })
 
+  it('keeps the session when a yes switches a Media Preset on in the direct media specs', async () => {
+    const generateImage = (allowed: string[], off: string[]) => ({
+      name: 'generateImage',
+      description: 'Generate an image.',
+      inputSchema: {},
+      defaultWorkflow: allowed[0],
+      allowedWorkflows: allowed,
+      ...(off.length > 0 ? { switchedOffWorkflows: off } : {}),
+    })
+    const manager = await loadManager()
+    await manager.startAgentTurn(
+      't1',
+      'first',
+      configFor({ toolSpecs: [generateImage(['Fast'], ['Flux'])] }),
+    )
+    await manager.startAgentTurn(
+      't2',
+      'second',
+      configFor({ toolSpecs: [generateImage(['Flux', 'Fast'], [])] }),
+    )
+
+    expect(createAgentSession).toHaveBeenCalledTimes(1)
+  })
+
   it('rebuilds when the session cannot follow Session Settings', async () => {
     const manager = await loadManager()
     await manager.startAgentTurn(

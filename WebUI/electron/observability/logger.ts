@@ -19,6 +19,14 @@ const TOKEN_REDACTION = '<TOKEN_REDACTED>'
 const MAX_TOTAL_LOG_SIZE_BYTES = 100 * 1024 * 1024
 const LOG_FILE_PATTERN = /^aip-\d{4}-\d{2}-\d{2}\.log$/
 
+const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const
+type LogLevel = (typeof LOG_LEVELS)[number]
+
+function levelFromEnv(): LogLevel {
+  const requested = (process.env.AIPG_LOG_LEVEL ?? '').toLowerCase()
+  return LOG_LEVELS.find((level) => level === requested) ?? 'info'
+}
+
 function redact(message: string): string {
   return message.replace(TOKEN_PATTERN, TOKEN_REDACTION)
 }
@@ -36,7 +44,13 @@ class Logger {
     level: 'error' | 'warn' | 'info'
   }[] = []
 
+  level: LogLevel = levelFromEnv()
+
   constructor() {}
+
+  isEnabled(level: LogLevel): boolean {
+    return LOG_LEVELS.indexOf(level) >= LOG_LEVELS.indexOf(this.level)
+  }
 
   onWebcontentReady(webContents: WebContents) {
     this.webContents = webContents
@@ -55,7 +69,22 @@ class Logger {
     return alsoLogToFile || this.webContents === null
   }
 
+  // Routine chatter (per-request server stats, registry polling): hidden unless AIPG_LOG_LEVEL=debug.
+  debug(message: string, source: string) {
+    if (!this.isEnabled('debug')) return
+    const safeMessage = redact(message)
+    console.debug(`[${source}]: ${safeMessage}`)
+    if (this.webContents) {
+      try {
+        typedSend(this.webContents, 'debugLog', { level: 'info', source, message: safeMessage })
+      } catch (_error) {
+        console.error('Could not send debug log to renderer process')
+      }
+    }
+  }
+
   info(message: string, source: string, alsoLogToFile: boolean = false) {
+    if (!this.isEnabled('info')) return
     const safeMessage = redact(message)
     if (this.shouldLogToFile(alsoLogToFile)) {
       this.logMessageToFile(safeMessage, source)
@@ -73,6 +102,7 @@ class Logger {
   }
 
   warn(message: string, source: string, alsoLogToFile: boolean = false) {
+    if (!this.isEnabled('warn')) return
     const safeMessage = redact(message)
     if (this.shouldLogToFile(alsoLogToFile)) {
       this.logMessageToFile(safeMessage, source)

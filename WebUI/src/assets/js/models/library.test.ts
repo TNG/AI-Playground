@@ -225,7 +225,12 @@ describe('buildEntries', () => {
   it('lists a Hybrid Cloud model as a remote LLM that needs no disk', () => {
     const entries = buildEntries(
       input({
-        cloudModels: [{ name: 'provider/gpt-x', supportsVision: true, maxContextSize: 128000 }],
+        cloudModels: [
+          {
+            name: 'provider/gpt-x',
+            capabilities: { supportsVision: true, maxContextSize: 128000 },
+          },
+        ],
       }),
     )
 
@@ -236,7 +241,7 @@ describe('buildEntries', () => {
       useCase: 'llm',
       pathKey: 'cloud',
       serviceBackend: 'cloud',
-      source: 'catalog',
+      source: 'cloud',
       // Remote: there is nothing to download and nothing to reclaim, and the
       // size column says "0 B" rather than nothing at all.
       downloaded: true,
@@ -250,7 +255,7 @@ describe('buildEntries', () => {
   it('keys cloud rows where the chat picker keys its cloud favorites', () => {
     const entries = buildEntries(
       input({
-        cloudModels: [{ name: 'provider/gpt-x' }],
+        cloudModels: [{ name: 'provider/gpt-x', capabilities: {} }],
         // The id a favorite star in the picker writes; the same preference has
         // to reach the library row for the star to read the same both places.
         preferences: { 'cloud:provider/gpt-x': { favorite: true } },
@@ -264,7 +269,12 @@ describe('buildEntries', () => {
   it('applies a capability override to a cloud row, and to nothing but it', () => {
     const entries = buildEntries(
       input({
-        cloudModels: [{ name: 'provider/gpt-x', supportsVision: true, supportsReasoning: true }],
+        cloudModels: [
+          {
+            name: 'provider/gpt-x',
+            capabilities: { supportsVision: true, supportsReasoning: true },
+          },
+        ],
         catalogModels: [
           { name: 'org/repo/model.gguf', type: 'llamaCPP', downloaded: true, isPredefined: true },
         ],

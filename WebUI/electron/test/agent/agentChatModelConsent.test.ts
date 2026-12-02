@@ -310,6 +310,7 @@ describe('an agent turn whose chat model is not downloaded', () => {
         serviceName: 'llamacpp-backend',
         llmModelName: 'model-a',
         needsVision: true,
+        conversationKey: 'aipg-agent-a',
       }),
     ])
   }, 30000)

@@ -1439,8 +1439,15 @@ deliberate way out — instead of minting a new certificate and forgetting every
 - **Seams:** `typedHandle`/`typedOn` record every handler (`kernel/remoteKernel/dispatch.ts`) and,
   in client mode, register forwarders for `remote` rows instead; `typedSend` goes through
   `kernel/rendererSinks.ts`. Pushes that make a renderer _execute_ work (`agentMode:executeTool`,
-  `chat:ask`, `artifact:request`) go to the `driver` — the renderer that last started a turn or
-  run — so a tool never runs twice; prompts broadcast and the first answer wins.
+  `chat:ask`, `artifact:request`) are `driver` pushes: each goes to the renderer that started the
+  turn or run it belongs to, so a tool never runs twice and turns on both machines keep their own
+  prompts; prompts broadcast and the first answer wins. Ownership is keyed by ids, not by "who
+  called last" or async context (queued media runs resume in another run's context): a
+  driver-channel call records the ids it names (`DRIVER_WORK_KEYS` in `ipcRouting.ts`: session id,
+  conversation key, run id) for its caller, and every driver push carries one of them
+  (`PUSH_WORK_KEYS`) — a new driver push must carry its turn's id or it lands on the window. A
+  disconnected peer's driver pushes are held 30 s for its reconnect, then go to the window; a
+  revoked device's go to the window at once.
 - **Pairing** (`pairing.ts`, `spake2.ts`): the workstation shows a 4-digit code for two minutes;
   the client types it and both run SPAKE2 (RFC 9382, P-256, tested against the RFC vectors) with
   the code hashed together with the certificate fingerprint the client sees, and that fingerprint

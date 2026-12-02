@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { KernelEvent } from '@/types/kernelEvents'
-import { addRemotePeer, remotePeerCount } from '../rendererSinks'
+import { addRemotePeer, forgetRemotePeer, remotePeerCount } from '../rendererSinks'
 import { dispatchErrorStatus, dispatchRemote } from './dispatch'
 import { decodeWire, encodeWire } from './wireCodec'
 import { REMOTE_HEADER_TOKEN, REMOTE_PATH, mimeTypeFor } from './protocol'
@@ -444,6 +444,7 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
             if (peerId === deviceId) stream.destroy()
           }
           for (const socket of deviceSockets.get(deviceId) ?? []) socket.destroy()
+          forgetRemotePeer(deviceId)
         },
         close: () =>
           new Promise<void>((done) => {

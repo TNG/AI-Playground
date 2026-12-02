@@ -1667,11 +1667,11 @@ function wireArtifactRunner(settings: LocalSettings): void {
         const info = event.info as { serviceName?: string; status?: string }
         if (info?.serviceName === 'comfyui-backend' && info.status) cb(info.status)
       }),
-    modelsMissing: async (preset) => {
-      const reply = await requestRenderer<{ models: ArtifactMissingModel[] }>({
-        kind: 'artifact-check-models',
-        requiredModels: preset.requiredModels ?? [],
-      })
+    modelsMissing: async (preset, owner) => {
+      const reply = await requestRenderer<{ models: ArtifactMissingModel[] }>(
+        { kind: 'artifact-check-models', requiredModels: preset.requiredModels ?? [] },
+        { owner },
+      )
       return reply.models ?? []
     },
     requestModelConsent: async (models, onProgress, conversationKey) => {

@@ -414,11 +414,16 @@ describe('remote kernel host + client over pinned TLS', () => {
     await vi.waitFor(() => expect(pushes).toHaveLength(1))
     expect(windowSend).toHaveBeenCalledTimes(1)
 
-    await remote.forwarder.invoke('chat:submitTurn', [{}])
-    deliverPush(sender, 'chat:ask', { requestId: 'q1' } as never)
+    await remote.forwarder.invoke('chat:submitTurn', [{ conversationKey: 'c1' }])
+    deliverPush(sender, 'chat:ask', { requestId: 'q1', conversationKey: 'c1' } as never)
     await vi.waitFor(() => expect(pushes).toHaveLength(2))
-    expect(pushes[1]).toEqual({ channel: 'chat:ask', payload: { requestId: 'q1' } })
+    expect(pushes[1]).toEqual({
+      channel: 'chat:ask',
+      payload: { requestId: 'q1', conversationKey: 'c1' },
+    })
     expect(windowSend).toHaveBeenCalledTimes(1)
+    deliverPush(sender, 'chat:ask', { requestId: 'q2', conversationKey: 'other' } as never)
+    expect(windowSend).toHaveBeenCalledTimes(2)
   })
 
   it("rewrites the workstation's loopback service URLs onto a tunnel that reaches them", async () => {

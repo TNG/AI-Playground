@@ -9,8 +9,9 @@ export type IpcRoute = 'local' | 'remote'
 
 /**
  * Who receives a main → renderer push while remote clients are connected: `broadcast`
- * reaches every window, `driver` only the renderer that last started a turn or run (a
- * push that makes the renderer execute work must not run twice), `local` this window.
+ * reaches every window, `driver` only the renderer that started the turn or run the push
+ * belongs to (a push that makes the renderer execute work must not run twice), `local`
+ * this window.
  */
 export type PushRoute = 'local' | 'broadcast' | 'driver'
 
@@ -342,14 +343,58 @@ export const PUSH_ROUTES = {
   'channelHost:portAsk': 'local',
 } as const satisfies Record<PushChannelName, PushRoute>
 
-/** Calls that make their caller the renderer `driver` pushes go to. */
-export const DRIVER_CHANNELS: ReadonlySet<string> = new Set<InvokeChannelName>([
-  'chat:submitTurn',
-  'chat:resumeTurn',
-  'agentMode:startTurn',
-  'artifact:run',
-  'sessions:beginTurn',
-])
+type WorkKeyReader = (args: readonly unknown[]) => readonly unknown[]
+
+const field = (value: unknown, key: string): unknown =>
+  value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined
+
+/**
+ * Calls that start work, and the ids naming that work: its `driver` pushes carry one of
+ * them and go back to the renderer that made the call.
+ */
+const DRIVER_WORK_KEYS = {
+  'chat:submitTurn': ([request]) => [field(request, 'conversationKey')],
+  'chat:resumeTurn': ([conversationKey]) => [conversationKey],
+  'agentMode:startTurn': ([, , config]) => [field(config, 'sessionId')],
+  'artifact:run': ([request]) => [
+    field(request, 'runId'),
+    field(request, 'conversationKey'),
+    field(request, 'sessionId'),
+  ],
+  'sessions:beginTurn': ([id, turn]) => [
+    id,
+    field(turn, 'harnessSessionId'),
+    field(turn, 'conversationKey'),
+  ],
+} as const satisfies Partial<Record<InvokeChannelName, WorkKeyReader>>
+
+/** What names the turn or run a `driver` push belongs to, most specific first. */
+const PUSH_WORK_KEYS = {
+  'agentMode:executeTool': (payload) => [field(payload, 'sessionId')],
+  'chat:ask': (payload) => [field(payload, 'conversationKey')],
+  'artifact:request': (payload) => [field(payload, 'runId'), field(payload, 'conversationKey')],
+} as const satisfies Record<DriverPushChannel, (payload: unknown) => readonly unknown[]>
+
+type DriverPushChannel = {
+  [K in keyof typeof PUSH_ROUTES]: (typeof PUSH_ROUTES)[K] extends 'driver' ? K : never
+}[keyof typeof PUSH_ROUTES]
+
+export const DRIVER_CHANNELS: ReadonlySet<string> = new Set(Object.keys(DRIVER_WORK_KEYS))
+
+const ids = (values: readonly unknown[]): string[] =>
+  values.filter((value): value is string => typeof value === 'string' && value.length > 0)
+
+/** The work ids a driver-channel call names; empty for any other channel. */
+export function driverWorkKeys(channel: string, args: readonly unknown[]): string[] {
+  const read = (DRIVER_WORK_KEYS as Record<string, WorkKeyReader>)[channel]
+  return read ? ids(read(args)) : []
+}
+
+/** The work ids a `driver` push names; empty for any other channel. */
+export function pushWorkKeys(channel: string, payload: unknown): string[] {
+  const read = (PUSH_WORK_KEYS as Record<string, (payload: unknown) => readonly unknown[]>)[channel]
+  return read ? ids(read(payload)) : []
+}
 
 export function ipcRoute(channel: string): IpcRoute | undefined {
   return (

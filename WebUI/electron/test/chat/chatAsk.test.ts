@@ -49,6 +49,14 @@ describe('chatAsk', () => {
     expect(chatAsksPending()).toBe(0)
   })
 
+  it('names the asking turn, so a remote kernel asks the renderer that started it', () => {
+    void askRenderer(
+      { kind: 'speech-transcribe', audioBase64: 'QQ==' },
+      { conversationKey: 'session-a' },
+    )
+    expect(sent[0].payload).toMatchObject({ conversationKey: 'session-a' })
+  })
+
   it('keeps a declined model download apart from a failure', async () => {
     const declined = askRenderer({ kind: 'speech-transcribe', audioBase64: 'QQ==' })
     handleChatAnswer({ requestId: lastRequestId(), error: 'download cancelled', declined: true })

@@ -9,8 +9,9 @@ vi.mock('electron', () => ({
 
 const { typedHandle, typedOn, typedSend, ipcErrorText } = await import('../../kernel/typedIpc')
 const { ipcMain } = await import('electron')
-const { setRemoteForwarder } = await import('../../kernel/remoteKernel/dispatch')
-const { currentDriver, noteDriver } = await import('../../kernel/rendererSinks')
+const { dispatchRemote, setRemoteForwarder } = await import('../../kernel/remoteKernel/dispatch')
+const { addRemotePeer, deliverPush, resetRendererSinksForTest, workOwner } =
+  await import('../../kernel/rendererSinks')
 
 const handle = vi.mocked(ipcMain.handle)
 const on = vi.mocked(ipcMain.on)
@@ -110,14 +111,31 @@ describe('typed IPC registration', () => {
     }
   })
 
-  it('makes the window the driver when it starts a turn', async () => {
-    noteDriver('peer-1')
+  it('keeps each turn on the renderer that started it', async () => {
+    resetRendererSinksForTest()
+    const peerPush = vi.fn()
+    addRemotePeer({ id: 'peer-1', push: peerPush })
     typedHandle(
-      'chat:submitTurn',
+      'agentMode:startTurn',
       vi.fn(async () => ({ success: true }) as never),
     )
-    await handle.mock.calls[0][1]({} as IpcMainInvokeEvent, {})
-    expect(currentDriver()).toBe('window')
+    await dispatchRemote(
+      'peer-1',
+      'invoke',
+      'agentMode:startTurn',
+      ['t-a', 'hi', { sessionId: 'A' }],
+      null,
+    )
+    await handle.mock.calls[0][1]({} as IpcMainInvokeEvent, 't-b', 'hi', { sessionId: 'B' })
+    expect(workOwner('A')).toBe('peer-1')
+    expect(workOwner('B')).toBe('window')
+
+    const windowSend = vi.fn()
+    const sender = { send: windowSend, isDestroyed: () => false } as unknown as WebContents
+    deliverPush(sender, 'agentMode:executeTool', { requestId: 'r', sessionId: 'A' } as never)
+    expect(peerPush).toHaveBeenCalledWith('agentMode:executeTool', expect.anything())
+    expect(windowSend).not.toHaveBeenCalled()
+    resetRendererSinksForTest()
   })
 
   it('ipcErrorText reads Error messages and stringifies anything else', () => {

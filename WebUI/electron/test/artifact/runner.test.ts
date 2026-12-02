@@ -716,8 +716,15 @@ describe('artifact runner', () => {
       { repo_id: 'some/model.gguf', type: 'unet', backend: 'comfyui', model_path: '/models' },
     ]
     consentApproved = false
-    setArtifactRunnerDeps(deps())
-    const result = await submitArtifactRun(payload({ modelsConsented: undefined }))
+    const asked = deps()
+    setArtifactRunnerDeps(asked)
+    const result = await submitArtifactRun(
+      payload({ modelsConsented: undefined, conversationKey: 'session-a' }),
+    )
+    expect(asked.modelsMissing).toHaveBeenCalledWith(expect.anything(), {
+      runId: expect.any(String),
+      conversationKey: 'session-a',
+    })
     expect(consentRequests).toBe(1)
     expect(result.state).toBe('cancelled')
     expect(result.declined).toBe(true)

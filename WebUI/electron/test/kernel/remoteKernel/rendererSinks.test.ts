@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WebContents } from 'electron'
 import {
   addRemotePeer,
-  currentDriver,
   deliverPush,
-  noteDriver,
+  forgetRemotePeer,
+  HELD_PUSH_MS,
+  noteWorkOwner,
   resetRendererSinksForTest,
 } from '../../../kernel/rendererSinks'
 
@@ -45,27 +46,105 @@ describe('renderer sinks', () => {
     expect(a.push).not.toHaveBeenCalled()
   })
 
-  it('runs work-executing pushes only on the renderer that drives the turn', () => {
+  it('runs work-executing pushes only on the renderer that started their turn', () => {
     const { send, sender } = windowSender()
     const a = peer('a')
-    noteDriver('a')
-    deliverPush(sender, 'agentMode:executeTool', { requestId: 't1' } as never)
+    noteWorkOwner(['session-a'], 'a')
+    deliverPush(sender, 'agentMode:executeTool', { requestId: 't1', sessionId: 'session-a' })
     expect(a.push).toHaveBeenCalledTimes(1)
     expect(send).not.toHaveBeenCalled()
 
-    noteDriver('window')
     deliverPush(sender, 'chat:ask', { requestId: 'q1' } as never)
     expect(send).toHaveBeenCalledTimes(1)
     expect(a.push).toHaveBeenCalledTimes(1)
   })
 
-  it('hands the driver back to the window when the driving peer disconnects', () => {
+  it("keeps a peer's turn on that peer after the window starts another one", () => {
     const { send, sender } = windowSender()
     const a = peer('a')
-    noteDriver('a')
-    a.remove()
-    expect(currentDriver()).toBe('window')
-    deliverPush(sender, 'artifact:request', { requestId: 'm1' } as never)
+    noteWorkOwner(['session-a'], 'a')
+    noteWorkOwner(['session-b'], 'window')
+    deliverPush(sender, 'agentMode:executeTool', { requestId: 't1', sessionId: 'session-a' })
+    deliverPush(sender, 'chat:ask', {
+      kind: 'speech-transcribe',
+      audioBase64: '',
+      requestId: 'q1',
+      conversationKey: 'session-a',
+    })
+    deliverPush(sender, 'artifact:request', {
+      kind: 'artifact-check-models',
+      requiredModels: [],
+      requestId: 'm1',
+      runId: 'run-9',
+      conversationKey: 'session-a',
+    })
+    expect(a.push).toHaveBeenCalledTimes(3)
+    deliverPush(sender, 'agentMode:executeTool', { requestId: 't2', sessionId: 'session-b' })
     expect(send).toHaveBeenCalledTimes(1)
+    expect(a.push).toHaveBeenCalledTimes(3)
+  })
+
+  it('routes a panel run by its run id', () => {
+    const { send, sender } = windowSender()
+    const a = peer('a')
+    noteWorkOwner(['run-1'], 'a')
+    deliverPush(sender, 'artifact:request', {
+      kind: 'artifact-check-models',
+      requiredModels: [],
+      requestId: 'm1',
+      runId: 'run-1',
+    })
+    expect(a.push).toHaveBeenCalledTimes(1)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  describe('a disconnected peer', () => {
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it('gets its pushes when it reconnects', () => {
+      const { send, sender } = windowSender()
+      const a = peer('a')
+      noteWorkOwner(['session-a'], 'a')
+      a.remove()
+      deliverPush(sender, 'agentMode:executeTool', { requestId: 't1', sessionId: 'session-a' })
+      vi.advanceTimersByTime(HELD_PUSH_MS - 1000)
+      expect(send).not.toHaveBeenCalled()
+      const back = peer('a')
+      expect(back.push).toHaveBeenCalledWith(
+        'agentMode:executeTool',
+        expect.objectContaining({ requestId: 't1' }),
+      )
+      vi.advanceTimersByTime(HELD_PUSH_MS)
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('hands its pushes to the window when it stays away', () => {
+      const { send, sender } = windowSender()
+      const a = peer('a')
+      noteWorkOwner(['session-a'], 'a')
+      a.remove()
+      deliverPush(sender, 'artifact:request', {
+        kind: 'artifact-check-models',
+        requiredModels: [],
+        requestId: 'm1',
+        conversationKey: 'session-a',
+      })
+      vi.advanceTimersByTime(HELD_PUSH_MS)
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(peer('a').push).not.toHaveBeenCalled()
+    })
+
+    it('hands a revoked device its work back to the window at once', () => {
+      const { send, sender } = windowSender()
+      const a = peer('a')
+      noteWorkOwner(['session-a'], 'a')
+      a.remove()
+      deliverPush(sender, 'agentMode:executeTool', { requestId: 't1', sessionId: 'session-a' })
+      forgetRemotePeer('a')
+      expect(send).toHaveBeenCalledTimes(1)
+      deliverPush(sender, 'agentMode:executeTool', { requestId: 't2', sessionId: 'session-a' })
+      expect(send).toHaveBeenCalledTimes(2)
+    })
   })
 })

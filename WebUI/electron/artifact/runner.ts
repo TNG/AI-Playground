@@ -43,7 +43,7 @@ import {
 } from '@/lib/comfyWorkflow'
 import { parseCustomNodeSpec } from '@/lib/customNodeRepoId'
 import type { ComfyUIApiWorkflow, ComfyUiPreset } from '@/lib/presetSchemas'
-import type { ArtifactMissingModel } from '@/types/mediaRequests'
+import type { ArtifactMissingModel, MediaRequestOwner } from '@/types/mediaRequests'
 import { ComfyMessageSchema, summarizeComfyExecutionError } from '@/assets/js/store/comfyUiMessages'
 import {
   downloadCustomNode,
@@ -156,7 +156,7 @@ export type ArtifactRunnerDeps = {
   getComfyService(): RunnerComfyService | null
   onServiceStatusChange(cb: (status: string) => void): () => void
   /** Which of the preset's required models are missing on disk (ai-backend check). */
-  modelsMissing(preset: ComfyUiPreset): Promise<ArtifactMissingModel[]>
+  modelsMissing(preset: ComfyUiPreset, owner: MediaRequestOwner): Promise<ArtifactMissingModel[]>
   /**
    * Ask the user for download consent through the renderer's permissions layer
    * (dialog / Channel in-channel / pre-grants). `true` implies the download
@@ -237,6 +237,10 @@ export function startArtifactRun(payload: ArtifactRunPayload): Promise<ArtifactR
 export type RunModelsOutcome =
   { state: 'ready' } | { state: 'declined' } | { state: 'failed'; error: string }
 
+function requestOwner(payload: ArtifactRunPayload): MediaRequestOwner {
+  return { runId: payload.runId, conversationKey: payload.conversationKey }
+}
+
 /**
  * A run's model pre-flight, asked as it is submitted rather than once it runs.
  * `onAsk` fires when something is missing and the user is about to be asked for
@@ -250,7 +254,7 @@ export async function prepareRunModels(
   if (!runnerDeps) return { state: 'ready' }
   let missing: ArtifactMissingModel[]
   try {
-    missing = await runnerDeps.modelsMissing(payload.preset)
+    missing = await runnerDeps.modelsMissing(payload.preset, requestOwner(payload))
   } catch (error) {
     return { state: 'failed', error: `Required models are unavailable: ${extractMessage(error)}` }
   }
@@ -867,7 +871,7 @@ async function driveRun(run: ActiveRun, deps: ArtifactRunnerDeps): Promise<void>
 
   // Fallback for a run submitted without the orchestrator's pre-flight.
   if (run.payload.modelsConsented !== true) {
-    const missing = await deps.modelsMissing(run.payload.preset)
+    const missing = await deps.modelsMissing(run.payload.preset, requestOwner(run.payload))
     if (missing.length > 0) {
       const approved = await deps.requestModelConsent(
         missing,

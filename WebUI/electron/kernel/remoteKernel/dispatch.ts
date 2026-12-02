@@ -1,6 +1,6 @@
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
-import { DRIVER_CHANNELS, ipcRoute } from '@/types/ipcRouting'
-import { noteDriver } from '../rendererSinks'
+import { DRIVER_CHANNELS, driverWorkKeys, ipcRoute } from '@/types/ipcRouting'
+import { noteWorkOwner } from '../rendererSinks'
 
 type AnyInvokeHandler = (event: IpcMainInvokeEvent, ...args: never[]) => unknown
 type AnySendHandler = (event: IpcMainEvent, ...args: never[]) => void
@@ -79,7 +79,7 @@ export async function dispatchRemote(
     throw dispatchError(`Channel ${channel} is not served remotely`, 403)
   }
   const event = { sender, remotePeerId: peerId }
-  if (isDriverChannel(channel)) noteDriver(peerId)
+  if (isDriverChannel(channel)) noteWorkOwner(driverWorkKeys(channel, args), peerId)
   if (kind === 'send') {
     const handler = sendHandlers.get(channel)
     if (!handler) throw dispatchError(`No handler for ${channel}`, 404)

@@ -8,7 +8,8 @@ import type {
   PushPayload,
   SendChannelName,
 } from '@/types/ipcChannels'
-import { deliverPush, noteDriver } from './rendererSinks'
+import { driverWorkKeys } from '@/types/ipcRouting'
+import { deliverPush, noteWorkOwner } from './rendererSinks'
 import {
   isDriverChannel,
   recordInvokeHandler,
@@ -34,7 +35,7 @@ export function typedHandle<N extends InvokeChannelName>(
   }
   if (isDriverChannel(channel)) {
     ipcMain.handle(channel, ((event: IpcMainInvokeEvent, ...args: ChannelArgs<N>) => {
-      noteDriver('window')
+      noteWorkOwner(driverWorkKeys(channel, args), 'window')
       return handler(event, ...args)
     }) as never)
     return

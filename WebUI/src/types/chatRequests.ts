@@ -52,7 +52,8 @@ export type ChatAskBody =
 /** A rendered 3D screenshot: JPEG bytes, base64 without a data-URI prefix. */
 export type Render3dThumbnailResult = { base64: string; mime: 'image/jpeg' }
 
-export type ChatAskPayload = ChatAskBody & { requestId: string }
+/** `conversationKey` names the asking turn, so a remote kernel asks the renderer that started it. */
+export type ChatAskPayload = ChatAskBody & { requestId: string; conversationKey?: string }
 
 /** Phases a long request reports while it runs, for the tool's activity. */
 export type ChatAskPhase = 'loading-model' | 'generating'

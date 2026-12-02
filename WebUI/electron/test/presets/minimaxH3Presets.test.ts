@@ -58,6 +58,17 @@ describe('MiniMax H3 presets', () => {
   })
 
   it.each(Object.entries(presets))(
+    '%s launches ComfyUI without the offload paths that crash quantized unloads',
+    (_, preset) => {
+      expect(preset.requiredComfyUiParameters).toEqual([
+        '--disable-dynamic-vram',
+        '--disable-async-offload',
+        '--disable-pinned-memory',
+      ])
+    },
+  )
+
+  it.each(Object.entries(presets))(
     '%s has a model directory and a matching loader for every required model',
     (_, preset) => {
       for (const resolved of resolvedPresets(preset)) {

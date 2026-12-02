@@ -10,6 +10,11 @@
   "mediaType": "image",
   "toolCategory": "create-images",
   "toolInstructions": "Write the prompt as a long caption in full sentences that reads like a description of a real photograph or a finished design, not as a list of keywords or quality tags. Cover the subject's identity, pose, expression and clothing, the materials and surfaces, the setting, the camera (shot size, lens, angle), the light and the color palette. Short or tag-style prompts give flat, glossy results with doll-like faces, so expand even a one-word request into several sentences. When the user requests text in the image, quote the exact text and say where it sits; for posters, infographics, UI or packaging, describe the layout, every label and the visual hierarchy. Pick aspectRatio from the main subject: vertical for full-body or tall subjects, horizontal for wide scenes, 1/1 when neutral. This workflow's megapixels tiers are \"4.0\", \"8.0\", \"12.0\" and \"16.0\" (default); use \"4.0\" for quick drafts or when the user wants a fast result. Generation is slow and resource-intensive, so prefer it when the user wants maximum detail or a large print-quality image.",
+  "requiredComfyUiParameters": [
+    "--disable-dynamic-vram",
+    "--disable-async-offload",
+    "--disable-pinned-memory"
+  ],
   "droppedComfyUiParameters": ["--lowvram"],
   "resolutionConfig": {
     "megapixels": [

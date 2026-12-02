@@ -10,6 +10,11 @@
   "toolCategory": "edit-images",
   "mediaType": "video",
   "toolInstructions": "Use this workflow to animate an existing image into a short video clip with synchronized audio (image-to-video) using MiniMax H3. The source image becomes the first frame and is center-cropped to the output aspect ratio. Refer to it as <Picture 1> in the prompt and describe the motion, the camera movement and the audio: put any spoken words in quotes and describe sound effects or music. Resource-intensive (high VRAM); only use when the user explicitly asks for a video from an image.",
+  "requiredComfyUiParameters": [
+    "--disable-dynamic-vram",
+    "--disable-async-offload",
+    "--disable-pinned-memory"
+  ],
   "droppedComfyUiParameters": ["--lowvram"],
   "resolutionConfig": {
     "megapixels": [

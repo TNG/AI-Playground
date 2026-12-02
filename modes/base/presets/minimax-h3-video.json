@@ -10,6 +10,11 @@
   "toolCategory": "create-videos",
   "mediaType": "video",
   "toolInstructions": "Use this workflow to generate a short video clip with synchronized audio from a text description (text-to-video) using MiniMax H3. Write a detailed prompt describing the subject, the action that transpires, the camera movement, the background and lighting, and the audio: put any spoken words in quotes and describe sound effects or music. Resource-intensive (high VRAM); only use when the user explicitly asks for a video.",
+  "requiredComfyUiParameters": [
+    "--disable-dynamic-vram",
+    "--disable-async-offload",
+    "--disable-pinned-memory"
+  ],
   "droppedComfyUiParameters": ["--lowvram"],
   "resolutionConfig": {
     "megapixels": [

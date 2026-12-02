@@ -11,7 +11,7 @@ describe('the input of a Hermes run', () => {
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aipg-hermes-input-'))
-    realDir = path.resolve(dir).split(path.sep).join('/')
+    realDir = path.resolve(dir) + path.sep
     fs.writeFileSync(path.join(dir, 'photo.png'), 'png')
     fs.writeFileSync(path.join(dir, 'notes.txt'), 'text')
   })
@@ -19,16 +19,16 @@ describe('the input of a Hermes run', () => {
 
   const sessionAttachments = () => ({ dir, reference: '/attachments' })
 
-  it("names a Session's attachments by their real folder, which Hermes can open", () => {
+  it("names a Session's attachments by their real, native path, which Hermes can open", () => {
     const input = hermesRunInput('Look at @/attachments/photo.png', sessionAttachments(), false)
-    expect(input).toBe(`Look at @${realDir}/photo.png`)
+    expect(input).toBe(`Look at @${realDir}photo.png`)
   })
 
   it('lists the Session documents, by real path, when document search is on', () => {
     const input = hermesRunInput('What is in my notes?', sessionAttachments(), true)
     expect(input).toBe(
       'What is in my notes?\n\n' +
-        `Documents attached to this Session (search them with the rag tool): ${realDir}/notes.txt`,
+        `Documents attached to this Session (search them with the rag tool): ${realDir}notes.txt`,
     )
   })
 

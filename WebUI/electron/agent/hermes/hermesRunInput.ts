@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { documentsLine } from '../sessionDocuments.ts'
 import {
   attachmentsSeenBy,
@@ -15,7 +16,22 @@ export function hermesRunInput(
   documentSearch: boolean,
 ): string {
   const seen = attachmentsSeenBy(attachments, true)
-  return [withAttachmentReferences(prompt, seen), documentSearch ? documentsLine(seen) : '']
+  const input = [withAttachmentReferences(prompt, seen), documentSearch ? documentsLine(seen) : '']
     .filter(Boolean)
     .join('\n\n')
+  return nativeSeparators(input, seen, attachments)
+}
+
+/**
+ * Windows paths with backslashes: models copy `C:/…` as `/C:/…`, which Hermes' file and image
+ * tools resolve to a path that does not exist. Attachments sit flat in their folder, so only the
+ * folder prefix changes.
+ */
+function nativeSeparators(
+  input: string,
+  seen: AttachmentsFolder,
+  stored: AttachmentsFolder,
+): string {
+  if (path.sep === '/' || seen.reference === stored.reference) return input
+  return input.split(`${seen.reference}/`).join(`${path.resolve(stored.dir)}${path.sep}`)
 }

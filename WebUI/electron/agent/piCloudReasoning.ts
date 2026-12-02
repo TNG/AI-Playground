@@ -51,6 +51,12 @@ export type CloudReasoningInput = {
   upstreamBaseUrl: string
   /** Whether the provider's `/v1/models` entry actually declared reasoning. */
   reasoningAdvertised?: boolean
+  /**
+   * The user's thinking toggle. Absent — a session stored before the toggle
+   * existed — keeps the automatic gate below; `true` asks even when nothing was
+   * advertised (a manual capability override), `false` never asks.
+   */
+  reasoningEnabled?: boolean
 }
 
 // GLM publishes its thinking through z.ai's `thinking` parameter whoever serves
@@ -64,6 +70,8 @@ function upstreamMatches(upstreamBaseUrl: string, ...needles: string[]): boolean
 }
 
 function isReasoningModel(input: CloudReasoningInput): boolean {
+  // The user's toggle has the final word over the provider's own word.
+  if (input.reasoningEnabled !== undefined) return input.reasoningEnabled
   return input.reasoningAdvertised === true || GLM_MODEL.test(input.model)
 }
 

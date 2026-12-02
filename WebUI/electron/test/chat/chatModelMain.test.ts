@@ -132,6 +132,46 @@ describe('createMainChatModel', () => {
     expect(body.chat_template_kwargs).toEqual({ enable_thinking: false })
   })
 
+  // A cloud turn asked to think gets the parameter its provider reads — the
+  // same dialect an agent turn of the same model sends (lib/cloudReasoning) —
+  // and a turn not asked gets none at all.
+  it('asks a cloud model to think in its dialect, only when told', async () => {
+    wireDeps()
+    // A fresh Response per call: a body can only be read once, and this turn asks three times.
+    vi.mocked(net.fetch).mockImplementation(async () => jsonResponse(completionBody('hi')))
+    const cloud = {
+      providerId: 'openai',
+      upstreamBaseUrl: 'https://api.openai.com',
+      authStyle: 'bearer',
+    }
+    const cloudConfig = (modelId: string, extra: Record<string, unknown> = {}) =>
+      localConfig({
+        backend: 'cloud',
+        modelId,
+        readiness: undefined,
+        cloud,
+        ...extra,
+      })
+
+    await generate(createMainChatModel(cloudConfig('o4-mini', { cloudReasoning: true }) as never))
+    // A GLM on someone else's gateway is asked in z.ai's dialect, from its id.
+    await generate(
+      createMainChatModel(cloudConfig('zai-org/GLM-5.3-Flash', { cloudReasoning: true }) as never),
+    )
+    // Not asked: no reasoning parameter reaches the body.
+    await generate(createMainChatModel(cloudConfig('o4-mini') as never))
+
+    const bodies = vi
+      .mocked(net.fetch)
+      .mock.calls.map(
+        (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>,
+      )
+    expect(bodies[0].reasoning_effort).toBe('medium')
+    expect(bodies[1].thinking).toEqual({ type: 'enabled', clear_thinking: false })
+    expect(bodies[2].reasoning_effort).toBeUndefined()
+    expect(bodies[2].thinking).toBeUndefined()
+  })
+
   it('sends a local turn straight to the backend, even from a stale Home Agent config', async () => {
     wireDeps()
     const fetchMock = vi.fn(async () => jsonResponse(completionBody('hi'))) as FetchMock

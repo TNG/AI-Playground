@@ -5,6 +5,7 @@ import {
   resolveSampling,
   toRequestBody,
 } from '@/lib/samplingDefaults'
+import { cloudReasoningCapable } from '@/lib/cloudReasoning'
 import { ovmsMtpRequestFields } from '@/lib/ovmsMtp'
 import { boundMaxOutputTokens } from '@/lib/maxOutputTokens'
 import {
@@ -28,6 +29,10 @@ export type InferenceForTurn = {
   modelSupportsThinkingToggle: boolean
   thinkingEnabled: boolean
   thinkingActive: boolean
+  /** Cloud rows: the model passes the strict reasoning gate (advertised / GLM / override). */
+  modelSupportsCloudReasoning: boolean
+  /** Whether a cloud turn asks the model to think: the gate and the toggle. */
+  cloudReasoningActive: boolean
   effectiveReasoningEffort?: string
   backend: string
   activeModel?: string | null
@@ -97,6 +102,8 @@ export type StoredCloudProvider = {
     supportsVision: boolean
     reasoningAdvertised: boolean
     contextLength?: number
+    /** The user's Edit-Capabilities override: ask this model to think anyway. */
+    overrideReasoning?: boolean
   }
 }
 
@@ -205,6 +212,18 @@ export function storedSessionInference(
   const thinkingActive = supportsThinkingToggle
     ? thinkingEnabled
     : model?.supportsReasoning === true
+  // The strict gate mirrors the live store's cloud rows: the provider's word,
+  // a GLM id, or the user's capability override — never the assumed
+  // `supportsReasoning` a silent provider falls back to.
+  const modelSupportsCloudReasoning =
+    backend === 'cloud' &&
+    !!cloudModel &&
+    cloudReasoningCapable({
+      model: cloudModel,
+      reasoningAdvertised: cloudCaps?.reasoningAdvertised,
+      overrideReasoning: cloudCaps?.overrideReasoning,
+    })
+  const cloudReasoningActive = modelSupportsCloudReasoning && thinkingEnabled
   const sampling = resolveSampling(model?.inferenceDefaults, thinkingActive)
 
   let temperature = numberOr(bag.temperature, catalog.presetTemperature) ?? DEFAULT_TEMPERATURE
@@ -250,6 +269,8 @@ export function storedSessionInference(
     modelSupportsThinkingToggle: supportsThinkingToggle,
     thinkingEnabled,
     thinkingActive,
+    modelSupportsCloudReasoning,
+    cloudReasoningActive,
     effectiveReasoningEffort: modelEffort !== undefined ? (effort ?? modelEffort) : undefined,
     backend,
     activeModel: backend === 'cloud' ? cloudModel : model?.name,

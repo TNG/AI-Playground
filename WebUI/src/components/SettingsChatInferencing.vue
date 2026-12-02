@@ -119,7 +119,14 @@
     </SettingsRow>
     <!-- `for` already forwards a label click to the checkbox, so a handler here would toggle it twice. -->
     <div class="flex min-h-[30px] items-center gap-2">
-      <template v-if="textInference.modelSupportsThinkingToggle">
+      <!-- One checkbox, two capabilities: a local template that reads
+           `enable_thinking`, or a cloud model that passes the strict reasoning
+           gate — the toggle then asks it to think via a request parameter. -->
+      <template
+        v-if="
+          textInference.modelSupportsThinkingToggle || textInference.modelSupportsCloudReasoning
+        "
+      >
         <Label for="thinking" class="cursor-pointer whitespace-nowrap">{{
           languages.AGENT_SETTINGS_THINKING
         }}</Label>
@@ -132,7 +139,10 @@
       <Label
         for="metrics"
         class="cursor-pointer whitespace-nowrap"
-        :class="{ 'ml-6': textInference.modelSupportsThinkingToggle }"
+        :class="{
+          'ml-6':
+            textInference.modelSupportsThinkingToggle || textInference.modelSupportsCloudReasoning,
+        }"
         >{{ languages.ANSWER_METRICS }}</Label
       >
       <Checkbox

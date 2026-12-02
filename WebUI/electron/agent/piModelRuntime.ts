@@ -109,6 +109,7 @@ export async function registerModel(
           model: config.model,
           upstreamBaseUrl: config.upstreamBaseUrl,
           reasoningAdvertised: config.reasoningAdvertised,
+          reasoningEnabled: config.reasoningEnabled,
         }),
       },
     ],

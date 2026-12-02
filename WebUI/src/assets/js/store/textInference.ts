@@ -66,6 +66,7 @@ import {
   type ToolEnablement,
 } from '@/lib/builtinToolEnablement'
 import { isWorkflowEnabled, resolveDefaultWorkflow } from '@/lib/mediaToolSettings'
+import { cloudReasoningCapable as isCloudReasoningCapable } from '@/lib/cloudReasoning'
 import {
   createPhisonKmRag,
   PHISON_KM_CONTEXT_FLOOR,
@@ -111,6 +112,14 @@ export type LlmModel = {
   supportsCoding?: boolean
   supportsAgentic?: boolean
   supportsThinkingToggle?: boolean
+  /**
+   * Cloud rows only: the model may be asked to think through a request
+   * parameter — the provider advertised reasoning, the id is a GLM's, or the
+   * user overrode the capability (lib/cloudReasoning's strict gate).
+   * `supportsThinkingToggle` stays false for cloud models: `enable_thinking`
+   * is a local-template kwarg remote providers may reject.
+   */
+  cloudReasoningCapable?: boolean
   maxContextSize?: number
   inferenceDefaults?: InferenceDefaults
   llamaCppArgs?: string
@@ -330,9 +339,11 @@ export const useTextInference = defineStore(
           // Capabilities are parsed from the provider's /v1/models response;
           // models with no advertised capabilities are assumed fully capable so
           // capability-gated presets (e.g. Vision) can use them. `enable_thinking`
-          // is a local-template kwarg remote providers may reject, so we never
-          // claim the thinking toggle for cloud models (reasoning still surfaces
-          // via the <think> extraction middleware in the chat store).
+          // is a local-template kwarg remote providers may reject, so the thinking
+          // toggle is never claimed for cloud models — reasoning is asked through
+          // a request parameter instead (lib/cloudReasoning), gated on the
+          // provider's own word: the strict `cloudReasoningCapable` below, not
+          // the assumed `supportsReasoning`.
           const caps = cloudMode.capabilitiesFor(name)
           // The provider's word can be corrected per model: an override saved in
           // the model library (Edit Capabilities) is keyed under the same
@@ -341,6 +352,13 @@ export const useTextInference = defineStore(
           // thinking toggle is never overridden, since `enable_thinking` is a
           // local-template kwarg remote providers may reject.
           const overrides = modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
+          // A ticked Reasoning override also widens the strict gate: it asks
+          // this model to think even when the provider advertised nothing.
+          const cloudReasoningCapable = isCloudReasoningCapable({
+            model: name,
+            reasoningAdvertised: caps.reasoningAdvertised,
+            overrideReasoning: overrides?.supportsReasoning,
+          })
           newModels.push({
             name,
             mmproj: undefined,
@@ -355,6 +373,7 @@ export const useTextInference = defineStore(
             supportsCoding: overrides?.supportsCoding,
             supportsAgentic: overrides?.supportsAgentic,
             supportsThinkingToggle: false,
+            cloudReasoningCapable,
             // From the provider's `context_length`; undefined when it stays
             // silent, in which case consumers fall back to their own defaults.
             maxContextSize: overrides?.maxContextSize ?? caps.contextLength,
@@ -794,6 +813,20 @@ export const useTextInference = defineStore(
       modelSupportsThinkingToggle.value
         ? thinkingEnabled.value
         : activeLlmModel.value?.supportsReasoning === true,
+    )
+
+    // Whether the active cloud model may be asked to think: the strict gate
+    // (advertised / GLM id / manual override — see lib/cloudReasoning), not the
+    // loose `supportsReasoning` the catalog assumes for a silent provider.
+    const modelSupportsCloudReasoning = computed(
+      () => backend.value === 'cloud' && activeLlmModel.value?.cloudReasoningCapable === true,
+    )
+
+    // Whether the next cloud turn asks the model to think. The cloud twin of
+    // `thinkingActive`: remote reasoning rides the request body in the
+    // provider's own dialect (lib/cloudReasoning), not a chat-template kwarg.
+    const cloudReasoningActive = computed(
+      () => modelSupportsCloudReasoning.value && thinkingEnabled.value,
     )
 
     const recommendedSampling = computed(() =>
@@ -2000,8 +2033,14 @@ export const useTextInference = defineStore(
           cloudProviders: cloudMode.providers.map((provider) => ({
             ...provider,
             models: provider.models.length ? provider.models : [CLOUD_DEFAULT_MODEL],
-            capabilitiesFor: (name: string) =>
-              provider.modelCapabilities?.[name] ?? { ...ASSUME_ALL_CAPABILITIES },
+            capabilitiesFor: (name: string) => ({
+              ...(provider.modelCapabilities?.[name] ?? { ...ASSUME_ALL_CAPABILITIES }),
+              // The user's Edit-Capabilities word rides along so the strict
+              // reasoning gate (storedSessionInference) sees the override too.
+              overrideReasoning:
+                modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
+                  ?.supportsReasoning === true,
+            }),
           })),
           selectedCloudProviderId: cloudMode.selectedProviderId,
           cloudEmbeddingBackend: embeddingBackend.value,
@@ -2274,6 +2313,10 @@ export const useTextInference = defineStore(
       // Thinking toggle support
       thinkingEnabled,
       modelSupportsThinkingToggle,
+
+      // Cloud reasoning (strict capability gate + the thinking toggle)
+      modelSupportsCloudReasoning,
+      cloudReasoningActive,
 
       // MTP draft length (OpenVINO speculative decoding)
       numAssistantTokens,

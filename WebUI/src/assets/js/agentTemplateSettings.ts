@@ -98,7 +98,11 @@ export function useTemplateSettingsBinding(source: TemplateSettingsSource) {
     ),
     contextSize: computed(() => resolved.value.inference.contextSize ?? 0),
     setContextSize: (contextSize: number) => edit({ contextSize, contextSizeEdited: true }),
-    thinkingToggleSupported: computed(() => resolved.value.inference.modelSupportsThinkingToggle),
+    thinkingToggleSupported: computed(
+      () =>
+        resolved.value.inference.modelSupportsThinkingToggle ||
+        resolved.value.inference.modelSupportsCloudReasoning,
+    ),
     thinkingEnabled: computed(() => resolved.value.inference.thinkingEnabled),
     setThinkingEnabled: (thinkingEnabled: boolean) => edit({ thinkingEnabled }),
     planningPhaseSupported: computed(() =>

@@ -4,6 +4,7 @@ import { appLoggerInstance } from '../observability/logger'
 import { fetchCloudUpstream } from '../adapters/cloudUpstream'
 import { llmServerMtpArmed } from '../adapters/llmServerSnapshot'
 import { openAiApiBase } from '@/lib/inferenceApiBase'
+import { cloudReasoningRequestBody } from '@/lib/cloudReasoning'
 import type { ChatModelConfig } from '@/types/chatIpc'
 
 // ── Main-side chat model factory (docs/architecture-target.md §7, step 6) ────
@@ -94,6 +95,19 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
       }
       if (config.samplingRequestBody) {
         body = { ...body, ...config.samplingRequestBody }
+      }
+      if (config.backend === 'cloud' && config.cloudReasoning) {
+        // The provider's own parameter shape, from its base URL (or, for a
+        // resold GLM, its model id) — see lib/cloudReasoning, which keeps this
+        // in step with what an agent turn of the same model sends.
+        body = {
+          ...body,
+          ...cloudReasoningRequestBody({
+            model: config.modelId,
+            upstreamBaseUrl: config.cloud?.upstreamBaseUrl ?? config.baseUrl ?? '',
+            enabled: true,
+          }),
+        }
       }
       if (
         config.backend === 'openVINO' &&

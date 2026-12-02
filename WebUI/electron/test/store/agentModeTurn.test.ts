@@ -234,6 +234,36 @@ describe('buildTurnConfig readiness (step 15)', () => {
     expect(gameCloud).not.toHaveProperty('maxOutputTokens')
   })
 
+  // The user's thinking toggle crosses to main as `reasoningEnabled`; an
+  // absent field (a session stored before the toggle) falls back to the
+  // provider's own word in piCloudReasoning.
+  it("ships the user's cloud thinking toggle on the model config", async () => {
+    const turn = (cloudReasoningActive: boolean) =>
+      buildTurnConfig({
+        sessionId: 'aipg-agent-1',
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: 'Be helpful.',
+        capabilities: [],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        textInference: localInference({
+          backend: 'cloud',
+          activeModel: 'gpt-test',
+          localBackendUrl: null,
+          cloudReasoningActive,
+        }) as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderBaseUrl: 'https://api.example.test',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+      })
+    expect((await turn(true)).modelConfig).toMatchObject({ reasoningEnabled: true })
+    expect((await turn(false)).modelConfig).toMatchObject({ reasoningEnabled: false })
+  })
+
   it('names the Session the turn belongs to, so main files its History Entry there', async () => {
     const config = await buildTurnConfig({
       sessionId: 'aipg-agent-1',

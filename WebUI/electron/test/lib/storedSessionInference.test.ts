@@ -219,6 +219,42 @@ describe('storedSessionInference', () => {
     expect(cloud.capabilitiesFor('big-model').reasoningAdvertised).toBe(true)
   })
 
+  it('gates a cloud session’s reasoning on the provider’s word, the id, or an override', () => {
+    const providers = [
+      {
+        id: 'custom',
+        baseUrl: 'https://custom.example',
+        models: ['big-model', 'plain-model', 'zai-org/GLM-5.3-Flash', 'overridden-model'],
+        capabilitiesFor: (name: string) => ({
+          supportsVision: false,
+          reasoningAdvertised: name === 'big-model',
+          overrideReasoning: name === 'overridden-model',
+        }),
+      },
+    ]
+    const resolve = (model: string, thinkingEnabled?: boolean) =>
+      storedSessionInference(
+        {
+          backend: 'cloud',
+          selectedModels: { cloud: model },
+          ...(thinkingEnabled === undefined ? {} : { thinkingEnabled }),
+        },
+        catalog({ cloudProviders: providers }),
+      ).inference
+
+    // The strict gate: never the assumed `supportsReasoning` a silent
+    // provider falls back to.
+    expect(resolve('big-model').modelSupportsCloudReasoning).toBe(true)
+    expect(resolve('zai-org/GLM-5.3-Flash').modelSupportsCloudReasoning).toBe(true)
+    expect(resolve('overridden-model').modelSupportsCloudReasoning).toBe(true)
+    expect(resolve('plain-model').modelSupportsCloudReasoning).toBe(false)
+
+    // The stored thinking toggle has the final say over a capable model.
+    expect(resolve('big-model').cloudReasoningActive).toBe(true)
+    expect(resolve('big-model', false).cloudReasoningActive).toBe(false)
+    expect(resolve('plain-model', true).cloudReasoningActive).toBe(false)
+  })
+
   it('carries the stored tool toggles', () => {
     const defaults = storedSessionInference({ backend: 'llamaCPP' }, catalog()).tools
     expect(defaults).toEqual({

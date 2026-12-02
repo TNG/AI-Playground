@@ -55,7 +55,12 @@ export function chatTraceContext(): ChatTraceContext {
     preset: presets.activePresetName ?? undefined,
     backend: textInference.backend,
     ...(cloud
-      ? { cloudProvider: cloudMode.selectedProviderId }
+      ? {
+          cloudProvider: cloudMode.selectedProviderId,
+          // What the turn actually asks for: a cloud model asked to think rides
+          // the request body, not the chat-template kwargs read below.
+          ...(textInference.cloudReasoningActive ? { thinking: true } : {}),
+        }
       : {
           device: textInference.getCurrentDeviceId() ?? undefined,
           deviceName: textInference.getCurrentDeviceName() ?? undefined,
@@ -138,6 +143,11 @@ export function buildChatModelConfig(): ChatModelConfig {
     maxOutputTokens: textInference.effectiveMaxTokens,
     supportsVision: textInference.modelSupportsVision,
     extractReasoning: backend === 'cloud',
+    // Remote reasoning is a request parameter in the provider's dialect, not a
+    // chat-template kwarg. Only asked when the model passes the strict
+    // capability gate and the user's thinking toggle is on; main merges
+    // lib/cloudReasoning's body into the request.
+    ...(backend === 'cloud' && textInference.cloudReasoningActive ? { cloudReasoning: true } : {}),
     trace: chatTraceContext(),
     timingsPerToken: true,
   }

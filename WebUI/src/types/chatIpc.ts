@@ -78,6 +78,12 @@ export const ChatModelConfigSchema = z.object({
   supportsVision: z.boolean().optional(),
   /** Cloud providers inline reasoning; extract it into reasoning parts. */
   extractReasoning: z.boolean().optional(),
+  /**
+   * Cloud turns only: ask the provider's model to think, in the dialect its
+   * base URL (or, for a resold GLM, its id) implies — see lib/cloudReasoning.
+   * Absent or false sends no reasoning parameter at all.
+   */
+  cloudReasoning: z.boolean().optional(),
   /** Trace context for the turn (no-op unless the developer opted into tracing). */
   trace: z.record(z.string(), z.unknown()).optional(),
   /** Ask llama.cpp for per-token timings in raw chunks (`timings_per_token`). */

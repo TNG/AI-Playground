@@ -148,6 +148,9 @@ export async function buildTurnConfig(options: {
         authStyle: cloudMode.activeProviderAuthStyle,
         supportsVision: textInference.modelSupportsVision,
         reasoningAdvertised: cloudMode.capabilitiesFor(model).reasoningAdvertised,
+        // The user's thinking toggle. Absent (a session stored before the
+        // toggle) falls back to the provider's own word in piCloudReasoning.
+        reasoningEnabled: textInference.cloudReasoningActive,
         contextWindow: textInference.maxContextSizeFromModel
           ? textInference.effectiveContextWindow
           : undefined,

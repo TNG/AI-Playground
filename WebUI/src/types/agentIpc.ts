@@ -81,6 +81,13 @@ const CloudModelConfigSchema = z.object({
    * loose a signal to put request parameters on.
    */
   reasoningAdvertised: z.boolean().optional(),
+  /**
+   * The user's thinking toggle for this model (agentSettingsPanel). Absent — a
+   * session stored before the toggle existed — keeps the automatic behaviour
+   * (ask when `reasoningAdvertised` or a GLM id); `true` asks even when nothing
+   * was advertised (a manual capability override), `false` never asks.
+   */
+  reasoningEnabled: z.boolean().optional(),
   temperature: z.number().optional(),
   maxOutputTokens: z.number().int().positive().optional(),
 })

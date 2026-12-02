@@ -82,6 +82,55 @@ describe('cloudReasoningRegistration', () => {
     }
   })
 
+  // The user's thinking toggle has the final word over the provider's own word:
+  // off never asks — even a model the provider advertised — and on asks even
+  // when nothing was advertised (a manual capability override).
+  it('lets the toggle turn a capable model off', () => {
+    expect(
+      cloudReasoningRegistration({
+        model: 'glm-5.2',
+        upstreamBaseUrl: zai,
+        reasoningEnabled: false,
+      }),
+    ).toEqual({ reasoning: false })
+    expect(
+      cloudReasoningRegistration({
+        model: 'o4-mini',
+        upstreamBaseUrl: 'https://api.openai.com/v1',
+        reasoningAdvertised: true,
+        reasoningEnabled: false,
+      }),
+    ).toEqual({ reasoning: false })
+  })
+
+  it('lets the toggle force the ask for a model nothing advertised', () => {
+    expect(
+      cloudReasoningRegistration({
+        model: 'mistral-small-latest',
+        upstreamBaseUrl: 'https://api.example.com/v1',
+        reasoningEnabled: true,
+      }),
+    ).toEqual({
+      reasoning: true,
+      compat: { supportsDeveloperRole: false, thinkingFormat: 'openai' },
+    })
+  })
+
+  // Sessions stored before the toggle existed ship no field at all.
+  it('falls back to the advertised word when the toggle is absent', () => {
+    expect(
+      cloudReasoningRegistration({
+        model: 'gpt-4o',
+        upstreamBaseUrl: 'https://api.example.com/v1',
+        reasoningAdvertised: true,
+      }).reasoning,
+    ).toBe(true)
+    expect(
+      cloudReasoningRegistration({ model: 'gpt-4o', upstreamBaseUrl: 'https://api.example.com/v1' })
+        .reasoning,
+    ).toBe(false)
+  })
+
   it('recognizes the GLM family however it is spelled', () => {
     for (const model of [
       'glm-5.2',

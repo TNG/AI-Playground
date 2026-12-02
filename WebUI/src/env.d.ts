@@ -1,5 +1,6 @@
 declare interface Window {
   __AIPG_DEMO_MODE__?: boolean
+  __AIPG_SHARED_USE__?: import('./lib/sharedUsePolicy').SharedUseOptions | null
   chrome: Chrome
   electronAPI: electronAPI
   envVars: {

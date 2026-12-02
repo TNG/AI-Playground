@@ -1,3 +1,5 @@
+import type { SharedUseOptions } from '@/lib/sharedUsePolicy'
+
 /**
  * Storage adapter for pinia-plugin-persistedstate. When demo mode is enabled,
  * uses sessionStorage so persisted state is session-scoped and never touches
@@ -5,6 +7,11 @@
  */
 export function isDemoModeActive(): boolean {
   return window.__AIPG_DEMO_MODE__ ?? false
+}
+
+/** The Shared Use options this window started with; null while Shared Use is off. */
+export function sharedUseOptions(): SharedUseOptions | null {
+  return window.__AIPG_SHARED_USE__ ?? null
 }
 
 function getStorage(): Storage {

@@ -29,6 +29,7 @@ import { usePermissionGrants } from './assets/js/store/permissionGrants'
 import { startQueueActivityProjection } from './lib/queueActivityProjection'
 import { startNotificationConfigPush } from './lib/notificationConfigPush'
 import { startKernelLedgerProjection } from './lib/kernelLedgerProjection'
+import { pickSharedUseOptions } from './lib/sharedUsePolicy'
 
 const [settings, initialPage] = await Promise.all([
   window.electronAPI.getDemoModeSettings(),
@@ -41,6 +42,7 @@ const [settings, initialPage] = await Promise.all([
   initDebugSettings(),
 ])
 window.__AIPG_DEMO_MODE__ = settings.isDemoModeEnabled
+window.__AIPG_SHARED_USE__ = settings.isDemoModeEnabled ? pickSharedUseOptions(settings) : null
 
 const app = createApp(App)
 const pinia = createPinia()

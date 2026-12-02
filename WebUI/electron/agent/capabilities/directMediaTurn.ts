@@ -1,5 +1,6 @@
 import { createEnableGate, type EnableGate } from '../../permissions/enableGate.ts'
 import { askEnableInRenderer } from './enableRequest.ts'
+import { createTurnHold } from './turnHold.ts'
 import type { AgentToolSpec } from './types.ts'
 import type { EnableTarget } from '@/types/agentCapabilities'
 
@@ -7,12 +8,11 @@ const DIRECT_MEDIA_TOOLS = new Set(['generateImage', 'editImage'])
 
 /** One Turn's direct media tool specs, read at execute time, and its Enable Requests. */
 export type DirectMediaTurn = {
-  turnId: string
   specs: ReadonlyMap<string, AgentToolSpec>
   gate: EnableGate
 }
 
-const bySession = new Map<string, DirectMediaTurn>()
+const held = createTurnHold<DirectMediaTurn>()
 
 export function holdDirectMediaTurn(
   sessionId: string,
@@ -23,25 +23,22 @@ export function holdDirectMediaTurn(
     toolSpecs.filter((spec) => DIRECT_MEDIA_TOOLS.has(spec.name)).map((spec) => [spec.name, spec]),
   )
   if (specs.size === 0) {
-    bySession.delete(sessionId)
+    held.release(sessionId)
     return
   }
   const offered = [...specs.values()].flatMap((spec): EnableTarget[] =>
     (spec.switchedOffWorkflows ?? []).map((name) => ({ kind: 'mediaPreset' as const, name })),
   )
-  bySession.set(sessionId, {
-    turnId,
+  held.hold(sessionId, turnId, {
     specs,
     gate: createEnableGate(offered, askEnableInRenderer(sessionId)),
   })
 }
 
 export function directMediaTurnOf(sessionId: string): DirectMediaTurn | null {
-  return bySession.get(sessionId) ?? null
+  return held.of(sessionId)
 }
 
-/** With a `turnId`, only that Turn's hold goes: a newer Turn of the Session keeps its own. */
 export function releaseDirectMediaTurn(sessionId: string, turnId?: string): void {
-  const held = bySession.get(sessionId)
-  if (held && (turnId === undefined || held.turnId === turnId)) bySession.delete(sessionId)
+  held.release(sessionId, turnId)
 }

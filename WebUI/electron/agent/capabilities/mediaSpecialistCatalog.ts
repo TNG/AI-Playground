@@ -1,6 +1,7 @@
 import { chatModelFromAgentConfig } from '../chatModelFromAgent.ts'
 import { createEnableGate, type AskEnable, type EnableGate } from '../../permissions/enableGate.ts'
 import { askEnableInRenderer } from './enableRequest.ts'
+import { createTurnHold } from './turnHold.ts'
 import { switchedOffTargets } from '@/lib/mediaSpecialistSwitches'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
 import type { ChatModelConfig, MediaAgentCatalog, WorkflowRepairData } from '@/types/chatIpc'
@@ -21,9 +22,9 @@ export function mediaSpecialistSetup(config: AgentModeTurnConfig): MediaSpeciali
   }
 }
 
-type Held = MediaSpecialistSetup & { turnId: string; enableGate: EnableGate }
+type Held = MediaSpecialistSetup & { enableGate: EnableGate }
 
-const bySession = new Map<string, Held>()
+const held = createTurnHold<Held>()
 
 export function holdMediaSpecialist(
   sessionId: string,
@@ -31,12 +32,12 @@ export function holdMediaSpecialist(
   setup: MediaSpecialistSetup | null,
 ): void {
   if (!setup) {
-    bySession.delete(sessionId)
+    held.release(sessionId)
     return
   }
   const offered = switchedOffTargets(setup.catalog.repairData)
   const enableGate = createEnableGate(offered, askEnableInSession(sessionId))
-  bySession.set(sessionId, { ...setup, turnId, enableGate })
+  held.hold(sessionId, turnId, { ...setup, enableGate })
 }
 
 /** A yes also switches the item on in the catalog the Turn's next `media` call runs with. */
@@ -44,10 +45,10 @@ function askEnableInSession(sessionId: string): AskEnable {
   const ask = askEnableInRenderer(sessionId)
   return async (target, toolCallId, signal) => {
     if (!(await ask(target, toolCallId, signal))) return false
-    const held = bySession.get(sessionId)
-    if (held) {
+    const current = held.of(sessionId)
+    if (current) {
       const switchOn = target.kind === 'tool' ? withMediaToolOn : withMediaPresetOn
-      replaceMediaSpecialistCatalog(sessionId, switchOn(held.catalog, target.name))
+      replaceMediaSpecialistCatalog(sessionId, switchOn(current.catalog, target.name))
     }
     return true
   }
@@ -58,10 +59,8 @@ export function replaceMediaSpecialistCatalog(
   sessionId: string,
   catalog: MediaAgentCatalog,
 ): boolean {
-  const held = bySession.get(sessionId)
-  if (!held) return false
-  bySession.set(sessionId, { ...held, catalog })
-  return true
+  const current = held.of(sessionId)
+  return !!current && held.replace(sessionId, { ...current, catalog })
 }
 
 /** The catalog with one switched-off Media Preset moved to the switched-on ones. */
@@ -95,14 +94,10 @@ export function withMediaToolOn(catalog: MediaAgentCatalog, tool: string): Media
   return { ...catalog, repairData: { ...repairData, [tool]: on } }
 }
 
-export function mediaSpecialistOf(
-  sessionId: string,
-): (MediaSpecialistSetup & { enableGate: EnableGate }) | null {
-  return bySession.get(sessionId) ?? null
+export function mediaSpecialistOf(sessionId: string): Held | null {
+  return held.of(sessionId)
 }
 
-/** With a `turnId`, only that Turn's setup goes: a newer Turn of the Session keeps its own. */
 export function releaseMediaSpecialist(sessionId: string, turnId?: string): void {
-  const held = bySession.get(sessionId)
-  if (held && (turnId === undefined || held.turnId === turnId)) bySession.delete(sessionId)
+  held.release(sessionId, turnId)
 }

@@ -1500,5 +1500,17 @@
   "SESSION_FOLDER_OPEN": "打开文件夹",
   "SESSION_FOLDER_OPEN_NAMED": "打开 {folder}",
   "REMOTE_OPENS_ON_WORKSTATION": "此项会在工作站的屏幕上打开，而不是在此设备上。请在工作站上使用。",
-  "REMOTE_FOLDERS_ON_WORKSTATION": "这些文件夹位于工作站上。请在工作站上添加或选择它们。"
+  "REMOTE_FOLDERS_ON_WORKSTATION": "这些文件夹位于工作站上。请在工作站上添加或选择它们。",
+  "SESSIONS_BUG_REPORT": "创建错误报告…",
+  "SESSIONS_BUG_REPORT_TITLE": "创建错误报告",
+  "SESSIONS_BUG_REPORT_DESCRIPTION": "保存“{title}”的诊断归档。",
+  "SESSIONS_BUG_REPORT_CONTENTS": "归档将包含：",
+  "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "会话记录",
+  "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "会话历史账本",
+  "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "与会话重叠的应用日志",
+  "SESSIONS_BUG_REPORT_CONTENTS_README": "说明归档的 README",
+  "SESSIONS_BUG_REPORT_INCLUDES": "此报告包含会话的对话文本和应用日志。",
+  "SESSIONS_BUG_REPORT_EXCLUDES": "附件、会话工作区、生成的媒体和挂载的文件夹绝不会包含在内。",
+  "SESSIONS_BUG_REPORT_SAVED": "错误报告已保存。",
+  "SESSIONS_BUG_REPORT_SHOW_IN_FOLDER": "在文件夹中显示"
 }

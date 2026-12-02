@@ -1500,5 +1500,17 @@
   "SESSION_FOLDER_OPEN": "Abrir carpeta",
   "SESSION_FOLDER_OPEN_NAMED": "Abrir {folder}",
   "REMOTE_OPENS_ON_WORKSTATION": "Esto se abre en la pantalla de la estación de trabajo, no en este dispositivo. Úsalo en la estación de trabajo.",
-  "REMOTE_FOLDERS_ON_WORKSTATION": "Estas carpetas están en la estación de trabajo. Agrégalas o elígelas en la estación de trabajo."
+  "REMOTE_FOLDERS_ON_WORKSTATION": "Estas carpetas están en la estación de trabajo. Agrégalas o elígelas en la estación de trabajo.",
+  "SESSIONS_BUG_REPORT": "Crear informe de error…",
+  "SESSIONS_BUG_REPORT_TITLE": "Crear informe de error",
+  "SESSIONS_BUG_REPORT_DESCRIPTION": "Guardar un archivo de diagnóstico para \"{title}\".",
+  "SESSIONS_BUG_REPORT_CONTENTS": "El archivo contendrá:",
+  "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "El registro de la sesión",
+  "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "El historial de la sesión",
+  "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "Registros de la aplicación que se solapan con la sesión",
+  "SESSIONS_BUG_REPORT_CONTENTS_README": "Un README que describe el archivo",
+  "SESSIONS_BUG_REPORT_INCLUDES": "Este informe incluye el texto de la conversación y los registros de la aplicación de la sesión.",
+  "SESSIONS_BUG_REPORT_EXCLUDES": "Los archivos adjuntos, el espacio de trabajo de la sesión, los medios generados y las carpetas montadas nunca se incluyen.",
+  "SESSIONS_BUG_REPORT_SAVED": "Informe de error guardado.",
+  "SESSIONS_BUG_REPORT_SHOW_IN_FOLDER": "Mostrar en carpeta"
 }

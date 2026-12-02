@@ -786,6 +786,20 @@ export const useSessions = defineStore('sessions', () => {
     return result?.preview ?? null
   }
 
+  /** Saves the Session's Bug Report; null when the user cancels the OS save dialog. */
+  async function saveBugReport(id: string): Promise<string | null> {
+    const result = await call('sessions/bug-report-failed', () =>
+      window.electronAPI.sessions.saveBugReport(id),
+    )
+    return result?.path ?? null
+  }
+
+  async function revealBugReport(filePath: string): Promise<void> {
+    await call('sessions/bug-report-reveal-failed', () =>
+      window.electronAPI.sessions.revealBugReport(filePath),
+    )
+  }
+
   async function remove(id: string): Promise<void> {
     const result = await call('sessions/delete-failed', () =>
       window.electronAPI.sessions.delete(id),
@@ -862,6 +876,8 @@ export const useSessions = defineStore('sessions', () => {
     setShowMore,
     remove,
     deletePreview,
+    saveBugReport,
+    revealBugReport,
     saveTimelineMessages,
     forgetTimelineMessages,
     removeTimelineMessages,

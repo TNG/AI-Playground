@@ -306,6 +306,7 @@ import {
 } from './session/sessions'
 import { attachmentsFolderFor } from './session/sessionAttachments'
 import { migrateSessionLayout } from './session/sessionLayoutMigration'
+import { saveSessionBugReport } from './session/sessionBugReportSave'
 import { moveSessionBookkeeping } from './persist/sessionBookkeepingMove'
 import { sessionFolderMediaFile, sessionLegacyMediaFile } from './session/sessionFolderMedia'
 import { assertSessionWorkspacePresent, missingSessionWorkspace } from './session/sessionWorkspace'
@@ -2125,6 +2126,8 @@ function initEventHandle() {
       readShowMore,
       setShowMore,
       deleteSession,
+      saveBugReport: saveSessionBugReport,
+      revealBugReport: revealFileInFolder,
       sessionDeletePreview,
       harnessSessionFor,
       taskRunHarnessFor,

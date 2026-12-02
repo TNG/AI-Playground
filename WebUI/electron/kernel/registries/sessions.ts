@@ -112,6 +112,8 @@ export type SessionsDeps = {
   readShowMore: typeof readShowMore
   setShowMore: typeof setShowMore
   deleteSession: typeof deleteSession
+  saveBugReport: (id: string) => Promise<{ path: string | null }>
+  revealBugReport: (filePath: string) => void
   sessionDeletePreview: typeof sessionDeletePreview
   recordAudioTurn: typeof recordAudioTurn
   listAllArtifacts: typeof listAllArtifacts
@@ -514,6 +516,22 @@ export function buildSessionsRegistry(deps: SessionsDeps) {
           success: true as const,
           preview: await deps.sessionDeletePreview(requireString(id, 'session id')),
         }
+      } catch (e) {
+        return ipcFail(e)
+      }
+    },
+    'sessions:saveBugReport': async (_event, id) => {
+      try {
+        const saved = await deps.saveBugReport(requireString(id, 'session id'))
+        return { success: true as const, path: saved.path }
+      } catch (e) {
+        return ipcFail(e)
+      }
+    },
+    'sessions:revealBugReport': async (_event, filePath) => {
+      try {
+        deps.revealBugReport(requireString(filePath, 'file path'))
+        return { success: true as const }
       } catch (e) {
         return ipcFail(e)
       }

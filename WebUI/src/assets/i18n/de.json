@@ -1500,5 +1500,17 @@
   "SESSION_FOLDER_OPEN": "Ordner öffnen",
   "SESSION_FOLDER_OPEN_NAMED": "{folder} öffnen",
   "REMOTE_OPENS_ON_WORKSTATION": "Das öffnet sich auf dem Bildschirm der Workstation, nicht auf diesem Gerät. Verwende es an der Workstation.",
-  "REMOTE_FOLDERS_ON_WORKSTATION": "Diese Ordner liegen auf der Workstation. Füge sie an der Workstation hinzu oder wähle sie dort aus."
+  "REMOTE_FOLDERS_ON_WORKSTATION": "Diese Ordner liegen auf der Workstation. Füge sie an der Workstation hinzu oder wähle sie dort aus.",
+  "SESSIONS_BUG_REPORT": "Bug Report erstellen…",
+  "SESSIONS_BUG_REPORT_TITLE": "Bug Report erstellen",
+  "SESSIONS_BUG_REPORT_DESCRIPTION": "Ein Diagnosearchiv für \"{title}\" speichern.",
+  "SESSIONS_BUG_REPORT_CONTENTS": "Das Archiv enthält:",
+  "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Den Session-Datensatz",
+  "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Das Session-Verlaufsprotokoll",
+  "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "App-Protokolle, die sich mit der Session überschneiden",
+  "SESSIONS_BUG_REPORT_CONTENTS_README": "Eine README, die das Archiv beschreibt",
+  "SESSIONS_BUG_REPORT_INCLUDES": "Dieser Bericht enthält den Gesprächstext und die App-Protokolle der Session.",
+  "SESSIONS_BUG_REPORT_EXCLUDES": "Anhänge, der Session-Arbeitsbereich, generierte Medien und eingebundene Ordner werden niemals einbezogen.",
+  "SESSIONS_BUG_REPORT_SAVED": "Bug Report gespeichert.",
+  "SESSIONS_BUG_REPORT_SHOW_IN_FOLDER": "Im Ordner anzeigen"
 }

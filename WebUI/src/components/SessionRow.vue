@@ -183,6 +183,48 @@
         <DropdownMenuItem v-if="!session.unreadable" @select="emit('pin', !session.pinned)">
           {{ session.pinned ? languages.SESSIONS_UNPIN : languages.SESSIONS_PIN }}
         </DropdownMenuItem>
+        <Dialog
+          v-if="showBugReport"
+          v-model:open="bugReportOpen"
+          @update:open="(open) => !open && (menuOpen = false)"
+        >
+          <DialogTrigger as-child>
+            <DropdownMenuItem @select="(event: Event) => event.preventDefault()">
+              {{ languages.SESSIONS_BUG_REPORT }}
+            </DropdownMenuItem>
+          </DialogTrigger>
+          <DialogContent @click.stop>
+            <DialogHeader>
+              <DialogTitle>{{ languages.SESSIONS_BUG_REPORT_TITLE }}</DialogTitle>
+              <DialogDescription>
+                {{ languages.SESSIONS_BUG_REPORT_DESCRIPTION.replace('{title}', title) }}
+              </DialogDescription>
+            </DialogHeader>
+            <div class="mt-2 space-y-3 text-sm">
+              <div>
+                <p class="text-muted-foreground">
+                  {{ languages.SESSIONS_BUG_REPORT_CONTENTS }}
+                </p>
+                <ul class="mt-1 list-disc pl-5">
+                  <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_SESSION }}</li>
+                  <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_HISTORY }}</li>
+                  <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_LOGS }}</li>
+                  <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_README }}</li>
+                </ul>
+              </div>
+              <p>{{ languages.SESSIONS_BUG_REPORT_INCLUDES }}</p>
+              <p class="text-muted-foreground">{{ languages.SESSIONS_BUG_REPORT_EXCLUDES }}</p>
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" @click="bugReportOpen = false">{{
+                languages.COM_CANCEL
+              }}</Button>
+              <Button :disabled="savingBugReport" @click="saveBugReport">{{
+                languages.SESSIONS_SAVE
+              }}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <DropdownMenuSub v-if="!session.unreadable">
           <DropdownMenuSubTrigger>{{ languages.SESSIONS_MOVE_TO_GROUP }}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent class="max-w-64">
@@ -284,14 +326,17 @@ import SessionGroupNameDialog from '@/components/SessionGroupNameDialog.vue'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDemoMode } from '@/assets/js/store/demoMode'
+import { developerMode } from '@/assets/js/store/debugSettings'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
 import { usePresets } from '@/assets/js/store/presets'
 import { useSessions } from '@/assets/js/store/sessions'
+import * as toast from '@/assets/js/toast'
 import type { SessionScheduleState } from '@/assets/js/store/agentTasks'
 import type { GroupNameRefusal } from '@/assets/js/store/sessions'
 import { sessionRowMarker, type SessionRowStatus } from '@/lib/sessionRowStatus'
 import { sessionTimeLabel, type TimeLabelBucket } from '@/lib/sessionTimeLabel'
+import { useRendersWorkstation } from '@/lib/thinClient'
 import type { SessionGroup, SessionSummary } from '@/types/sessionIpc'
 
 const props = defineProps<{
@@ -332,6 +377,32 @@ const renameOpen = ref(false)
 const renameTitle = ref('')
 
 const newGroupOpen = ref(false)
+
+// The archive is read and its save dialog opens on the workstation, not on a thin client.
+const rendersWorkstation = useRendersWorkstation()
+const showBugReport = computed(() => developerMode() && !rendersWorkstation.value)
+const bugReportOpen = ref(false)
+const savingBugReport = ref(false)
+
+async function saveBugReport(): Promise<void> {
+  if (savingBugReport.value) return
+  savingBugReport.value = true
+  try {
+    const savedPath = await sessions.saveBugReport(props.session.id)
+    bugReportOpen.value = false
+    menuOpen.value = false
+    if (!savedPath) return
+    toast.show(i18nState.SESSIONS_BUG_REPORT_SAVED, {
+      style: { content: { background: '#22c55e', color: '#ffffff' } },
+      action: {
+        label: i18nState.SESSIONS_BUG_REPORT_SHOW_IN_FOLDER,
+        run: () => void sessions.revealBugReport(savedPath),
+      },
+    })
+  } finally {
+    savingBugReport.value = false
+  }
+}
 
 const deleteBody = ref('')
 

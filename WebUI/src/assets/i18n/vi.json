@@ -1500,5 +1500,17 @@
   "SESSION_FOLDER_OPEN": "Mở thư mục",
   "SESSION_FOLDER_OPEN_NAMED": "Mở {folder}",
   "REMOTE_OPENS_ON_WORKSTATION": "Mục này mở trên màn hình của máy trạm, không phải trên thiết bị này. Hãy dùng nó trên máy trạm.",
-  "REMOTE_FOLDERS_ON_WORKSTATION": "Các thư mục này nằm trên máy trạm. Hãy thêm hoặc chọn chúng trên máy trạm."
+  "REMOTE_FOLDERS_ON_WORKSTATION": "Các thư mục này nằm trên máy trạm. Hãy thêm hoặc chọn chúng trên máy trạm.",
+  "SESSIONS_BUG_REPORT": "Tạo báo cáo lỗi…",
+  "SESSIONS_BUG_REPORT_TITLE": "Tạo báo cáo lỗi",
+  "SESSIONS_BUG_REPORT_DESCRIPTION": "Lưu kho lưu trữ chẩn đoán cho \"{title}\".",
+  "SESSIONS_BUG_REPORT_CONTENTS": "Kho lưu trữ sẽ chứa:",
+  "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Bản ghi phiên",
+  "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Sổ lịch sử phiên",
+  "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "Nhật ký ứng dụng trùng với phiên",
+  "SESSIONS_BUG_REPORT_CONTENTS_README": "README mô tả kho lưu trữ",
+  "SESSIONS_BUG_REPORT_INCLUDES": "Báo cáo này bao gồm văn bản hội thoại và nhật ký ứng dụng của phiên.",
+  "SESSIONS_BUG_REPORT_EXCLUDES": "Tệp đính kèm, Không gian làm việc của phiên, phương tiện được tạo và thư mục được gắn sẽ không bao giờ được đưa vào.",
+  "SESSIONS_BUG_REPORT_SAVED": "Đã lưu báo cáo lỗi.",
+  "SESSIONS_BUG_REPORT_SHOW_IN_FOLDER": "Hiển thị trong thư mục"
 }

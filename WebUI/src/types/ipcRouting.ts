@@ -75,6 +75,8 @@ export const INVOKE_ROUTES = {
   'sessions:addHiddenMessages': 'remote',
   'sessions:clearHiddenMessages': 'remote',
   'sessions:clearAllHiddenMessages': 'remote',
+  'sessions:saveBugReport': 'remote',
+  'sessions:revealBugReport': 'remote',
   'preferences:read': 'remote',
   'preferences:migrate': 'remote',
   'preferences:write': 'remote',

@@ -1184,4 +1184,22 @@ describe('an Enable Request for a media Tool', () => {
     expect(savedSettings(first)?.builtinToolEnablement).toMatchObject({ comfyUI: true })
     expect(chat.state.live.builtinToolEnablement).toBeUndefined()
   })
+  it('names a Tool on the card as Session Settings does', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const first = store.openSessionId
+    useI18N().state.AGENT_ENABLE_TOOL_TITLE = 'Switch on {tool}?'
+
+    void turnConfig.storeTools[ENABLE_REQUEST_TOOL](
+      { kind: 'tool', name: 'synthesizeTextToSpeech' },
+      first,
+    )
+    const card = await vi.waitFor(() => {
+      const pending = useConfirmations().forConversation(first)
+      if (!pending) throw new Error('no question yet')
+      return pending
+    })
+    expect(card.title).toBe('Switch on Text To Speech?')
+    useConfirmations().resolve(card.id, false)
+  })
 })

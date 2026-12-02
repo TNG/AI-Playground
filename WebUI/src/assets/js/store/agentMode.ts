@@ -20,7 +20,7 @@ import { settleStreamingParts } from '@/lib/agentTranscript'
 import { stampHarnessTurnEnd } from '@/lib/harnessTurnEnd'
 import { applyEditedPrompt } from '@/lib/editedPrompt'
 import { fillTemplate } from '@/lib/fillTemplate'
-import { toolDisplayLabel } from '@/assets/js/tools/toolLabels'
+import { toolSettingsLabel } from '@/assets/js/tools/toolLabels'
 import { cloneForIpc } from '@/lib/cloneForIpc'
 import { agentOverridesOf, effectiveFolders } from '@/lib/effectiveFolders'
 import {
@@ -1995,7 +1995,7 @@ export const useAgentMode = defineStore(
           ? fillTemplate(i18n.state.AGENT_ENABLE_CAPABILITY_TITLE, { name: target.label })
           : target.kind === 'tool'
             ? fillTemplate(i18n.state.AGENT_ENABLE_TOOL_TITLE, {
-                tool: toolDisplayLabel(target.name),
+                tool: toolSettingsLabel(target.name),
               })
             : fillTemplate(i18n.state.AGENT_ENABLE_MEDIA_PRESET_TITLE, { preset: target.name })
       const accepted = await confirmEnableRequest(

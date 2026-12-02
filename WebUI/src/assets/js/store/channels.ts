@@ -36,6 +36,7 @@ import { createTelegramAdapter } from './channels/telegramAdapter'
 import { createSlackAdapter } from './channels/slackAdapter'
 import { createLocalWebAdapter } from './channels/localWebAdapter'
 import { createChannelQuestionRegistry } from './channels/channelQuestions'
+import { createChannelConfirmations } from './channels/channelConfirmation'
 import { channelQuestionNote, createChannelDownloadConsent } from './channels/downloadConsent'
 import { CHANNELS } from './channels/channelRegistry'
 import { createRemoteSpeech, type SpeechClip } from './channels/remoteSpeech'
@@ -339,6 +340,11 @@ export const useChannels = defineStore('channels', () => {
     downloadModels: (list, options) => downloadConsent.handleRemoteModelDownload(list, options),
     canAskChannelQuestion: () => notificationsReady.value,
     askDownloadQuestion: downloadConsent.askDownloadQuestion,
+    askChannelConfirmation: createChannelConfirmations({
+      questions: channelQuestions,
+      adapterFor: (kind) => adapters[kind],
+      channels: () => notificationChannels.value,
+    }),
   })
 
   const telegramVerified = computed(() => channelPrefs.telegram.verified)

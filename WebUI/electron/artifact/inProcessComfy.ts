@@ -532,7 +532,7 @@ function enableDeclinedOutput(
     declined: true,
     message:
       `The user chose not to switch on the "${workflowName}" Media Preset, so it is unavailable. ` +
-      `Do not call ${toolName} with this workflow again; tell the user it was not used.`,
+      `Do not call ${toolName} with this Media Preset again; tell the user it was not used.`,
     images: [],
   }
 }

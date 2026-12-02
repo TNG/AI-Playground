@@ -196,7 +196,7 @@ function innerComfyTools(
                 error: new Error(
                   `Invalid workflow ${
                     typeof workflow === 'string' ? `"${workflow}"` : '(missing)'
-                  } for ${spec.name}. Valid workflows: ${offered.join(', ')}`,
+                  } for ${spec.name}. Valid Media Presets: ${offered.join(', ')}`,
                 ),
               }
             },

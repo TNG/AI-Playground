@@ -302,7 +302,7 @@ describe('runMediaAgentInMain', () => {
     const followUp = JSON.stringify(model.doStreamCalls[1].prompt)
     expect(followUp).toContain('Invalid workflow')
     expect(followUp).toContain('bogus')
-    expect(followUp).toContain('Valid workflows: W1')
+    expect(followUp).toContain('Valid Media Presets: W1')
   })
 
   it("ships the turn's enabled workflows with each inner call, so main can refuse others", async () => {

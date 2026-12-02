@@ -70,12 +70,11 @@ type DemoProfile = {
 type ProductMode = 'studio' | 'essentials' | 'nvidia'
 
 /** Mirrors electron/main LocalSettingsSchema (renderer copy for IPC typing). */
-type LocalSettings = {
+type LocalSettings = import('./lib/sharedUsePolicy').SharedUseOptions & {
   productMode?: ProductMode
   isDemoModeEnabled: boolean
   demoModeResetInSeconds: number | null
   demoModePasscode?: string
-  demoModePromptDisabled: boolean
   /** Shows the machine-level debug controls in Settings → Developer. */
   showDebugSettingsInUI?: boolean
   oemVendorOverride?: string | null

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { reactive } from 'vue'
 
 vi.mock('@/assets/js/store/i18n', () => ({ useI18N: () => ({ state: {} }) }))
 vi.mock('@/assets/js/store/errors', () => ({ useErrors: () => ({ report: vi.fn() }) }))
@@ -89,5 +90,23 @@ describe('demoMode store flags', () => {
   it('carries the options into the setup draft', async () => {
     const store = await storeWith(true, CLASSROOM_OPTIONS)
     expect(store.savedSetup.options).toEqual(CLASSROOM_OPTIONS)
+  })
+  it('saves a draft whose preset list is reactive, as IPC needs a cloneable value', async () => {
+    const store = await storeWith(true, CLASSROOM_OPTIONS)
+    const save = vi.fn(async (update: unknown) => {
+      structuredClone(update)
+      return { success: true as const, enteredDemoMode: true }
+    })
+    window.electronAPI.demoMode = { save } as unknown as typeof window.electronAPI.demoMode
+    const draft = reactive({
+      options: { ...CLASSROOM_OPTIONS, demoModeDisabledPresets: ['Upscale'] },
+    })
+    const saved = await store.saveConfig({
+      isDemoModeEnabled: true,
+      demoModeResetInSeconds: null,
+      ...draft.options,
+    })
+    expect(saved).toEqual({ success: true, enteredDemoMode: true })
+    expect(save.mock.calls[0][0]).toMatchObject({ demoModeDisabledPresets: ['Upscale'] })
   })
 })

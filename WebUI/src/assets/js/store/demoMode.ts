@@ -322,8 +322,10 @@ export const useDemoMode = defineStore('demoMode', () => {
   async function saveConfig(
     update: DemoConfigUpdate,
   ): Promise<{ enteredDemoMode: boolean } | null> {
+    // The update can carry the setup draft's reactive preset list, which IPC cannot clone.
+    const plain = JSON.parse(JSON.stringify(update)) as DemoConfigUpdate
     const result = await callDemoModeRow(
-      () => window.electronAPI.demoMode.save(update),
+      () => window.electronAPI.demoMode.save(plain),
       'demo-mode/save-failed',
       'DEMO_MODE_SAVE_FAILED',
     )

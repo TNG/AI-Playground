@@ -263,14 +263,23 @@ export function registerAnswerRouterCopy(next: (() => AnswerRouterCopy) | null):
   provider = next
 }
 
-export function answerRouterCopy(): AnswerRouterCopy {
-  const copy = provider?.()
-  if (!copy) return ENGLISH
+// Text read before the window's locale has loaded is blank.
+function withEnglishFill(copy: AnswerRouterCopy): AnswerRouterCopy {
   const filled = { ...copy }
   for (const key of Object.keys(KEYS) as (keyof typeof KEYS)[]) {
     if (!filled[key]) filled[key] = ENGLISH[key]
   }
   return filled
+}
+
+/** The router's copy out of the window's mirrored text, a blank line in English. */
+export function answerRouterCopyFilled(text: AnswerRouterText): AnswerRouterCopy {
+  return withEnglishFill(answerRouterCopyOf(text))
+}
+
+export function answerRouterCopy(): AnswerRouterCopy {
+  const copy = provider?.()
+  return copy ? withEnglishFill(copy) : ENGLISH
 }
 
 /** The `/help` line for `kind`, or null where agents cannot be answered. */

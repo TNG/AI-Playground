@@ -7,7 +7,7 @@ import type {
   SessionPort,
   TrialRunChange,
 } from '@/assets/js/store/channels/answerRouter'
-import { answerRouterCopyOf, type AnswerRouterCopy } from '@/lib/answerRouterWording'
+import { answerRouterCopyFilled, type AnswerRouterCopy } from '@/lib/answerRouterWording'
 import { windowGoneError } from '@/assets/js/store/channels/windowGone'
 import type {
   ChannelPortAnswer,
@@ -298,6 +298,6 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
     mirror,
     reset,
     ready: () => state !== null,
-    copy: () => (state ? answerRouterCopyOf(state.copy) : null),
+    copy: () => (state ? answerRouterCopyFilled(state.copy) : null),
   }
 }

@@ -228,6 +228,15 @@ describe('windowPort', () => {
     expect(port.copy()!.queued).toBe(english.AGENT_ANSWER_QUEUED)
   })
 
+  it('words the router in English while the window’s locale has not loaded yet', () => {
+    const { port, open } = setup()
+
+    open(mirror({ copy: answerRouterTextFrom({}) }))
+
+    expect(port.copy()!.helpHelp).toBe(english.CHANNEL_HELP_HELP)
+    expect(port.copy()!.notSent).toBe(english.AGENT_ANSWER_NOT_SENT)
+  })
+
   it('fails a call at once when there is no window to post it to', async () => {
     let windowThere = true
     const { port, asks, open } = setup({

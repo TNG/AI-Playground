@@ -2,7 +2,7 @@ import { chatModelFromAgentConfig } from '../chatModelFromAgent.ts'
 import { createEnableGate, type AskEnable, type EnableGate } from '../../permissions/enableGate.ts'
 import { askEnableInRenderer } from './enableRequest.ts'
 import { createTurnHold } from './turnHold.ts'
-import { switchedOffTargets } from '@/lib/mediaSpecialistSwitches'
+import { isMediaSpecialistTool, switchedOffTargets } from '@/lib/mediaSpecialistSwitches'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
 import type { ChatModelConfig, MediaAgentCatalog, WorkflowRepairData } from '@/types/chatIpc'
 
@@ -87,7 +87,7 @@ export function withMediaPresetOn(catalog: MediaAgentCatalog, name: string): Med
 /** The catalog with one switched-off media Tool switched on. */
 export function withMediaToolOn(catalog: MediaAgentCatalog, tool: string): MediaAgentCatalog {
   const repairData = catalog.repairData
-  if (tool !== 'comfyUI' && tool !== 'comfyUiImageEdit') return catalog
+  if (!isMediaSpecialistTool(tool)) return catalog
   const data = repairData?.[tool]
   if (!repairData || !data?.toolSwitchedOff) return catalog
   const { toolSwitchedOff: _off, ...on } = data

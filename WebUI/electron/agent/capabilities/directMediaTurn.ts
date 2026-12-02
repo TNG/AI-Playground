@@ -4,7 +4,7 @@ import { createTurnHold } from './turnHold.ts'
 import type { AgentToolSpec } from './types.ts'
 import type { EnableTarget } from '@/types/agentCapabilities'
 
-const DIRECT_MEDIA_TOOLS = new Set(['generateImage', 'editImage'])
+export const DIRECT_MEDIA_TOOL_NAMES: ReadonlySet<string> = new Set(['generateImage', 'editImage'])
 
 /** One Turn's direct media tool specs, read at execute time, and its Enable Requests. */
 export type DirectMediaTurn = {
@@ -20,7 +20,9 @@ export function holdDirectMediaTurn(
   toolSpecs: readonly AgentToolSpec[] = [],
 ): void {
   const specs = new Map(
-    toolSpecs.filter((spec) => DIRECT_MEDIA_TOOLS.has(spec.name)).map((spec) => [spec.name, spec]),
+    toolSpecs
+      .filter((spec) => DIRECT_MEDIA_TOOL_NAMES.has(spec.name))
+      .map((spec) => [spec.name, spec]),
   )
   if (specs.size === 0) {
     held.release(sessionId)

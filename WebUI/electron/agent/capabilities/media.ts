@@ -3,6 +3,7 @@ import type { AgentCapability, AgentToolSpec, CapabilityHost, ToolState } from '
 import type { SkillSource } from '../piCustomTools.ts'
 import { buildDelegatedMediaTool } from './mediaDelegation.ts'
 import { buildDirectMediaTools } from './mediaDirect.ts'
+import { DIRECT_MEDIA_TOOL_NAMES } from './directMediaTurn.ts'
 import { buildSpeechTools, SPEECH_TOOL_NAMES } from './mediaSpeech.ts'
 import { buildScreenshotTools, SCREENSHOT_TOOL_NAME } from './mediaScreenshot.ts'
 import { toolSpecIsOn } from '@/types/agentIpc'
@@ -118,13 +119,12 @@ const SPEECH_SKILL = {
 } as const
 
 const DELEGATION_TOOL_NAME = 'media'
-const DIRECT_TOOL_NAMES = new Set(['generateImage', 'editImage'])
 
 /** How this turn generates media: the delegation tool, the direct pair, or neither. */
 export function mediaToolNames(host: CapabilityHost): string[] {
   return host.toolSpecs
     .map((spec) => spec.name)
-    .filter((name) => name === DELEGATION_TOOL_NAME || DIRECT_TOOL_NAMES.has(name))
+    .filter((name) => name === DELEGATION_TOOL_NAME || DIRECT_MEDIA_TOOL_NAMES.has(name))
 }
 
 const PARENT_TOOL_LABELS: Record<string, string> = {
@@ -166,7 +166,7 @@ function parentToolStates(host: CapabilityHost): ToolState[] {
 async function buildMediaTools(host: CapabilityHost): Promise<ToolDefinition[]> {
   const specs = buildableSpecs(host)
   const delegationSpecs = specs.filter((spec) => spec.name === DELEGATION_TOOL_NAME)
-  const directSpecs = specs.filter((spec) => DIRECT_TOOL_NAMES.has(spec.name))
+  const directSpecs = specs.filter((spec) => DIRECT_MEDIA_TOOL_NAMES.has(spec.name))
   const speechSpecs = specs.filter((spec) => SPEECH_TOOL_NAMES.has(spec.name))
   return [
     ...(await buildDirectMediaTools(host, directSpecs)),

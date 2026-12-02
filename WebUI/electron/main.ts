@@ -129,6 +129,7 @@ import {
   setKernelRelayOnly,
 } from './kernel/kernelBus'
 import { createRemoteKernel } from './kernel/remoteKernel/remoteKernel'
+import { createMediaCopies } from './kernel/remoteKernel/mediaCopies'
 import { createProtectedJsonFile } from './persist/remoteKernelSecrets'
 import { createLanDiscovery } from './adapters/lanDiscovery'
 import { buildRemoteKernelRegistry } from './kernel/registries/remoteKernel'
@@ -875,6 +876,21 @@ const remoteKernel = createRemoteKernel({
   log: remoteKernelLog,
   relaunch: () => void closeCoordinator.requestRestart(),
 })
+const workstationFileCopies = createMediaCopies({
+  dir: () => path.join(app.getPath('temp'), 'AI Playground', 'workstation-files'),
+  fetch: async (url) => {
+    const remote = url.startsWith('aipg-media://')
+      ? remoteKernel.fetchMedia(new Request(url))
+      : null
+    if (remote) return remote
+    if (/^https?:\/\//.test(url)) return net.fetch(url)
+    throw new Error('This file is on the workstation and cannot be opened on this device')
+  },
+})
+/** A local copy of a workstation file on a thin client; null when this app owns its files. */
+function thinClientMediaCopy(url: string): Promise<string> | null {
+  return remoteKernel.isClient() ? workstationFileCopies.ofUrl(url) : null
+}
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -1901,6 +1917,7 @@ function initEventHandle() {
     modesDir,
     AUDIO_ATTACHMENT_EXTENSIONS,
     getLocalPathFromAipgMediaUrl,
+    thinClientMediaCopy,
     getModeDemoDir,
     getPresetLoadConfig,
     loadProductModeConfigs,
@@ -1950,6 +1967,7 @@ function initEventHandle() {
       appLogger,
       mediaDir,
       getLocalPathFromAipgMediaUrl,
+      thinClientMediaCopy,
       externalRes,
       handleChatTelemetryEvent,
       setVerboseAgentLogging,
@@ -2112,6 +2130,7 @@ function initEventHandle() {
         drag: (sender, filePath) =>
           startFileDrag(sender, filePath, path.join(externalRes, 'cam.png')),
         saveCopy: saveFileCopy,
+        thinClientCopy: thinClientMediaCopy,
       }),
       openWorkspaceFolder: openDirectory,
       sessionFileAction: sessionFileActions({

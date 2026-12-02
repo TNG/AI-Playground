@@ -426,6 +426,8 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
     },
   )
 
+  // Longer than the client's pooled-socket idle time, so the client always closes first.
+  server.keepAliveTimeout = 30_000
   return new Promise((resolve, reject) => {
     server.once('error', reject)
     // Every interface on purpose: serving a thin client on the LAN is the feature.

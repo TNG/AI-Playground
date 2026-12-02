@@ -1480,7 +1480,9 @@ deliberate way out — instead of minting a new certificate and forgetting every
   later resyncs. A replay may exceed the backlog cap on its own; only what piles up after it counts. An RPC fails after 60 s of _silence_, not 60 s in
   total: a handler still running after one heartbeat answers `200` early and pads the body with
   whitespace every 15 s, so installs, downloads and prompts that wait on the user never time out
-  while the host is alive — no per-row exemption list to keep up to date.
+  while the host is alive — no per-row exemption list to keep up to date. RPCs share a pooled
+  keep-alive agent carrying the same pin (`pinnedAgent`, idle 20 s, under the host's 30 s
+  keep-alive so a socket is never reused as the host closes it); the event stream keeps its own.
 - **Both windows follow an agent turn live.** The window that sends passes its user message's id
   (`AgentModeTurnConfig.userMessageId`); main puts the prompt and that id on the turn's first
   `agent-turn-state` event (`origin`, ahead of every chunk), and any other window with that Harness

@@ -63,6 +63,8 @@ export const WORKSTATION_SILENT = 'The workstation stopped answering'
 const STREAM_IDLE_MS = 40_000
 const RPC_IDLE_MS = 60_000
 const TCP_KEEPALIVE_MS = 10_000
+// Below the host's keep-alive timeout, so a pooled socket is never reused as the host closes it.
+const POOLED_IDLE_MS = 20_000
 const VERIFY_ERRORS = new Set([
   'DEPTH_ZERO_SELF_SIGNED_CERT',
   'SELF_SIGNED_CERT_IN_CHAIN',
@@ -81,9 +83,10 @@ function explainTlsError(error: Error): Error {
  * TLS options that trust exactly the paired certificate. The hostname is not checked: the
  * workstation is addressed by a LAN IP that can change, and the pin is what identifies it.
  */
-export function pinnedTls(
-  target: Pick<PairedTarget, 'certPem' | 'fingerprint'>,
-): https.RequestOptions {
+export function pinnedTls(target: Pick<PairedTarget, 'certPem' | 'fingerprint'>): {
+  ca: string[]
+  checkServerIdentity: (host: string, cert: tls.PeerCertificate) => Error | undefined
+} {
   return {
     ca: [target.certPem],
     checkServerIdentity: (_host, cert) =>
@@ -91,6 +94,11 @@ export function pinnedTls(
         ? undefined
         : new Error(CERTIFICATE_MISMATCH),
   }
+}
+
+/** Pooled pinned connections for short requests; the event stream keeps a socket of its own. */
+export function pinnedAgent(target: Pick<PairedTarget, 'certPem' | 'fingerprint'>): https.Agent {
+  return new https.Agent({ keepAlive: true, timeout: POOLED_IDLE_MS, ...pinnedTls(target) })
 }
 
 function requestText(
@@ -143,10 +151,14 @@ function requestText(
 }
 
 /** Reach the paired workstation with its pinned certificate and this device's token. */
-export async function probeRemoteKernel(target: PairedTarget, timeoutMs = 5000): Promise<string> {
+export async function probeRemoteKernel(
+  target: PairedTarget,
+  timeoutMs = 5000,
+  agent?: https.Agent,
+): Promise<string> {
   const { status, text } = await requestText(
     target,
-    pinnedTls(target),
+    { ...pinnedTls(target), ...(agent ? { agent } : {}) },
     'GET',
     '/hello',
     undefined,
@@ -312,6 +324,7 @@ export async function startRemoteKernelClient(
 ): Promise<RemoteKernelClient> {
   const { target } = deps
   const tlsOptions = pinnedTls(target)
+  const pool = pinnedAgent(target)
   const auth = { [REMOTE_HEADER_TOKEN]: target.token }
   const tunnelSecret = randomBytes(24).toString('hex')
   const tunnel = await startTunnel(target, tunnelSecret)
@@ -332,7 +345,7 @@ export async function startRemoteKernelClient(
   async function call(kind: 'invoke' | 'send', channel: string, args: unknown[]) {
     const { status, text } = await requestText(
       target,
-      tlsOptions,
+      { ...tlsOptions, agent: pool },
       'POST',
       '/rpc',
       encodeWire({ kind, channel, args }, rewrite.outbound),
@@ -497,6 +510,7 @@ export async function startRemoteKernelClient(
     close: () => {
       closed = true
       stream?.destroy()
+      pool.destroy()
       tunnel.close()
     },
   }

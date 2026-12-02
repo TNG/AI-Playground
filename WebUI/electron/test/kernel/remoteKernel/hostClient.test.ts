@@ -139,6 +139,7 @@ async function startRelay(targetPort: number) {
       links.forEach((link) => (link.frozen = true))
     },
     stopReadingFromHost: () => links.forEach((link) => link.b.pause()),
+    connections: () => links.length,
     close: () => {
       links.forEach((link) => (link.a.destroy(), link.b.destroy()))
       server.close()
@@ -547,6 +548,19 @@ describe('remote kernel link liveness', () => {
     await expect(remote.forwarder.invoke('getServices', [])).resolves.toEqual([])
     relay.freezeAll()
     await expect(remote.forwarder.invoke('getServices', [])).rejects.toThrow(/Timed out/)
+  })
+
+  it('reuses one pinned connection for RPCs beside the event stream', async () => {
+    recordInvokeHandler('getServices', (() => []) as never)
+    const target = await pair()
+    const relay = await startRelay(host.port)
+    relayToClose = relay
+    const remote = await connectClient({ ...target, port: relay.port })
+    await vi.waitFor(() => expect(remote.status().connection).toBe('connected'))
+    for (let call = 0; call < 5; call++) {
+      await expect(remote.forwarder.invoke('getServices', [])).resolves.toEqual([])
+    }
+    expect(relay.connections()).toBe(2)
   })
 
   it('keeps a slow RPC alive past the idle timeout while the host works on it', async () => {

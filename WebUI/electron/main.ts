@@ -990,6 +990,14 @@ async function createWindow() {
   rejectAllMediaRequests('The app window was replaced')
   rejectAllChatAsks('The app window was replaced')
   channelsKernel.windowPort.reset('The app window was replaced')
+  // A reload or a crashed renderer keeps this window but loses the page that was answering.
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument)
+      channelsKernel.windowPort.reset('The app window reloaded')
+  })
+  win.webContents.on('render-process-gone', () =>
+    channelsKernel.windowPort.reset('The app window crashed'),
+  )
   rejectAllPermissionPrompts('The app window was replaced')
   clearRendererWaits()
   cancelAllArtifactRuns('The app window was replaced')

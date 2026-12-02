@@ -185,6 +185,30 @@ describe('windowPort', () => {
     expect(port.port()).toBeNull()
   })
 
+  it('settles a Session that finished while the window was reloading', () => {
+    const { port } = setup()
+    port.mirror(mirror({ activity: { 's-1': { kind: 'turn' } } }))
+    const changes: [string, string][] = []
+    port.port()!.onSessionChange((sessionRef, change) => changes.push([sessionRef, change]))
+
+    port.reset('The app window reloaded')
+    expect(port.ready()).toBe(false)
+    port.mirror(mirror({ activity: {} }))
+
+    expect(changes).toEqual([['s-1', 'settled']])
+    port.mirror(mirror({ activity: {} }))
+    expect(changes).toHaveLength(1)
+  })
+
+  it('stops claiming typed answers for a question the reloaded window no longer has', () => {
+    const { port } = setup()
+    port.mirror(mirror({ typedQuestionKinds: ['telegram'] }))
+
+    port.reset('The app window reloaded')
+
+    expect(port.questions.handleInbound(adapter, { text: 'yes' })).toBe(false)
+  })
+
   it('fails a call at once when there is no window to post it to', async () => {
     const log = vi.fn()
     const port = createWindowPort({

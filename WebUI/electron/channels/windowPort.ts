@@ -59,6 +59,9 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
     { resolve: (value: unknown) => void; reject: (e: Error) => void }
   >()
   let state: ChannelPortState | null = null
+  // What the window last showed before it went away, so a Session that settled meanwhile still
+  // settles for the router when the next window sends its first mirror.
+  let beforeReset: ChannelPortState | null = null
   const sessionListeners = new Set<(sessionRef: string, change: SessionChange) => void>()
   const trialRunListeners = new Set<(harnessSessionId: string, change: TrialRunChange) => void>()
 
@@ -118,7 +121,8 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
   // Same order as the window's own watch: losing reachability first, so a queue dropped for it
   // is not also run by the settle that comes with it.
   function mirror(next: ChannelPortState): void {
-    const previous = state
+    const previous = state ?? beforeReset
+    beforeReset = null
     state = next
     if (!previous) return
     const reachable = new Set(next.reachable)
@@ -156,6 +160,7 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
   }
 
   function reset(reason: string): void {
+    beforeReset = state ?? beforeReset
     state = null
     for (const entry of pending.values()) entry.reject(new Error(reason))
     pending.clear()

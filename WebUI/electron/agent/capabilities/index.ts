@@ -134,30 +134,26 @@ function offeredWhenOff(capability: AgentCapability, host: CapabilityHost): bool
   return capability.id !== FILES_CAPABILITY_ID || host.ownsPrompt === true
 }
 
-/**
- * Takes a Capability's switched-off Tools out of what it loads, to be registered hidden on their
- * own. A switched-off Capability left with no tools of its own keeps them, so its yes has a point.
- */
+/** Takes a Capability's switched-off Tools out of what it loads, to be registered hidden on their own. */
 function splitOffTools(
   built: ResolvedCapability,
   host: CapabilityHost,
   into: ToolAvailability[],
-  wanted: boolean,
 ): ResolvedCapability {
   const capabilityId = built.capability.id
   const states = built.capability.toolStates?.(host) ?? []
   const byName = new Map(built.tools.map((tool) => [tool.name, tool]))
-  const off = states.filter((state) => state.state === 'switched-off' && byName.has(state.name))
-  const offNames = new Set(off.map(({ name }) => name))
-  const kept = built.tools.filter((tool) => !offNames.has(tool.name))
-  const split = wanted || kept.length > 0
+  const off = new Set(
+    states
+      .filter((state) => state.state === 'switched-off' && byName.has(state.name))
+      .map(({ name }) => name),
+  )
   for (const state of states) {
     if (state.state !== 'switched-off') into.push({ ...state, capabilityId })
-    else if (split && offNames.has(state.name)) {
+    else if (off.has(state.name))
       into.push({ ...state, capabilityId, tool: byName.get(state.name)! })
-    }
   }
-  return split ? { ...built, tools: kept } : built
+  return { ...built, tools: built.tools.filter((tool) => !off.has(tool.name)) }
 }
 
 async function buildCapability(
@@ -210,7 +206,7 @@ export async function resolveCapabilities(
     }
     const built = await buildCapability(capability, host)
     if (!built) continue
-    const split = splitOffTools(built, host, toolAvailability, wanted)
+    const split = splitOffTools(built, host, toolAvailability)
     if (wanted) resolved.push(split)
     else switchedOff.push(split)
   }
@@ -227,7 +223,13 @@ export async function resolveCapabilities(
   const takenNames = new Set(resolved.flatMap(({ tools }) => tools.map((tool) => tool.name)))
   const requestable = switchedOff
     .map((entry) => ({ ...entry, tools: entry.tools.filter((tool) => !takenNames.has(tool.name)) }))
-    .filter((entry) => entry.tools.length > 0)
+    .filter(
+      (entry) =>
+        entry.tools.length > 0 ||
+        toolAvailability.some(
+          (tool) => tool.capabilityId === entry.capability.id && tool.state === 'switched-off',
+        ),
+    )
   availability.push(
     ...resolved.map(({ capability, tools }) => ({
       capability,

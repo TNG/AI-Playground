@@ -174,6 +174,8 @@ export type ToolState = {
   label: string
   state: 'active' | 'switched-off' | 'unavailable'
   reason?: string
+  /** The Tool's name in Session Settings, which its Enable Request switches on, when not `name`. */
+  settingsName?: string
 }
 
 /** Where such a Tool stands in one session; a switched-off one carries its hidden definition. */

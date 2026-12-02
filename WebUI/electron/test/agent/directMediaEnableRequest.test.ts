@@ -183,7 +183,7 @@ describe('Enable Request for a Media Preset with delegation off', () => {
   })
 })
 
-describe('Enable Request for a switched-off image Tool with delegation off', () => {
+describe('a switched-off image Tool with delegation off', () => {
   const OFF: AgentToolSpec = { ...GENERATE, switchedOffTool: 'comfyUI' }
 
   beforeEach(() => {
@@ -191,33 +191,17 @@ describe('Enable Request for a switched-off image Tool with delegation off', () 
     holdDirectMediaTurn(SESSION, 'turn-1', [OFF])
   })
 
-  it('tells the model the tool is switched off and that calling it asks', async () => {
-    expect((await generateTool(OFF)).description).toContain(
-      'Switched off in this Session: calling this tool asks the user to switch it on.',
-    )
-    expect((await generateTool()).description).not.toContain('Switched off in this Session')
+  it('carries no switched-off note: the tool is hidden until the capabilities tool asks', async () => {
+    expect((await generateTool(OFF)).description).not.toContain('Switched off in this Session')
   })
 
-  it('asks for Generate media before the Media Preset, one question each', async () => {
+  it('asks only for the Media Preset once called, the Tool having been asked for already', async () => {
     executeToolInRenderer.mockResolvedValue({ enabled: true })
     await (await generateTool(OFF)).execute('c1', { workflow: 'Fancy', prompt: 'x' }, signal)
 
     expect(executeToolInRenderer.mock.calls.map(([, , target]) => target)).toEqual([
-      { kind: 'tool', name: 'comfyUI' },
       { kind: 'mediaPreset', name: 'Fancy' },
     ])
     expect(presetsRun()).toEqual(['Fancy'])
-  })
-
-  it('on no returns the declined result and asks nothing further in that Turn', async () => {
-    executeToolInRenderer.mockResolvedValue({ enabled: false })
-    const tool = await generateTool(OFF)
-
-    const first = parseOutput(await tool.execute('c1', { workflow: 'Fancy', prompt: 'x' }, signal))
-    await tool.execute('c2', { prompt: 'y' }, signal)
-
-    expect(executeToolInRenderer).toHaveBeenCalledTimes(1)
-    expect(first).toMatchObject({ success: false, state: 'cancelled', declined: true })
-    expect(submitArtifactRun).not.toHaveBeenCalled()
   })
 })

@@ -131,6 +131,8 @@ const PARENT_TOOL_LABELS: Record<string, string> = {
   synthesizeTextToSpeech: 'Text To Speech',
   transcribeAudio: 'Speech To Text',
   [SCREENSHOT_TOOL_NAME]: 'Capture screenshot',
+  generateImage: 'Generate media',
+  editImage: 'Transform image',
 }
 
 const NO_VISION = 'This model cannot see images; choose a model with vision in Session Settings.'
@@ -152,7 +154,11 @@ function parentToolStates(host: CapabilityHost): ToolState[] {
     if (!label) return []
     const reason = unavailableReasonOf(host, spec)
     if (reason) return [{ name: spec.name, label, state: 'unavailable', reason }]
-    return [{ name: spec.name, label, state: spec.switchedOffTool ? 'switched-off' : 'active' }]
+    if (!spec.switchedOffTool) return [{ name: spec.name, label, state: 'active' }]
+    const settingsName = spec.switchedOffTool !== spec.name ? spec.switchedOffTool : undefined
+    return [
+      { name: spec.name, label, state: 'switched-off', ...(settingsName && { settingsName }) },
+    ]
   })
 }
 

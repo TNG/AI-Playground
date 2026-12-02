@@ -11,7 +11,6 @@ import { directMediaTurnOf } from './directMediaTurn.ts'
 import { SWITCHED_OFF_MEDIA_PRESET_NOTE } from '@/types/agentCapabilities'
 import {
   runInProcessComfyTool,
-  toolDeclinedOutput,
   setMediaCatalogProvider,
   resetMediaCatalogProviderForTest,
   type InProcessComfyArgs,
@@ -39,10 +38,6 @@ async function runDirectTool(
   const isEdit = spec.name === 'editImage'
   const turn = directMediaTurnOf(host.sessionId)
   const current = turn?.specs.get(spec.name) ?? spec
-  if (current.switchedOffTool) {
-    const target = { kind: 'tool', name: current.switchedOffTool } as const
-    if (!(await turn?.gate.grant(target, signal))) return toolDeclinedOutput(spec.name)
-  }
   return await runInProcessComfyTool({
     kind: isEdit ? 'edit' : 'create',
     toolName: spec.name,
@@ -61,15 +56,10 @@ async function runDirectTool(
   })
 }
 
-const SWITCHED_OFF_TOOL_NOTE =
-  '\n\nSwitched off in this Session: calling this tool asks the user to switch it on.'
-
 function switchedOffSection(spec: AgentToolSpec): string {
-  const tool = spec.switchedOffTool ? SWITCHED_OFF_TOOL_NOTE : ''
   const off = spec.switchedOffWorkflows ?? []
-  if (off.length === 0) return tool
+  if (off.length === 0) return ''
   return (
-    tool +
     '\n\nMedia Presets switched off in this Session. Calling this tool with one asks the user ' +
     `to switch it on:\n${off.map((name) => `- ${name} (${SWITCHED_OFF_MEDIA_PRESET_NOTE})`).join('\n')}`
   )

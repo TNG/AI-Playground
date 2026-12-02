@@ -339,7 +339,7 @@ describe('Case A: an image request with Media generation switched off', () => {
     holdDirectMediaTurn(SESSION_ID, TURN_ID, [GENERATE_SPEC])
     const { session, faux, requests, recorded } = await startTurn(hostWith([GENERATE_SPEC]), [])
     faux.setResponses([
-      recorded(() => callTool('capabilities', { action: 'activate', id: 'media' })),
+      recorded(() => callTool('capabilities', { action: 'activate', id: 'generateImage' })),
       recorded(() => callTool('generateImage', { workflow: 'Fancy', prompt: 'a castle' })),
       recorded(() => fauxAssistantMessage(fauxText('Here is your castle.'))),
     ])
@@ -354,5 +354,121 @@ describe('Case A: an image request with Media generation switched off', () => {
     expect(requests[0].tools).not.toContain('generateImage')
     expect(requests[1].tools).toContain('generateImage')
     expect(presetsRun()).toEqual(['Fancy'])
+  }, 30000)
+
+  it('with delegation off, keeps Generate media hidden when Media generation alone is switched on', async () => {
+    holdDirectMediaTurn(SESSION_ID, TURN_ID, [GENERATE_SPEC])
+    const { session, faux, requests, recorded } = await startTurn(hostWith([GENERATE_SPEC]), [])
+    faux.setResponses([
+      recorded(() => callTool('capabilities', { action: 'activate', id: 'media' })),
+      recorded(() => fauxAssistantMessage(fauxText('Media on.'))),
+    ])
+    await session.prompt('Switch on images, please')
+
+    expect(enableRequests()).toEqual([
+      { kind: 'capability', name: 'media', label: 'Media generation' },
+    ])
+    expect(requests[1].tools).not.toContain('generateImage')
+    expect(requests[1].toolResults.at(-1)).toContain('generateImage')
+  }, 30000)
+})
+
+const EDIT_SPEC: AgentToolSpec = {
+  name: 'editImage',
+  description: 'Transform an image.',
+  inputSchema: workflowSchema(['Restyle']),
+  allowedWorkflows: ['Restyle'],
+  switchedOffTool: 'comfyUiImageEdit',
+}
+
+const DIRECT_TOOLS = [
+  { tool: 'generateImage', label: 'Generate media', spec: GENERATE_SPEC },
+  { tool: 'editImage', label: 'Transform image', spec: EDIT_SPEC },
+]
+
+describe('a switched-off direct image Tool with delegation off', () => {
+  it.each(DIRECT_TOOLS)(
+    'adds no $tool definition while $label is off, and names it',
+    async ({ spec, label }) => {
+      holdDirectMediaTurn(SESSION_ID, TURN_ID, [spec])
+      const { session, faux, requests, recorded } = await startTurn(hostWith([spec]), ['media'])
+      faux.setResponses([recorded(() => fauxAssistantMessage(fauxText('Hi.')))])
+      await session.prompt('Hello')
+
+      expect(requests[0].tools).toEqual(['capabilities'])
+      expect(requests[0].system).toMatch(new RegExp(`<switched_off>[^]*${label}`))
+    },
+    30000,
+  )
+
+  it.each(DIRECT_TOOLS)(
+    'asks one Enable Request for $label, and a yes makes $tool callable in the same Turn',
+    async ({ tool, spec }) => {
+      holdDirectMediaTurn(SESSION_ID, TURN_ID, [spec])
+      const { session, faux, requests, recorded } = await startTurn(hostWith([spec]), ['media'])
+      faux.setResponses([
+        recorded(() => callTool('capabilities', { action: 'activate', id: tool })),
+        recorded(() => fauxAssistantMessage(fauxText('On.'))),
+      ])
+      await session.prompt('Make me an image')
+
+      expect(enableRequests()).toEqual([{ kind: 'tool', name: spec.switchedOffTool }])
+      expect(requests[0].tools).not.toContain(tool)
+      expect(requests[1].tools).toContain(tool)
+    },
+    30000,
+  )
+
+  it('runs a switched-on Media Preset after the yes without asking again', async () => {
+    holdDirectMediaTurn(SESSION_ID, TURN_ID, [GENERATE_SPEC])
+    const { session, faux, recorded } = await startTurn(hostWith([GENERATE_SPEC]), ['media'])
+    faux.setResponses([
+      recorded(() => callTool('capabilities', { action: 'activate', id: 'generateImage' })),
+      recorded(() => callTool('generateImage', { workflow: 'Draft', prompt: 'a castle' })),
+      recorded(() => fauxAssistantMessage(fauxText('Here is your castle.'))),
+    ])
+    await session.prompt('Make me an image of a castle')
+
+    expect(enableRequests()).toEqual([{ kind: 'tool', name: 'comfyUI' }])
+    expect(presetsRun()).toEqual(['Draft'])
+  }, 30000)
+
+  it('still asks for a switched-off Media Preset the call names', async () => {
+    holdDirectMediaTurn(SESSION_ID, TURN_ID, [GENERATE_SPEC])
+    const { session, faux, recorded } = await startTurn(hostWith([GENERATE_SPEC]), ['media'])
+    faux.setResponses([
+      recorded(() => callTool('capabilities', { action: 'activate', id: 'generateImage' })),
+      recorded(() => callTool('generateImage', { workflow: 'Fancy', prompt: 'a castle' })),
+      recorded(() => fauxAssistantMessage(fauxText('Here is your castle.'))),
+    ])
+    await session.prompt('Make me an image of a castle with the Fancy preset')
+
+    expect(enableRequests()).toEqual([
+      { kind: 'tool', name: 'comfyUI' },
+      { kind: 'mediaPreset', name: 'Fancy' },
+    ])
+    expect(presetsRun()).toEqual(['Fancy'])
+  }, 30000)
+
+  it('keeps the session after a yes, with generateImage callable in the next Turn', async () => {
+    holdDirectMediaTurn(SESSION_ID, TURN_ID, [GENERATE_SPEC])
+    const { session, faux, requests, recorded, resolution } = await startTurn(
+      hostWith([GENERATE_SPEC]),
+      ['media'],
+    )
+    faux.setResponses([
+      recorded(() => callTool('capabilities', { action: 'activate', id: 'generateImage' })),
+      recorded(() => fauxAssistantMessage(fauxText('Switched on.'))),
+    ])
+    await session.prompt('Switch on images, please')
+
+    const { switchedOffTool: _off, ...nowOn } = GENERATE_SPEC
+    expect(resolution.followSettings(session, ['media'], [nowOn])).toBe(true)
+    agentTurns.set(SESSION_ID, { sessionId: SESSION_ID, turnId: 'turn-2' } as never)
+    faux.setResponses([recorded(() => fauxAssistantMessage(fauxText('Ready.')))])
+    await session.prompt('Now a castle')
+
+    expect(requests.at(-1)!.tools).toContain('generateImage')
+    expect(enableRequests()).toHaveLength(1)
   }, 30000)
 })

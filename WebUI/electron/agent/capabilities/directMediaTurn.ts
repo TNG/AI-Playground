@@ -26,10 +26,9 @@ export function holdDirectMediaTurn(
     bySession.delete(sessionId)
     return
   }
-  const offered = [...specs.values()].flatMap((spec): EnableTarget[] => [
-    ...(spec.switchedOffTool ? [{ kind: 'tool' as const, name: spec.switchedOffTool }] : []),
-    ...(spec.switchedOffWorkflows ?? []).map((name) => ({ kind: 'mediaPreset' as const, name })),
-  ])
+  const offered = [...specs.values()].flatMap((spec): EnableTarget[] =>
+    (spec.switchedOffWorkflows ?? []).map((name) => ({ kind: 'mediaPreset' as const, name })),
+  )
   bySession.set(sessionId, {
     turnId,
     specs,

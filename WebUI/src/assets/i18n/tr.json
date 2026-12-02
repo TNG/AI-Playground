@@ -674,6 +674,7 @@
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "{hostname} ile bağlı",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTING": "İş istasyonuna bağlanılıyor…",
   "SETTINGS_REMOTE_KERNEL_STATUS_DISCONNECTED": "İş istasyonuna ulaşılamıyor: {error}",
+  "SETTINGS_REMOTE_KERNEL_STATUS_HOST_FAILED": "İş istasyonu modu başlatılamadı: {error}",
   "SETTINGS_REMOTE_KERNEL_FINGERPRINT": "Sertifika parmak izi:",
   "SETTINGS_REMOTE_KERNEL_PAIR_DEVICE": "Cihaz eşleştir",
   "SETTINGS_REMOTE_KERNEL_PAIRING_CODE_INFO": "Bu kodu ince istemciye girin. {seconds} sn içinde süresi dolar.",

@@ -674,6 +674,7 @@
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "Verbunden mit {hostname}",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTING": "Verbindung zur Workstation wird hergestellt…",
   "SETTINGS_REMOTE_KERNEL_STATUS_DISCONNECTED": "Workstation nicht erreichbar: {error}",
+  "SETTINGS_REMOTE_KERNEL_STATUS_HOST_FAILED": "Der Workstation-Modus konnte nicht starten: {error}",
   "SETTINGS_REMOTE_KERNEL_FINGERPRINT": "Zertifikat-Fingerabdruck:",
   "SETTINGS_REMOTE_KERNEL_PAIR_DEVICE": "Gerät koppeln",
   "SETTINGS_REMOTE_KERNEL_PAIRING_CODE_INFO": "Geben Sie diesen Code auf dem Thin Client ein. Er läuft in {seconds} s ab.",

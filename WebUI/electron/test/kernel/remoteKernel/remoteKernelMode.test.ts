@@ -91,3 +91,38 @@ describe('remote kernel mode outside developer mode', () => {
     expect(kernel.status()).toMatchObject({ configuredMode: 'client', developerMode: true })
   })
 })
+
+describe('remote kernel host with unreadable secrets', () => {
+  it('refuses to start and says why instead of minting a new certificate', async () => {
+    const settings = LocalSettingsSchema.parse({
+      remoteKernelMode: 'host',
+      remoteKernelHostPort: 47998,
+    })
+    const advertise = vi.fn(async () => {})
+    const write = vi.fn()
+    const locked = {
+      read: () => {
+        throw new Error('Error while decrypting the ciphertext')
+      },
+      write,
+      remove: () => {},
+    }
+    const kernel = createRemoteKernel({
+      settings: () => settings,
+      developerMode: () => true,
+      persistSettings: () => {},
+      files: { tls: locked, devices: memoryFile(), pairedHost: memoryFile() },
+      discovery: { advertise, browse: vi.fn(), stop: vi.fn(async () => {}) } as never,
+      log: () => {},
+    })
+    await kernel.startHost(hostWiring)
+    expect(write).not.toHaveBeenCalled()
+    expect(advertise).not.toHaveBeenCalled()
+    expect(kernel.status()).toMatchObject({
+      activeMode: 'off',
+      configuredMode: 'host',
+      lastError: expect.stringContaining('decrypting'),
+    })
+    await kernel.close()
+  })
+})

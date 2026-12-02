@@ -1424,7 +1424,10 @@ picks `off` / `host` (workstation) / `client` (thin client), stored as `remoteKe
 treats the saved mode as `off` (`effectiveMode` in `remoteKernel.ts`), and the section follows this
 device's own developer mode (`remoteKernel:getStatus`), not a paired workstation's. The workstation's certificate, its paired devices and
 the client's paired host are three files in userData (`remote-kernel-tls.json`, `-devices.json`,
-`-paired-host.json`), encrypted with safeStorage when a keyring exists.
+`-paired-host.json`), encrypted with safeStorage when a keyring exists, and replaced whole (temp
+file + rename). Only a missing file reads as empty: one that cannot be decrypted (a locked keyring)
+throws, so host mode refuses to start and shows why in Settings — whose Reset pairing is then the
+deliberate way out — instead of minting a new certificate and forgetting every device.
 
 - **Routing is a typed table**, `src/types/ipcRouting.ts`: every invoke/send row is `local` or
   `remote` (`satisfies Record<…>`, so a new manifest row fails the build until classified), every

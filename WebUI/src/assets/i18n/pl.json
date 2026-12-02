@@ -674,6 +674,7 @@
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "Połączono z {hostname}",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTING": "Łączenie ze stacją roboczą…",
   "SETTINGS_REMOTE_KERNEL_STATUS_DISCONNECTED": "Stacja robocza jest nieosiągalna: {error}",
+  "SETTINGS_REMOTE_KERNEL_STATUS_HOST_FAILED": "Nie udało się uruchomić trybu stacji roboczej: {error}",
   "SETTINGS_REMOTE_KERNEL_FINGERPRINT": "Odcisk palca certyfikatu:",
   "SETTINGS_REMOTE_KERNEL_PAIR_DEVICE": "Sparuj urządzenie",
   "SETTINGS_REMOTE_KERNEL_PAIRING_CODE_INFO": "Wpisz ten kod w cienkim kliencie. Wygasa za {seconds} s.",

@@ -674,6 +674,7 @@
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "Terhubung ke {hostname}",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTING": "Menghubungkan ke workstation…",
   "SETTINGS_REMOTE_KERNEL_STATUS_DISCONNECTED": "Workstation tidak dapat dijangkau: {error}",
+  "SETTINGS_REMOTE_KERNEL_STATUS_HOST_FAILED": "Mode workstation tidak dapat dimulai: {error}",
   "SETTINGS_REMOTE_KERNEL_FINGERPRINT": "Sidik jari sertifikat:",
   "SETTINGS_REMOTE_KERNEL_PAIR_DEVICE": "Pasangkan perangkat",
   "SETTINGS_REMOTE_KERNEL_PAIRING_CODE_INFO": "Masukkan kode ini di thin client. Kode kedaluwarsa dalam {seconds} dtk.",

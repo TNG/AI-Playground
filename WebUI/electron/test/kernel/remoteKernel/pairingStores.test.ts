@@ -86,6 +86,53 @@ describe('remote-kernel stores', () => {
     expect(store.read()).toEqual({ a: 1 })
   })
 
+  it('reads a missing file as absent, and an undecryptable one as an error', async () => {
+    const tlsFile = tempPath('tls.json')
+    const devicesFile = path.join(path.dirname(tlsFile), 'devices.json')
+    let keyring = true
+    const cipher = {
+      available: () => keyring,
+      encrypt: (plain: string) => Buffer.from(plain).reverse(),
+      decrypt: (data: Buffer) => {
+        if (!keyring) throw new Error('Error while decrypting the ciphertext')
+        return Buffer.from(data).reverse().toString()
+      },
+    }
+    const tls = createProtectedJsonFile<StoredIdentity>(() => tlsFile, cipher)
+    const devices = createProtectedJsonFile<PairedDevice[]>(() => devicesFile, cipher)
+    expect(tls.read()).toBeNull()
+    const first = await createTlsIdentity(tls, 'test').current()
+    createDeviceRegistry(devices).add('device-1', 'laptop')
+    const storedCert = fs.readFileSync(tlsFile, 'utf8')
+
+    keyring = false
+    expect(() => tls.read()).toThrow('decrypting')
+    await expect(createTlsIdentity(tls, 'test').current()).rejects.toThrow('decrypting')
+    expect(() => createDeviceRegistry(devices).list()).toThrow('decrypting')
+    expect(fs.readFileSync(tlsFile, 'utf8')).toBe(storedCert)
+
+    keyring = true
+    expect((await createTlsIdentity(tls, 'test').current()).fingerprint).toBe(first.fingerprint)
+    expect(
+      createDeviceRegistry(devices)
+        .list()
+        .map((device) => device.id),
+    ).toEqual(['device-1'])
+  })
+
+  it('replaces a file whole: a write that fails leaves the previous value', () => {
+    const file = tempPath('devices.json')
+    const store = createProtectedJsonFile<{ a: number }>(() => file, plainCipher)
+    store.write({ a: 1 })
+    fs.mkdirSync(`${file}.${process.pid}.tmp`)
+    expect(() => store.write({ a: 2 })).toThrow()
+    expect(store.read()).toEqual({ a: 1 })
+    fs.rmdirSync(`${file}.${process.pid}.tmp`)
+    store.write({ a: 3 })
+    expect(store.read()).toEqual({ a: 3 })
+    expect(fs.readdirSync(path.dirname(file))).toEqual(['devices.json'])
+  })
+
   it('keeps only token hashes and authenticates by token', () => {
     const file = tempPath('devices.json')
     const registry = createDeviceRegistry(

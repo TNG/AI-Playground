@@ -674,6 +674,7 @@
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "Conectado a {hostname}",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTING": "Conectando con la estación de trabajo…",
   "SETTINGS_REMOTE_KERNEL_STATUS_DISCONNECTED": "Estación de trabajo inaccesible: {error}",
+  "SETTINGS_REMOTE_KERNEL_STATUS_HOST_FAILED": "No se pudo iniciar el modo estación de trabajo: {error}",
   "SETTINGS_REMOTE_KERNEL_FINGERPRINT": "Huella digital del certificado:",
   "SETTINGS_REMOTE_KERNEL_PAIR_DEVICE": "Vincular un dispositivo",
   "SETTINGS_REMOTE_KERNEL_PAIRING_CODE_INFO": "Introduce este código en el cliente ligero. Caduca en {seconds} s.",

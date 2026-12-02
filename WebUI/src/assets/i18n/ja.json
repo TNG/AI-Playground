@@ -674,6 +674,7 @@
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "{hostname} に接続済み",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTING": "ワークステーションに接続しています…",
   "SETTINGS_REMOTE_KERNEL_STATUS_DISCONNECTED": "ワークステーションに接続できません: {error}",
+  "SETTINGS_REMOTE_KERNEL_STATUS_HOST_FAILED": "ワークステーション モードを開始できませんでした: {error}",
   "SETTINGS_REMOTE_KERNEL_FINGERPRINT": "証明書のフィンガープリント:",
   "SETTINGS_REMOTE_KERNEL_PAIR_DEVICE": "デバイスをペアリング",
   "SETTINGS_REMOTE_KERNEL_PAIRING_CODE_INFO": "このコードをシンクライアントに入力してください。{seconds} 秒後に期限切れになります。",

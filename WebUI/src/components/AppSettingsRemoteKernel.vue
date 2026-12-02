@@ -109,6 +109,15 @@
           </Button>
         </AppSettingsRow>
       </template>
+      <AppSettingsRow
+        v-else-if="hostFailed"
+        :label="languages.SETTINGS_REMOTE_KERNEL_RESET_PAIRING"
+        :description="languages.SETTINGS_REMOTE_KERNEL_RESET_PAIRING_INFO"
+      >
+        <Button variant="outline" size="sm" @click="resetPairing">
+          {{ languages.SETTINGS_REMOTE_KERNEL_RESET_PAIRING }}
+        </Button>
+      </AppSettingsRow>
       <p v-else class="text-xs text-muted-foreground">
         {{ languages.SETTINGS_REMOTE_KERNEL_PAIRING_RESTART_FIRST }}
       </p>
@@ -275,8 +284,15 @@ const secondsLeft = computed(() =>
   Math.max(0, Math.round(((status.value?.pairing?.expiresAt ?? 0) - now.value) / 1000)),
 )
 
+const hostFailed = computed(
+  () =>
+    status.value?.configuredMode === 'host' &&
+    status.value.activeMode !== 'host' &&
+    !!status.value.lastError,
+)
 const statusTone = computed(() =>
-  status.value?.configuredMode === 'client' && status.value.connection !== 'connected'
+  hostFailed.value ||
+  (status.value?.configuredMode === 'client' && status.value.connection !== 'connected')
     ? 'warn'
     : 'ok',
 )
@@ -288,6 +304,9 @@ const statusLine = computed(() => {
       '{port}',
       String(s.hostPort),
     ).replace('{count}', String(s.hostPeers))
+  }
+  if (hostFailed.value) {
+    return languages.SETTINGS_REMOTE_KERNEL_STATUS_HOST_FAILED.replace('{error}', s.lastError ?? '')
   }
   if (s.activeMode !== 'client') {
     return s.configuredMode === 'client' && s.lastError

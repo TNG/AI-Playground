@@ -78,6 +78,19 @@ export async function startupProblem(
   return last
 }
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** Status must render even when a secrets file cannot be read; startup reports why. */
+function readOr<T>(read: () => T, fallback: T): T {
+  try {
+    return read()
+  } catch {
+    return fallback
+  }
+}
+
 function lanAddresses(): string[] {
   return Object.values(os.networkInterfaces())
     .flat()
@@ -95,6 +108,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
   let pairing: Pairing | null = null
   let hostWiring: RemoteKernelHostWiring | null = null
   let clientProblem: string | null = null
+  let hostProblem: string | null = null
 
   function effectiveMode(): RemoteKernelMode {
     return deps.developerMode() ? deps.settings().remoteKernelMode : 'off'
@@ -115,7 +129,14 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
   /** Runs before the registries register: a thin client's remote rows become forwarders. */
   async function startClient(wiring: RemoteKernelClientWiring): Promise<boolean> {
     if (effectiveMode() !== 'client') return false
-    const target = deps.files.pairedHost.read()
+    let target: PairedTarget | null
+    try {
+      target = deps.files.pairedHost.read()
+    } catch (error) {
+      clientProblem = `Cannot read the paired workstation: ${errorText(error)}`
+      deps.log(`remote kernel client: ${clientProblem}; running locally`, 'error')
+      return false
+    }
     if (!target) {
       deps.log(
         'remote kernel client mode set without a paired workstation; running locally',
@@ -140,6 +161,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
 
   async function listen(wiring: RemoteKernelHostWiring): Promise<void> {
     identity = await tlsIdentity.current()
+    devices.list()
     const current = identity
     pairing = createPairing({
       devices,
@@ -164,7 +186,9 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
     hostWiring = wiring
     try {
       await listen(wiring)
+      hostProblem = null
     } catch (error) {
+      hostProblem = `The workstation could not start: ${errorText(error)}`
       deps.log(`remote kernel host failed to start: ${String(error)}`, 'error')
     }
   }
@@ -177,7 +201,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
   function status(): RemoteKernelStatus {
     const s = deps.settings()
     const clientState = client?.status()
-    const paired = deps.files.pairedHost.read()
+    const paired = readOr(() => deps.files.pairedHost.read(), null)
     return {
       activeMode,
       configuredMode: effectiveMode(),
@@ -187,7 +211,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
       hostFingerprint: identity?.fingerprint,
       hostPeers: host?.peerCount() ?? 0,
       pairing: pairing?.state() ?? null,
-      devices: devices.list(),
+      devices: readOr(() => devices.list(), []),
       pairedHost: paired
         ? {
             host: paired.host,
@@ -198,7 +222,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
         : null,
       connection: clientState?.connection ?? (clientProblem ? 'disconnected' : 'off'),
       remoteHostname: clientState?.remoteHostname,
-      lastError: clientState?.lastError ?? clientProblem ?? undefined,
+      lastError: clientState?.lastError ?? clientProblem ?? hostProblem ?? undefined,
     }
   }
 
@@ -223,20 +247,24 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
     },
     /** New certificate, no paired devices: every client has to pair again. */
     async resetPairing(): Promise<void> {
-      for (const device of devices.list()) host?.disconnectDevice(device.id)
+      for (const device of readOr(() => devices.list(), [])) host?.disconnectDevice(device.id)
       devices.clear()
       pairing?.close()
       await tlsIdentity.rotate()
-      if (host && hostWiring) {
+      if (host) {
         await host.close()
         host = null
+      }
+      // Also the way out of a host that refused to start over unreadable secrets.
+      if (hostWiring) {
         await listen(hostWiring)
+        hostProblem = null
       }
     },
     discover: (): Promise<DiscoveredHost[]> => deps.discovery.browse(DISCOVERY_MS),
     async pair(request: RemoteKernelPairRequest): Promise<string> {
       clientProblem = null
-      const previous = deps.files.pairedHost.read()
+      const previous = readOr(() => deps.files.pairedHost.read(), null)
       const target = await pairWithHost({
         host: request.host.trim(),
         port: request.port,

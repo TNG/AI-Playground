@@ -674,6 +674,7 @@
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "Connesso a {hostname}",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTING": "Connessione alla workstation in corso…",
   "SETTINGS_REMOTE_KERNEL_STATUS_DISCONNECTED": "Workstation non raggiungibile: {error}",
+  "SETTINGS_REMOTE_KERNEL_STATUS_HOST_FAILED": "Impossibile avviare la modalità workstation: {error}",
   "SETTINGS_REMOTE_KERNEL_FINGERPRINT": "Impronta del certificato:",
   "SETTINGS_REMOTE_KERNEL_PAIR_DEVICE": "Associa un dispositivo",
   "SETTINGS_REMOTE_KERNEL_PAIRING_CODE_INFO": "Inserisci questo codice sul thin client. Scade tra {seconds} s.",

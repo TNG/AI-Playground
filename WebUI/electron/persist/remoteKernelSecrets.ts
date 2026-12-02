@@ -10,6 +10,7 @@ export type SecretCipher = {
 type StoredValue = { encoding: 'safeStorage' | 'plain'; data: string }
 
 export type ProtectedJsonFile<T> = {
+  /** Null only when the file does not exist; a file that cannot be decrypted or parsed throws. */
   read: () => T | null
   write: (value: T) => void
   remove: () => void
@@ -26,25 +27,32 @@ export function createProtectedJsonFile<T>(
 ): ProtectedJsonFile<T> {
   return {
     read: () => {
+      let raw: string
       try {
-        const stored = JSON.parse(fs.readFileSync(filePath(), 'utf8')) as StoredValue
-        const text =
-          stored.encoding === 'safeStorage'
-            ? cipher.decrypt(Buffer.from(stored.data, 'base64'))
-            : stored.data
-        return JSON.parse(text) as T
-      } catch {
-        return null
+        raw = fs.readFileSync(filePath(), 'utf8')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+        throw error
       }
+      // Unreadable is not absent: a locked keyring must not read as "no certificate, no devices".
+      const stored = JSON.parse(raw) as StoredValue
+      const text =
+        stored.encoding === 'safeStorage'
+          ? cipher.decrypt(Buffer.from(stored.data, 'base64'))
+          : stored.data
+      return JSON.parse(text) as T
     },
     write: (value) => {
       const text = JSON.stringify(value)
       const stored: StoredValue = cipher.available()
         ? { encoding: 'safeStorage', data: cipher.encrypt(text).toString('base64') }
         : { encoding: 'plain', data: text }
-      fs.mkdirSync(path.dirname(filePath()), { recursive: true })
-      fs.writeFileSync(filePath(), JSON.stringify(stored), { encoding: 'utf8', mode: 0o600 })
-      fs.chmodSync(filePath(), 0o600)
+      const target = filePath()
+      const temp = `${target}.${process.pid}.tmp`
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(temp, JSON.stringify(stored), { encoding: 'utf8', mode: 0o600 })
+      fs.chmodSync(temp, 0o600)
+      fs.renameSync(temp, target)
     },
     remove: () => fs.rmSync(filePath(), { force: true }),
   }

@@ -674,6 +674,7 @@
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "{hostname}에 연결됨",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTING": "워크스테이션에 연결하는 중…",
   "SETTINGS_REMOTE_KERNEL_STATUS_DISCONNECTED": "워크스테이션에 연결할 수 없음: {error}",
+  "SETTINGS_REMOTE_KERNEL_STATUS_HOST_FAILED": "워크스테이션 모드를 시작할 수 없습니다: {error}",
   "SETTINGS_REMOTE_KERNEL_FINGERPRINT": "인증서 지문:",
   "SETTINGS_REMOTE_KERNEL_PAIR_DEVICE": "기기 페어링",
   "SETTINGS_REMOTE_KERNEL_PAIRING_CODE_INFO": "씬 클라이언트에 이 코드를 입력하세요. {seconds}초 후에 만료됩니다.",

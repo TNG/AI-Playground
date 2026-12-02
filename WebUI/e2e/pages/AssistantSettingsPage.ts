@@ -1,4 +1,4 @@
-import { type Locator, type Page } from '@playwright/test'
+import { type Locator, type Page, expect } from '@playwright/test'
 import { sessionTabPanel, showSessionTab } from './uiControls'
 
 /** Assistant's capabilities, by checklist label (each capability's `label` in electron/agent/capabilities). */
@@ -14,6 +14,7 @@ export type AssistantCapability =
 
 /** What Assistant ships with switched on (DEFAULT_CAPABILITY_IDS). */
 export const ASSISTANT_DEFAULT_CAPABILITIES: readonly AssistantCapability[] = [
+  'Files and shell',
   'Media generation',
   'Document search',
   'Web access',
@@ -22,7 +23,6 @@ export const ASSISTANT_DEFAULT_CAPABILITIES: readonly AssistantCapability[] = [
 
 const ALL_CAPABILITIES: readonly AssistantCapability[] = [
   ...ASSISTANT_DEFAULT_CAPABILITIES,
-  'Files and shell',
   'Persistent memory',
   'Channel notifications',
   'Web debugging',
@@ -51,6 +51,14 @@ export class AssistantSettingsPage {
     return this.region
       .getByRole('group', { name: 'MCP servers', exact: true })
       .getByRole('checkbox')
+  }
+
+  /** Switch one capability on, leaving the others as they are. */
+  async enableCapability(label: AssistantCapability): Promise<void> {
+    await showSessionTab(this.page, 'Attributes')
+    const box = this.capability(label)
+    await expect(box, `"${label}" should be offered and enabled`).toBeEnabled()
+    await box.setChecked(true)
   }
 
   /** Tick one MCP server by its mcp.json displayName; false when it is not listed. */

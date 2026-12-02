@@ -3,6 +3,7 @@ import path from 'node:path'
 import * as filesystem from 'fs-extra'
 import { app, BrowserWindow, dialog } from 'electron'
 import { appLoggerInstance } from '../../observability/logger.ts'
+import { divertRoutineOutput } from './routineOutput.ts'
 import { packagedResourcesRoot } from '../../kernel/aipgRoot.ts'
 import { ApiService, createEnhancedErrorDetails, ErrorDetails } from './service.ts'
 import { emitServiceUpdate, getKernelEventWindow } from '../../kernel/kernelBus.ts'
@@ -2229,7 +2230,8 @@ export class OpenVINOBackendService implements ApiService {
 
       // Set up process event handlers
       childProcess.stdout!.on('data', (message) => {
-        this.appLogger.info(`[OVMS LLM] ${message}`, this.name)
+        const remaining = divertRoutineOutput(`${message}`, this.appLogger, this.name)
+        if (remaining) this.appLogger.info(`[OVMS LLM] ${remaining}`, this.name)
       })
 
       childProcess.stderr!.on('data', (message) => {
@@ -2395,7 +2397,8 @@ export class OpenVINOBackendService implements ApiService {
 
       // Set up process event handlers
       childProcess.stdout!.on('data', (message) => {
-        this.appLogger.info(`[OVMS Embedding] ${message}`, this.name)
+        const remaining = divertRoutineOutput(`${message}`, this.appLogger, this.name)
+        if (remaining) this.appLogger.info(`[OVMS Embedding] ${remaining}`, this.name)
       })
 
       childProcess.stderr!.on('data', (message) => {
@@ -2501,7 +2504,8 @@ export class OpenVINOBackendService implements ApiService {
 
       // Set up process event handlers
       childProcess.stdout!.on('data', (message) => {
-        this.appLogger.info(`[OVMS Transcription] ${message}`, this.name)
+        const remaining = divertRoutineOutput(`${message}`, this.appLogger, this.name)
+        if (remaining) this.appLogger.info(`[OVMS Transcription] ${remaining}`, this.name)
       })
 
       childProcess.stderr!.on('data', (message) => {
@@ -2613,7 +2617,8 @@ export class OpenVINOBackendService implements ApiService {
 
       // Set up process event handlers
       childProcess.stdout!.on('data', (message) => {
-        this.appLogger.info(`[OVMS Speech] ${message}`, this.name)
+        const remaining = divertRoutineOutput(`${message}`, this.appLogger, this.name)
+        if (remaining) this.appLogger.info(`[OVMS Speech] ${remaining}`, this.name)
       })
 
       childProcess.stderr!.on('data', (message) => {
@@ -2726,7 +2731,8 @@ export class OpenVINOBackendService implements ApiService {
       }
 
       childProcess.stdout!.on('data', (message) => {
-        this.appLogger.info(`[OVMS Image] ${message}`, this.name)
+        const remaining = divertRoutineOutput(`${message}`, this.appLogger, this.name)
+        if (remaining) this.appLogger.info(`[OVMS Image] ${remaining}`, this.name)
       })
 
       childProcess.stderr!.on('data', (message) => {

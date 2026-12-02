@@ -38,6 +38,7 @@ import {
   audioFooter,
   chatAnswerFooter,
   harnessTurnIds,
+  answeredByHermes,
   noFooter,
 } from '@/lib/turnFooter'
 import { agentTurnHasChatAffordances } from '@/lib/chatAffordances'
@@ -638,6 +639,7 @@ function withAnswers(
 }
 
 function harnessTurnOf(turn: AgentTurn): HarnessTurnRef | undefined {
+  if (answeredByHermes(turn.answers)) return undefined
   return {
     harnessSessionId: turn.harnessSessionId,
     ...(turn.prompt ? { promptId: turn.id } : {}),

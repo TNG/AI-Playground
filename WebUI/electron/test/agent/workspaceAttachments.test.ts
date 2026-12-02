@@ -9,6 +9,7 @@ import {
   turnAttachments,
   withAttachmentReferences,
 } from '../../agent/workspaceAttachments.ts'
+import { emitWorkspaceRenamed } from '../../session/workspaceRenames.ts'
 
 // Attaching a file to an agent turn copies it into the workspace, so the agent can
 // reach it with its own file tools. The name comes from the renderer, so these
@@ -135,5 +136,23 @@ describe('a real-shell turn', () => {
     expect(attachmentsSeenBy(session, false)).toEqual(session)
     expect(attachmentsSeenBy(game, true)).toEqual(game)
     expect(withAttachmentReferences('@/attachments/a.png', session)).toBe('@/attachments/a.png')
+  })
+})
+
+describe('a Workspace renamed after the turn that named a file', () => {
+  it('resolves an absolute path under the old name into the renamed folder', () => {
+    const oldDir = path.join(workspace, '2026-12-02 New session (3)')
+    const newDir = path.join(workspace, '2026-12-02 Red bicycle')
+    fs.mkdirSync(path.join(newDir, 'generated'), { recursive: true })
+    fs.writeFileSync(path.join(newDir, 'generated', 'bike.png'), 'png')
+    emitWorkspaceRenamed(oldDir, newDir)
+
+    const stale = path.join(oldDir, 'generated', 'bike.png')
+    expect(resolveWorkspaceFile({ workspaceDir: newDir }, stale)).toBe(
+      path.join(newDir, 'generated', 'bike.png'),
+    )
+    expect(() =>
+      resolveWorkspaceFile({ workspaceDir: newDir }, path.join(workspace, 'other', 'x.png')),
+    ).toThrow(/escapes/)
   })
 })

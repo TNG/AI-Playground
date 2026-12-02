@@ -161,17 +161,23 @@ test.describe('App shell', () => {
       }
     })
 
-    await test.step('Without a demo passcode the Demo Mode switch is disabled', async () => {
+    await test.step('The Demo Mode switch is disabled exactly while no passcode is set', async () => {
       const shell = app.shell
       await shell.openAppSettings()
       const advanced = shell
         .settingsPanel('App Settings')
         .getByRole('region', { name: 'Advanced', exact: true })
-      await expect(advanced.getByRole('switch', { name: 'Demo Mode', exact: true })).toBeDisabled()
-      await expect(
-        advanced.getByText('Set a demo passcode first to turn demo mode on.'),
-      ).toBeVisible()
-      await expect(advanced.getByRole('button', { name: 'Set passcode…' })).toBeVisible()
+      const demoSwitch = advanced.getByRole('switch', { name: 'Demo Mode', exact: true })
+      const needsPasscode = advanced.getByText('Set a demo passcode first to turn demo mode on.')
+      const setPasscode = advanced.getByRole('button', { name: 'Set passcode…' })
+      // A passcode is machine state that outlives the run, so either side can be the one seen.
+      if (await demoSwitch.isDisabled()) {
+        await expect(needsPasscode).toBeVisible()
+        await expect(setPasscode).toBeVisible()
+      } else {
+        await expect(needsPasscode).toHaveCount(0)
+        await expect(setPasscode).toHaveCount(0)
+      }
       await shell.ensureSettingsClosed()
     })
 
@@ -238,7 +244,7 @@ test.describe('App shell', () => {
       const shell = app.shell
       await shell.themeButton.click()
       await expect(shell.themeOptions).toHaveText([
-        'Default',
+        'Dark',
         'Intel® Core™ Ultra',
         'Intel® Arc™',
         'Light',
@@ -246,7 +252,7 @@ test.describe('App shell', () => {
       await shell.closeThemeMenu()
 
       const original = await shell.activeTheme()
-      const other = original === 'Light' ? 'Default' : 'Light'
+      const other = original === 'Light' ? 'Dark' : 'Light'
       try {
         await shell.chooseTheme(other)
       } finally {

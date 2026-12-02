@@ -4,6 +4,8 @@ import type { Page } from '@playwright/test'
 import { MainPage } from './pages/MainPage'
 import { ChannelsPage } from './pages/ChannelsPage'
 import { AgentLibraryPage } from './pages/AgentLibraryPage'
+import { sessionTabPanel } from './pages/uiControls'
+import { skipIfTooHeavy } from './hardware'
 import {
   agentMessages,
   agentRepliesTo,
@@ -115,7 +117,8 @@ test.describe('Channels — local web chat', () => {
     try {
       const reply = await sendAndAwaitSessionReply(page, HAIKU_PROMPT, MainPage.IMAGE_TIMEOUT)
       expect(reply).not.toEqual('')
-      await expect(window.getByText(HAIKU_PROMPT)).toHaveCount(0)
+      // The open Session's timeline; the Sessions panel may list earlier runs' haiku Sessions.
+      await expect(sessionTabPanel(window, 'Viewport').getByText(HAIKU_PROMPT)).toHaveCount(0)
     } finally {
       await page.close()
     }
@@ -194,7 +197,11 @@ test.describe('Channels — local web chat', () => {
       })
 
       await test.step('Nothing is left running afterwards', async () => {
-        await sendAndAwaitText(page, '/stop', 'Nothing is running', 60_000)
+        // A turn stopped mid model-load is released once the load ends; until then /stop
+        // answers "Stopped the turn" again rather than "Nothing is running".
+        await expect(async () => {
+          await sendAndAwaitText(page, '/stop', 'Nothing is running', 15_000)
+        }).toPass({ timeout: 180_000 })
         await expect(agentRepliesTo(page, QUEUED_PROMPT)).toHaveCount(0)
       })
     } finally {
@@ -220,11 +227,19 @@ test.describe('Channels — local web chat', () => {
         // The list is a keyboard, which the auto-confirm handler would tap for us.
         await pauseAutoConfirm(page)
         await sendMessage(page, '/agents')
+        const start = page.getByRole('button', { name: `▶ ${PROMPTED_AGENT}`, exact: true })
+        await expect(start.last()).toBeVisible({ timeout: 60_000 })
+        // Rows are grouped only when the list has several; a lone Agent's keyboard is one
+        // line, like a Yes/No question, and its ✎ sits in the prompt beside ▶.
         const row = page.getByRole('group', { name: `▶ ${PROMPTED_AGENT}`, exact: true })
-        await expect(row.getByRole('button', { name: '✎', exact: true })).toBeVisible({
-          timeout: 60_000,
-        })
-        await row.getByRole('button', { name: '✎', exact: true }).click()
+        const holder =
+          (await row.count()) > 0
+            ? row.last()
+            : page
+                .getByRole('article', { name: 'AI Playground prompt', exact: true })
+                .filter({ has: start })
+                .last()
+        await holder.getByRole('button', { name: '✎', exact: true }).click()
         await resumeAutoConfirm(page)
       })
 
@@ -264,6 +279,7 @@ test.describe('Channels — local web chat', () => {
 
       const ready = await app.prepareAgentPreset()
       test.skip(!ready, 'Preset "Agent" is not available in this product mode')
+      await enableNotifications(app)
 
       await test.step('An agent session sends a Notification to the LAN page', async () => {
         await app.runAgentTurn(NOTIFY_PROMPT, MainPage.TEXT_TIMEOUT)
@@ -312,6 +328,7 @@ test.describe('Channels — local web chat', () => {
         await app.shell.makeOpenSessionReachable()
         const ready = await app.prepareAgentPreset()
         test.skip(!ready, 'Preset "Agent" is not available in this product mode')
+        await enableNotifications(app)
         await app.runAgentTurn(NOTIFY_PROMPT, MainPage.TEXT_TIMEOUT)
         await expect(agentMessages(page, NOTIFICATION_TEXT).first()).toBeVisible({
           timeout: 60_000,
@@ -339,37 +356,59 @@ test.describe('Channels — local web chat', () => {
     }
   })
 
-  test('generates, edits, then animates a lizard over the LAN page', async ({
-    app,
-    window,
-    electronApp,
-  }) => {
-    // Install + 3 real generations (incl. a video, each possibly pulling a model
-    // in-channel) far exceed the default timeout — match the desktop full-flow budget.
-    test.setTimeout(45 * 60_000)
-    await bringUpLanChat(app, window)
+  test.describe(() => {
+    skipIfTooHeavy('The LAN image → edit → video flow')
 
-    // The LAN version of the assistant's image → edit → video flow: ask the Channel
-    // Session, over the served page, to create a lizard, edit it, then animate it, and
-    // assert each generation renders inline (photo/video events → <img>/<video>).
-    const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)
-    try {
-      await test.step('Generate the lizard image → expect an inline image', async () => {
-        await sendAndAwaitMedia(page, MEDIA_PROMPTS.generateImage, 'image', MainPage.IMAGE_TIMEOUT)
-        expect(await lanImages(page).count()).toBeGreaterThanOrEqual(1)
-      })
+    test(
+      'generates, edits, then animates a lizard over the LAN page',
+      { tag: '@heavy' },
+      async ({ app, window, electronApp }) => {
+        // Install + 3 real generations (incl. a video, each possibly pulling a model
+        // in-channel) far exceed the default timeout — match the desktop full-flow budget.
+        test.setTimeout(45 * 60_000)
+        await bringUpLanChat(app, window)
 
-      await test.step('Edit the image (sunglasses + hair) → expect a second inline image', async () => {
-        await sendAndAwaitMedia(page, MEDIA_PROMPTS.editImage, 'image', MainPage.IMAGE_TIMEOUT)
-        expect(await lanImages(page).count()).toBeGreaterThanOrEqual(2)
-      })
+        // The LAN version of the assistant's image → edit → video flow: ask the Channel
+        // Session, over the served page, to create a lizard, edit it, then animate it, and
+        // assert each generation renders inline (photo/video events → <img>/<video>).
+        const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)
+        try {
+          await test.step('Generate the lizard image → expect an inline image', async () => {
+            await sendAndAwaitMedia(
+              page,
+              MEDIA_PROMPTS.generateImage,
+              'image',
+              MainPage.IMAGE_TIMEOUT,
+            )
+            expect(await lanImages(page).count()).toBeGreaterThanOrEqual(1)
+          })
 
-      await test.step('Animate the image with LTX → expect an inline video', async () => {
-        await sendAndAwaitMedia(page, MEDIA_PROMPTS.animateToVideo, 'video', MainPage.VIDEO_TIMEOUT)
-        expect(await lanVideos(page).count()).toBeGreaterThanOrEqual(1)
-      })
-    } finally {
-      await page.close()
-    }
+          await test.step('Edit the image (sunglasses + hair) → expect a second inline image', async () => {
+            await sendAndAwaitMedia(page, MEDIA_PROMPTS.editImage, 'image', MainPage.IMAGE_TIMEOUT)
+            expect(await lanImages(page).count()).toBeGreaterThanOrEqual(2)
+          })
+
+          await test.step('Animate the image with LTX → expect an inline video', async () => {
+            await sendAndAwaitMedia(
+              page,
+              MEDIA_PROMPTS.animateToVideo,
+              'video',
+              MainPage.VIDEO_TIMEOUT,
+            )
+            expect(await lanVideos(page).count()).toBeGreaterThanOrEqual(1)
+          })
+        } finally {
+          await page.close()
+        }
+      },
+    )
   })
 })
+
+/** Assistant starts without `notify_user`; a Session that should notify has it switched on. */
+async function enableNotifications(app: AppDriver): Promise<void> {
+  await test.step('Switch on Channel notifications for the Session', async () => {
+    await app.assistant.enableCapability('Channel notifications')
+    await app.settings.close()
+  })
+}

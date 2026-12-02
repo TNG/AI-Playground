@@ -48,7 +48,7 @@ import {
 import { agentRunIdentity } from './agentRunIdentity.ts'
 import { agentWorkspaceOverride } from './turnFolders.ts'
 import { reportAgentTurnEnd, type AgentTurnEnd } from './agentTurnOutcome.ts'
-import { trackAgentTurnInSession } from '../session/sessionAgentTurns.ts'
+import { agentTurnTitle, trackAgentTurnInSession } from '../session/sessionAgentTurns.ts'
 import {
   assertAgentWorkspacePresent,
   assertSessionWorkspacePresent,
@@ -459,9 +459,11 @@ export async function startAgentTurn(
   const ownWorkspace = agentWorkspaceOverride(config)
   // An Agent's own folder is never swapped for the Session's: missing, it fails the turn below.
   if (sessionRef && !ownWorkspace) {
-    const workspaceDir = await turnWorkspaceDir(sessionRef, config.workspaceDir).catch(
-      () => config.workspaceDir,
-    )
+    const workspaceDir = await turnWorkspaceDir(
+      sessionRef,
+      config.workspaceDir,
+      agentTurnTitle({ presetName: config.presetName ?? '', prompt, taskRun: config.taskRun }),
+    ).catch(() => config.workspaceDir)
     config = { ...config, workspaceDir }
   }
   noteTurnCapabilities(sessionId, config.capabilities)
@@ -760,7 +762,7 @@ export async function startAgentTurn(
     if (turnQueueHolder() === turnId) setTurnChatBackendLoad(null)
     finishTextRequest(turnId)
     if (agentTurns.get(sessionId) === turn) agentTurns.delete(sessionId)
-    endTurnJournal(sessionId)
+    const createdFiles = endTurnJournal(sessionId)
     // Decided by the abort, not the thrown error: a stop or shutdown is never a failure.
     const end: AgentTurnEnd =
       failedWith !== undefined
@@ -773,7 +775,13 @@ export async function startAgentTurn(
           }
         : abortController.signal.aborted
           ? { sessionId, turnId, outcome: 'cancelled' }
-          : { sessionId, turnId, outcome: 'completed', reply }
+          : {
+              sessionId,
+              turnId,
+              outcome: 'completed',
+              reply,
+              ...(createdFiles.length > 0 ? { createdFiles } : {}),
+            }
     reportAgentTurnEnd(end)
     if (inSession) await inSession.settle(end)
     // The answers of the turn a regenerate replaced leave the Session's timeline

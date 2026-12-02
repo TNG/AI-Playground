@@ -4,6 +4,9 @@
       class="dialog-mask absolute left-0 top-0 w-full h-full bg-background/55 flex justify-center items-center"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        :aria-label="dialogStore.maskEditorMode === 'outpaint' ? 'Outpaint Canvas' : 'Inpaint Mask'"
         class="py-8 px-8 min-w-[800px] max-w-[90vw] max-h-[90vh] flex flex-col bg-card rounded-3xl gap-6 text-foreground overflow-auto"
         :class="{ 'animate-scale-in': animate }"
       >
@@ -258,7 +261,7 @@ function handlePreviewUpdate(previewUrl: string) {
 }
 
 async function handleOutpaintCompositeExport(dataUri: string) {
-  const initialInput = imageGeneration.comfyInputs.find((i) => i.type === 'outpaintCanvas')
+  const initialPreset = imageGeneration.activePreset?.name
   let persisted: string
   try {
     persisted = await persistAsAipgMedia(dataUri)
@@ -266,10 +269,10 @@ async function handleOutpaintCompositeExport(dataUri: string) {
     console.error('Failed to persist outpaint composite as aipg-media URL', e)
     return
   }
+  // Skip if the preset changed during the await. Not by input identity: comfyInputs rebuilds
+  // its objects on every saved input, and the editor's own padding updates save some.
+  if (imageGeneration.activePreset?.name !== initialPreset) return
   const currentInput = imageGeneration.comfyInputs.find((i) => i.type === 'outpaintCanvas')
-  // Race-safety: skip if preset/input changed during the await; the next
-  // emit will overwrite in the new context.
-  if (currentInput !== initialInput) return
   if (currentInput?.current) {
     currentInput.current.value = persisted
   } else {

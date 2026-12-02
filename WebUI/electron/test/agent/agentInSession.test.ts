@@ -228,6 +228,13 @@ beforeEach(() => {
   rendererSend = () => {}
 })
 
+/** A Session with a title, so its first turn keeps the Workspace where the test put it. */
+async function titledSession() {
+  const session = await sessions.createSession()
+  await sessions.renameSession(session.id, 'Folder test')
+  return session
+}
+
 async function agentConfig(sessionId: string): Promise<AgentModeTurnConfig> {
   const { harnessSessionId, workspaceDir } = await harness.harnessSessionFor(sessionId, 'Agent')
   return {
@@ -386,7 +393,7 @@ describe("the sandbox of a turn in a Session's folders", () => {
   }
 
   it("mounts every listed folder at /mnt/<slug>, works in the Workspace's, writes only where allowed", async () => {
-    const session = await sessions.createSession()
+    const session = await titledSession()
     const notes = hostFolder('notes', { 'todo.md': 'MILK' })
     const project = hostFolder('project')
     const notesSlug = await addFolder(session.id, notes)
@@ -578,7 +585,7 @@ describe("the sandbox of a turn in a Session's folders", () => {
 
   it('mounts a folder that is both the Workspace and an Agent folder once, read-write, at the Workspace slug', async () => {
     const { taskRunHarnessFor } = await import('../../session/sessionTaskRuns')
-    const session = await sessions.createSession()
+    const session = await titledSession()
     const workspace = await workspaceSlug(session.id)
     const { harnessSessionId, workspaceDir } = await taskRunHarnessFor(session.id)
     const config: AgentModeTurnConfig = {
@@ -1440,7 +1447,7 @@ describe('the Assistant preset in a Session', () => {
       path.join(tempRoot, 'agent-workspace-journal', sessionId, turnId)
 
     it('puts the workspace back as a deleted turn found it', async () => {
-      const session = await sessions.createSession()
+      const session = await titledSession()
       const config = await agentConfig(session.id)
       fs.writeFileSync(path.join(config.workspaceDir, 'game.js'), 'the scaffold')
       toolCall = { name: 'write', args: { path: 'game.js', content: 'the rewrite' } }
@@ -1463,7 +1470,7 @@ describe('the Assistant preset in a Session', () => {
     }, 30000)
 
     it('puts the workspace back as a regenerated turn found it, before the re-run writes', async () => {
-      const session = await sessions.createSession()
+      const session = await titledSession()
       const config = await agentConfig(session.id)
       fs.writeFileSync(path.join(config.workspaceDir, 'game.js'), 'the scaffold')
       toolCall = { name: 'write', args: { path: 'game.js', content: 'the rewrite' } }

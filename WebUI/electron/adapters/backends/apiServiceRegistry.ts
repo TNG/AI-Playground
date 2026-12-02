@@ -57,6 +57,13 @@ export class ApiServiceRegistryImpl implements ApiServiceRegistry {
     return requiredServices
   }
 
+  /** Whether a loopback port belongs to a registered service or one of its child servers. */
+  servesPort(port: number): boolean {
+    return this.registeredServices.some(
+      (service) => service.port === port || (service.subServerPorts?.() ?? []).includes(port),
+    )
+  }
+
   getService(serviceName: string): ApiService | undefined {
     return this.registeredServices.find((item) => item.name === serviceName)
   }

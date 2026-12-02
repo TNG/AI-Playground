@@ -2330,6 +2330,16 @@ export class OpenVINOBackendService implements ApiService {
       .filter((pid): pid is number => pid !== undefined)
   }
 
+  subServerPorts(): number[] {
+    return [
+      this.ovmsLlmProcess,
+      this.ovmsEmbeddingProcess,
+      this.ovmsTranscriptionProcess,
+      this.ovmsSpeechProcess,
+      this.ovmsImageProcess,
+    ].flatMap((server) => (server ? [server.port] : []))
+  }
+
   private async stopOvmsLlmServer(): Promise<void> {
     if (this.ovmsLlmProcess) {
       this.appLogger.info(`Stopping OVMS LLM server for model: ${this.currentModel}`, this.name)

@@ -356,6 +356,12 @@ export class LlamaCppBackendService implements ApiService {
     )
   }
 
+  subServerPorts(): number[] {
+    return [this.llamaLlmProcess, this.llamaEmbeddingProcess].flatMap((server) =>
+      server ? [server.port] : [],
+    )
+  }
+
   constructor(name: BackendServiceName, port: number, win: BrowserWindow, settings: LocalSettings) {
     this.name = name
     this.port = port

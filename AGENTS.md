@@ -1459,7 +1459,10 @@ the client's paired host are three files in userData (`remote-kernel-tls.json`, 
   `x-aipg-remote-token` header carrying the device token. `/rpc` (JSON via `wireCodec.ts`, which keeps bytes and `undefined`),
   `/events` (kernel events with a replay buffer, pushes, a `bootId` so a host restart re-hydrates
   the client), `/media` (the client's `aipg-media` handler), `/svc/<port>` (the renderer's direct
-  backend fetches: the client rewrites loopback service URLs onto a local tunnel).
+  backend fetches: the client rewrites loopback service URLs onto a local tunnel). The tunnel adds
+  the device token, so it answers only under a per-boot secret (`/svc/<secret>/<port>`, carried by
+  the rewritten URLs) and a `127.0.0.1`/`localhost` Host; the host proxies only ports the service
+  registry runs (`servesPort`, child servers included via `subServerPorts`).
 - **Both windows follow an agent turn live.** The window that sends passes its user message's id
   (`AgentModeTurnConfig.userMessageId`); main puts the prompt and that id on the turn's first
   `agent-turn-state` event (`origin`, ahead of every chunk), and any other window with that Harness

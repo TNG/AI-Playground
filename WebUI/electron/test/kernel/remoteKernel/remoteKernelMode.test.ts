@@ -54,6 +54,7 @@ function kernelIn(mode: LocalSettings['remoteKernelMode'], developerMode: boolea
 const hostWiring = {
   sender: () => null,
   resolveMediaPath: () => null,
+  isServicePort: () => false,
   onKernelEvent: () => () => {},
 }
 

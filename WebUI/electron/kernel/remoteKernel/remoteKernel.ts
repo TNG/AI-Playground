@@ -48,6 +48,7 @@ export type RemoteKernelClientWiring = {
 export type RemoteKernelHostWiring = {
   sender: () => unknown
   resolveMediaPath: (url: string) => string | null
+  isServicePort: (port: number) => boolean
   onKernelEvent: (tap: (event: KernelEvent) => void) => () => void
 }
 

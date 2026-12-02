@@ -63,6 +63,7 @@ const taps = new Set<(event: KernelEvent) => void>()
 const relayed: KernelEvent[] = []
 const pushes: { channel: string; payload: unknown }[] = []
 const rehydrate = vi.fn()
+const servicePorts = new Set<number>()
 
 function emitKernelEvent(seq: number): void {
   for (const tap of taps) tap({ type: 'activity', seq, scope: { kind: 'global' } } as never)
@@ -77,6 +78,7 @@ async function startHost(tls: TlsIdentity, port = 0): Promise<RemoteKernelHost> 
     hostname: 'workstation-1',
     sender: () => ({ id: 'window' }),
     resolveMediaPath: (url) => (url === 'aipg-media://media/a.png' ? mediaFile : null),
+    isServicePort: (port) => servicePorts.has(port),
     onKernelEvent: (tap) => {
       taps.add(tap)
       return () => taps.delete(tap)
@@ -121,6 +123,7 @@ beforeEach(async () => {
   relayed.length = 0
   pushes.length = 0
   rehydrate.mockClear()
+  servicePorts.clear()
   clock = Date.now()
   mediaFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aipg-remote-')), 'a.png')
   fs.writeFileSync(mediaFile, Buffer.from([10, 11, 12, 13, 14]))
@@ -208,6 +211,47 @@ function helloStatus(token: string): Promise<number> {
         headers: { 'x-aipg-remote-token': token },
         rejectUnauthorized: false,
         agent: false,
+      },
+      (res) => {
+        res.resume()
+        resolve(res.statusCode ?? 0)
+      },
+    )
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+function serviceProxyStatus(token: string, port: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        host: '127.0.0.1',
+        port: host.port,
+        path: `/aipg/remote/v1/svc/${port}/`,
+        headers: { 'x-aipg-remote-token': token },
+        rejectUnauthorized: false,
+        agent: false,
+      },
+      (res) => {
+        res.resume()
+        resolve(res.statusCode ?? 0)
+      },
+    )
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+function tunnelStatus(port: string, route: string, hostName?: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port: Number(port),
+        path: route,
+        agent: false,
+        headers: hostName ? { host: `${hostName}:${port}` } : {},
       },
       (res) => {
         res.resume()
@@ -317,12 +361,15 @@ describe('remote kernel host + client over pinned TLS', () => {
       res.end(JSON.stringify({ path: req.url }))
     })
     await new Promise<void>((resolve) => upstream!.listen(upstreamPort, '127.0.0.1', resolve))
+    servicePorts.add(upstreamPort)
     recordInvokeHandler('getServices', (() => [
       { serviceName: 'ai-backend', baseUrl: `http://127.0.0.1:${upstreamPort}` },
     ]) as never)
     const { forwarder } = await connectClient(await pair())
     const [service] = (await forwarder.invoke('getServices', [])) as { baseUrl: string }[]
-    expect(service.baseUrl).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:\\d+/svc/${upstreamPort}$`))
+    expect(service.baseUrl).toMatch(
+      new RegExp(`^http://127\\.0\\.0\\.1:\\d+/svc/[0-9a-f]{48}/${upstreamPort}$`),
+    )
 
     const response = await fetch(`${service.baseUrl}/api/getModelSize?x=1`, {
       headers: { 'X-AIPG-Auth': 'backend-token' },
@@ -330,6 +377,43 @@ describe('remote kernel host + client over pinned TLS', () => {
     expect(await response.json()).toEqual({ path: '/api/getModelSize?x=1' })
     expect(seenHeaders[0]['x-aipg-auth']).toBe('backend-token')
     expect(seenHeaders[0]['x-aipg-remote-token']).toBeUndefined()
+  })
+
+  it('keeps the tunnel from other local callers: no secret, or a rebound host name', async () => {
+    const upstreamPort = await getPort({ port: portNumbers(59500, 59999) })
+    const reached = vi.fn()
+    upstream = http.createServer((_req, res) => {
+      reached()
+      res.end('{}')
+    })
+    await new Promise<void>((resolve) => upstream!.listen(upstreamPort, '127.0.0.1', resolve))
+    servicePorts.add(upstreamPort)
+    recordInvokeHandler('getServices', (() => [
+      { serviceName: 'ai-backend', baseUrl: `http://127.0.0.1:${upstreamPort}` },
+    ]) as never)
+    const { forwarder } = await connectClient(await pair())
+    const [service] = (await forwarder.invoke('getServices', [])) as { baseUrl: string }[]
+    const tunnel = new URL(service.baseUrl)
+
+    const unsecret = await tunnelStatus(tunnel.port, `/svc/${upstreamPort}/api/x`)
+    const rebound = await tunnelStatus(tunnel.port, `${tunnel.pathname}/api/x`, 'evil.example')
+    const proper = await tunnelStatus(tunnel.port, `${tunnel.pathname}/api/x`)
+
+    expect([unsecret, rebound, proper]).toEqual([404, 404, 200])
+    expect(reached).toHaveBeenCalledTimes(1)
+  })
+
+  it('proxies only the backend ports this app runs, not any loopback listener', async () => {
+    const otherPort = await getPort({ port: portNumbers(49500, 49999) })
+    const reached = vi.fn()
+    upstream = http.createServer((_req, res) => {
+      reached()
+      res.end('{}')
+    })
+    await new Promise<void>((resolve) => upstream!.listen(otherPort, '127.0.0.1', resolve))
+    const target = await pair()
+    expect(await serviceProxyStatus(target.token, otherPort)).toBe(403)
+    expect(reached).not.toHaveBeenCalled()
   })
 
   it('serves aipg-media files, ranges included', async () => {

@@ -2447,6 +2447,7 @@ app.whenReady().then(async () => {
     await remoteKernel.startHost({
       sender: () => getKernelEventWindow()?.webContents,
       resolveMediaPath: getLocalPathFromAipgMediaUrl,
+      isServicePort: (port) => serviceRegistry?.servesPort(port) ?? false,
       onKernelEvent,
     })
     if (!settings.isDemoModeEnabled && !remoteKernel.isThinClientDevice()) {

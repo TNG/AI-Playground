@@ -36,13 +36,17 @@ const LOOPBACK_URL = /^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)(?=[/?#]|$)/
 
 /**
  * Loopback service URLs the workstation hands out point at the client's own machine
- * there, so the client rewrites them onto its local tunnel (`/svc/<port>`) and back.
+ * there, so the client rewrites them onto its local tunnel (`/svc/<secret>/<port>`) and back.
+ * The secret keeps other local processes and web pages from borrowing the device token.
  */
-export function loopbackRewriter(tunnelPort: number): {
+export function loopbackRewriter(
+  tunnelPort: number,
+  secret: string,
+): {
   inbound: (value: string) => string
   outbound: (value: string) => string
 } {
-  const tunnelPrefix = `http://127.0.0.1:${tunnelPort}/svc/`
+  const tunnelPrefix = `http://127.0.0.1:${tunnelPort}/svc/${secret}/`
   return {
     inbound: (value) => {
       const match = LOOPBACK_URL.exec(value)

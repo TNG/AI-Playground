@@ -2,7 +2,7 @@ import http from 'node:http'
 import https from 'node:https'
 import tls from 'node:tls'
 import { Readable } from 'node:stream'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import type { KernelEvent } from '@/types/kernelEvents'
 import type { RemoteKernelConnection } from '@/types/remoteKernelIpc'
 import type { RemoteForwarder } from './dispatch'
@@ -244,11 +244,27 @@ export async function pairWithHost(request: PairRequest): Promise<PairedTarget> 
   }
 }
 
+/** The tunnel is reachable only under this boot's secret and by its loopback name. */
+export function tunnelUpstreamPath(
+  url: string | undefined,
+  host: string | undefined,
+  tunnelPort: number,
+  secret: string,
+): string | null {
+  if (host !== `127.0.0.1:${tunnelPort}` && host !== `localhost:${tunnelPort}`) return null
+  const prefix = `/svc/${secret}/`
+  if (!url?.startsWith(prefix)) return null
+  return `/svc/${url.slice(prefix.length)}`
+}
+
 /** Loopback tunnel the renderer's direct backend fetches are rewritten onto. */
-function startTunnel(target: PairedTarget): Promise<http.Server> {
+function startTunnel(target: PairedTarget, secret: string): Promise<http.Server> {
   const server = http.createServer((req, res) => {
-    if (!req.url?.startsWith('/svc/')) {
-      res.writeHead(404)
+    const address = server.address()
+    const tunnelPort = typeof address === 'object' && address ? address.port : 0
+    const route = tunnelUpstreamPath(req.url, req.headers.host, tunnelPort, secret)
+    if (!route) {
+      res.writeHead(404, { Connection: 'close' })
       res.end()
       return
     }
@@ -262,7 +278,7 @@ function startTunnel(target: PairedTarget): Promise<http.Server> {
         host: target.host,
         port: target.port,
         method: req.method,
-        path: `${REMOTE_PATH}${req.url}`,
+        path: `${REMOTE_PATH}${route}`,
         headers,
         ...pinnedTls(target),
       },
@@ -289,9 +305,13 @@ export async function startRemoteKernelClient(
   const { target } = deps
   const tlsOptions = pinnedTls(target)
   const auth = { [REMOTE_HEADER_TOKEN]: target.token }
-  const tunnel = await startTunnel(target)
+  const tunnelSecret = randomBytes(24).toString('hex')
+  const tunnel = await startTunnel(target, tunnelSecret)
   const address = tunnel.address()
-  const rewrite = loopbackRewriter(typeof address === 'object' && address ? address.port : 0)
+  const rewrite = loopbackRewriter(
+    typeof address === 'object' && address ? address.port : 0,
+    tunnelSecret,
+  )
 
   let state: RemoteKernelClientStatus = { connection: 'connecting' }
   let lastSeq = 0

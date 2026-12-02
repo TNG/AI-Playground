@@ -26,13 +26,13 @@ describe('remote-kernel wire codec', () => {
 })
 
 describe('loopback rewriter', () => {
-  const rewrite = loopbackRewriter(41234)
+  const rewrite = loopbackRewriter(41234, 'sec')
 
   it('puts workstation service URLs on the local tunnel and back', () => {
     const inbound = rewrite.inbound('http://127.0.0.1:59001/api/getModelSize')
-    expect(inbound).toBe('http://127.0.0.1:41234/svc/59001/api/getModelSize')
+    expect(inbound).toBe('http://127.0.0.1:41234/svc/sec/59001/api/getModelSize')
     expect(rewrite.outbound(inbound)).toBe('http://127.0.0.1:59001/api/getModelSize')
-    expect(rewrite.inbound('http://localhost:39100')).toBe('http://127.0.0.1:41234/svc/39100')
+    expect(rewrite.inbound('http://localhost:39100')).toBe('http://127.0.0.1:41234/svc/sec/39100')
   })
 
   it('leaves everything else alone', () => {
@@ -45,5 +45,10 @@ describe('loopback rewriter', () => {
     ]) {
       expect(rewrite.inbound(value), value).toBe(value)
     }
+  })
+
+  it('does not map a tunnel URL without the secret back onto the workstation', () => {
+    const forged = 'http://127.0.0.1:41234/svc/59001/api/getModelSize'
+    expect(rewrite.outbound(forged)).toBe(forged)
   })
 })

@@ -7,7 +7,7 @@ import type { KernelEvent } from '@/types/kernelEvents'
 import { addRemotePeer, remotePeerCount } from '../rendererSinks'
 import { dispatchErrorStatus, dispatchRemote } from './dispatch'
 import { decodeWire, encodeWire } from './wireCodec'
-import { REMOTE_HEADER_TOKEN, REMOTE_PATH, isLoopbackServicePort, mimeTypeFor } from './protocol'
+import { REMOTE_HEADER_TOKEN, REMOTE_PATH, mimeTypeFor } from './protocol'
 import type { DeviceRegistry, Pairing } from './pairing'
 import type { TlsIdentity } from './tlsIdentity'
 
@@ -21,6 +21,8 @@ export type RemoteKernelHostDeps = {
   sender: () => unknown
   /** The same containment-checked resolver the `aipg-media` protocol handler uses. */
   resolveMediaPath: (url: string) => string | null
+  /** Only the backend ports this app runs are proxied, never another loopback listener. */
+  isServicePort: (port: number) => boolean
   onKernelEvent: (tap: (event: KernelEvent) => void) => () => void
   log: (message: string, level?: 'info' | 'warn' | 'error') => void
 }
@@ -215,7 +217,7 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
   function handleServiceProxy(req: http.IncomingMessage, res: http.ServerResponse, rest: string) {
     const match = /^\/(\d+)(\/.*)?$/.exec(rest)
     const port = match ? Number(match[1]) : NaN
-    if (!match || !isLoopbackServicePort(port) || port === deps.port) {
+    if (!match || port === deps.port || !deps.isServicePort(port)) {
       refuse(res, 403, 'Port not proxied')
       return
     }

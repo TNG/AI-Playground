@@ -3,10 +3,12 @@ import {
   applySharedUsePolicyToPreset,
   contentPolicyOf,
   isPresetDisabledByList,
+  presetHasSafetyNode,
   SAFETY_NODE_TITLE,
   workflowHasSafetyNode,
   type PolicyPreset,
   type SharedUseContentPolicy,
+  type SharedUsePresetEntry,
 } from '@/lib/sharedUsePolicy'
 import { findKeysByTitle } from '@/lib/comfyWorkflow'
 import type { ComfyInput, ComfyUiPreset, ComfyUIApiWorkflow } from '@/lib/presetSchemas'
@@ -132,6 +134,22 @@ export function lockSafetyStrength(
     const target = nodeInput ?? ('b' in inputs ? 'b' : 'value')
     node.inputs = { ...inputs, [target]: strength } as typeof node.inputs
   }
+}
+
+export function listSharedUsePresets(catalog: PresetCatalog): SharedUsePresetEntry[] {
+  const chat = [...catalog.chat.values()].map((preset) => ({
+    name: preset.name,
+    kind: 'chat' as const,
+    category: preset.category ?? 'chat',
+    hasSafetyNode: true,
+  }))
+  const comfy = [...catalog.comfy.values()].map((preset) => ({
+    name: preset.name,
+    kind: 'comfy' as const,
+    category: preset.category ?? '',
+    hasSafetyNode: presetHasSafetyNode(preset),
+  }))
+  return [...chat, ...comfy]
 }
 
 export function applySharedUsePolicyToCatalog(

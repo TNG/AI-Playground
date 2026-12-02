@@ -98,7 +98,6 @@ export function resolvedDisabledPresets(
   return presetNames.filter((name) => isPresetDisabledByList(options, name))
 }
 
-/** What main enforces on the preset catalog and on every ComfyUI run while Shared Use is on. */
 type SharedUseSession = Pick<SharedUseOptions, 'demoModeEphemeral' | 'demoModeKiosk'> & {
   isDemoModeEnabled: boolean
 }
@@ -112,6 +111,7 @@ export function isKioskWindow(settings: SharedUseSession): boolean {
   return settings.isDemoModeEnabled && settings.demoModeKiosk
 }
 
+/** What main enforces on the preset catalog and on every ComfyUI run while Shared Use is on. */
 export type SharedUseContentPolicy = {
   /** null: the safety checker is not locked. */
   safetyStrength: number | null
@@ -168,6 +168,15 @@ function variantHasSafetyNode(preset: PolicyPreset, variant: VariantLike): boole
 export function presetHasSafetyNode(preset: PolicyPreset): boolean {
   if (preset.variants?.length) return preset.variants.some((v) => variantHasSafetyNode(preset, v))
   return workflowHasSafetyNode(preset.comfyUiApiWorkflow)
+}
+
+/** One row of the Shared Use setup page's preset list, from main's unfiltered catalog. */
+export type SharedUsePresetEntry = {
+  name: string
+  kind: 'chat' | 'comfy'
+  category: string
+  /** Chat presets need none; a ComfyUI preset without one cannot run while the checker is locked. */
+  hasSafetyNode: boolean
 }
 
 const SHOW_PREVIEW_SETTING: SettingLike & Record<string, unknown> = {

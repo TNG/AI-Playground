@@ -166,7 +166,11 @@ import {
   submitArtifactRun,
 } from './kernel/orchestrator'
 import { setMediaCatalogProvider } from './agent/capabilities/mediaDirect'
-import { applySharedUsePolicyToCatalog, sharedUsePolicyOf } from './artifact/sharedUsePolicy'
+import {
+  applySharedUsePolicyToCatalog,
+  listSharedUsePresets,
+  sharedUsePolicyOf,
+} from './artifact/sharedUsePolicy'
 import { isEphemeralSession, isKioskWindow } from '@/lib/sharedUsePolicy'
 import { chatInferenceStreamsActive } from './chat/chatModelMain'
 import {
@@ -1722,6 +1726,10 @@ function initEventHandle() {
   registerInvokeHandlers(
     buildDemoModeRegistry({
       demoModeConfig,
+      listPresets: async () =>
+        listSharedUsePresets(
+          await getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()),
+        ),
       relaunchApp: () => {
         app.relaunch()
         quitApp()

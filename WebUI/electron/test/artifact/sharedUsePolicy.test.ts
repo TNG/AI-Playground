@@ -9,6 +9,7 @@ import {
   applySharedUsePolicyToCatalog,
   applySharedUsePolicyToFiles,
   enforceSharedUseOnRun,
+  listSharedUsePresets,
   lockSafetyStrength,
 } from '../../artifact/sharedUsePolicy'
 import {
@@ -186,5 +187,16 @@ describe('enforceSharedUseOnRun on the bundled catalog', () => {
     workflow[key].inputs = { op: 'Add', a: 0, b: 0 }
     lockSafetyStrength(workflow, entry, 0.75)
     expect(workflow[key].inputs).toEqual({ op: 'Sub', a: 1, b: 0.75 })
+  })
+})
+
+describe('listSharedUsePresets', () => {
+  it('lists every preset, unfiltered, with whether it can run under a locked checker', () => {
+    const entries = listSharedUsePresets(buildPresetCatalog(bundledFiles(), {}))
+    const byName = new Map(entries.map((entry) => [entry.name, entry]))
+    expect(byName.get('Assistant')).toMatchObject({ kind: 'chat', hasSafetyNode: true })
+    expect(byName.get('Draft Image')).toMatchObject({ kind: 'comfy', hasSafetyNode: true })
+    expect(byName.get('Upscale')).toMatchObject({ kind: 'comfy', hasSafetyNode: false })
+    expect(entries.length).toBe(bundledFiles().length)
   })
 })

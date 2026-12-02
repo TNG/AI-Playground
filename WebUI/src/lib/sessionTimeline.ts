@@ -968,7 +968,7 @@ function markLiveAgentTurns(
       ...(error ? { error } : {}),
       ...(errorLine ? { errorLine } : {}),
     }
-    if (agent.open) last.questionKey = id
+    last.questionKey = id
   }
 }
 

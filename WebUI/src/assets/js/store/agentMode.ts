@@ -1306,7 +1306,6 @@ export const useAgentMode = defineStore(
               : undefined,
           notRunMessageId: notRunMessages.value[id],
           canResend: canResendNotRun.value,
-          open: true,
           ...(chat.value.error ? { error: chat.value.error.message } : {}),
         })
       }

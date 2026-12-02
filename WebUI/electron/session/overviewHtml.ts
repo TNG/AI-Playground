@@ -156,15 +156,16 @@ body { margin: 0; font: 16px/1.6 system-ui, sans-serif; }
 main { max-width: 68rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0 2rem; }
 h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; font-weight: 650; letter-spacing: -.02em; color: var(--accent); }
-.theme-toggle { --sun: block; --moon: none; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 1px solid rgba(127, 127, 127, .35); border-radius: .6rem; background: rgba(127, 127, 127, .08); color: var(--accent); cursor: pointer; }
+.theme-toggle { --knob: 0rem; --sun-opacity: 1; --moon-opacity: .45; flex: none; position: relative; display: inline-flex; align-items: center; justify-content: space-between; width: 3.75rem; height: 2rem; padding: 0 .45rem; border: 1px solid rgba(127, 127, 127, .35); border-radius: 999px; background: rgba(127, 127, 127, .1); color: var(--accent); cursor: pointer; }
 .theme-toggle:hover { background: rgba(127, 127, 127, .16); }
 .theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.theme-toggle svg { width: 1.25rem; height: 1.25rem; }
-.theme-toggle .icon-sun { display: var(--sun); }
-.theme-toggle .icon-moon { display: var(--moon); }
-@media (prefers-color-scheme: dark) { .theme-toggle { --sun: none; --moon: block; } }
-:root[data-theme='light'] .theme-toggle { --sun: block; --moon: none; }
-:root[data-theme='dark'] .theme-toggle { --sun: none; --moon: block; }
+.theme-toggle .toggle-knob { position: absolute; top: 50%; left: .2rem; width: 1.55rem; height: 1.55rem; margin-top: -.775rem; border-radius: 50%; background: color-mix(in srgb, var(--accent) 22%, transparent); transform: translateX(var(--knob)); }
+.theme-toggle svg { position: relative; width: 1rem; height: 1rem; }
+.theme-toggle .icon-sun { opacity: var(--sun-opacity); }
+.theme-toggle .icon-moon { opacity: var(--moon-opacity); }
+@media (prefers-color-scheme: dark) { .theme-toggle { --knob: 1.8rem; --sun-opacity: .45; --moon-opacity: 1; } }
+:root[data-theme='light'] .theme-toggle { --knob: 0rem; --sun-opacity: 1; --moon-opacity: .45; }
+:root[data-theme='dark'] .theme-toggle { --knob: 1.8rem; --sun-opacity: .45; --moon-opacity: 1; }
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 1.25rem; }
 .card { display: flex; flex-direction: column; min-height: 13rem; padding: 1.15rem 1.35rem 1.35rem; border: 1px solid rgba(127, 127, 127, .25); border-radius: 1rem; background: rgba(127, 127, 127, .06); background: color-mix(in srgb, var(--accent) 6%, transparent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
 .card-head { padding-bottom: .65rem; margin-bottom: .85rem; border-bottom: 1px solid rgba(127, 127, 127, .2); }
@@ -230,6 +231,7 @@ export function renderOverviewHtml(overview: OverviewDocument, chrome: OverviewC
 <main>
 <header class="head"><h1>${title}</h1>
 <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-checked="false" aria-label="${themeLabel}">
+<span class="toggle-knob" aria-hidden="true"></span>
 <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"/></svg>
 <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z"/></svg>
 </button></header>

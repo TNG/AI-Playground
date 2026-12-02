@@ -146,14 +146,17 @@ describe('overview HTML renderer', () => {
     expect(header.indexOf('<h1>')).toBeLessThan(header.indexOf('role="switch"'))
   })
 
-  it('draws a sun and a moon hidden from the accessibility tree, one per theme', () => {
+  it('draws a two-position sun/moon toggle hidden from the accessibility tree', () => {
     const html = renderOverviewHtml(documentOf([section({})]), english)
 
+    expect(html).toContain('class="toggle-knob" aria-hidden="true"')
     expect(html).toMatch(/<svg class="icon-sun"[^>]*aria-hidden="true"/)
     expect(html).toMatch(/<svg class="icon-moon"[^>]*aria-hidden="true"/)
-    // One source for the sun/moon visibility, driven by the scheme in effect.
-    expect(html).toMatch(/\.theme-toggle \.icon-sun\s*\{\s*display:\s*var\(--sun\)/)
-    expect(html).toMatch(/\.theme-toggle \.icon-moon\s*\{\s*display:\s*var\(--moon\)/)
+    // One source for the knob position and the icon emphasis, driven by the scheme in effect.
+    expect(html).toMatch(/\.theme-toggle \.icon-sun\s*\{\s*opacity:\s*var\(--sun-opacity\)/)
+    expect(html).toMatch(/\.theme-toggle \.icon-moon\s*\{\s*opacity:\s*var\(--moon-opacity\)/)
+    expect(html).toContain('--knob: 0rem')
+    expect(html).toContain('--knob: 1.8rem')
   })
 
   it('pins the scheme from data-theme and takes the accent from light-dark', () => {

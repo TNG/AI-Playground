@@ -9,8 +9,8 @@ import { skipIfTooHeavy } from '../hardware'
 // AI Playground's own tools, which reach Hermes over the `aipg` MCP server (aipgMcpServer.ts).
 // Each test switches on only the capability under test. "Files and shell" stays off, which also
 // covers Hermes running without its file toolsets — but not without its `web` toolset, whose
-// web_search / web_extract shadow AIPG's. Hermes defers every MCP tool behind `tool_search`, so a
-// prompt that wants an AIPG tool over a Hermes one has the model look it up there first.
+// web_search / web_extract shadow AIPG's, so a prompt that wants an AIPG tool names its server.
+// Tool search is off for local models (hermesConfig.ts), so every tool is called directly.
 
 const FIXTURE_AUDIO = path.join(__dirname, '..', 'fixtures', 'speech.wav')
 
@@ -117,20 +117,20 @@ test.describe('Hermes with AI Playground tools', { tag: '@hermes' }, () => {
       await prepare(app, backend, { capabilities: ['Web access', 'Website screenshots'] })
 
       await app.hermes.toolTurn(
-        'Find the web_fetch tool of the aipg server with tool_search, then call web_fetch ' +
-          '(not web_extract) to open https://example.com and tell me the heading of the page.',
+        'Call the web_fetch tool of the aipg server (not web_extract) to open ' +
+          'https://example.com and tell me the heading of the page.',
         { web_fetch: ['web_fetch'] },
       )
       expect(await app.hermes.expectReply()).toMatch(/example domain/i)
 
       await app.hermes.toolTurn(
-        'Find the web_interact tool of the aipg server with tool_search, then call it to open ' +
-          'https://example.com and follow its only link, and tell me the address you ended up on.',
+        'Call the web_interact tool of the aipg server to open https://example.com and follow ' +
+          'its only link, and tell me the address you ended up on.',
         { web_interact: ['web_interact'] },
       )
       await app.hermes.toolTurn(
-        'Find the webScreenshot tool of the aipg server with tool_search, then call it to take ' +
-          'a screenshot of https://example.com.',
+        'Call the webScreenshot tool of the aipg server to take a screenshot of ' +
+          'https://example.com.',
         { webScreenshot: ['webScreenshot'] },
       )
     })

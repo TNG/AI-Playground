@@ -91,6 +91,14 @@ describe('Hermes config toolsets', () => {
     expect(without).not.toContain('terminal')
     expect(without).not.toContain('file')
   })
+
+  it('turns tool search off only when asked, so a local model calls every tool directly', () => {
+    expect(buildHermesConfig({ ...base, toolSearch: false }).tools).toEqual({
+      tool_search: { enabled: 'off' },
+    })
+    expect(buildHermesConfig({ ...base, toolSearch: true }).tools).toBeUndefined()
+    expect(buildHermesConfig(base).tools).toBeUndefined()
+  })
 })
 
 describe('Hermes turns in the timeline', () => {

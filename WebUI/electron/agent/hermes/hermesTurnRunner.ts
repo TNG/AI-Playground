@@ -316,6 +316,7 @@ export async function startHermesTurn(
       workspaceDir,
       contextLength: contextWindow,
       fileTools: hermesFileTools(config),
+      toolSearch: modelConfig.source === 'cloud',
     })
     if ((await service.startForRun(turnTools.catalog)) !== 'running') {
       throw new Error('Hermes Agent failed to start.')

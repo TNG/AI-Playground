@@ -33,6 +33,8 @@ export type HermesRunSettings = {
   contextLength?: number
   /** Hermes' own file and terminal toolsets, which run outside any sandbox. */
   fileTools?: boolean
+  /** Hermes reads it only at startup, like `terminal.cwd`. */
+  toolSearch?: boolean
 }
 
 export class HermesBackendService extends LongLivedPythonApiService {
@@ -55,6 +57,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private pendingToolCatalog = ''
   private gatewayToolCatalog: string | null = null
   private gatewayWorkspaceDir: string | undefined = undefined
+  private gatewayToolSearch: boolean | undefined = undefined
   private runSettings: HermesRunSettings = {}
 
   constructor(name: BackendServiceName, port: number, win: BrowserWindow, settings: LocalSettings) {
@@ -200,6 +203,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
       contextLength: run.contextLength ?? HERMES_MIN_CONTEXT * 2,
       workspaceDir: run.workspaceDir,
       fileTools: run.fileTools,
+      toolSearch: run.toolSearch,
     })
     fs.writeFileSync(path.join(this.hermesHome, 'config.yaml'), JSON.stringify(config, null, 2))
   }
@@ -228,6 +232,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.apiKey = randomBytes(32).toString('hex')
     this.gatewayToolCatalog = this.pendingToolCatalog
     this.gatewayWorkspaceDir = this.runSettings.workspaceDir
+    this.gatewayToolSearch = this.runSettings.toolSearch
     await this.resolveEndpoints()
     fs.mkdirSync(this.hermesHome, { recursive: true })
     fs.writeFileSync(path.join(this.hermesHome, '.env'), buildHermesEnv(this.port, this.apiKey))
@@ -305,8 +310,16 @@ export class HermesBackendService extends LongLivedPythonApiService {
    */
   async startForRun(catalog: string): Promise<BackendStatus> {
     const stale = staleGatewayReason(
-      { toolCatalog: this.gatewayToolCatalog, workspaceDir: this.gatewayWorkspaceDir },
-      { toolCatalog: catalog, workspaceDir: this.runSettings.workspaceDir },
+      {
+        toolCatalog: this.gatewayToolCatalog,
+        workspaceDir: this.gatewayWorkspaceDir,
+        toolSearch: this.gatewayToolSearch,
+      },
+      {
+        toolCatalog: catalog,
+        workspaceDir: this.runSettings.workspaceDir,
+        toolSearch: this.runSettings.toolSearch,
+      },
     )
     if (this.currentStatus === 'running' && stale) {
       this.appLogger.info(`The ${stale} changed; restarting the Hermes gateway`, this.name)

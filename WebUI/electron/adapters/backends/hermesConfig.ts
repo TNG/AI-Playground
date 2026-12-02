@@ -17,6 +17,12 @@ export type HermesConfigInput = {
   workspaceDir?: string
   /** Absent means on, which is what Pi gives a preset that does not own its prompt. */
   fileTools?: boolean
+  /**
+   * Hermes' tool search, which hides tools behind tool_search/tool_call. Off makes every tool
+   * direct: a small local model rarely writes tool_call's nested JSON correctly. Absent keeps
+   * Hermes' default.
+   */
+  toolSearch?: boolean
 }
 
 /** `hermes-acp` minus everything that reads or writes the disk or runs code. */
@@ -51,6 +57,7 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
     },
   }
   if (input.workspaceDir) config.terminal = { cwd: input.workspaceDir }
+  if (input.toolSearch === false) config.tools = { tool_search: { enabled: 'off' } }
   if (input.mcp) {
     config.mcp_servers = {
       [HERMES_AIPG_MCP_SERVER]: {
@@ -74,14 +81,19 @@ export function buildHermesEnv(apiPort: number, apiKey: string): string {
 }
 
 /** What a running gateway was started for; Hermes reads both only at startup. */
-export type HermesGatewayFit = { toolCatalog: string | null; workspaceDir?: string }
+export type HermesGatewayFit = {
+  toolCatalog: string | null
+  workspaceDir?: string
+  toolSearch?: boolean
+}
 
 /** Why a running gateway cannot serve the next run, or null when it can. */
 export function staleGatewayReason(
   running: HermesGatewayFit,
-  next: { toolCatalog: string; workspaceDir?: string },
+  next: { toolCatalog: string; workspaceDir?: string; toolSearch?: boolean },
 ): string | null {
   if (running.toolCatalog !== next.toolCatalog) return 'AIPG tool set'
   if (running.workspaceDir !== next.workspaceDir) return 'workspace folder'
+  if (running.toolSearch !== next.toolSearch) return 'tool search setting'
   return null
 }

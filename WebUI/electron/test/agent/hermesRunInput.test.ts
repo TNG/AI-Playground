@@ -60,4 +60,13 @@ describe('when a running Hermes gateway is restarted', () => {
       staleGatewayReason(running, { toolCatalog: '[["rag"]]', workspaceDir: 'C:/sessions/one' }),
     ).toBe('AIPG tool set')
   })
+
+  it('restarts when tool search is switched, since Hermes reads its config only at startup', () => {
+    expect(
+      staleGatewayReason(
+        { ...running, toolSearch: true },
+        { toolCatalog: '[]', workspaceDir: 'C:/sessions/one', toolSearch: false },
+      ),
+    ).toBe('tool search setting')
+  })
 })

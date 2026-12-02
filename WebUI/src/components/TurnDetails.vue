@@ -50,7 +50,7 @@
       <div class="flex min-w-0 flex-1 flex-col gap-2">
         <div
           v-if="details.errorLine && !details.live && !open"
-          class="truncate text-sm text-destructive"
+          class="whitespace-pre-wrap wrap-break-word text-sm text-destructive"
         >
           {{ details.errorLine }}
         </div>

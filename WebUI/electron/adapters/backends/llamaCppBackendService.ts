@@ -272,7 +272,6 @@ interface LlamaServerProcess {
   isReady: boolean
 }
 
-
 /**
  * Whether a server can listen on `port` on loopback right now. Asked with a bind
  * attempt because that is the only thing that answers it: `get-port` refuses a

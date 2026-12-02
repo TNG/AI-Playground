@@ -1202,6 +1202,7 @@
   "HISTORY_STATUS_DOWNLOADING": "Đang tải {percent}%",
   "HISTORY_STATUS_DOWNLOAD_QUEUED": "Tải xuống đang chờ",
   "CHANNEL_QUESTION_DECLINED_IN_APP": "✖ Đã từ chối trong AI Playground.",
+  "CHANNEL_QUESTION_NO_ANSWER": "⌛ Không có câu trả lời kịp thời — được tính là không.",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING": "Đang tải xuống: {models}",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING_FOR": "⏩ Đang tải xuống cho {label}.",
   "CHANNEL_QUESTION_CANCELLED_IN_APP": "⏹ Đã hủy tải xuống trong AI Playground.",

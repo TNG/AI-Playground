@@ -1202,6 +1202,7 @@
   "HISTORY_STATUS_DOWNLOADING": "Lädt herunter: {percent}%",
   "HISTORY_STATUS_DOWNLOAD_QUEUED": "Download in der Warteschlange",
   "CHANNEL_QUESTION_DECLINED_IN_APP": "✖ In AI Playground abgelehnt.",
+  "CHANNEL_QUESTION_NO_ANSWER": "⌛ Keine rechtzeitige Antwort — als Nein gewertet.",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING": "Wird bereits heruntergeladen: {models}",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING_FOR": "⏩ Wird bereits für {label} heruntergeladen.",
   "CHANNEL_QUESTION_CANCELLED_IN_APP": "⏹ Download in AI Playground abgebrochen.",

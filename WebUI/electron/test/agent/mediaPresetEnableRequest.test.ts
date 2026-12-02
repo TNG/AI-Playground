@@ -263,6 +263,17 @@ describe('Enable Request for a named Media Preset', () => {
     expect(result.details?.failure).toEqual({ state: 'cancelled' })
   })
 
+  it('counts an Enable Request the window could not answer as no', async () => {
+    scriptedSpecialist(['Fancy'])
+    executeToolInRenderer.mockRejectedValue(new Error('No answer from the window.'))
+
+    const result = await (await mediaTool()).execute('m1', { request: 'Fancy castle' }, signal)
+
+    expect(executeToolInRenderer).toHaveBeenCalledTimes(1)
+    expect(submitArtifactRun).not.toHaveBeenCalled()
+    expect(result.details?.failure).toEqual({ state: 'cancelled' })
+  })
+
   it('uses a switched-on preset and asks nothing when the request names none', async () => {
     scriptedSpecialist(['Draft Image'])
 

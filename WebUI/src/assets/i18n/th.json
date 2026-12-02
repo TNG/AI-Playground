@@ -1202,6 +1202,7 @@
   "HISTORY_STATUS_DOWNLOADING": "กำลังดาวน์โหลด {percent}%",
   "HISTORY_STATUS_DOWNLOAD_QUEUED": "การดาวน์โหลดอยู่ในคิว",
   "CHANNEL_QUESTION_DECLINED_IN_APP": "✖ ปฏิเสธใน AI Playground แล้ว",
+  "CHANNEL_QUESTION_NO_ANSWER": "⌛ ไม่มีคำตอบภายในเวลา — ถือว่าไม่",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING": "กำลังดาวน์โหลดอยู่แล้ว: {models}",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING_FOR": "⏩ กำลังดาวน์โหลดให้ {label} อยู่แล้ว",
   "CHANNEL_QUESTION_CANCELLED_IN_APP": "⏹ ยกเลิกการดาวน์โหลดใน AI Playground แล้ว",

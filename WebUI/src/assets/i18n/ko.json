@@ -1202,6 +1202,7 @@
   "HISTORY_STATUS_DOWNLOADING": "다운로드 중 {percent}%",
   "HISTORY_STATUS_DOWNLOAD_QUEUED": "다운로드 대기 중",
   "CHANNEL_QUESTION_DECLINED_IN_APP": "✖ AI Playground에서 거절했습니다.",
+  "CHANNEL_QUESTION_NO_ANSWER": "⌛ 제시간에 응답이 없어 거절로 처리했습니다.",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING": "이미 다운로드 중: {models}",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING_FOR": "⏩ {label}을(를) 위해 이미 다운로드 중입니다.",
   "CHANNEL_QUESTION_CANCELLED_IN_APP": "⏹ AI Playground에서 다운로드를 취소했습니다.",

@@ -68,7 +68,9 @@ import {
   type SessionSettingsProblem,
 } from '@/lib/sessionSettingsProblems'
 import { createAppError, createCancellation, extractMessage } from '@/assets/js/errors/appError'
-import { registerSessionPromptPort } from '@/assets/js/permissions/sessionPromptPort'
+import { registerSessionPromptPort, sessionLabel } from '@/assets/js/permissions/sessionPromptPort'
+import { remoteTurnPort } from '@/assets/js/permissions/remoteTurnPort'
+import { channelQuestionTemplates } from '@/lib/channelQuestionWording'
 import * as toast from '@/assets/js/toast'
 import { withResponseLanguage } from '@/lib/responseLanguage'
 import { overviewChromeOf } from '@/lib/overviewChrome'
@@ -144,6 +146,9 @@ export type TurnOutcome =
 
 /** Stored with a user message; `origin` is the channel an Answer arrived on. */
 export type AgentMessageMetadata = { origin?: ChannelKind; followUp?: AgentFollowUpTag }
+
+/** How long an Enable Request nobody is at the desktop for waits before it counts as no. */
+export const ENABLE_REQUEST_TIMEOUT_MS = 2 * 60_000
 
 /** The Task run holding a session; its Steps are sent with `signal`, which is how it is let in. */
 export type SessionTaskLock = { taskName: string; signal: AbortSignal | undefined }
@@ -1442,12 +1447,14 @@ export const useAgentMode = defineStore(
         return new Promise<void>((resolve) => (turnEndWaiters[sessionId] ??= []).push(resolve))
       },
       answerOrigin: (sessionId) => turnContexts[sessionId]?.answer,
-      reachesChannels: (sessionId) => {
-        if (turnContexts[sessionId]?.answer) return true
-        const sessionRef = sessions.value[sessionId]?.sessionRef
-        return !!sessionRef && sessionsStore.sessions[sessionRef]?.reachable === true
-      },
+      reachesChannels: (sessionId) => turnReachesChannels(sessionId),
     })
+
+    function turnReachesChannels(sessionId: string): boolean {
+      if (turnContexts[sessionId]?.answer) return true
+      const sessionRef = sessions.value[sessionId]?.sessionRef
+      return !!sessionRef && sessionsStore.sessions[sessionRef]?.reachable === true
+    }
 
     function settleHeldPrompts(sessionId: string, how: 'show' | 'drop'): void {
       const held = heldPrompts[sessionId]
@@ -1649,6 +1656,7 @@ export const useAgentMode = defineStore(
       if (!stopped && sessionId !== openSessionId.value && sessions.value[sessionId]) {
         unseenTurns.value = { ...unseenTurns.value, [sessionId]: failed ? 'failed' : 'done' }
       }
+      enableRequestTurns[sessionId] = (enableRequestTurns[sessionId] ?? 0) + 1
       confirmations.cancelForConversation(sessionId, false)
       settleHeldPrompts(sessionId, 'drop')
       const waiters = turnEndWaiters[sessionId] ?? []
@@ -1948,24 +1956,50 @@ export const useAgentMode = defineStore(
       }
     }
 
+    // One card per Session at a time: the confirmations store keeps only one per conversation.
+    const enableRequestQueues: Record<string, Promise<unknown>> = {}
+    const openEnableRequests = new Map<string, Promise<EnableAnswer>>()
+    const enableRequestTurns: Record<string, number> = {}
+
     /** An Enable Request from a running Turn: a yes switches the item on in that Session only. */
-    async function askEnableRequest(
+    function askEnableRequest(target: EnableTarget, sessionId: string): Promise<EnableAnswer> {
+      const key = `${sessionId}\n${target.kind}:${target.name}`
+      const open = openEnableRequests.get(key)
+      if (open) return open
+      const turn = enableRequestTurns[sessionId] ?? 0
+      const asked = (enableRequestQueues[sessionId] ?? Promise.resolve()).then(() =>
+        (enableRequestTurns[sessionId] ?? 0) === turn
+          ? answerEnableRequest(target, sessionId)
+          : { enabled: false },
+      )
+      openEnableRequests.set(key, asked)
+      const queued: Promise<unknown> = asked
+        .catch(() => undefined)
+        .finally(() => {
+          openEnableRequests.delete(key)
+          if (enableRequestQueues[sessionId] === queued) delete enableRequestQueues[sessionId]
+        })
+      enableRequestQueues[sessionId] = queued
+      return asked
+    }
+
+    async function answerEnableRequest(
       target: EnableTarget,
       sessionId: string,
     ): Promise<EnableAnswer> {
-      const accepted = await confirmations.request({
-        conversationKey: sessionId,
-        title:
-          target.kind === 'capability'
-            ? fillTemplate(i18n.state.AGENT_ENABLE_CAPABILITY_TITLE, { name: target.label })
-            : target.kind === 'tool'
-              ? fillTemplate(i18n.state.AGENT_ENABLE_TOOL_TITLE, {
-                  tool: toolDisplayLabel(target.name),
-                })
-              : fillTemplate(i18n.state.AGENT_ENABLE_MEDIA_PRESET_TITLE, { preset: target.name }),
-        summaryMarkdown: i18n.state.AGENT_ENABLE_REQUEST_SUMMARY,
-        origin: 'desktop',
-      })
+      const title =
+        target.kind === 'capability'
+          ? fillTemplate(i18n.state.AGENT_ENABLE_CAPABILITY_TITLE, { name: target.label })
+          : target.kind === 'tool'
+            ? fillTemplate(i18n.state.AGENT_ENABLE_TOOL_TITLE, {
+                tool: toolDisplayLabel(target.name),
+              })
+            : fillTemplate(i18n.state.AGENT_ENABLE_MEDIA_PRESET_TITLE, { preset: target.name })
+      const accepted = await confirmEnableRequest(
+        sessionId,
+        title,
+        i18n.state.AGENT_ENABLE_REQUEST_SUMMARY,
+      )
       if (!accepted) return { enabled: false }
       await enableInSessionSettings(
         sessionId,
@@ -1976,6 +2010,54 @@ export const useAgentMode = defineStore(
             : { mediaPresets: [target.name] },
       )
       return { enabled: true }
+    }
+
+    /**
+     * The card in the Session, and on Channels when the Turn reaches them; the first answer wins
+     * and settles the other copies. With nobody at the desktop, no answer in time is a no.
+     */
+    async function confirmEnableRequest(
+      sessionId: string,
+      title: string,
+      summaryMarkdown: string,
+    ): Promise<boolean> {
+      const context = turnContexts[sessionId]
+      const answer = context?.answer
+      const label = answer ? '' : sessionLabel(sessionId)
+      const channel = turnReachesChannels(sessionId)
+        ? remoteTurnPort().askChannelConfirmation({
+            summaryMarkdown: `${label ? `**${label}**\n\n` : ''}${title}\n\n${summaryMarkdown}`,
+            answer,
+          })
+        : null
+      const desktop = confirmations.request({
+        conversationKey: sessionId,
+        title,
+        summaryMarkdown,
+        ...(channel
+          ? { origin: 'remote' as const, ...(answer ? { channelLabel: answer.channel } : {}) }
+          : { origin: 'desktop' as const }),
+      })
+      const unattended = !!channel || !!answer || !!context?.taskRun
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const timedOut = new Promise<'timeout'>((resolve) => {
+        if (unattended) timer = setTimeout(() => resolve('timeout'), ENABLE_REQUEST_TIMEOUT_MS)
+      })
+      const winner = await Promise.race([
+        desktop.then((accepted) => ({ side: 'desktop' as const, accepted })),
+        ...(channel
+          ? [channel.answer.then((accepted) => ({ side: 'channel' as const, accepted }))]
+          : []),
+        timedOut.then(() => ({ side: 'timeout' as const, accepted: false })),
+      ])
+      clearTimeout(timer)
+      const text = channelQuestionTemplates()
+      if (winner.side !== 'desktop') confirmations.cancelForConversation(sessionId, winner.accepted)
+      if (winner.side === 'timeout') channel?.settle(false, text.noAnswer)
+      if (winner.side === 'desktop') {
+        channel?.settle(winner.accepted, winner.accepted ? text.answeredInApp : text.declinedInApp)
+      }
+      return winner.accepted
     }
 
     /**

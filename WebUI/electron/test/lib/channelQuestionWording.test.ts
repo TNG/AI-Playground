@@ -43,6 +43,7 @@ describe('channel question wording', () => {
       answeredInApp: 'CHANNEL_QUESTION_ANSWERED_IN_APP',
       answeredElsewhere: 'CHANNEL_QUESTION_ANSWERED_ELSEWHERE',
       declinedInApp: 'CHANNEL_QUESTION_DECLINED_IN_APP',
+      noAnswer: 'CHANNEL_QUESTION_NO_ANSWER',
       closed: 'CHANNEL_QUESTION_CLOSED',
       unavailable: 'CHANNEL_QUESTION_UNAVAILABLE',
       stale: 'CHANNEL_QUESTION_STALE',

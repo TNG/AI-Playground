@@ -45,14 +45,18 @@ type RendererCall = { toolName: string; input: Record<string, unknown> }
 const SESSION_ID = 'harness-1'
 
 let rendererCalls: RendererCall[] = []
-let answer = true
+let answer: boolean | 'error' = true
 
 // The main→renderer tool boundary: the window answers every Enable Request with `answer`.
 setToolBridgeWindow({
   webContents: {
     send: (_channel: string, payload: RendererCall & { requestId: string }) => {
       rendererCalls.push({ toolName: payload.toolName, input: payload.input })
-      queueMicrotask(() => submitAgentToolResult(payload.requestId, { enabled: answer }))
+      queueMicrotask(() =>
+        answer === 'error'
+          ? submitAgentToolResult(payload.requestId, undefined, 'No answer from the window.')
+          : submitAgentToolResult(payload.requestId, { enabled: answer }),
+      )
     },
   },
 } as never)
@@ -191,6 +195,22 @@ describe('an Enable Request for a switched-off Capability', () => {
     expect(requests.every((request) => !request.tools.includes('web_search'))).toBe(true)
     expect(requests[2].toolResults.at(-1)).toContain('declined')
     expect(search).not.toHaveBeenCalled()
+  }, 30000)
+
+  it('counts an Enable Request the window could not answer as no, and the Turn finishes', async () => {
+    answer = 'error'
+    const { session, faux, requests, recorded } = await startTurn(hostWith(), ['media'])
+    faux.setResponses([
+      recorded(() => activate('web')),
+      recorded(() => fauxAssistantMessage(fauxText('I could not look that up.'))),
+    ])
+
+    await session.prompt('What is the weather in Berlin tomorrow?')
+
+    expect(rendererCalls).toHaveLength(1)
+    expect(requests).toHaveLength(2)
+    expect(requests[1].tools).not.toContain('web_search')
+    expect(requests[1].toolResults.at(-1)).toContain('declined')
   }, 30000)
 
   it('asks again in a later Turn after an earlier no', async () => {

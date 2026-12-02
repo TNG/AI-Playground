@@ -1202,6 +1202,7 @@
   "HISTORY_STATUS_DOWNLOADING": "Mengunduh {percent}%",
   "HISTORY_STATUS_DOWNLOAD_QUEUED": "Unduhan dalam antrean",
   "CHANNEL_QUESTION_DECLINED_IN_APP": "✖ Ditolak di AI Playground.",
+  "CHANNEL_QUESTION_NO_ANSWER": "⌛ Tidak ada jawaban tepat waktu — dianggap tidak.",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING": "Sudah diunduh: {models}",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING_FOR": "⏩ Sudah diunduh untuk {label}.",
   "CHANNEL_QUESTION_CANCELLED_IN_APP": "⏹ Unduhan dibatalkan di AI Playground.",

@@ -26,6 +26,8 @@ export type ChannelQuestionTemplates = {
   answeredElsewhere: string
   /** A desktop decline of a question also asked in the channel. */
   declinedInApp: string
+  /** A question nobody answered in time, counted as no. */
+  noAnswer: string
   closed: string
   unavailable: string
   stale: string
@@ -60,6 +62,7 @@ const ENGLISH: ChannelQuestionTemplates = {
   answeredInApp: '✔ Answered in AI Playground.',
   answeredElsewhere: '✔ Answered in another Channel.',
   declinedInApp: '✖ Declined in AI Playground.',
+  noAnswer: '⌛ No answer in time — counted as no.',
   closed: '⏹ No longer needed — the session stopped waiting for this download.',
   unavailable: '⏹ No longer answerable here — answer it in AI Playground.',
   stale: 'This question is no longer open. Use AI Playground on your computer.',

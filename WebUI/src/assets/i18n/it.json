@@ -1202,6 +1202,7 @@
   "HISTORY_STATUS_DOWNLOADING": "Download {percent}%",
   "HISTORY_STATUS_DOWNLOAD_QUEUED": "Download in coda",
   "CHANNEL_QUESTION_DECLINED_IN_APP": "✖ Rifiutato in AI Playground.",
+  "CHANNEL_QUESTION_NO_ANSWER": "⌛ Nessuna risposta in tempo: conta come no.",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING": "Download già in corso: {models}",
   "CHANNEL_QUESTION_ALREADY_DOWNLOADING_FOR": "⏩ Download già in corso per {label}.",
   "CHANNEL_QUESTION_CANCELLED_IN_APP": "⏹ Download annullato in AI Playground.",

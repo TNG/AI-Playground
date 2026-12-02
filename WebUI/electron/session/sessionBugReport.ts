@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import AdmZip from 'adm-zip'
 import type { SessionFile } from '@/types/sessionIpc'
+import { readAgentSessionRecord } from '../persist/agentSessionFiles'
 import { readHistoryFile, readSessionFile, readSessionFileText } from '../persist/sessionFiles'
 
 /**
@@ -11,11 +13,23 @@ import { readHistoryFile, readSessionFile, readSessionFileText } from '../persis
  * (ADR-0006 keeps media out).
  */
 
+export type BugReportEnvironment = {
+  app: { version: string; commit: string }
+  platform: string
+  arch: string
+  osRelease: string
+  hardwareMode: string
+  device: { id: string; name: string } | null
+  backendVersions: Record<string, string>
+  selectedModelIds: string[]
+}
+
 export type BugReportDeps = {
   now: () => Date
   logDirectory: string
   fallbackLogDirectory?: string
   comfyuiLogPath?: string | null
+  environment?: BugReportEnvironment
 }
 
 export type BugReportArchive = {
@@ -25,8 +39,10 @@ export type BugReportArchive = {
 }
 
 const README_ENTRY = 'README.txt'
+const ENVIRONMENT_ENTRY = 'environment.json'
 const SESSION_ENTRY = 'session/session.json'
 const HISTORY_ENTRY = 'session/session-history.jsonl'
+const HARNESS_DIR = 'session/harness'
 const LOGS_DIR = 'logs'
 const MANIFEST_ENTRY = 'logs/manifest.txt'
 
@@ -55,6 +71,86 @@ type ComfyLog =
   | { kind: 'absent'; name: string; reason: string }
 
 type ZipEntry = { entry: string; data: Buffer }
+
+type HarnessRecords = {
+  entries: ZipEntry[]
+  included: string[]
+  missing: string[]
+}
+
+const EMPTY_ENVIRONMENT: BugReportEnvironment = {
+  app: { version: '', commit: '' },
+  platform: '',
+  arch: '',
+  osRelease: '',
+  hardwareMode: '',
+  device: null,
+  backendVersions: {},
+  selectedModelIds: [],
+}
+
+function redactHome(value: string): string {
+  const home = os.homedir()
+  return home ? value.split(home).join('~') : value
+}
+
+function environmentFor(
+  file: SessionFile,
+  snapshot: BugReportEnvironment | undefined,
+): BugReportEnvironment & { presets: string[] } {
+  const source = snapshot ?? EMPTY_ENVIRONMENT
+  const backendVersions: Record<string, string> = {}
+  for (const [backend, version] of Object.entries(source.backendVersions)) {
+    backendVersions[redactHome(backend)] = redactHome(version)
+  }
+  return {
+    app: {
+      version: redactHome(source.app.version),
+      commit: redactHome(source.app.commit),
+    },
+    platform: redactHome(source.platform),
+    arch: redactHome(source.arch),
+    osRelease: redactHome(source.osRelease),
+    hardwareMode: redactHome(source.hardwareMode),
+    device: source.device
+      ? { id: redactHome(source.device.id), name: redactHome(source.device.name) }
+      : null,
+    backendVersions,
+    selectedModelIds: source.selectedModelIds.map(redactHome),
+    presets: file.presetsUsed.map(redactHome),
+  }
+}
+
+function harnessIds(file: SessionFile): string[] {
+  return [
+    ...new Set([
+      ...Object.values(file.harnessSessions),
+      ...file.retiredHarnessSessions,
+      ...file.taskRunHarnessSessions,
+    ]),
+  ]
+    .filter((id) => id.length > 0)
+    .sort()
+}
+
+async function collectHarnessRecords(file: SessionFile): Promise<HarnessRecords> {
+  const entries: ZipEntry[] = []
+  const included: string[] = []
+  const missing: string[] = []
+  for (const id of harnessIds(file)) {
+    const record = await readAgentSessionRecord(id)
+    if (!record) {
+      missing.push(id)
+      continue
+    }
+    included.push(id)
+    entries.push({
+      entry: `${HARNESS_DIR}/${id}.json`,
+      data: Buffer.from(`${JSON.stringify(record, null, 2)}\n`, 'utf8'),
+    })
+  }
+  return { entries, included, missing }
+}
 
 /** A filename-safe Session title; `session` when nothing usable is left. */
 export function sanitizeBugReportTitle(title: string): string {
@@ -258,7 +354,24 @@ async function collectLogs(
   }
 }
 
-function readmeFor(file: SessionFile, now: Date): string {
+function harnessReadme(harness: HarnessRecords): string[] {
+  const lines = ['', 'Harness Sessions', '----------------']
+  if (harness.included.length === 0 && harness.missing.length === 0) {
+    lines.push('None referenced.')
+    return lines
+  }
+  if (harness.included.length > 0) {
+    lines.push('Included:')
+    for (const id of harness.included) lines.push(`  ${id}`)
+  }
+  if (harness.missing.length > 0) {
+    lines.push('Missing (record not found):')
+    for (const id of harness.missing) lines.push(`  ${id}`)
+  }
+  return lines
+}
+
+function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): string {
   return (
     [
       'AI Playground Bug Report',
@@ -273,17 +386,25 @@ function readmeFor(file: SessionFile, now: Date): string {
       '--------',
       `${SESSION_ENTRY} - the Session record, unmodified.`,
       `${HISTORY_ENTRY} - the Session history ledger, unmodified.`,
+      `${HARNESS_DIR}/<harness-session-id>.json - each Harness Session record the Session references`,
+      '  (current, retired and Task Run), as stored.',
+      `${ENVIRONMENT_ENTRY} - app and machine summary: version and commit, platform, Hardware Mode,`,
+      "  selected device, backend versions, selected model ids and the Session's used presets.",
+      '  It carries no tokens and no user home paths.',
       `${LOGS_DIR}/aip-YYYY-MM-DD.log - the app log days overlapping the Session, newest first.`,
       `${LOGS_DIR}/comfyui_<port>.log - the running ComfyUI backend's current log, when it overlaps.`,
       `${MANIFEST_ENTRY} - which log days were included, truncated, dropped or absent.`,
       `${README_ENTRY} - this file.`,
+      ...harnessReadme(harness),
       '',
-      'Notes',
-      '-----',
-      "This archive includes the Session's conversation text.",
-      'Attachments, the Session Workspace, generated media and Mounted Folders are never included.',
+      'Known gaps',
+      '----------',
+      'A referenced Harness Session with no record on disk is listed above as missing; the rest of',
+      'the archive is still complete.',
       'Only warn and error lines are reliably written to the app log at runtime; info lines are not,',
       'so a sparse log does not mean the app was quiet.',
+      "This archive includes the Session's conversation text, so treat it as sensitive.",
+      'Attachments, the Session Workspace, generated media and Mounted Folders are never included.',
       `App logs are limited to ${formatBytes(LOG_BUDGET_BYTES)} of source bytes. The newest days are`,
       'kept; an oversized newest day is truncated to its tail and older days are dropped.',
       'Logs come from the primary log directory, or the per-user fallback when the primary one has no',
@@ -300,18 +421,22 @@ export async function writeSessionBugReport(
   const read = await readSessionFile(sessionId)
   if (read.status !== 'ok') throw new Error(`The Session ${sessionId} could not be read.`)
 
-  const [record, history] = await Promise.all([
+  const [record, history, harness] = await Promise.all([
     readSessionFileText(sessionId),
     readHistoryFile(sessionId),
+    collectHarnessRecords(read.file),
   ])
   const logs = await collectLogs(deps, read.file.createdAt)
+  const environment = environmentFor(read.file, deps.environment)
 
   const zip = new AdmZip()
   zip.addFile(SESSION_ENTRY, Buffer.from(record, 'utf8'))
   zip.addFile(HISTORY_ENTRY, Buffer.from(history, 'utf8'))
+  for (const entry of harness.entries) zip.addFile(entry.entry, entry.data)
+  zip.addFile(ENVIRONMENT_ENTRY, Buffer.from(`${JSON.stringify(environment, null, 2)}\n`, 'utf8'))
   for (const log of logs.entries) zip.addFile(log.entry, log.data)
   zip.addFile(MANIFEST_ENTRY, Buffer.from(logs.manifest, 'utf8'))
-  zip.addFile(README_ENTRY, Buffer.from(readmeFor(read.file, deps.now()), 'utf8'))
+  zip.addFile(README_ENTRY, Buffer.from(readmeFor(read.file, deps.now(), harness), 'utf8'))
 
   const directory = path.dirname(destinationPath)
   const temporary = path.join(
@@ -331,8 +456,10 @@ export async function writeSessionBugReport(
     path: destinationPath,
     entries: [
       README_ENTRY,
+      ENVIRONMENT_ENTRY,
       SESSION_ENTRY,
       HISTORY_ENTRY,
+      ...harness.entries.map((entry) => entry.entry),
       MANIFEST_ENTRY,
       ...logs.entries.map((log) => log.entry),
     ],

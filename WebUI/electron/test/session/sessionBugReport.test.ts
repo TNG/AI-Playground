@@ -5,7 +5,7 @@ import AdmZip from 'adm-zip'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionFile } from '@/types/sessionIpc'
 
-const dirs = vi.hoisted(() => ({ real: '', demo: '' }))
+const dirs = vi.hoisted(() => ({ real: '', demo: '', agent: '', agentDemo: '' }))
 
 vi.mock('../../persist/userDataPaths.ts', () => ({
   getSessionsDir: () => dirs.real,
@@ -14,6 +14,8 @@ vi.mock('../../persist/userDataPaths.ts', () => ({
   getSessionsDemoDir: () => dirs.demo,
   getLegacySessionsDemoDir: () => dirs.demo,
   getAppWorkspacesDemoDir: () => `${dirs.demo}-workspaces`,
+  getAgentSessionsDir: () => dirs.agent,
+  getAgentSessionsDemoDir: () => dirs.agentDemo,
 }))
 
 vi.mock('../../observability/logger', () => ({
@@ -23,6 +25,7 @@ vi.mock('../../observability/logger', () => ({
 vi.mock('../../kernel/kernelBus', () => ({
   emitSessionChanged: vi.fn(),
   emitSessionGroupsChanged: vi.fn(),
+  emitStored: vi.fn(),
 }))
 
 const {
@@ -32,7 +35,10 @@ const {
   setSessionFileDeps,
   writeHistoryLines,
 } = await import('../../persist/sessionFiles')
+const { resetAgentSessionFilesForTest, saveAgentSession, setAgentSessionFileDeps } =
+  await import('../../persist/agentSessionFiles')
 const { bugReportFileName, writeSessionBugReport } = await import('../../session/sessionBugReport')
+type BugReportEnvironment = import('../../session/sessionBugReport').BugReportEnvironment
 
 let root = ''
 let demo = false
@@ -68,11 +74,23 @@ function fixedNow(): Date {
   return new Date(Date.UTC(2026, 0, 4, 8, 30, 0))
 }
 
+const FIXED_ENVIRONMENT: BugReportEnvironment = {
+  app: { version: '1.2.3', commit: 'abc1234' },
+  platform: 'linux',
+  arch: 'x64',
+  osRelease: '6.8.0-test',
+  hardwareMode: 'studio',
+  device: { id: 'GPU.0', name: 'Intel Arc B580' },
+  backendVersions: { 'llamacpp-backend': 'b1234', 'openvino-backend': '2025.1' },
+  selectedModelIds: ['model-a', 'model-b'],
+}
+
 type ReportDeps = {
   now: () => Date
   logDirectory: string
   fallbackLogDirectory?: string
   comfyuiLogPath?: string | null
+  environment?: BugReportEnvironment
 }
 
 function reportDeps(overrides: Partial<ReportDeps> = {}): ReportDeps {
@@ -81,6 +99,7 @@ function reportDeps(overrides: Partial<ReportDeps> = {}): ReportDeps {
     logDirectory: logsPrimary,
     fallbackLogDirectory: logsFallback,
     comfyuiLogPath: null,
+    environment: FIXED_ENVIRONMENT,
     ...overrides,
   }
 }
@@ -108,6 +127,8 @@ beforeAll(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-bug-report-'))
   dirs.real = path.join(root, 'sessions')
   dirs.demo = path.join(root, 'sessions-demo')
+  dirs.agent = path.join(root, 'agent-sessions')
+  dirs.agentDemo = path.join(root, 'agent-sessions-demo')
   destination = path.join(root, 'out')
   logsPrimary = path.join(root, 'logs')
   logsFallback = path.join(root, 'logs-fallback')
@@ -117,7 +138,17 @@ beforeAll(async () => {
 beforeEach(async () => {
   demo = false
   setSessionFileDeps({ isDemoMode: () => demo })
-  for (const dir of [dirs.real, dirs.demo, destination, logsPrimary, logsFallback, comfyDir]) {
+  setAgentSessionFileDeps({ isDemoMode: () => demo })
+  for (const dir of [
+    dirs.real,
+    dirs.demo,
+    dirs.agent,
+    dirs.agentDemo,
+    destination,
+    logsPrimary,
+    logsFallback,
+    comfyDir,
+  ]) {
     await fs.rm(dir, { recursive: true, force: true })
   }
   await fs.mkdir(destination, { recursive: true })
@@ -125,6 +156,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   resetSessionFilesForTest()
+  resetAgentSessionFilesForTest()
 })
 
 describe('Session Bug Report archive', () => {
@@ -139,6 +171,7 @@ describe('Session Bug Report archive', () => {
     expect(result.path).toBe(target)
     expect(readEntries(target)).toEqual([
       'README.txt',
+      'environment.json',
       'logs/manifest.txt',
       'session/session-history.jsonl',
       'session/session.json',
@@ -193,6 +226,7 @@ describe('Session Bug Report archive', () => {
     const zip = new AdmZip(target)
     expect(readEntries(target)).toEqual([
       'README.txt',
+      'environment.json',
       'logs/manifest.txt',
       'session/session-history.jsonl',
       'session/session.json',
@@ -216,6 +250,106 @@ describe('Session Bug Report archive', () => {
   })
 })
 
+describe('Bug Report harness records', () => {
+  async function saveHarness(id: string): Promise<void> {
+    await saveAgentSession({
+      id,
+      workspaceDir: '',
+      title: `Harness ${id}`,
+      createdAt: Date.UTC(2026, 0, 2, 11, 0, 0),
+      updatedAt: Date.UTC(2026, 0, 3, 13, 0, 0),
+      messages: [],
+    })
+  }
+
+  it('includes the unique ids from current, retired and Task Run harness sessions', async () => {
+    const id = 'harness-union'
+    const file = sessionFile(id)
+    file.harnessSessions = { Assistant: 'h-current', 'Game Agent': 'h-current' }
+    file.retiredHarnessSessions = ['h-retired']
+    file.taskRunHarnessSessions = ['h-task']
+    await createSessionFolder(file)
+    await saveHarness('h-current')
+    await saveHarness('h-retired')
+    await saveHarness('h-task')
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const entries = readEntries(target)
+    expect(entries.filter((entry) => entry.startsWith('session/harness/'))).toEqual([
+      'session/harness/h-current.json',
+      'session/harness/h-retired.json',
+      'session/harness/h-task.json',
+    ])
+
+    const zip = new AdmZip(target)
+    expect(JSON.parse(zip.readAsText('session/harness/h-current.json'))).toMatchObject({
+      id: 'h-current',
+      title: 'Harness h-current',
+    })
+    const readme = zip.readAsText('README.txt')
+    expect(readme).toContain('session/harness/<harness-session-id>.json')
+    expect(readme).toContain('Included:')
+  })
+
+  it('notes a missing harness record without failing the report', async () => {
+    const id = 'harness-missing'
+    const file = sessionFile(id)
+    file.harnessSessions = { Assistant: 'h-present', 'Game Agent': 'h-gone' }
+    await createSessionFolder(file)
+    await saveHarness('h-present')
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const entries = readEntries(target)
+    expect(entries).toContain('session/harness/h-present.json')
+    expect(entries).not.toContain('session/harness/h-gone.json')
+    const readme = new AdmZip(target).readAsText('README.txt')
+    expect(readme).toMatch(/Missing \(record not found\)/)
+    expect(readme).toContain('h-gone')
+  })
+})
+
+describe('Bug Report environment', () => {
+  it('writes the summary fields and the Session presets', async () => {
+    const id = 'environment'
+    const file = sessionFile(id)
+    file.presetsUsed = ['Assistant', 'Image Gen']
+    await createSessionFolder(file)
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const environment = JSON.parse(new AdmZip(target).readAsText('environment.json'))
+    expect(environment).toEqual({
+      ...FIXED_ENVIRONMENT,
+      presets: ['Assistant', 'Image Gen'],
+    })
+  })
+
+  it('redacts home paths and never writes token-like extras', async () => {
+    const id = 'environment-safe'
+    await createSessionFolder(sessionFile(id))
+    const home = os.homedir()
+    const environment: BugReportEnvironment & { huggingfaceToken: string } = {
+      ...FIXED_ENVIRONMENT,
+      device: { id: 'GPU.0', name: path.join(home, 'gpu') },
+      selectedModelIds: [path.join(home, 'models', 'model.gguf')],
+      huggingfaceToken: 'hf_super_secret',
+    }
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps({ environment }))
+
+    const text = new AdmZip(target).readAsText('environment.json')
+    expect(text).not.toContain(home)
+    expect(text).not.toContain('hf_super_secret')
+    expect(text).toContain('~')
+  })
+})
+
 describe('Bug Report logs', () => {
   const BUDGET = 25 * 1024 * 1024
 
@@ -233,6 +367,7 @@ describe('Bug Report logs', () => {
 
     expect(readEntries(target)).toEqual([
       'README.txt',
+      'environment.json',
       'logs/aip-2026-01-02.log',
       'logs/aip-2026-01-03.log',
       'logs/aip-2026-01-04.log',

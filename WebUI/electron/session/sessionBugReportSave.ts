@@ -5,9 +5,18 @@ import { appLoggerInstance } from '../observability/logger'
 import { readSessionFile } from '../persist/sessionFiles'
 import { getUserDataDir } from '../persist/userDataPaths'
 import { bugReportFileName, writeSessionBugReport } from './sessionBugReport'
+import {
+  collectBugReportEnvironment,
+  selectedModelIdsFromPreferences,
+} from './sessionBugReportEnvironment'
 
 export type SaveBugReportResult = { path: string | null }
-export type SaveBugReportOptions = { comfyuiLogPath?: string | null }
+export type SaveBugReportOptions = {
+  comfyuiLogPath?: string | null
+  hardwareMode?: string
+  services?: ApiServiceInformation[]
+  selectedModelIds?: string[]
+}
 
 /** Developer-gated; `path` is null when the user cancels the OS save dialog. */
 export async function saveSessionBugReport(
@@ -28,11 +37,17 @@ export async function saveSessionBugReport(
   })
   if (!destination) return { path: null }
 
+  const environment = collectBugReportEnvironment({
+    hardwareMode: options.hardwareMode ?? '',
+    services: options.services ?? [],
+    selectedModelIds: options.selectedModelIds ?? (await selectedModelIdsFromPreferences()),
+  })
   const archive = await writeSessionBugReport(sessionId, destination, {
     now: () => new Date(),
     logDirectory: appLoggerInstance.pathToLogFiles,
     fallbackLogDirectory: getUserDataDir(),
     comfyuiLogPath: options.comfyuiLogPath ?? null,
+    environment,
   })
   return { path: archive.path }
 }

@@ -2132,6 +2132,8 @@ function initEventHandle() {
             (
               serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | undefined
             )?.currentLogFilePath() ?? null,
+          hardwareMode: resolveProductMode(settings),
+          services: serviceRegistry?.getServiceInformation() ?? [],
         }),
       revealBugReport: revealFileInFolder,
       sessionDeletePreview,

@@ -100,6 +100,8 @@ export type ChatToolSpec = z.infer<typeof ChatToolSpecSchema>
 export const WorkflowRepairDataSchema = z.object({
   names: z.array(z.string()),
   defaultWorkflow: z.string(),
+  /** Media Presets switched off in the Session; the Media Specialist may ask to switch one on. */
+  switchedOff: z.array(z.string()).optional(),
 })
 export type WorkflowRepairData = z.infer<typeof WorkflowRepairDataSchema>
 

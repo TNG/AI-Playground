@@ -15,6 +15,7 @@ import {
 } from '@/lib/comfyResolutions'
 import type { ResolutionConfig, MegapixelOption } from '@/lib/presetSchemas'
 import type { ArtifactRunOwner } from '@/types/kernelEvents'
+import type { EnableGate } from '../permissions/enableGate'
 
 // Shared in-process Comfy execution (architecture-target §8 step 12):
 // generateImage / editImage, Chat parent comfyUI / comfyUiImageEdit, and the
@@ -333,6 +334,8 @@ export type InProcessComfyRequest = {
   declinedWorkflows?: Set<string>
   /** The workflows the turn's settings enable; absent means any in the catalog. */
   allowedWorkflows?: readonly string[]
+  /** Asks to switch on a Media Preset outside `allowedWorkflows` instead of refusing it. */
+  enableGate?: EnableGate
   args: InProcessComfyArgs
   source?: string
   origin: 'renderer' | 'agent'
@@ -368,11 +371,17 @@ export async function runInProcessComfyTool(
   }
 
   if (request.allowedWorkflows && !request.allowedWorkflows.includes(workflowName)) {
-    return refusal(
-      request,
-      `Workflow '${workflowName}' is not enabled for this agent. ` +
-        `Enabled: ${request.allowedWorkflows.join(', ') || 'none'}`,
-    )
+    const target = { kind: 'mediaPreset', name: workflowName } as const
+    if (!request.enableGate?.offers(target)) {
+      return refusal(
+        request,
+        `Workflow '${workflowName}' is not enabled for this agent. ` +
+          `Enabled: ${request.allowedWorkflows.join(', ') || 'none'}`,
+      )
+    }
+    if (!(await request.enableGate.grant(target, request.signal))) {
+      return enableDeclinedOutput(workflowName, request.toolName)
+    }
   }
 
   const declined = declinedOutput(workflowName, request.toolName)
@@ -495,6 +504,21 @@ export async function runInProcessComfyTool(
     }
   }
   return output
+}
+
+function enableDeclinedOutput(
+  workflowName: string,
+  toolName = 'this tool',
+): Record<string, unknown> {
+  return {
+    success: false,
+    state: 'cancelled',
+    declined: true,
+    message:
+      `The user chose not to switch on the "${workflowName}" Media Preset, so it is unavailable. ` +
+      `Do not call ${toolName} with this workflow again; tell the user it was not used.`,
+    images: [],
+  }
 }
 
 function declinedOutput(workflowName: string, toolName = 'this tool'): Record<string, unknown> {

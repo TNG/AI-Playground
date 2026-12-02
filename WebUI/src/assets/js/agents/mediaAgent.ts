@@ -112,22 +112,52 @@ export type MediaAgentInnerTools = {
   }
 }
 
+function withSwitchedOff(
+  data: WorkflowRepairData | null,
+  all: Array<{ name: string }>,
+): WorkflowRepairData | undefined {
+  if (!data) return undefined
+  const switchedOff = all.map((w) => w.name).filter((name) => !data.names.includes(name))
+  return switchedOff.length > 0 ? { ...data, switchedOff } : data
+}
+
 /**
  * Inner catalog the specialist needs, frozen at the moment the parent asks.
- * `settings` defaults to the chat store's live media tool settings.
+ * `settings` defaults to the chat store's live media tool settings. With `offerSwitchedOff`
+ * it also names the switched-off Media Presets, which an agent turn's specialist may ask for.
  */
 export function serializeMediaAgentInner(
   settings?: MediaToolSettings,
+  options: { offerSwitchedOff?: boolean } = {},
 ): MediaAgentInnerTools | undefined {
   const tools = buildMediaAgentTools(settings)
   if (Object.keys(tools).length === 0) return undefined
+  const create = createToolRepairData(settings)
+  const edit = createEditToolRepairData(settings)
+  const offer = options.offerSwitchedOff === true
   return {
     system: MEDIA_AGENT_SYSTEM,
     toolSpecs: serializeToolSet(tools),
     repairData: {
-      ...(tools.comfyUI ? { comfyUI: createToolRepairData(settings) ?? undefined } : {}),
+      ...(tools.comfyUI
+        ? {
+            comfyUI: offer
+              ? withSwitchedOff(
+                  create,
+                  getAvailableWorkflows(() => true),
+                )
+              : (create ?? undefined),
+          }
+        : {}),
       ...(tools.comfyUiImageEdit
-        ? { comfyUiImageEdit: createEditToolRepairData(settings) ?? undefined }
+        ? {
+            comfyUiImageEdit: offer
+              ? withSwitchedOff(
+                  edit,
+                  getAvailableEditWorkflows(() => true),
+                )
+              : (edit ?? undefined),
+          }
         : {}),
     },
   }

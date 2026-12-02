@@ -83,6 +83,9 @@ import {
   OFFER_GAME_AGENT_TOOL,
   RAG_PREPARE_EMBEDDING_MODEL,
   SCREENSHOT_WINDOW_QUERY,
+  ENABLE_REQUEST_TOOL,
+  type EnableAnswer,
+  type EnableTarget,
 } from '@/types/agentCapabilities'
 import { harnessTurnRefusal, type AgentAnswerOrigin, type GameLibraryEntry } from '@/types/agentIpc'
 import type { AgentTurnState, PauseReason } from '@/types/kernelEvents'
@@ -1214,6 +1217,8 @@ export const useAgentMode = defineStore(
         [OFFER_GAME_AGENT_TOOL]: (input, sessionId) => offerGameAgent(input, sessionId),
         [RAG_PREPARE_EMBEDDING_MODEL]: (input) => prepareRagEmbeddingModel(input),
         [SCREENSHOT_WINDOW_QUERY]: async () => textInference.screenshotWindow ?? null,
+        [ENABLE_REQUEST_TOOL]: (input, sessionId) =>
+          askEnableRequest(input as EnableTarget, sessionId),
       },
       buildTurnConfig: (sessionId) => {
         const context = turnContexts[sessionId]
@@ -1940,6 +1945,22 @@ export const useAgentMode = defineStore(
       } finally {
         movingSession = false
       }
+    }
+
+    /** An Enable Request from a running Turn: a yes switches the item on in that Session only. */
+    async function askEnableRequest(
+      target: EnableTarget,
+      sessionId: string,
+    ): Promise<EnableAnswer> {
+      const accepted = await confirmations.request({
+        conversationKey: sessionId,
+        title: fillTemplate(i18n.state.AGENT_ENABLE_MEDIA_PRESET_TITLE, { preset: target.name }),
+        summaryMarkdown: i18n.state.AGENT_ENABLE_REQUEST_SUMMARY,
+        origin: 'desktop',
+      })
+      if (!accepted) return { enabled: false }
+      await enableInSessionSettings(sessionId, { mediaPresets: [target.name] })
+      return { enabled: true }
     }
 
     /**

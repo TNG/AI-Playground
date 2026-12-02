@@ -166,6 +166,7 @@ vi.mock('@/assets/js/store/errors', () => ({
 
 const turnConfig = vi.hoisted(() => ({
   build: null as ((sessionId: string) => unknown) | null,
+  storeTools: {} as Record<string, (input: Record<string, unknown>, id: string) => unknown>,
   lastInput: null as {
     planningThinkingOnly?: boolean
     folderOverrides?: unknown
@@ -182,8 +183,12 @@ vi.mock('@/assets/js/store/agentModeTurn', async (importOriginal) => {
       turnConfig.lastInput = input
       return { capabilities: input.capabilities }
     },
-    createAgentTurnRuntimes: (options: { buildTurnConfig: (sessionId: string) => unknown }) => {
+    createAgentTurnRuntimes: (options: {
+      buildTurnConfig: (sessionId: string) => unknown
+      storeTools: typeof turnConfig.storeTools
+    }) => {
       turnConfig.build = options.buildTurnConfig
+      turnConfig.storeTools = options.storeTools
       return actual.createAgentTurnRuntimes(options as never)
     },
   }
@@ -250,6 +255,9 @@ function fakeWindow(): void {
 
 const { useAgentMode } = await import('@/assets/js/store/agentMode')
 const { useSessions } = await import('@/assets/js/store/sessions')
+const { useConfirmations } = await import('@/assets/js/store/confirmations')
+const { useI18N } = await import('@/assets/js/store/i18n')
+const { ENABLE_REQUEST_TOOL } = await import('@/types/agentCapabilities')
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -1096,5 +1104,53 @@ describe('switching things on in a Session by its ID', () => {
   it('refuses a Harness Session it does not know', async () => {
     const store = await startedStore()
     expect(await store.enableInSessionSettings('aipg-agent-missing', enable)).toBe(false)
+  })
+})
+
+describe('an Enable Request for a Media Preset', () => {
+  const PRESET = 'Dummy Image (test)'
+
+  async function askFrom(sessionId: string) {
+    useI18N().state.AGENT_ENABLE_MEDIA_PRESET_TITLE = 'Switch on {preset}?'
+    const answer = turnConfig.storeTools[ENABLE_REQUEST_TOOL](
+      { kind: 'mediaPreset', name: PRESET },
+      sessionId,
+    )
+    const card = await vi.waitFor(() => {
+      const pending = useConfirmations().forConversation(sessionId)
+      if (!pending) throw new Error('no question yet')
+      return pending
+    })
+    return { answer, card }
+  }
+
+  it('asks in the asking Session and on yes switches the preset on there only', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const first = store.openSessionId
+    await store.newSession()
+    const defaults = JSON.parse(JSON.stringify(chat.state.settingsPerPreset))
+
+    const { answer, card } = await askFrom(first)
+    expect(card.title).toBe(`Switch on ${PRESET}?`)
+    useConfirmations().resolve(card.id, true)
+
+    expect(await answer).toEqual({ enabled: true })
+    expect(savedSettings(first)?.builtinToolPresetEnablement).toEqual({ [PRESET]: true })
+    expect(chat.state.live.builtinToolPresetEnablement).toBeUndefined()
+    expect(chat.state.settingsPerPreset).toEqual(defaults)
+  })
+
+  it('switches nothing on after a no', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const first = store.openSessionId
+
+    const { answer, card } = await askFrom(first)
+    useConfirmations().resolve(card.id, false)
+
+    expect(await answer).toEqual({ enabled: false })
+    expect(savedSettings(first)?.builtinToolPresetEnablement).toBeUndefined()
+    expect(chat.state.live.builtinToolPresetEnablement).toBeUndefined()
   })
 })

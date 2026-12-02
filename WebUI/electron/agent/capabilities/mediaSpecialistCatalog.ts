@@ -1,6 +1,6 @@
 import { chatModelFromAgentConfig } from '../chatModelFromAgent.ts'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
-import type { ChatModelConfig, MediaAgentCatalog } from '@/types/chatIpc'
+import type { ChatModelConfig, MediaAgentCatalog, WorkflowRepairData } from '@/types/chatIpc'
 
 /** What one Session's `media` calls run the Media Specialist with during its Turn. */
 export type MediaSpecialistSetup = {
@@ -40,6 +40,27 @@ export function replaceMediaSpecialistCatalog(
   if (!held) return false
   bySession.set(sessionId, { ...held, catalog })
   return true
+}
+
+/** The catalog with one switched-off Media Preset moved to the switched-on ones. */
+export function withMediaPresetOn(catalog: MediaAgentCatalog, name: string): MediaAgentCatalog {
+  const turnOn = (data?: WorkflowRepairData) =>
+    data?.switchedOff?.includes(name)
+      ? {
+          ...data,
+          names: [...data.names, name],
+          switchedOff: data.switchedOff.filter((off) => off !== name),
+        }
+      : data
+  const repairData = catalog.repairData
+  if (!repairData) return catalog
+  return {
+    ...catalog,
+    repairData: {
+      comfyUI: turnOn(repairData.comfyUI),
+      comfyUiImageEdit: turnOn(repairData.comfyUiImageEdit),
+    },
+  }
 }
 
 export function mediaSpecialistOf(sessionId: string): MediaSpecialistSetup | null {

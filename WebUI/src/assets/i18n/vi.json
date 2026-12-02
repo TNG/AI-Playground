@@ -347,6 +347,8 @@
   "COM_ACTIVITY_TURN_QUEUED_FOR_CHANNEL_MESSAGES": "Đã xếp hàng, đang chờ các tin nhắn kênh phía trước",
   "AGENT_RUN_QUEUED_PROMPT_RETURNED": "Chưa gửi: bạn đã rời phiên trước khi lượt chạy tác tử “{name}” kết thúc. Lời nhắc của bạn đã được đưa lại vào thanh nhập của phiên đó.",
   "AGENT_RUN_QUEUED_PROMPT_DROPPED": "Chưa gửi: bạn đã rời phiên trước khi lượt chạy tác tử “{name}” kết thúc.",
+  "AGENT_ENABLE_MEDIA_PRESET_TITLE": "Bật preset {preset}?",
+  "AGENT_ENABLE_REQUEST_SUMMARY": "Preset chỉ được bật cho phiên này và yêu cầu của bạn sẽ tiếp tục ngay.",
   "CHANNEL_QUEUED_PROMPT_RETURNED": "Chưa gửi: bạn đã rời phiên trước khi các tin nhắn kênh đang chờ trong đó được chạy. Lời nhắc của bạn đã quay lại thanh nhập của phiên đó.",
   "CHANNEL_QUEUED_PROMPT_DROPPED": "Chưa gửi: bạn đã rời phiên trước khi các tin nhắn kênh đang chờ trong đó được chạy.",
   "COM_ACTIVITY_RUNNING_TOOL": "Đang chạy {tool}…",

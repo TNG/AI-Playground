@@ -347,6 +347,8 @@
   "COM_ACTIVITY_TURN_QUEUED_FOR_CHANNEL_MESSAGES": "Dalam antrean, menunggu pesan Channel di depannya",
   "AGENT_RUN_QUEUED_PROMPT_RETURNED": "Tidak terkirim: Anda meninggalkan sesi sebelum jalannya agen “{name}” selesai. Prompt Anda kembali ke bilah prompt sesi tersebut.",
   "AGENT_RUN_QUEUED_PROMPT_DROPPED": "Tidak terkirim: Anda meninggalkan sesi sebelum jalannya agen “{name}” selesai.",
+  "AGENT_ENABLE_MEDIA_PRESET_TITLE": "Aktifkan preset {preset}?",
+  "AGENT_ENABLE_REQUEST_SUMMARY": "Preset ini hanya diaktifkan untuk sesi ini, dan permintaan Anda langsung dilanjutkan.",
   "CHANNEL_QUEUED_PROMPT_RETURNED": "Tidak terkirim: Anda meninggalkan sesi sebelum pesan Channel yang mengantre di dalamnya dijalankan. Prompt Anda kembali ke bilah prompt sesi tersebut.",
   "CHANNEL_QUEUED_PROMPT_DROPPED": "Tidak terkirim: Anda meninggalkan sesi sebelum pesan Channel yang mengantre di dalamnya dijalankan.",
   "COM_ACTIVITY_RUNNING_TOOL": "Menjalankan {tool}…",

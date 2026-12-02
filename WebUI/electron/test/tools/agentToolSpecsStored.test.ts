@@ -179,6 +179,24 @@ describe('a stored turn with delegation on', () => {
       comfyUI: { names: ['HD Image'], defaultWorkflow: 'HD Image' },
     })
   })
+
+  it('names the Media Presets the turn switched off, for the Media Specialist to ask for', () => {
+    const tools = stored({
+      builtinToolPresetEnablement: { 'Draft Image': false, 'Edit By Prompt': false },
+    })
+    const inner = serializeMediaAgentInner(turnMediaToolSettings(tools), {
+      offerSwitchedOff: true,
+    })
+
+    expect(inner?.repairData.comfyUI).toMatchObject({
+      names: ['HD Image', 'Pro Image'],
+      switchedOff: ['Draft Image'],
+    })
+    expect(inner?.repairData.comfyUiImageEdit).toMatchObject({
+      names: ['Image To 3D Model'],
+      switchedOff: ['Edit By Prompt'],
+    })
+  })
 })
 
 describe('a live turn', () => {

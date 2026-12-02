@@ -159,6 +159,7 @@ export async function buildTurnConfig(options: {
   const mediaAgent = toolSpecs.some((spec) => spec.name === 'media')
     ? (await import('../agents/mediaAgent')).serializeMediaAgentInner(
         options.tools && turnMediaToolSettings(options.tools),
+        { offerSwitchedOff: true },
       )
     : undefined
   const { textInference, cloudMode } = options

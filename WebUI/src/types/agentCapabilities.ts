@@ -65,6 +65,14 @@ export const RAG_PREPARE_EMBEDDING_MODEL = 'ragPrepareEmbeddingModel'
 /** Not a model-facing tool: the screenshot tool asks the window which window to capture. */
 export const SCREENSHOT_WINDOW_QUERY = 'screenshotWindow'
 
+/** Not a model-facing tool: main asks the window an Enable Request for one switched-off item. */
+export const ENABLE_REQUEST_TOOL = 'enableRequest'
+
+/** What one Enable Request would switch on in the asking Session. */
+export type EnableTarget = { kind: 'mediaPreset'; name: string }
+
+export type EnableAnswer = { enabled: boolean }
+
 export function mcpCapabilityId(serverId: string): string {
   return `${MCP_CAPABILITY_PREFIX}${serverId}`
 }

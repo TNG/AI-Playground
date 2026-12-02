@@ -347,6 +347,8 @@
   "COM_ACTIVITY_TURN_QUEUED_FOR_CHANNEL_MESSAGES": "En cola, esperando a los mensajes de canal que van delante",
   "AGENT_RUN_QUEUED_PROMPT_RETURNED": "No enviado: saliste de la sesión antes de que terminara la ejecución del agente «{name}». Tu prompt vuelve a estar en la barra de entrada de esa sesión.",
   "AGENT_RUN_QUEUED_PROMPT_DROPPED": "No enviado: saliste de la sesión antes de que terminara la ejecución del agente «{name}».",
+  "AGENT_ENABLE_MEDIA_PRESET_TITLE": "¿Activar el preset {preset}?",
+  "AGENT_ENABLE_REQUEST_SUMMARY": "Se activa solo para esta sesión y tu solicitud continúa de inmediato.",
   "CHANNEL_QUEUED_PROMPT_RETURNED": "No enviado: saliste de la sesión antes de que se ejecutaran los mensajes de canal en cola. Tu prompt vuelve a estar en la barra de esa sesión.",
   "CHANNEL_QUEUED_PROMPT_DROPPED": "No enviado: saliste de la sesión antes de que se ejecutaran los mensajes de canal en cola.",
   "COM_ACTIVITY_RUNNING_TOOL": "Ejecutando {tool}…",

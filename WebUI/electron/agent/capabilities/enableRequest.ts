@@ -1,3 +1,4 @@
+import { appLoggerInstance } from '../../observability/logger.ts'
 import { executeToolInRenderer } from '../piCustomTools.ts'
 import type { AskEnable } from '../../permissions/enableGate.ts'
 import {
@@ -20,6 +21,10 @@ export function askEnableInRenderer(sessionId: string): AskEnable {
       return answer?.enabled === true
     } catch (error) {
       if (signal?.aborted) throw error
+      appLoggerInstance.warn(
+        `Enable Request for ${target.kind} '${target.name}' got no answer, counted as no: ${error}`,
+        'capabilities/enable-request',
+      )
       return false
     }
   }

@@ -116,6 +116,7 @@ export function buildThinClientOverrides(deps: ThinClientOverrideDeps): ClientOv
       'agentMode:openTaskFolder': async () => refused(),
       showModelInFolder: async () => refused(),
       'comfyui:openInBrowser': async () => refused(),
+      'hermes:openDashboard': async () => refused(),
     },
     send: {
       'mcp:openConfig': () => undefined,

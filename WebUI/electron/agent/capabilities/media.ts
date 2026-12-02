@@ -149,7 +149,6 @@ function buildableSpecs(host: CapabilityHost): AgentToolSpec[] {
   return host.toolSpecs.filter((spec) => !unavailableReasonOf(host, spec))
 }
 
-/** Where the Tools the assistant calls directly stand in this session. */
 function parentToolStates(host: CapabilityHost): ToolState[] {
   return host.toolSpecs.flatMap((spec): ToolState[] => {
     const switchName = PARENT_TOOL_SETTINGS_NAMES[spec.name]

@@ -81,7 +81,6 @@ export function capabilityCatalog(requestedIds: readonly string[] = []): AgentCa
 export type CapabilityResolution = {
   /** Capabilities contributing to this session, requirements included. */
   resolved: ResolvedCapability[]
-  /** Every Capability on offer: active, held back, switched off or unavailable. */
   availability: CapabilityAvailability[]
   extensionFactories: ExtensionFactory[]
   extensionPaths: string[]
@@ -89,17 +88,14 @@ export type CapabilityResolution = {
   skillSources: SkillSource[]
   /** Skill names to announce in the system prompt (hidden ones stay quiet). */
   announcedSkillNames: string[]
-  /** Tool names to hide until the `capabilities` tool loads them. */
   hiddenToolNames: string[]
   /** Capability ids whose tools wait for the `capabilities` tool to load them. */
   dormantIds: string[]
-  /** Brings a reused session in line with Session Settings; false when only a rebuild can. */
   followSettings: (
     session: ToolLoadout,
     enabledIds: readonly string[],
     toolSpecs?: readonly AgentToolSpec[],
   ) => boolean
-  /** Whether the Capability's tools are in the session, loaded or not. */
   isOn: (id: string) => boolean
   /**
    * Set when one of the capabilities owns the session: the preset's instructions
@@ -118,15 +114,13 @@ const MODEL_GATE_TEXT: Record<ModelGateReason, string> = {
   AGENT_CAPABILITY_NOT_AGENTIC: 'Needs a model suited to agent work; choose another model.',
 }
 
-// A switched-off Capability no Enable Request can ask for is judged on the model alone: only
-// the user can switch it on, so whatever else it lacks is theirs to see in Session Settings.
+// One only the user can switch on is judged on the model alone; the rest shows in Session Settings.
 function unavailableReasonOf(capability: AgentCapability, host: CapabilityHost, wanted: boolean) {
   const gate = host.modelToolUse && capabilityModelGateReason(capability.id, host.modelToolUse)
   if (gate) return MODEL_GATE_TEXT[gate]
   return wanted || capability.requestable ? capability.unavailableReason?.(host) : undefined
 }
 
-/** Whether a Capability not enabled in this session counts as switched off in it. */
 function offeredWhenOff(capability: AgentCapability, host: CapabilityHost): boolean {
   if (shapesSession(capability) || capability.presetOwned || mcpServerIdOf(capability.id)) {
     return false
@@ -134,7 +128,6 @@ function offeredWhenOff(capability: AgentCapability, host: CapabilityHost): bool
   return capability.id !== FILES_CAPABILITY_ID || host.ownsPrompt === true
 }
 
-/** Takes a Capability's switched-off Tools out of what it loads, to be registered hidden on their own. */
 function splitOffTools(
   built: ResolvedCapability,
   host: CapabilityHost,
@@ -174,8 +167,7 @@ async function buildCapability(
 /**
  * Build the session's capabilities. Tools are built up front (they are needed to
  * size the tool set against the context window), then handed to a per-capability
- * extension factory that registers them with Pi. Switched-off capabilities an Enable
- * Request can ask for are built too, and registered hidden.
+ * extension factory that registers them with Pi.
  */
 export async function resolveCapabilities(
   host: CapabilityHost,
@@ -333,11 +325,7 @@ export async function resolveCapabilities(
   }
 }
 
-/**
- * The enabled ids that decide what a session registers, which is what identifies it. A
- * requestable Capability is registered whether it is on or off, so switching it does not count,
- * unless a Capability shapes the session and nothing switched off is registered at all.
- */
+// A requestable Capability is registered on or off, so it counts only in a session one shapes.
 export function capabilityRegistrationKey(enabledIds: readonly string[]): string[] {
   const catalog = capabilityCatalog(enabledIds)
   const wanted = new Set(expandCapabilityIds(catalog, enabledIds))

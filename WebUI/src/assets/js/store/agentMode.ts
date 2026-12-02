@@ -339,7 +339,6 @@ export const useAgentMode = defineStore(
       drop: (presetName: string) => void
       /** Another Session's copy, for a turn sent to a Harness Session that is not open. */
       readStored: (sessionRef: string, presetName: string) => Promise<AgentSessionSettings | null>
-      /** Store another Session's copy as sent; the open Session's goes through `write`. */
       writeStored: (
         sessionRef: string,
         presetName: string,
@@ -700,10 +699,7 @@ export const useAgentMode = defineStore(
       }
     }
 
-    /**
-     * Switch things on in one Harness Session's Session Settings, open or not; never in the
-     * Default Settings or an Agent's Settings Template. False when it has none to write to.
-     */
+    /** Never the Default Settings or an Agent's Settings Template; false with nothing to write. */
     async function enableInSessionSettings(
       sessionId: string,
       enable: SessionSettingsEnable,
@@ -2019,10 +2015,7 @@ export const useAgentMode = defineStore(
       return { enabled: true }
     }
 
-    /**
-     * The card in the Session; a Channel Answer also asks on its Channel and an Agent Run on the
-     * active Channels. The first answer wins, and with nobody at the desktop no answer in time is no.
-     */
+    /** A Channel Answer asks its Channel too, an Agent Run every active one; first answer wins. */
     async function confirmEnableRequest(
       sessionId: string,
       title: string,

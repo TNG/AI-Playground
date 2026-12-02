@@ -153,10 +153,7 @@ export type ResolvedCapability = {
   skills: SkillSource[]
 }
 
-/**
- * Where a Capability stands in one session. Held back = built but hidden for a small context
- * window; switched off = not enabled in Session Settings; unavailable = no switch fixes it.
- */
+/** Held back = built, but hidden for a small context window. */
 export type CapabilityState = 'active' | 'held-back' | 'switched-off' | 'unavailable'
 
 export type CapabilityAvailability = {
@@ -164,7 +161,6 @@ export type CapabilityAvailability = {
   state: CapabilityState
   /** What it registered with Pi; none for a switched-off one an Enable Request cannot ask for. */
   tools: ToolDefinition[]
-  /** Why it is unavailable, for the model to pass on. */
   reason?: string
 }
 

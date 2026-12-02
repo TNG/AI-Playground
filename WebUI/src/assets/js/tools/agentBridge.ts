@@ -188,10 +188,7 @@ function screenshotToolSpecs(enabled: (name: string) => boolean): AgentToolSpec[
 /** Whether switched-off Tools and Media Presets ship too, for main to offer Enable Requests. */
 export type SwitchedOffOffer = { offerSwitchedOff: boolean }
 
-/**
- * `tools` are the settings stored on a session; the live ones are read when absent. Without
- * `speech` the speech engines count as set up.
- */
+/** `tools` are the settings stored on a session, the live ones when absent. */
 export function getAgentToolSpecs(
   tools: ToolsForTurn | undefined,
   speech: SpeechReadiness | undefined,

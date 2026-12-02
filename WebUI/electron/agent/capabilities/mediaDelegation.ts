@@ -19,9 +19,8 @@ import {
 // The thin `media` tool: the model describes the desired result in natural
 // language and a media specialist (nested AI SDK run in
 // electron/chat/mediaAgentRunner.ts) picks workflows and parameters and can
-// chain steps. Inner Comfy tools run in-process against the Artifact runner
-// (step 12). The catalog is the Session's own for its Turn (mediaSpecialistCatalog.ts);
-// screenshot / web-browse stay on the renderer bridge.
+// chain steps. Inner Comfy tools run in-process against the Artifact runner; the
+// catalog is the Session's own for its Turn (mediaSpecialistCatalog.ts).
 
 function sourceImageFromInput(value: unknown): string | undefined {
   return typeof value === 'string' && value.startsWith('data:image/') ? value : undefined

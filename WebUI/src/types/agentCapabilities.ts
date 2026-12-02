@@ -46,7 +46,7 @@ export const HERMES_UNSUPPORTED_CAPABILITY_IDS: readonly string[] = [
   GAME_STUDIO_QUICK_ID,
 ]
 
-/** The Capabilities that shape their session (`shapesSession` in main): it offers nothing switched off. */
+/** The Capabilities that shape their session (`shapesSession` in main); it offers nothing off. */
 export const SESSION_SHAPING_CAPABILITY_IDS: readonly string[] = [
   GAME_STUDIO_ID,
   GAME_STUDIO_QUICK_ID,

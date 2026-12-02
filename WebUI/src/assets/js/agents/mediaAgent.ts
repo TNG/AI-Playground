@@ -130,9 +130,8 @@ function withSwitchedOff(
 
 /**
  * Inner catalog the specialist needs, frozen at the moment the parent asks.
- * `settings` defaults to the chat store's live media tool settings. With `offerSwitchedOff`
- * it also names the switched-off Media Presets and Tools, which an agent turn's specialist may
- * ask for.
+ * `settings` defaults to the chat store's live media tool settings.
+ * `offerSwitchedOff` adds the switched-off Media Presets and Tools, for Enable Requests.
  */
 export function serializeMediaAgentInner(
   settings?: MediaToolSettings,
@@ -175,8 +174,8 @@ export function serializeMediaAgentInner(
 }
 
 // Re-exported so callers (agent bridge) can pre-flight without running a turn.
-// `settings` defaults to the chat store's live media tool settings; `offerSwitchedOff` counts a
-// switched-off media Tool too, which an agent turn's specialist may ask for.
+// `settings` defaults to the chat store's live media tool settings.
+// `offerSwitchedOff` counts a switched-off media Tool too.
 export function mediaAgentHasTools(
   settings?: Pick<MediaToolSettings, 'isToolEnabled' | 'isWorkflowEnabled'>,
   options: { offerSwitchedOff?: boolean } = {},

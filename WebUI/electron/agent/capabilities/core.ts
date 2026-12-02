@@ -14,14 +14,7 @@ import type {
   ToolState,
 } from './types.ts'
 
-// ── The capabilities meta-tool ───────────────────────────────────────────────
-//
-// Lists every Capability of the session and loads the hidden ones: held back for a
-// small context window (loaded on request), or switched off in Session Settings
-// (loaded after the user says yes to an Enable Request). Loading is sticky, since
-// `setActiveTools` makes Pi rebuild the system prompt and so costs one cache miss.
-// The instructions' note on all this is its own prompt section, set at each Turn's
-// start, so a reused session patches that section instead of being rebuilt.
+// Loading is sticky: every `setActiveTools` makes Pi rebuild the system prompt, one cache miss.
 
 const logger = appLoggerInstance
 const LOG_SOURCE = 'capabilities/core'
@@ -50,7 +43,6 @@ const CAPABILITIES_INPUT_SCHEMA: Record<string, unknown> = {
 
 const PROMPT_SECTION = 'capabilities'
 
-/** What a reused session's tools can be switched with. */
 export type ToolLoadout = {
   getActiveToolNames(): string[]
   setActiveToolsByName(names: string[]): void
@@ -115,11 +107,7 @@ const capabilityLine = (capability: AgentCapability, text: string) =>
 const toolLine = (tool: ToolAvailability, text: string) =>
   `  <tool id="${tool.name}">${text}</tool>`
 
-/**
- * The instructions' note on what is hidden, switched off or unavailable in this session: one
- * line each, '' when everything is on. `loadedSince` are the ones switched on or loaded after
- * the session was built, whose skills the instructions never announced.
- */
+/** `loadedSince`: loaded after the session was built, so their skills were never announced. */
 export function capabilitiesPromptSection(
   availability: CapabilityAvailability[],
   loadedSince: { capability: AgentCapability; skills: string[] }[] = [],
@@ -195,10 +183,6 @@ export function capabilitiesPromptSection(
   return sections.join('\n\n')
 }
 
-/**
- * The extension that owns the `capabilities` tool. `availability` is every Capability of the
- * session; `skillLocations` says where the model reads a hidden one's skills.
- */
 export function createCapabilitiesExtension(options: {
   sessionId: string
   availability: CapabilityAvailability[]

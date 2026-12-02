@@ -8,7 +8,6 @@ import type { ChannelKind } from './types'
 export type ChannelConfirmationDeps = {
   questions: ChannelQuestionRegistry
   adapterFor: (kind: ChannelKind) => ChannelAdapter | null
-  /** The Channels that are on. */
   channels: () => readonly ChannelKind[]
 }
 

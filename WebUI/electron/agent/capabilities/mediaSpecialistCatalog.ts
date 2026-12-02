@@ -63,7 +63,6 @@ export function replaceMediaSpecialistCatalog(
   return !!current && held.replace(sessionId, { ...current, catalog })
 }
 
-/** The catalog with one switched-off Media Preset moved to the switched-on ones. */
 export function withMediaPresetOn(catalog: MediaAgentCatalog, name: string): MediaAgentCatalog {
   const turnOn = (data?: WorkflowRepairData) =>
     data?.switchedOff?.includes(name)
@@ -84,7 +83,6 @@ export function withMediaPresetOn(catalog: MediaAgentCatalog, name: string): Med
   }
 }
 
-/** The catalog with one switched-off media Tool switched on. */
 export function withMediaToolOn(catalog: MediaAgentCatalog, tool: string): MediaAgentCatalog {
   const repairData = catalog.repairData
   if (!isMediaSpecialistTool(tool)) return catalog

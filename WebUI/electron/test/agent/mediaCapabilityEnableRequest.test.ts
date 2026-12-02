@@ -247,7 +247,6 @@ async function startTurn(host: Host, enabledIds: string[]) {
     noSkills: true,
     skillsOverride: () => ({ skills: [], diagnostics: [] }),
     extensionFactories: resolution.extensionFactories,
-    appendSystemPrompt: [resolution.capabilitiesPromptSection].filter(Boolean),
   })
   await resourceLoader.reload()
   const { session } = await pi.createAgentSession({
@@ -270,10 +269,10 @@ async function startTurn(host: Host, enabledIds: string[]) {
       requests.push(seen(context))
       return respond()
     }
-  return { session, faux, requests, recorded }
+  return { session, faux, requests, recorded, resolution }
 }
 
-const callTool = (name: string, args: Record<string, unknown>) =>
+const callTool = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
   fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' })
 
 const enableRequests = () =>
@@ -314,6 +313,26 @@ describe('Case A: an image request with Media generation switched off', () => {
     expect(requests[0].tools).not.toContain('media')
     expect(requests[1].tools).toContain('media')
     expect(presetsRun()).toEqual(['Fancy'])
+  }, 30000)
+
+  it('keeps the session after a yes, with the media tool callable in the next Turn', async () => {
+    const { session, faux, requests, recorded, resolution } = await startTurn(
+      hostWith([MEDIA_SPEC]),
+      [],
+    )
+    faux.setResponses([
+      recorded(() => callTool('capabilities', { action: 'activate', id: 'media' })),
+      recorded(() => fauxAssistantMessage(fauxText('Switched on.'))),
+    ])
+    await session.prompt('Switch on images, please')
+
+    expect(resolution.followSettings(session, ['media'])).toBe(true)
+    agentTurns.set(SESSION_ID, { sessionId: SESSION_ID, turnId: 'turn-2' } as never)
+    faux.setResponses([recorded(() => fauxAssistantMessage(fauxText('Ready.')))])
+    await session.prompt('Now a castle')
+
+    expect(requests.at(-1)!.tools).toContain('media')
+    expect(enableRequests()).toHaveLength(1)
   }, 30000)
 
   it('with delegation off, asks for each thing it switches on, in order, and makes the image in the same Turn', async () => {

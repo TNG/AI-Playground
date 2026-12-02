@@ -117,11 +117,12 @@ function configKeyOf(config: AgentModeTurnConfig, folders: TurnFolders): string 
   ])
 }
 
-/** A spec minus the Media Preset switches its tool reads per Turn (`directMediaTurnOf`). */
+/** A spec minus the Tool and Media Preset switches its tool reads per Turn (`directMediaTurnOf`). */
 function registeredToolSpec(spec: AgentToolSpec): AgentToolSpec {
   const {
     allowedWorkflows: _allowed,
     switchedOffWorkflows: _off,
+    switchedOffTool: _toolOff,
     defaultWorkflow: _default,
     ...registered
   } = spec

@@ -710,6 +710,10 @@ describe('what identifies a session', () => {
     )
   })
 
+  it('ignores a yes to Media generation, which is registered either way', () => {
+    expect(capabilityRegistrationKey(['web', 'media'])).toEqual(capabilityRegistrationKey(['web']))
+  })
+
   it('counts a Capability only a rebuild can add', () => {
     expect(capabilityRegistrationKey(['media', 'memory'])).not.toEqual(
       capabilityRegistrationKey(['media']),

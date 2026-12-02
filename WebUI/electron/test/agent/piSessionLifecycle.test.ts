@@ -360,6 +360,20 @@ describe('session reuse', () => {
     expect(createAgentSession).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the session when a yes switches Generate media on in the direct media specs', async () => {
+    const generateImage = (toolOff: boolean) => ({
+      name: 'generateImage',
+      description: 'Generate an image.',
+      inputSchema: {},
+      ...(toolOff ? { switchedOffTool: 'comfyUI' } : {}),
+    })
+    const manager = await loadManager()
+    await manager.startAgentTurn('t1', 'first', configFor({ toolSpecs: [generateImage(true)] }))
+    await manager.startAgentTurn('t2', 'second', configFor({ toolSpecs: [generateImage(false)] }))
+
+    expect(createAgentSession).toHaveBeenCalledTimes(1)
+  })
+
   it('rebuilds when the session cannot follow Session Settings', async () => {
     const manager = await loadManager()
     await manager.startAgentTurn(

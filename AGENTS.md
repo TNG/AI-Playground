@@ -1456,7 +1456,8 @@ deliberate way out — instead of minting a new certificate and forgetting every
   that regression; the store test asserts the flag instead.
 - **Discovery** (`adapters/lanDiscovery.ts`, `bonjour-service`): a workstation advertises
   `_aipg-kernel._tcp` with TXT `v`, `name`, a 16-hex fingerprint hint and `pairing` (re-published
-  when a window opens or closes); the client's "Search the network" browses for 3 s. Multicast is
+  when a window opens or closes, one advertise or stop at a time so a re-publish never leaves a
+  second or stale record); the client's "Search the network" browses for 3 s. Multicast is
   blocked on many guest/corporate networks and does not cross subnets, so manual address entry
   stays. What is advertised is a hint; trust comes only from pairing.
 - **Transport** (`kernel/remoteKernel/host.ts` / `client.ts`): HTTPS + SSE on port 47800,

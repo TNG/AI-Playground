@@ -1,5 +1,29 @@
-import { describe, expect, it } from 'vitest'
-import { encodeTxt, parseService } from '../../adapters/lanDiscovery'
+import { describe, expect, it, vi } from 'vitest'
+import { createLanDiscovery, encodeTxt, parseService } from '../../adapters/lanDiscovery'
+
+const records: { txt: Record<string, string>; stopped: boolean }[] = []
+
+vi.mock('bonjour-service', () => ({
+  Bonjour: function () {
+    return {
+      publish(config: { txt: Record<string, string> }) {
+        const record = {
+          txt: config.txt,
+          stopped: false,
+          on: () => {},
+          // The goodbye packet goes out over UDP before the callback.
+          stop: (done: () => void) => {
+            record.stopped = true
+            setTimeout(done, 5)
+          },
+        }
+        records.push(record)
+        return record
+      },
+      destroy() {},
+    }
+  },
+}))
 
 const fingerprint = 'ab'.repeat(32)
 
@@ -47,5 +71,23 @@ describe('LAN discovery records', () => {
   it('ignores services from another protocol version or without an address', () => {
     expect(parseService({ port: 1, addresses: ['10.0.0.5'], txt: { v: '2' } })).toBeNull()
     expect(parseService({ port: 1, addresses: [], txt: { v: '1' } })).toBeNull()
+  })
+})
+
+describe('LAN discovery advertising', () => {
+  it('keeps one record however fast the pairing state flips, and none after stop', async () => {
+    records.length = 0
+    const discovery = createLanDiscovery(() => {})
+    const ad = { port: 47800, name: 'ws-1', fingerprint }
+    void discovery.advertise({ ...ad, pairingOpen: false })
+    void discovery.advertise({ ...ad, pairingOpen: true })
+    void discovery.advertise({ ...ad, pairingOpen: false })
+    await discovery.advertise({ ...ad, pairingOpen: true })
+    expect(records.filter((record) => !record.stopped).map((record) => record.txt.pairing)).toEqual(
+      ['1'],
+    )
+    void discovery.advertise({ ...ad, pairingOpen: false })
+    await discovery.stop()
+    expect(records.filter((record) => !record.stopped)).toEqual([])
   })
 })

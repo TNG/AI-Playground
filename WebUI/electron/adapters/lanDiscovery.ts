@@ -56,6 +56,14 @@ export function parseService(service: {
 export function createLanDiscovery(log: (message: string, level?: 'info' | 'warn') => void) {
   let bonjour: Bonjour | null = null
   let published: Service | null = null
+  let queue: Promise<void> = Promise.resolve()
+
+  // Unpublishing waits for the goodbye packet; overlapping calls would each publish a record.
+  function serialized(step: () => Promise<void>): Promise<void> {
+    const next = queue.then(step)
+    queue = next.catch(() => {})
+    return next
+  }
 
   function instance(): Bonjour {
     bonjour ??= new Bonjour(undefined, (error: unknown) =>
@@ -73,18 +81,20 @@ export function createLanDiscovery(log: (message: string, level?: 'info' | 'warn
 
   return {
     /** Publish (or re-publish with a new TXT record) this workstation. */
-    async advertise(ad: Advertisement): Promise<void> {
-      await unpublish()
-      published = instance().publish({
-        name: ad.name,
-        type: SERVICE_TYPE,
-        port: ad.port,
-        txt: encodeTxt(ad),
-        probe: false,
+    advertise(ad: Advertisement): Promise<void> {
+      return serialized(async () => {
+        await unpublish()
+        published = instance().publish({
+          name: ad.name,
+          type: SERVICE_TYPE,
+          port: ad.port,
+          txt: encodeTxt(ad),
+          probe: false,
+        })
+        published.on('error', (error: unknown) =>
+          log(`mDNS publish failed: ${String(error)}`, 'warn'),
+        )
       })
-      published.on('error', (error: unknown) =>
-        log(`mDNS publish failed: ${String(error)}`, 'warn'),
-      )
     },
 
     /** Listen for workstations for `timeoutMs` and return what answered. */
@@ -102,10 +112,12 @@ export function createLanDiscovery(log: (message: string, level?: 'info' | 'warn
       })
     },
 
-    async stop(): Promise<void> {
-      await unpublish()
-      bonjour?.destroy()
-      bonjour = null
+    stop(): Promise<void> {
+      return serialized(async () => {
+        await unpublish()
+        bonjour?.destroy()
+        bonjour = null
+      })
     },
   }
 }

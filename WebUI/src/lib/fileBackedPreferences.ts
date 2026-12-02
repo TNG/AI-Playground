@@ -2,6 +2,8 @@ import { ref, watch, type Ref } from 'vue'
 import { demoAwareStorage } from '../assets/js/demoAwareStorage'
 import { useErrors } from '@/assets/js/store/errors'
 import { cloneForIpc } from '@/lib/cloneForIpc'
+import { rendersWorkstation } from '@/lib/thinClient'
+import { isDevicePreferenceSection } from '@/types/ipcRouting'
 
 /**
  * The renderer half of the kernel-owned preferences file
@@ -31,7 +33,8 @@ export type FileBackedPreference = {
   init: () => Promise<void>
   hydrated: Ref<boolean>
   dispose: () => void
-  /** Leftover Pinia payload captured at construction, before persist can rewrite it. */
+  /** Leftover Pinia payload captured at construction, before persist can rewrite it; null
+   * after init on a thin client for a section the workstation owns. */
   legacyRaw: string | null
 }
 
@@ -236,6 +239,12 @@ export function makeFileBackedPreference(options: {
     if (initPromise) return initPromise
     initPromise = (async () => {
       const errorsStore = useErrors()
+      // A thin client's legacy payload is its own: it must not overwrite the workstation's
+      // section, and stays put for the day this device is its own kernel again.
+      if (!isDevicePreferenceSection(section) && (await rendersWorkstation())) {
+        legacyRaw = null
+        legacyKeyDropped = true
+      }
       let sections: Record<string, unknown> | null = null
       let hydratedFileSection: Record<string, unknown> | null = null
       try {
@@ -263,7 +272,11 @@ export function makeFileBackedPreference(options: {
           hydratedFileSection = fileSection as Record<string, unknown>
           applySection(hydratedFileSection)
         }
-        if (legacyKey && (!sectionPresent || options.alwaysMigrateLegacy === true)) {
+        if (
+          legacyKey &&
+          !legacyKeyDropped &&
+          (!sectionPresent || options.alwaysMigrateLegacy === true)
+        ) {
           // One-shot legacy upload (§6.1: "localStorage migrates once").
           let legacySection: Record<string, unknown> | null = null
           if (legacyRaw) {
@@ -358,7 +371,9 @@ export function makeFileBackedPreference(options: {
   return {
     init,
     hydrated,
-    legacyRaw,
+    get legacyRaw() {
+      return legacyRaw
+    },
     dispose: () => {
       stopWatch()
       if (flushTimer) clearTimeout(flushTimer)

@@ -23,8 +23,8 @@
               :aria-label="
                 fillTemplate(languages.SESSION_FOLDER_OPEN_NAMED, { folder: folder.name })
               "
-              :aria-disabled="isMissing(folder) || undefined"
-              :class="{ 'opacity-50': isMissing(folder) }"
+              :aria-disabled="isMissing(folder) || remote || undefined"
+              :class="{ 'opacity-50': isMissing(folder) || remote }"
               @select="(event: Event) => openFolder(folder, event)"
             >
               <ExclamationTriangleIcon
@@ -54,6 +54,9 @@
             <span v-if="folder.agentId && agent" class="block text-muted-foreground">
               {{ fillTemplate(languages.SESSION_FOLDER_SET_BY_AGENT, { agent: agent.name }) }}
             </span>
+            <span v-if="remote" class="block text-muted-foreground">
+              {{ languages.REMOTE_OPENS_ON_WORKSTATION }}
+            </span>
           </TooltipContent>
         </Tooltip>
         <template v-if="agent && chip.folders.some((folder) => folder.agentId)">
@@ -71,13 +74,19 @@
           type="button"
           :class="[chipClass, 'text-muted-foreground']"
           :aria-label="label"
+          :aria-disabled="remote || undefined"
           @click="openFolder(chip.folders[0])"
         >
           <FolderOpenIcon class="size-4 flex-none" aria-hidden="true" />
           <span class="truncate">{{ chip.name }}</span>
         </button>
       </TooltipTrigger>
-      <TooltipContent side="top" class="max-w-96 break-all">{{ chip.path }}</TooltipContent>
+      <TooltipContent side="top" class="max-w-96 break-all">
+        {{ chip.path }}
+        <span v-if="remote" class="block text-muted-foreground">
+          {{ languages.REMOTE_OPENS_ON_WORKSTATION }}
+        </span>
+      </TooltipContent>
     </Tooltip>
   </TooltipProvider>
 </template>
@@ -112,8 +121,10 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { fillTemplate } from '@/lib/fillTemplate'
 import { useAgentLibraryEntry } from '@/lib/useAgentLibraryEntry'
 import { workspaceChipOf, type WorkspaceChipFolder } from '@/lib/workspaceChip'
+import { useRendersWorkstation } from '@/lib/thinClient'
 
 const languages = useI18N().state
+const remote = useRendersWorkstation()
 const sessions = useSessions()
 const agentMode = useAgentMode()
 const agentTasks = useAgentTasks()
@@ -162,7 +173,7 @@ function isMissing(folder: WorkspaceChipFolder): boolean {
 async function openFolder(folder: WorkspaceChipFolder | undefined, event?: Event): Promise<void> {
   const id = sessions.openSession?.id
   if (!folder || !id) return
-  if (isMissing(folder)) {
+  if (isMissing(folder) || remote.value) {
     event?.preventDefault()
     return
   }

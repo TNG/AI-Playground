@@ -63,6 +63,7 @@ const MEDIA_PROMPTS = {
 const LONG_PROMPT =
   'Write a detailed 1500-word short story about a lighthouse keeper who befriends a seagull.'
 const QUEUED_PROMPT = 'Also give the story a title.'
+const SHORT_STORY_PROMPT = 'Write a 200-word short story about a lighthouse keeper.'
 
 // An agent session that pings the LAN chat, then the Answer that continues it.
 const NOTIFY_PROMPT =
@@ -203,6 +204,43 @@ test.describe('Channels — local web chat', () => {
           await sendAndAwaitText(page, '/stop', 'Nothing is running', 15_000)
         }).toPass({ timeout: 180_000 })
         await expect(agentRepliesTo(page, QUEUED_PROMPT)).toHaveCount(0)
+      })
+    } finally {
+      await page.close()
+    }
+  })
+
+  test('runs a queued message after the app window reloads mid-turn', async ({
+    app,
+    window,
+    electronApp,
+  }) => {
+    test.setTimeout(30 * 60_000)
+    await bringUpLanChat(app, window)
+
+    const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)
+    try {
+      await sendAndAwaitText(page, '/new', 'Started a new Session', 60_000)
+
+      await test.step('A message sent during the turn is queued', async () => {
+        await sendMessage(page, SHORT_STORY_PROMPT)
+        await sendAndAwaitText(page, QUEUED_PROMPT, 'Queued (1st)', MainPage.TEXT_TIMEOUT)
+      })
+
+      await test.step('Reload the app window while the turn runs', async () => {
+        await window.reload()
+        await expect(window.getByRole('tablist', { name: 'Session' })).toBeVisible({
+          timeout: 120_000,
+        })
+      })
+
+      await test.step('The turn finishes and the queued message runs after it', async () => {
+        await expect(agentRepliesTo(page, SHORT_STORY_PROMPT)).toHaveCount(1, {
+          timeout: MainPage.TEXT_TIMEOUT,
+        })
+        await expect(agentRepliesTo(page, QUEUED_PROMPT)).toHaveCount(1, {
+          timeout: MainPage.TEXT_TIMEOUT,
+        })
       })
     } finally {
       await page.close()

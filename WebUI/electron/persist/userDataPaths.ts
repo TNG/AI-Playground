@@ -139,6 +139,9 @@ export const getMcpConfigFile = () => path.join(aipgUserDataRoot(), 'mcp.json')
  */
 export const getRagDocumentsFile = () => path.join(aipgUserDataRoot(), 'rag', 'documents.json')
 
+/** Documents a remote-kernel thin client sent for indexing, one folder per content hash. */
+export const getRagUploadsDir = () => path.join(aipgUserDataRoot(), 'rag', 'uploads')
+
 /** Demo-mode RAG documents, wiped on exit like demo conversations (§6.1). */
 export const getRagDocumentsDemoFile = () =>
   path.join(aipgUserDataRoot(), 'rag-demo', 'documents.json')

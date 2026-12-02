@@ -22,12 +22,15 @@ async function missingReadinessModels(
 ): Promise<unknown[]> {
   if (config.modelConfig.source === 'cloud' || !config.readiness) return []
   try {
-    const reply = await requestRenderer<{ models?: unknown[] }>({
-      kind: 'chat-check-models',
-      serviceName: config.readiness.serviceName,
-      llmModelName: config.readiness.llmModelName,
-      needsVision: needsVision(config, prompt),
-    })
+    const reply = await requestRenderer<{ models?: unknown[] }>(
+      {
+        kind: 'chat-check-models',
+        serviceName: config.readiness.serviceName,
+        llmModelName: config.readiness.llmModelName,
+        needsVision: needsVision(config, prompt),
+      },
+      { owner: { conversationKey: config.sessionId } },
+    )
     return reply.models ?? []
   } catch (error) {
     // An unanswerable check must not cost a turn whose model may well be on disk.

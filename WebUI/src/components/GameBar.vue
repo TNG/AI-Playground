@@ -70,7 +70,14 @@
       </TooltipProvider>
       <IconButton
         icon="i-folder"
-        :tooltip="game ? 'Open the game folder' : 'Open the game library folder'"
+        :tooltip="
+          rendersWorkstation
+            ? i18nState.REMOTE_OPENS_ON_WORKSTATION
+            : game
+              ? 'Open the game folder'
+              : 'Open the game library folder'
+        "
+        :disabled="rendersWorkstation"
         @click="openFolder"
       />
     </div>
@@ -133,10 +140,12 @@ import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
 import * as toast from '@/assets/js/toast'
+import { useRendersWorkstation } from '@/lib/thinClient'
 
 const agentMode = useAgentMode()
 const oemBranding = useOemBranding()
 const i18nState = useI18N().state
+const rendersWorkstation = useRendersWorkstation()
 
 const game = computed(() => agentMode.currentGame)
 

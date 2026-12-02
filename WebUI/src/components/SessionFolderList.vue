@@ -12,14 +12,16 @@
     >
       <p class="text-xs text-warning">{{ missingText }}</p>
       <div class="flex flex-wrap gap-2">
-        <Button
-          variant="secondary"
-          class="px-3 py-1.5 rounded text-sm"
-          :disabled="busy || demo"
-          @click="locate"
-        >
-          {{ languages.SESSION_WORKSPACE_LOCATE }}
-        </Button>
+        <WorkstationOnly v-slot="{ disabled }" :reason="languages.REMOTE_FOLDERS_ON_WORKSTATION">
+          <Button
+            variant="secondary"
+            class="px-3 py-1.5 rounded text-sm"
+            :disabled="busy || demo || disabled"
+            @click="locate"
+          >
+            {{ languages.SESSION_WORKSPACE_LOCATE }}
+          </Button>
+        </WorkstationOnly>
         <Button
           variant="secondary"
           class="px-3 py-1.5 rounded text-sm"
@@ -104,17 +106,22 @@
           </label>
           <Tooltip>
             <TooltipTrigger as-child>
-              <Button
-                variant="ghost"
-                size="icon"
-                class="h-8 w-8"
-                :aria-label="openLabel(row.name)"
-                @click="open(row.folder.id)"
-              >
-                <FolderOpenIcon class="size-4" aria-hidden="true" />
-              </Button>
+              <span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8"
+                  :disabled="remote"
+                  :aria-label="openLabel(row.name)"
+                  @click="open(row.folder.id)"
+                >
+                  <FolderOpenIcon class="size-4" aria-hidden="true" />
+                </Button>
+              </span>
             </TooltipTrigger>
-            <TooltipContent>{{ languages.SESSION_FOLDER_OPEN }}</TooltipContent>
+            <TooltipContent>
+              {{ remote ? languages.REMOTE_OPENS_ON_WORKSTATION : languages.SESSION_FOLDER_OPEN }}
+            </TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger as-child>
@@ -145,13 +152,13 @@
         </li>
       </ul>
       <div>
-        <Tooltip :disabled="!demo">
+        <Tooltip :disabled="!demo && !remote">
           <TooltipTrigger as-child>
             <span class="inline-flex">
               <Button
                 variant="secondary"
                 class="px-3 py-1.5 rounded text-sm"
-                :disabled="demo"
+                :disabled="demo || remote"
                 @click="add"
               >
                 <PlusIcon class="size-4" aria-hidden="true" />
@@ -159,7 +166,13 @@
               </Button>
             </span>
           </TooltipTrigger>
-          <TooltipContent>{{ languages.SESSION_FOLDER_DEMO_DISABLED }}</TooltipContent>
+          <TooltipContent>
+            {{
+              demo
+                ? languages.SESSION_FOLDER_DEMO_DISABLED
+                : languages.REMOTE_FOLDERS_ON_WORKSTATION
+            }}
+          </TooltipContent>
         </Tooltip>
       </div>
     </TooltipProvider>
@@ -187,11 +200,14 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import SettingsHeading from '@/components/SettingsHeading.vue'
+import WorkstationOnly from '@/components/WorkstationOnly.vue'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
 import { folderBaseName, isWritable, type MountedFolderRefusal } from '@/lib/mountedFolders'
+import { pickWorkstationFolder, useRendersWorkstation } from '@/lib/thinClient'
 
 const languages = useI18N().state
+const remote = useRendersWorkstation()
 const errors = useErrors()
 const sessions = useSessions()
 const agentMode = useAgentMode()
@@ -259,8 +275,7 @@ async function add(): Promise<void> {
   if (!id) return
   refusal.value = undefined
   try {
-    const result = await window.electronAPI.showOpenDialog({ properties: ['openDirectory'] })
-    const hostPath = result.canceled ? undefined : result.filePaths[0]
+    const hostPath = await pickWorkstationFolder()
     if (hostPath) refusal.value = await sessions.addFolder(id, hostPath)
   } catch (error) {
     errors.report(error, {

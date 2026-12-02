@@ -31,7 +31,7 @@
           </CollapsibleTrigger>
         </template>
         <button
-          v-if="details.live?.kind === 'activity' && details.live.browsing"
+          v-if="details.live?.kind === 'activity' && details.live.browsing && !rendersWorkstation"
           type="button"
           class="flex-none rounded border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           @click="toggleBrowserWindow"
@@ -79,6 +79,7 @@ import { useWebBrowser } from '@/assets/js/store/webBrowser'
 import SessionTurnHint from '@/components/SessionTurnHint.vue'
 import TurnDetailsHeader from '@/components/TurnDetailsHeader.vue'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { useRendersWorkstation } from '@/lib/thinClient'
 import { turnDetailsShown } from '@/lib/turnText'
 import type { TurnDetails, TurnHint } from '@/lib/turnTypes'
 
@@ -87,6 +88,8 @@ const slots = useSlots()
 
 const textInference = useTextInference()
 const webBrowser = useWebBrowser()
+// The agent browses in the workstation's hidden window; this device's would be empty.
+const rendersWorkstation = useRendersWorkstation()
 const languages = useI18N().state
 const open = ref(false)
 

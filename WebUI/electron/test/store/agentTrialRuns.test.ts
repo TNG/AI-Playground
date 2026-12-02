@@ -1072,6 +1072,68 @@ async function reloadWindow(
   return readyStores()
 }
 
+describe('a thin client connecting during a Trial Run', () => {
+  function asThinClient(): void {
+    Object.assign(window.electronAPI, {
+      remoteKernel: {
+        getStatus: vi.fn(async () => ({ activeMode: 'client', configuredMode: 'client' })),
+      },
+    })
+  }
+
+  it('leaves a run it cannot see a turn for to the workstation, unfailed', async () => {
+    storedDrafts = [draftOf('t1', ['one'])]
+    const first = await readyStores()
+    await first.trials.startTrialRun('t1')
+    await turnIdOf(0)
+    const harness = first.trials.trialRuns.t1.harnessSessionId
+    const record = JSON.parse(JSON.stringify(first.agentMode.sessions[harness]))
+    const saveTrialRun = vi.mocked(window.electronAPI.agentMode.saveTrialRun)
+    saveTrialRun.mockClear()
+
+    asThinClient()
+    const { trials } = await reloadWindow([record], [])
+
+    await settleMicrotasks()
+    expect(trials.trialRuns.t1).toMatchObject({ state: 'running' })
+    expect(saveTrialRun).not.toHaveBeenCalled()
+  })
+
+  it('shows a live run end, and leaves saving how it ended to the workstation', async () => {
+    storedDrafts = [draftOf('t1', ['one'])]
+    const first = await readyStores()
+    await first.trials.startTrialRun('t1')
+    const turnId = await turnIdOf(0)
+    const harness = first.trials.trialRuns.t1.harnessSessionId
+    const record = JSON.parse(JSON.stringify(first.agentMode.sessions[harness]))
+    const saveTrialRun = vi.mocked(window.electronAPI.agentMode.saveTrialRun)
+    saveTrialRun.mockClear()
+
+    asThinClient()
+    const { trials } = await reloadWindow(
+      [record],
+      [
+        {
+          sessionId: harness,
+          turnId,
+          state: 'running',
+          chunks: [],
+          toolProgress: {},
+          toolImages: {},
+        },
+      ],
+    )
+    for (const chunk of [{ type: 'start' }, { type: 'finish' }]) {
+      pushEvent({ type: 'agent-chunk', sessionId: harness, turnId, chunk })
+    }
+    pushEvent({ type: 'agent-turn-done', sessionId: harness, turnId })
+
+    await vi.waitFor(() => expect(trials.trialRuns.t1?.state).toBe('completed'))
+    await settleMicrotasks()
+    expect(saveTrialRun).not.toHaveBeenCalled()
+  })
+})
+
 describe('a Trial Run outliving the Agent Library', () => {
   it('is In-flight Work while it runs, and no longer once it ended', async () => {
     storedDrafts = [draftOf('t1', ['one', 'two'])]

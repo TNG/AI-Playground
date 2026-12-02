@@ -26,7 +26,12 @@ import type { OverviewChrome } from '@/types/overviewChrome'
 import type { CloudForTurn, InferenceForTurn, ToolsForTurn } from '@/lib/storedSessionInference'
 import { turnMediaToolSettings } from '@/lib/mediaToolSettings'
 import { hermesContextSize } from '@/lib/agentHarness'
-import type { AgentTurnSnapshot, AgentTurnState, PauseReason } from '@/types/kernelEvents'
+import type {
+  AgentTurnOrigin,
+  AgentTurnSnapshot,
+  AgentTurnState,
+  PauseReason,
+} from '@/types/kernelEvents'
 
 type ActiveTurn = {
   sessionId: string
@@ -58,6 +63,16 @@ export function userMessagePrompt(message: UIMessage | undefined): string {
       .map((p) => p.text)
       .join('\n\n') ?? ''
   )
+}
+
+/** An edited prompt's text in place of the old one; its attachments stay. */
+function withPromptText(parts: UIMessage['parts'], text: string): UIMessage['parts'] {
+  const at = parts.findIndex((part) => part.type === 'text')
+  const others = parts.filter((part) => part.type !== 'text')
+  if (!text) return others
+  const textPart = { type: 'text' as const, text }
+  if (at < 0) return [...others, textPart]
+  return [...parts.slice(0, at), textPart, ...others.slice(at)]
 }
 
 export function buildSamplingParams(textInference: InferenceForTurn): Record<string, unknown> {
@@ -339,6 +354,7 @@ type SessionRuntime = AgentSessionRuntime & {
   onTurnDone: (turnId: string) => void
   onQueuePosition: (turnId: string, position: number | undefined) => void
   resume: (turn: AgentTurnSnapshot) => void
+  observe: (turnId: string, origin?: AgentTurnOrigin, turn?: AgentTurnSnapshot) => void
   dispose: () => void
 }
 
@@ -376,6 +392,10 @@ function createSessionRuntime(options: {
   // resumed stream has been consumed.
   let pendingResume: { turn: AgentTurnSnapshot; chunks: unknown[] } | null = null
   let adoptedTurnId: string | null = null
+  // A turn another window started, followed live from its first event. The window that
+  // started it saves the transcript, so this one only shows it.
+  let observedTurnId: string | null = null
+  let observedRewind: { turnId: string; rewindTurnId: string; before: UIMessage[] } | null = null
 
   const transport: ChatTransport<UIMessage> = {
     sendMessages: async ({ messages, abortSignal, body }) => {
@@ -387,8 +407,12 @@ function createSessionRuntime(options: {
       const built = await options.buildTurnConfig(sessionId)
       const rewindBody = body as RegenerateBody | undefined
       const rewindTurnId = rewindBody?.rewindTurnId
-      const editedPrompt = rewindBody?.editedPrompt === true ? { editedPrompt: true } : {}
-      const config = rewindTurnId ? { ...built, rewindTurnId, ...editedPrompt } : built
+      const config = {
+        ...built,
+        ...(rewindTurnId ? { rewindTurnId } : {}),
+        ...(rewindTurnId && rewindBody?.editedPrompt === true ? { editedPrompt: true } : {}),
+        ...(lastUserMessage ? { userMessageId: lastUserMessage.id } : {}),
+      }
 
       return new ReadableStream<UIMessageChunk>({
         start: (controller) => {
@@ -611,6 +635,8 @@ function createSessionRuntime(options: {
           adoptedTurnId = null
           processing.value = false
         }
+        if (observedTurnId === turn.turnId) observedTurnId = null
+        settleObservedRewind(turn.turnId)
         options.errors.report(error, {
           category: 'inference',
           code: 'agent/resume-failed',
@@ -626,9 +652,76 @@ function createSessionRuntime(options: {
         // The stream is fully consumed here, so the transcript is complete; it
         // is saved before the turn counts as settled.
         adoptedTurnId = null
-        options.onAdoptedTurnDone?.(sessionId)
+        settleObservedRewind(turn.turnId)
+        if (observedTurnId === turn.turnId) observedTurnId = null
+        else options.onAdoptedTurnDone?.(sessionId)
         processing.value = false
       })
+  }
+
+  /**
+   * Follow a turn another window started (the remote kernel's other device): from its first
+   * event, ahead of every chunk, or from the kernel snapshot halfway through. The asking
+   * message goes in first: a resumed stream otherwise continues whatever assistant message
+   * came last.
+   */
+  function observe(
+    turnId: string,
+    origin: AgentTurnOrigin | undefined,
+    turn: AgentTurnSnapshot = {
+      sessionId,
+      turnId,
+      state: 'queued',
+      chunks: [],
+      toolProgress: {},
+      toolImages: {},
+    },
+  ): void {
+    if (activeTurn || pendingResume || finishedTurns.has(turnId)) return
+    if (origin) showAskingMessage(turnId, origin)
+    observedTurnId = turnId
+    resume(turn)
+  }
+
+  /**
+   * The asking message as its window sent it. A known one is a regenerate or a resend, which
+   * drops what followed it there, and an edit also changed its text.
+   */
+  function showAskingMessage(turnId: string, origin: AgentTurnOrigin): void {
+    const at = chat.messages.findIndex((message) => message.id === origin.userMessageId)
+    if (at < 0) {
+      chat.messages = [
+        ...chat.messages,
+        { id: origin.userMessageId, role: 'user', parts: [{ type: 'text', text: origin.prompt }] },
+      ]
+      return
+    }
+    const before = chat.messages
+    const asked = before[at]
+    const dropped = before.slice(at + 1)
+    const shown =
+      userMessagePrompt(asked) === origin.prompt
+        ? asked
+        : { ...asked, parts: withPromptText(asked.parts, origin.prompt) }
+    if (dropped.length === 0 && shown === asked) return
+    chat.messages = [...before.slice(0, at), shown]
+    if (origin.rewindTurnId) observedRewind = { turnId, rewindTurnId: origin.rewindTurnId, before }
+    if (dropped.length > 0) {
+      options.onAdoptedRewound?.(
+        sessionId,
+        dropped.map((message) => message.id),
+      )
+    }
+  }
+
+  /** Main refused a followed regenerate before its rewind: the view gets its answers back. */
+  function settleObservedRewind(turnId: string): void {
+    const rewind = observedRewind
+    if (rewind?.turnId !== turnId) return
+    observedRewind = null
+    if (rewoundTurnIds.has(rewind.rewindTurnId)) return
+    if (chat.messages.at(-1)?.role === 'assistant') return
+    chat.messages = rewind.before
   }
 
   async function cancel(): Promise<void> {
@@ -659,6 +752,7 @@ function createSessionRuntime(options: {
     onTurnDone,
     onQueuePosition,
     resume,
+    observe,
     dispose: () => scope.stop(),
   })
 }
@@ -691,6 +785,8 @@ export function createAgentTurnRuntimes(options: {
   onTurnPaused?: (sessionId: string) => void
   /** A failed turn whose caller records the failure itself is not toasted. */
   quietTurnErrors?: (sessionId: string) => boolean
+  /** A session record file was written, by this window or another one. */
+  onSessionStored?: (sessionId: string) => void
 }) {
   const runtimes = shallowRef<Record<string, SessionRuntime>>({})
   const runningTools = new Map<string, { sessionId: string; abort: AbortController }>()
@@ -758,7 +854,9 @@ export function createAgentTurnRuntimes(options: {
     onToolImage: (image) => {
       runtimes.value[image.sessionId]?.onToolImage(image)
     },
-    onTurnState: ({ sessionId, turnId, state, pauseReason }) => {
+    onTurnState: ({ sessionId, turnId, state, pauseReason, origin }) => {
+      // A turn's first event names what asked it; a window that did not start it follows it.
+      if (origin && !finishedTurns.has(turnId)) ensureRuntime(sessionId).observe(turnId, origin)
       runtimes.value[sessionId]?.onTurnState(turnId, state, pauseReason)
     },
     onTurnRewound: ({ sessionId, rewoundTurnId }) => {
@@ -796,10 +894,13 @@ export function createAgentTurnRuntimes(options: {
         runningTools.delete(requestId)
       }
     },
+    onSessionStored: (sessionId) => options.onSessionStored?.(sessionId),
     onSnapshot: (snapshot) => {
       for (const turn of snapshot.state.agentTurns) {
         if (finishedTurns.has(turn.turnId)) continue
-        ensureRuntime(turn.sessionId).resume(turn)
+        const runtime = ensureRuntime(turn.sessionId)
+        if (turn.startedElsewhere) runtime.observe(turn.turnId, turn.origin, turn)
+        else runtime.resume(turn)
       }
     },
   })

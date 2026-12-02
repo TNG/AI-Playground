@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import type { ChatPreset } from '@/assets/js/store/presets'
+import type { KernelEvent } from '@/types/kernelEvents'
+import { unregisterAgentModeIpc } from '@/assets/js/store/agentModeIpc'
 
 // The renderer half of step 8's agent-session slice (architecture-target
 // §6.1): the store hydrates from the kernel's files before mount, uploads the
@@ -83,6 +85,7 @@ const agentModeApi = {
   onExecuteTool: vi.fn(),
   bootstrapSessions: vi.fn(),
   migrateSessions: vi.fn(),
+  readSession: vi.fn(async (_id: string): Promise<unknown> => null),
   saveSession: vi.fn(async (_record: unknown): Promise<{ success: boolean; error?: string }> => ({
     success: true,
   })),
@@ -113,6 +116,7 @@ const agentModeApi = {
 }
 
 let storage: Map<string, string>
+let pushKernelEvent: (event: KernelEvent) => void = () => {}
 
 function fakeWindow(): void {
   storage = new Map()
@@ -126,6 +130,22 @@ function fakeWindow(): void {
   globalThis.window = {
     electronAPI: {
       agentMode: agentModeApi,
+      onKernelEvent: (listener: (event: KernelEvent) => void) => {
+        pushKernelEvent = listener
+        return () => {}
+      },
+      getKernelSnapshot: async () => ({
+        scope: { kind: 'global' },
+        sequence: 0,
+        state: {
+          services: [],
+          agentTurns: [],
+          activeArtifactRun: null,
+          chatTurns: [],
+          activities: [],
+          inferenceProfile: null,
+        },
+      }),
       getLocaleSettings: vi.fn(async () => ({ languageOverride: null })),
       games: {
         read: vi.fn(async () => null),
@@ -136,6 +156,7 @@ function fakeWindow(): void {
 }
 
 beforeEach(() => {
+  unregisterAgentModeIpc()
   setActivePinia(createPinia())
   fakeWindow()
   vi.clearAllMocks()
@@ -517,5 +538,87 @@ describe('useAgentMode workspace state', () => {
       workspaceDir: '/legacy',
       mcpServerIds: ['m'],
     })
+  })
+})
+
+describe('useAgentMode with a record another window saved', () => {
+  const ID = 'aipg-agent-1'
+  const message = (id: string, role: 'user' | 'assistant') => ({
+    id,
+    role,
+    parts: [{ type: 'text', text: id }],
+  })
+  const theirs = {
+    ...wireRecord(ID),
+    updatedAt: 9,
+    messages: [
+      message('m1', 'user'),
+      message('their-prompt', 'user'),
+      message('their-reply', 'assistant'),
+    ],
+  }
+  let seq = 0
+  const stored = () =>
+    pushKernelEvent({
+      type: 'stored',
+      kind: 'session',
+      id: ID,
+      scope: { kind: 'global' },
+      seq: ++seq,
+    })
+  const ids = (messages: readonly { id: string }[]) => messages.map((m) => m.id)
+
+  async function openStore(): Promise<Store> {
+    agentModeApi.bootstrapSessions.mockResolvedValue({
+      status: 'ok',
+      activeSessionId: ID,
+      sessions: [wireRecord(ID)],
+    })
+    const store: Store = useAgentMode()
+    await store.init()
+    store.workspaceDir = '/work'
+    agentModeApi.saveSession.mockClear()
+    agentModeApi.readSession.mockResolvedValue(theirs)
+    return store
+  }
+
+  it("takes it, so the next save from this window keeps that window's turns", async () => {
+    const store = await openStore()
+
+    stored()
+    await vi.waitFor(() => expect(ids(store.sessions[ID].messages)).toEqual(ids(theirs.messages)))
+    expect(agentModeApi.readSession).toHaveBeenCalledWith(ID)
+    expect(ids(store.chat.messages)).toEqual(ids(theirs.messages))
+
+    await store.stop()
+    await vi.waitFor(() => expect(agentModeApi.saveSession).toHaveBeenCalled())
+    const saved = agentModeApi.saveSession.mock.calls.at(-1)?.[0] as { messages: { id: string }[] }
+    expect(ids(saved.messages)).toEqual(ids(theirs.messages))
+  })
+
+  it('keeps the live transcript of a turn this window holds', async () => {
+    const store = await openStore()
+    store.processing = true
+
+    stored()
+    await vi.waitFor(() => expect(ids(store.sessions[ID].messages)).toEqual(ids(theirs.messages)))
+    expect(ids(store.chat.messages)).toEqual(['m1'])
+  })
+
+  it('reads it only once a save of its own has landed', async () => {
+    const store = await openStore()
+    let landed: (value: { success: boolean }) => void = () => {}
+    agentModeApi.saveSession.mockImplementationOnce(
+      () => new Promise((resolve) => (landed = resolve)),
+    )
+    store.setCapabilityEnabled('web-debug', true)
+    await vi.waitFor(() => expect(agentModeApi.saveSession).toHaveBeenCalledTimes(1))
+
+    stored()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(agentModeApi.readSession).not.toHaveBeenCalled()
+
+    landed({ success: true })
+    await vi.waitFor(() => expect(agentModeApi.readSession).toHaveBeenCalledWith(ID))
   })
 })

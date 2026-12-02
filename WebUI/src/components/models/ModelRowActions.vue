@@ -9,6 +9,7 @@ import {
 import { EllipsisHorizontalIcon } from '@heroicons/vue/24/solid'
 import { useI18N } from '@/assets/js/store/i18n'
 import type { ModelEntry } from '@/assets/js/models/types'
+import { useRendersWorkstation } from '@/lib/thinClient'
 
 const props = defineProps<{
   entry: ModelEntry
@@ -27,6 +28,8 @@ const emit = defineEmits<{
 }>()
 
 const i18nState = useI18N().state
+// The model's folder is on the workstation; revealing it would open a window over there.
+const rendersWorkstation = useRendersWorkstation()
 
 // The menu hands focus back to its trigger once it has closed, which would pull it out of the
 // dialog an item just opened, and Escape would no longer reach that dialog.
@@ -79,7 +82,7 @@ const canDelete = computed(
         {{ languages.MODEL_MANAGER_ACTION_DOWNLOAD }}
       </DropdownMenuItem>
       <DropdownMenuItem
-        v-if="entry.downloaded && entry.absolutePath"
+        v-if="entry.downloaded && entry.absolutePath && !rendersWorkstation"
         class="px-3 py-1.5 text-sm text-foreground hover:bg-muted"
         @click="emit('reveal')"
       >

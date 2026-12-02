@@ -11,6 +11,7 @@ import type {
   SessionTarget,
 } from './answerRouter'
 import type { ChannelKind, InboundMeta } from './types'
+import { isWindowGone } from './windowGone'
 
 /** The largest file a Channel hands a Session. */
 export const MAX_CHANNEL_FILE_BYTES = 25 * 1024 * 1024
@@ -183,6 +184,7 @@ async function attach(
   try {
     return await port.attach(target, file)
   } catch (e) {
+    if (isWindowGone(e)) throw e
     return { ok: false, reason: 'error', message: e instanceof Error ? e.message : String(e) }
   }
 }

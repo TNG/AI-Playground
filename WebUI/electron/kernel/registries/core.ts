@@ -16,6 +16,8 @@ import {
 import z from 'zod'
 import { LocalSettingsSchema } from '../localSettings'
 import { ipcErrorText, ipcFail, typedSend } from '../typedIpc'
+import { remoteCallerOf } from '../remoteKernel/dispatch'
+import { refusedRemoteSettingKeys, withoutRemoteSecrets } from '../remoteKernel/remoteSettings'
 import { hintFromError } from '../../adapters/backends/applicationControl.ts'
 import { revealFileInFolder, saveFileCopy, startFileDrag } from '../../adapters/osFileActions.ts'
 import { isFolder } from '../../agent/hostPathContainment.ts'
@@ -133,6 +135,8 @@ export type CoreDeps = {
   modesDir: string
   AUDIO_ATTACHMENT_EXTENSIONS: Record<string, string>
   getLocalPathFromAipgMediaUrl: (url: string) => string | null
+  /** On a thin client, a local copy of a workstation media URL; null on a workstation. */
+  thinClientMediaCopy?: (url: string) => Promise<string> | null
   getModeDemoDir: (s: LocalSettings) => string
   getPresetLoadConfig: (s: LocalSettings) => PresetLoadConfig
   loadProductModeConfigs: () => Array<{
@@ -205,11 +209,21 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       }
     },
 
-    getLocalSettings: () => {
-      return LocalSettingsSchema.parse(deps.settings)
+    getLocalSettings: (event) => {
+      const parsed = LocalSettingsSchema.parse(deps.settings)
+      return remoteCallerOf(event) ? withoutRemoteSecrets(parsed) : parsed
     },
 
-    updateLocalSettings: (_event, updates: Partial<LocalSettings>): IpcMutationResult => {
+    updateLocalSettings: (event, updates: Partial<LocalSettings>): IpcMutationResult => {
+      const peerId = remoteCallerOf(event)
+      const refused = peerId ? refusedRemoteSettingKeys(updates, deps.settings) : []
+      if (refused.length > 0) {
+        deps.appLogger.warn(
+          `Refused a settings change from paired device ${peerId}: ${refused.join(', ')}`,
+          'remote-kernel',
+        )
+        return { success: false, error: `Only the workstation can change: ${refused.join(', ')}` }
+      }
       // The demoMode:* rows own these keys: they know about the Demo Policy and Demo Mode's lock.
       if (deps.demoModeConfig.touchesDemoModeKeys(updates)) {
         deps.appLogger.warn(
@@ -263,7 +277,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
     // only-when-default: settings.json may already hold a value a previous
     // partial migration wrote, and a null flag is a valid user choice that
     // must not be mistaken for "never set".
-    migrateBackendLaunchSettings: (_event, payload: unknown) => {
+    migrateBackendLaunchSettings: (event, payload: unknown) => {
       const parsed = z
         .object({
           versionOverrides: z
@@ -298,7 +312,11 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       ) {
         deps.settings.llamaCppBuildVariant = incoming.llamaCppBuildVariant
       }
-      if (incoming.llamaCppOffloadDrive != null && deps.settings.llamaCppOffloadDrive === null) {
+      if (
+        incoming.llamaCppOffloadDrive != null &&
+        deps.settings.llamaCppOffloadDrive === null &&
+        !remoteCallerOf(event)
+      ) {
         deps.settings.llamaCppOffloadDrive = incoming.llamaCppOffloadDrive
       }
       if (incoming.openvinoKvCacheU4 === true && deps.settings.openvinoKvCacheU4 === false) {
@@ -1591,7 +1609,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
 
     saveMediaCopy: async (event, url) => {
       try {
-        const filePath = getAssetPathFromUrl(url, deps)
+        const filePath = (await deps.thinClientMediaCopy?.(url)) ?? getAssetPathFromUrl(url, deps)
         if (!filePath) throw new Error(`Not a media file: ${url}`)
         await saveFileCopy(event.sender, filePath)
         return { success: true }
@@ -1620,7 +1638,12 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
  */
 export type CoreSendDeps = Pick<
   CoreDeps,
-  'getWin' | 'getServiceRegistry' | 'appLogger' | 'mediaDir' | 'getLocalPathFromAipgMediaUrl'
+  | 'getWin'
+  | 'getServiceRegistry'
+  | 'appLogger'
+  | 'mediaDir'
+  | 'getLocalPathFromAipgMediaUrl'
+  | 'thinClientMediaCopy'
 > & {
   externalRes: string
   handleChatTelemetryEvent: typeof handleChatTelemetryEvent
@@ -1628,12 +1651,27 @@ export type CoreSendDeps = Pick<
 }
 
 export function buildCoreSendRegistry(deps: CoreSendDeps) {
+  // The workstation's file is out of reach on a thin client: act on a local copy instead.
+  const withMediaFile = (url: string, act: (filePath: string) => unknown): void => {
+    const copy = deps.thinClientMediaCopy?.(url)
+    if (!copy) {
+      const filePath = getAssetPathFromUrl(url, deps)
+      if (filePath) act(filePath)
+      return
+    }
+    copy.then(act, (error) =>
+      deps.appLogger.warn(
+        `Could not copy ${url} from the workstation: ${error}`,
+        'electron-backend',
+      ),
+    )
+  }
   return {
     // Start an OS drag of a generated file (history rows, image results).
-    ondragstart: async (event, filePath) => {
-      const imagePath = getAssetPathFromUrl(filePath, deps)
-      if (!imagePath) return
-      await startFileDrag(event.sender, imagePath, path.join(deps.externalRes, 'cam.png'))
+    ondragstart: (event, url) => {
+      withMediaFile(url, (filePath) =>
+        startFileDrag(event.sender, filePath, path.join(deps.externalRes, 'cam.png')),
+      )
     },
 
     // Detach the main window's DevTools window.
@@ -1732,16 +1770,12 @@ export function buildCoreSendRegistry(deps: CoreSendDeps) {
 
     // Open a media URL's file with the OS default image viewer.
     openImageWithSystem: (_event, url) => {
-      const imagePath = getAssetPathFromUrl(url, deps)
-      if (!imagePath) return
-      shell.openPath(imagePath)
+      withMediaFile(url, (filePath) => shell.openPath(filePath))
     },
 
     // Reveal a media URL's file in the OS file manager.
     openImageInFolder: (_event, url) => {
-      const imagePath = getAssetPathFromUrl(url, deps)
-      if (!imagePath) return
-      revealFileInFolder(imagePath)
+      withMediaFile(url, revealFileInFolder)
     },
 
     // Enter or leave full screen on the main window.

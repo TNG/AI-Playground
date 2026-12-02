@@ -7,6 +7,7 @@ import {
   SESSION_FILE_PREVIEW_CAP,
   SESSION_FILE_PREVIEW_LINES,
   sessionFileActions,
+  sessionFileBytesReader,
   sessionFileReader,
 } from '../../agent/sessionFileAction'
 import type { SessionFileMounts } from '../../agent/sessionWorkspace'
@@ -235,5 +236,22 @@ describe('session file reader', () => {
   it('refuses an invalid request', async () => {
     const result = await read('', 'game.js')
     expect(result).toEqual({ success: false, error: 'invalid file request' })
+  })
+})
+
+describe('session file bytes for a thin client', () => {
+  const bytesOf = sessionFileBytesReader({
+    mountsOf: async (sessionId) => (sessionId === 'session-1' ? sessionMounts : null),
+  })
+
+  it('sends the whole file a sandbox path names, with its name', async () => {
+    const result = await bytesOf('session-1', '/mnt/data/todo.txt')
+    expect(result.success && result.name).toBe('todo.txt')
+    expect(result.success && Buffer.from(result.bytes).toString('utf8')).toBe('todo')
+  })
+
+  it("refuses a path outside the session's folders", async () => {
+    const result = await bytesOf('session-1', path.join(root, 'secret.txt'))
+    expect(result.success).toBe(false)
   })
 })

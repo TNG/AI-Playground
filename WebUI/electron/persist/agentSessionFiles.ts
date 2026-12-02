@@ -276,6 +276,12 @@ export async function readAgentSessionSessionRef(id: string): Promise<string | n
   return record?.sessionRef || null
 }
 
+/** One record as saved, after any write of it still in progress; null when it has none. */
+export async function readAgentSession(id: string): Promise<AgentSessionRecordWire | null> {
+  if (!isSafeFileId(id)) return null
+  return serialize(id, async () => recordFromDocOrNull(await readJson(sessionFile(id), LOG_SCOPE)))
+}
+
 export async function saveAgentSession(record: AgentSessionRecordWire): Promise<void> {
   assertSafeFileId(record.id, 'agent session')
   return serialize(record.id, async () => {

@@ -12,6 +12,7 @@ import type { ChannelCallback, ChannelCommand } from './channelCommands'
 import type { ChannelTurnMessage } from './channelQueue'
 import { inboundOrigin } from './channelInbound'
 import type { InboundMeta, KeyboardButton } from './types'
+import { isWindowGone } from './windowGone'
 
 // Telegram and Slack turn a tap on this prefix into `/load <value>`; LAN chat sends the callback.
 export const LOAD_SESSION_CALLBACK = 'loadConv:'
@@ -53,6 +54,7 @@ export function createChannelSessions(deps: ChannelSessionDeps) {
       pointers.set(adapter.kind, sessionRef)
       return sessionRef
     } catch (e) {
+      if (isWindowGone(e)) throw e
       deps.log('channelSessions: creating a Session failed:', e)
       const reason = e instanceof Error ? e.message : String(e)
       await tell(adapter, fillTemplate(copy().sessionNotCreated, { reason }), meta)

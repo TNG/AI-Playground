@@ -1182,6 +1182,7 @@ export const useAgentMode = defineStore(
         snapshotSessionById(sessionId)
         void refreshGameAfterTurn(sessionId)
       },
+      onSessionStored: (sessionId) => void refreshStoredSession(sessionId),
     })
 
     const openRuntime = computed(() => turns.runtimeFor(openSessionId.value))
@@ -1447,9 +1448,67 @@ export const useAgentMode = defineStore(
       technicalMessage: 'saving an agent session file failed',
     })
 
+    // Saves of this window still on their way, per record, and records written meanwhile.
+    const savingRecords = new Map<string, number>()
+    const storedWhileSaving = new Set<string>()
+    const recordReads = new Map<string, number>()
+
     function persistSessionRecord(record: AgentSessionRecord): void {
       if (!sessionsHydrated.value) return
-      persistSessionMutation(() => window.electronAPI.agentMode.saveSession(cloneForIpc(record)))
+      const { id } = record
+      persistSessionMutation(() => {
+        savingRecords.set(id, (savingRecords.get(id) ?? 0) + 1)
+        return window.electronAPI.agentMode.saveSession(cloneForIpc(record)).finally(() => {
+          const left = (savingRecords.get(id) ?? 1) - 1
+          if (left > 0) {
+            savingRecords.set(id, left)
+            return
+          }
+          savingRecords.delete(id)
+          if (storedWhileSaving.delete(id)) void refreshStoredSession(id)
+        })
+      })
+    }
+
+    /**
+     * Another window saved a record: this one takes it, so its next save carries that
+     * window's turns. A turn this window holds keeps its live transcript.
+     */
+    async function refreshStoredSession(id: string): Promise<void> {
+      if (!sessionsHydrated.value || deletedHarnessSessions.has(id)) return
+      if (savingRecords.has(id)) {
+        storedWhileSaving.add(id)
+        return
+      }
+      const read = (recordReads.get(id) ?? 0) + 1
+      recordReads.set(id, read)
+      let stored: Awaited<ReturnType<typeof window.electronAPI.agentMode.readSession>>
+      try {
+        stored = await window.electronAPI.agentMode.readSession(id)
+      } catch (error) {
+        errors.report(error, {
+          code: 'agent-sessions/refresh-failed',
+          category: 'backend',
+          severity: 'warning',
+          surface: 'silent',
+          technicalMessage: 'reading a session record another window saved failed',
+        })
+        return
+      }
+      // A newer write is being read, or this window wrote since: that read decides.
+      if (recordReads.get(id) !== read || savingRecords.has(id)) return
+      if (!stored || 'success' in stored || deletedHarnessSessions.has(id)) return
+      const record: AgentSessionRecord = { ...stored, messages: stored.messages as UIMessage[] }
+      const local = sessions.value[id]
+      const ids = (messages: readonly { id: string }[]) => JSON.stringify(messages.map((m) => m.id))
+      if (local?.updatedAt === record.updatedAt && ids(local.messages) === ids(record.messages)) {
+        return
+      }
+      sessions.value = { ...sessions.value, [id]: record }
+      const runtime = turns.runtimeOf(id)
+      if (runtime && !runtime.hasTurn() && ids(runtime.chat.messages) !== ids(record.messages)) {
+        runtime.chat.messages = settleStreamingParts(record.messages)
+      }
     }
 
     function rewriteSession(id: string, record: AgentSessionRecord): void {

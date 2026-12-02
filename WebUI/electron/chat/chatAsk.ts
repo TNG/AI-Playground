@@ -34,7 +34,11 @@ export function askRenderer<T>(
 
 function ask<T>(
   body: ChatAskBody,
-  options: { onPhase?: (phase: ChatAskPhase) => void; abortSignal?: AbortSignal },
+  options: {
+    onPhase?: (phase: ChatAskPhase) => void
+    abortSignal?: AbortSignal
+    conversationKey?: string
+  },
 ): Promise<T> {
   const win = getKernelEventWindow()
   if (!win || win.isDestroyed()) {
@@ -64,7 +68,12 @@ function ask<T>(
       onPhase: options.onPhase,
     })
     try {
-      typedSend(win.webContents, 'chat:ask', { ...body, requestId })
+      const { conversationKey } = options
+      typedSend(win.webContents, 'chat:ask', {
+        ...body,
+        requestId,
+        ...(conversationKey ? { conversationKey } : {}),
+      })
     } catch (error) {
       pending.delete(requestId)
       reject(error instanceof Error ? error : new Error(String(error)))

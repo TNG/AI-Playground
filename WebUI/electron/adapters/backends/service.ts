@@ -521,6 +521,8 @@ export interface ApiService {
   orphanSignatures?(): ProcessSignature[]
   /** Pids this service currently owns, which a sweep must spare. */
   ownedPids?(): number[]
+  /** Loopback ports of the child servers it runs beside `port` (LLM, embedding, …). */
+  subServerPorts?(): number[]
   uninstall(): Promise<void>
   get_info(): ApiServiceInformation
   ensureBackendReadiness(

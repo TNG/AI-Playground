@@ -88,24 +88,30 @@
             <span class="svg-icon i-add w-4 h-4 shrink-0" />
             {{ languages.SETTINGS_MCP_ADD_SERVER }}
           </Button>
-          <Button
-            variant="link"
-            size="sm"
-            class="px-0 text-muted-foreground gap-1"
-            @click="openConfig"
-          >
-            <span class="svg-icon i-pen w-4 h-4 shrink-0" />
-            {{ languages.SETTINGS_MCP_EDIT_CONFIG }}
-          </Button>
-          <Button
-            variant="link"
-            size="sm"
-            class="px-0 text-muted-foreground gap-1"
-            @click="openConfigInFolder"
-          >
-            <span class="svg-icon i-folder w-4 h-4 shrink-0" />
-            {{ languages.SETTINGS_MCP_SHOW_IN_FOLDER }}
-          </Button>
+          <WorkstationOnly v-slot="{ disabled }" :reason="languages.REMOTE_OPENS_ON_WORKSTATION">
+            <Button
+              variant="link"
+              size="sm"
+              class="px-0 text-muted-foreground gap-1"
+              :disabled="disabled"
+              @click="openConfig"
+            >
+              <span class="svg-icon i-pen w-4 h-4 shrink-0" />
+              {{ languages.SETTINGS_MCP_EDIT_CONFIG }}
+            </Button>
+          </WorkstationOnly>
+          <WorkstationOnly v-slot="{ disabled }" :reason="languages.REMOTE_OPENS_ON_WORKSTATION">
+            <Button
+              variant="link"
+              size="sm"
+              class="px-0 text-muted-foreground gap-1"
+              :disabled="disabled"
+              @click="openConfigInFolder"
+            >
+              <span class="svg-icon i-folder w-4 h-4 shrink-0" />
+              {{ languages.SETTINGS_MCP_SHOW_IN_FOLDER }}
+            </Button>
+          </WorkstationOnly>
           <Button
             variant="link"
             size="sm"
@@ -133,6 +139,7 @@ import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import McpServerDialog from '@/components/McpServerDialog.vue'
 import SettingsHeading from '@/components/SettingsHeading.vue'
+import WorkstationOnly from '@/components/WorkstationOnly.vue'
 import {
   DropdownMenu,
   DropdownMenuTrigger,

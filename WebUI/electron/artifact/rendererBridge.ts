@@ -10,7 +10,11 @@
 import { randomUUID } from 'node:crypto'
 import { getKernelEventWindow } from '../kernel/kernelBus'
 import { typedSend } from '../kernel/typedIpc'
-import type { MediaRequestBody, MediaResponsePayload } from '@/types/mediaRequests'
+import type {
+  MediaRequestBody,
+  MediaRequestOwner,
+  MediaResponsePayload,
+} from '@/types/mediaRequests'
 
 type PendingRequest = {
   requestId: string
@@ -24,6 +28,8 @@ const pending = new Map<string, PendingRequest>()
 export type RequestRendererOptions = {
   /** Called on each `{ progress: true }` ping — the runner re-arms its watchdog. */
   onProgress?: () => void
+  /** The run or turn asking, so a remote kernel asks the renderer that started it. */
+  owner?: MediaRequestOwner
 }
 
 /**
@@ -48,7 +54,7 @@ export function requestRenderer<T>(
       onProgress: options.onProgress,
     })
     try {
-      typedSend(win.webContents, 'artifact:request', { ...payload, requestId })
+      typedSend(win.webContents, 'artifact:request', { ...payload, ...options.owner, requestId })
     } catch (error) {
       pending.delete(requestId)
       reject(error instanceof Error ? error : new Error(String(error)))

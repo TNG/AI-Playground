@@ -23,11 +23,16 @@ import type {
   sessionDocuments,
 } from '../../agent/sessionDocuments'
 import type { workspaceMediaFileActions } from '../../agent/workspaceMediaFile'
-import type { sessionFileActions, sessionFileReader } from '../../agent/sessionFileAction'
+import type {
+  sessionFileActions,
+  sessionFileBytesReader,
+  sessionFileReader,
+} from '../../agent/sessionFileAction'
 import type {
   bootstrapAgentSessions,
   deleteAgentSessionRecord,
   migrateLegacyAgentSessions,
+  readAgentSession,
   saveAgentSession,
   saveAgentSessionActiveId,
 } from '../../persist/agentSessionFiles'
@@ -71,9 +76,11 @@ export type AgentModeDeps = {
   mediaFileAction: ReturnType<typeof workspaceMediaFileActions>
   sessionFileAction: ReturnType<typeof sessionFileActions>
   readSessionFile: ReturnType<typeof sessionFileReader>
+  sessionFileBytes: ReturnType<typeof sessionFileBytesReader>
   openWorkspaceFolder: (dir: string) => Promise<void>
   bootstrapAgentSessions: typeof bootstrapAgentSessions
   migrateLegacyAgentSessions: typeof migrateLegacyAgentSessions
+  readAgentSession: typeof readAgentSession
   saveAgentSession: typeof saveAgentSession
   saveAgentSessionActiveId: typeof saveAgentSessionActiveId
   deleteAgentSessionRecord: typeof deleteAgentSessionRecord
@@ -117,6 +124,13 @@ export function buildAgentModeRegistry(deps: AgentModeDeps) {
         return await deps.migrateLegacyAgentSessions(LegacyAgentSessionStateSchema.parse(payload))
       } catch (e) {
         return { status: 'error' as const, error: ipcErrorText(e) }
+      }
+    },
+    'agentMode:readSession': async (_event, id) => {
+      try {
+        return await deps.readAgentSession(id)
+      } catch (e) {
+        return ipcFail(e)
       }
     },
     'agentMode:saveSession': async (_event, payload) => {
@@ -358,6 +372,12 @@ export function buildAgentModeRegistry(deps: AgentModeDeps) {
         (full === undefined || typeof full === 'boolean')
       if (!valid) return { success: false, error: 'invalid file request' }
       return deps.readSessionFile(sessionId, filePath, full)
+    },
+    'agentMode:sessionFileBytes': (_event, sessionId, filePath) => {
+      if (typeof sessionId !== 'string' || typeof filePath !== 'string' || !filePath) {
+        return { success: false, error: 'invalid file request' }
+      }
+      return deps.sessionFileBytes(sessionId, filePath)
     },
     // What the agent can be equipped with, for the Capabilities checkboxes in
     // Agent Settings (availability depends on the turn's tool specs / MCP config).

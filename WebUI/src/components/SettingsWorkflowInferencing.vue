@@ -41,9 +41,16 @@
         #after
       >
         <div class="max-w-md mx-auto flex items-center gap-2">
-          <Button variant="outline" class="flex-1 w-full" @click="openComfyUiInBrowser">
-            {{ languages.SETTINGS_OPEN_COMFYUI }}
-          </Button>
+          <WorkstationOnly v-slot="{ disabled }" :reason="languages.REMOTE_OPENS_ON_WORKSTATION">
+            <Button
+              variant="outline"
+              class="flex-1 w-full"
+              :disabled="disabled"
+              @click="openComfyUiInBrowser"
+            >
+              {{ languages.SETTINGS_OPEN_COMFYUI }}
+            </Button>
+          </WorkstationOnly>
           <Tooltip>
             <TooltipTrigger as-child>
               <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
@@ -77,6 +84,7 @@ import PresetSelector from '@/components/PresetSelector.vue'
 import PresetResetButton from '@/components/PresetResetButton.vue'
 import SettingsRow from '@/components/SettingsRow.vue'
 import SettingsTabLayout from '@/components/SettingsTabLayout.vue'
+import WorkstationOnly from '@/components/WorkstationOnly.vue'
 import { useWorkflowDevices } from '@/assets/js/workflowDevices'
 import { usePresetPicker } from '@/assets/js/presetPicker'
 import { createAppError } from '@/assets/js/errors/appError'

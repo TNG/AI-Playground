@@ -46,6 +46,7 @@ vi.mock('@/assets/js/store/errors', () => ({
 }))
 
 const { makeFileBackedPreference } = await import('@/lib/fileBackedPreferences')
+const { resetThinClientForTest } = await import('@/lib/thinClient')
 
 let windowListeners: Record<string, Array<() => void>>
 
@@ -679,5 +680,71 @@ describe('file-backed preferences', () => {
     expect(flag.value).toBe(true)
     expect(injected.read).toHaveBeenCalledTimes(1)
     expect(storage.data.has('machine')).toBe(false)
+  })
+})
+
+describe('file-backed preferences on a thin client', () => {
+  function asThinClient() {
+    resetThinClientForTest()
+    ;(window as unknown as { electronAPI: Record<string, unknown> }).electronAPI.remoteKernel = {
+      getStatus: async () => ({ activeMode: 'client', configuredMode: 'client' }),
+    }
+  }
+
+  afterEach(() => resetThinClientForTest())
+
+  function cloudHarness() {
+    const providers = ref<string[]>([])
+    const prefs = makeFileBackedPreference({
+      section: 'cloudMode',
+      refs: { providers },
+      legacyKey: 'cloudMode',
+    })
+    return { prefs, providers }
+  }
+
+  it("leaves its own legacy payload out of the workstation's section and keeps the key", async () => {
+    asThinClient()
+    storage.data.set('cloudMode', JSON.stringify({ providers: ['client-only'] }))
+    const { prefs, providers } = cloudHarness()
+
+    await prefs.init()
+
+    expect(preferencesApi.migrate).not.toHaveBeenCalled()
+    expect(providers.value).toEqual([])
+    expect(prefs.legacyRaw).toBeNull()
+    expect(storage.data.has('cloudMode')).toBe(true)
+  })
+
+  it("hydrates the workstation's section and keeps the key after writing it through", async () => {
+    asThinClient()
+    storage.data.set('cloudMode', JSON.stringify({ providers: ['client-only'] }))
+    preferencesApi.read.mockImplementation(async () => ({
+      success: true as const,
+      sections: { cloudMode: { providers: ['workstation'] } },
+    }))
+    const { prefs, providers } = cloudHarness()
+
+    await prefs.init()
+    providers.value = ['workstation', 'another']
+    await advanceFlush()
+
+    expect(providers.value).toEqual(['workstation', 'another'])
+    expect(preferencesApi.write).toHaveBeenCalledWith('cloudMode', {
+      providers: ['workstation', 'another'],
+    })
+    expect(storage.data.has('cloudMode')).toBe(true)
+  })
+
+  it('still migrates and drops the legacy key of a section the device owns', async () => {
+    asThinClient()
+    storage.data.set('theme', JSON.stringify({ selected: 'bmg' }))
+    const { prefs, selected } = makeHarness('theme')
+
+    await prefs.init()
+
+    expect(selected.value).toBe('bmg')
+    expect(preferencesApi.migrate).toHaveBeenCalledWith('theme', { selected: 'bmg' })
+    expect(storage.data.has('theme')).toBe(false)
   })
 })

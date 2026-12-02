@@ -167,6 +167,7 @@ import {
 } from './kernel/orchestrator'
 import { setMediaCatalogProvider } from './agent/capabilities/mediaDirect'
 import { applySharedUsePolicyToCatalog, sharedUsePolicyOf } from './artifact/sharedUsePolicy'
+import { isEphemeralSession, isKioskWindow } from '@/lib/sharedUsePolicy'
 import { chatInferenceStreamsActive } from './chat/chatModelMain'
 import {
   ensureChatBackendReady,
@@ -917,7 +918,7 @@ async function createWindow() {
 
   const session = win.webContents.session
 
-  if (settings.isDemoModeEnabled) {
+  if (isKioskWindow(settings)) {
     win.setFullScreen(true)
     win.maximize()
     win.setKiosk(true)
@@ -1282,56 +1283,56 @@ async function initServiceRegistry(win: BrowserWindow, settings: LocalSettings) 
  * tail behind, and the app only ever wipes on exit otherwise.
  */
 function wireConversations(settings: LocalSettings): void {
-  setConversationFileDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoConversations()
+  setConversationFileDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoConversations()
 }
 
 /** Same demo discipline for agent-session records (step 8, §6.1). */
 function wireAgentSessions(settings: LocalSettings): void {
-  setAgentSessionFileDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoAgentSessions()
+  setAgentSessionFileDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoAgentSessions()
 }
 
 /** Same demo discipline for generated-media gallery records (step 8, §6.1). */
 function wireMediaRecords(settings: LocalSettings): void {
-  setMediaItemFileDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoMediaRecords()
+  setMediaItemFileDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoMediaRecords()
 }
 
 /** Same demo discipline for user preferences (step 8, §6.1). */
 function wirePreferences(settings: LocalSettings): void {
-  setPreferencesFileDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoPreferences()
+  setPreferencesFileDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoPreferences()
 }
 
 /** Same demo discipline for permission grants (step 13). */
 function wirePermissionGrants(settings: LocalSettings): void {
-  setPermissionGrantsDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoPermissionGrants()
+  setPermissionGrantsDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoPermissionGrants()
 }
 
 /** Same demo discipline for the RAG document list (step 8, §6.1). */
 function wireRagDocuments(settings: LocalSettings): void {
-  setRagDocumentFilesDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoRagDocuments()
+  setRagDocumentFilesDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoRagDocuments()
 }
 
 /** Same demo discipline for the agent workspace state (step 8, §6.1). */
 function wireAgentWorkspace(settings: LocalSettings): void {
-  setAgentWorkspaceFilesDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoAgentWorkspace()
+  setAgentWorkspaceFilesDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoAgentWorkspace()
 }
 
 /** Same demo discipline for the saved Tasks. */
 function wireAgentTasks(settings: LocalSettings): void {
-  setAgentTaskFilesDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoAgentTasks()
+  setAgentTaskFilesDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoAgentTasks()
 }
 
 /** Same demo discipline for the map of channel messages agents sent. */
 function wireChannelMessageMap(settings: LocalSettings): void {
-  setChannelMessageMapDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoChannelMessageMap()
+  setChannelMessageMapDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoChannelMessageMap()
 }
 
 /**

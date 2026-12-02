@@ -73,8 +73,8 @@
         <Checkbox
           id="demo-disable-prompt"
           class="mt-0.5"
-          :model-value="promptDisabled"
-          @update:model-value="(value) => (promptDisabled = value === true)"
+          :model-value="options.demoModePromptDisabled"
+          @update:model-value="(value) => (options.demoModePromptDisabled = value === true)"
         />
         <div class="flex flex-col gap-1">
           <Label for="demo-disable-prompt">{{ t('DEMO_MODE_SETUP_DISABLE_PROMPT') }}</Label>
@@ -116,7 +116,7 @@ function t(key: string) {
 const passcode = ref('')
 const passcodeConfirm = ref('')
 const resetTimeout = ref<string | number>(wizard.demoModeView.resetInSeconds ?? '')
-const promptDisabled = ref(wizard.demoModeView.promptDisabled)
+const options = ref({ ...wizard.demoModeView.options })
 const hashing = ref(false)
 
 const willBeEnabled = computed(() => wizard.demoModeView.enabled || wizard.demoModeSetupEnabling)
@@ -150,7 +150,7 @@ async function done() {
     wizard.applyDemoModeSetup({
       passcodeHash,
       resetInSeconds,
-      promptDisabled: promptDisabled.value,
+      options: options.value,
     })
   } finally {
     hashing.value = false

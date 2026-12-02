@@ -99,6 +99,19 @@ export function resolvedDisabledPresets(
 }
 
 /** What main enforces on the preset catalog and on every ComfyUI run while Shared Use is on. */
+type SharedUseSession = Pick<SharedUseOptions, 'demoModeEphemeral' | 'demoModeKiosk'> & {
+  isDemoModeEnabled: boolean
+}
+
+/** Stored data goes to session-scoped siblings that are wiped on start and exit. */
+export function isEphemeralSession(settings: SharedUseSession): boolean {
+  return settings.isDemoModeEnabled && settings.demoModeEphemeral
+}
+
+export function isKioskWindow(settings: SharedUseSession): boolean {
+  return settings.isDemoModeEnabled && settings.demoModeKiosk
+}
+
 export type SharedUseContentPolicy = {
   /** null: the safety checker is not locked. */
   safetyStrength: number | null

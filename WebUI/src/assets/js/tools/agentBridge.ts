@@ -1,7 +1,11 @@
 import { asSchema } from 'ai'
 import { z } from 'zod'
 import { comfyUIFor, getAvailableWorkflows, resolveDefaultImageWorkflow } from './comfyUi'
-import { comfyUiImageEditFor, getAvailableEditWorkflows } from './comfyUiImageEdit'
+import {
+  comfyUiImageEditFor,
+  createEditToolRepairData,
+  getAvailableEditWorkflows,
+} from './comfyUiImageEdit'
 import { synthesizeTextToSpeech } from './synthesizeTextToSpeech'
 import { transcribeAudio } from './transcribeAudio'
 import { captureScreenshot } from './captureScreenshot'
@@ -203,6 +207,7 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
         unknown
       >,
       workspacePathInputs: ['sourceImagePath'],
+      defaultWorkflow: createEditToolRepairData(settings)?.defaultWorkflow,
       allowedWorkflows: editWorkflows.map((w) => w.name),
     })
   }

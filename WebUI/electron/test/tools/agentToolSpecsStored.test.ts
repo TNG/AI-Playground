@@ -117,6 +117,7 @@ describe('a stored turn with delegation off', () => {
     const edit = specs.find((spec) => spec.name === 'editImage')
     expect(workflowEnum(edit)).toEqual(['Edit By Prompt'])
     expect(edit?.allowedWorkflows).toEqual(['Edit By Prompt'])
+    expect(edit?.defaultWorkflow).toBe('Edit By Prompt')
   })
 
   it('gets no image tool when its settings turn the image tool off', () => {

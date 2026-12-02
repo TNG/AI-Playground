@@ -149,24 +149,22 @@ function sessionCard(session: OverviewSection, chrome: OverviewChrome): string {
 }
 
 const STYLE = `
-:root { color-scheme: light dark; --accent: light-dark(#5b4be6, #a99bff); }
+:root { color-scheme: light dark; --accent: #5b4be6; --accent: light-dark(#5b4be6, #a99bff); }
 :root[data-theme='light'] { color-scheme: light; }
 :root[data-theme='dark'] { color-scheme: dark; }
 body { margin: 0; font: 16px/1.6 system-ui, sans-serif; }
 main { max-width: 68rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0 2rem; }
 h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; font-weight: 650; letter-spacing: -.02em; color: var(--accent); }
-.theme-toggle { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 1px solid rgba(127, 127, 127, .35); border-radius: .6rem; background: rgba(127, 127, 127, .08); color: var(--accent); cursor: pointer; }
+.theme-toggle { --sun: block; --moon: none; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 1px solid rgba(127, 127, 127, .35); border-radius: .6rem; background: rgba(127, 127, 127, .08); color: var(--accent); cursor: pointer; }
 .theme-toggle:hover { background: rgba(127, 127, 127, .16); }
 .theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .theme-toggle svg { width: 1.25rem; height: 1.25rem; }
-.theme-toggle .icon-sun { display: block; }
-.theme-toggle .icon-moon { display: none; }
-@media (prefers-color-scheme: dark) { .theme-toggle .icon-sun { display: none; } .theme-toggle .icon-moon { display: block; } }
-:root[data-theme='light'] .theme-toggle .icon-sun { display: block; }
-:root[data-theme='light'] .theme-toggle .icon-moon { display: none; }
-:root[data-theme='dark'] .theme-toggle .icon-sun { display: none; }
-:root[data-theme='dark'] .theme-toggle .icon-moon { display: block; }
+.theme-toggle .icon-sun { display: var(--sun); }
+.theme-toggle .icon-moon { display: var(--moon); }
+@media (prefers-color-scheme: dark) { .theme-toggle { --sun: none; --moon: block; } }
+:root[data-theme='light'] .theme-toggle { --sun: block; --moon: none; }
+:root[data-theme='dark'] .theme-toggle { --sun: none; --moon: block; }
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 1.25rem; }
 .card { display: flex; flex-direction: column; min-height: 13rem; padding: 1.15rem 1.35rem 1.35rem; border: 1px solid rgba(127, 127, 127, .25); border-radius: 1rem; background: rgba(127, 127, 127, .06); background: color-mix(in srgb, var(--accent) 6%, transparent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
 .card-head { padding-bottom: .65rem; margin-bottom: .85rem; border-bottom: 1px solid rgba(127, 127, 127, .2); }
@@ -185,9 +183,7 @@ h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; font-weight: 650; letter-
 @media print { .theme-toggle { display: none; } .cards { display: block; } .card { break-inside: avoid; margin-bottom: 1rem; } }
 `
 
-// Fixed, code-owned: it mirrors the OS scheme and its checked state until the
-// switch is clicked, then pins the chosen theme for the visit; it reads and
-// writes no storage, and is the only script the CSP admits.
+// Reads and writes no storage, and is the only script the CSP admits.
 const THEME_SCRIPT = `(function () {
   var media = window.matchMedia('(prefers-color-scheme: dark)');
   var root = document.documentElement;
@@ -208,7 +204,9 @@ const THEME_SCRIPT = `(function () {
 })();
 `
 
-const THEME_HASH = createHash('sha256').update(THEME_SCRIPT).digest('base64')
+function themeHash(): string {
+  return createHash('sha256').update(THEME_SCRIPT).digest('base64')
+}
 
 export function renderOverviewHtml(overview: OverviewDocument, chrome: OverviewChrome): string {
   const from = overviewDateTime(overview.window.from)
@@ -224,7 +222,7 @@ export function renderOverviewHtml(overview: OverviewDocument, chrome: OverviewC
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-${THEME_HASH}'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-${themeHash()}'">
 <title>${title}</title>
 <style>${STYLE}</style>
 </head>

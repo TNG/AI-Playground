@@ -61,6 +61,7 @@ const {
   historyEntry,
   seedSession,
   hostFor: fixtureHostFor,
+  scriptBodies,
   textOf,
   toolNamed,
 } = await import('../overviewFixtures')
@@ -129,10 +130,6 @@ async function htmlFiles(): Promise<string[]> {
 
 async function htmlAt(fileName: unknown): Promise<string> {
   return fs.readFile(path.join(dirs.real, 'workspace', String(fileName)), 'utf8')
-}
-
-function scriptBodies(html: string): string[] {
-  return [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((match) => match[1])
 }
 
 beforeAll(async () => {

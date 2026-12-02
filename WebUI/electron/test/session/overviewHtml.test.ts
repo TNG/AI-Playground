@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { OVERVIEW_CHROME_KEYS, type OverviewChrome } from '@/types/overviewChrome'
 import {
   overviewFileName,
@@ -11,6 +11,10 @@ import {
   type OverviewSection,
 } from '../../session/overviewHtml'
 import { OVERVIEW_WORK_COUNT_ORDER, type OverviewWorkCounts } from '../../session/overviewCounts'
+import { scriptBodies } from '../overviewFixtures'
+
+// The fixtures module reaches the session layer, which reads Electron's app paths.
+vi.mock('electron', () => ({ app: { isPackaged: false } }))
 
 // The Overview page is produced by code, never by the model: one resolved Overview
 // in, a self-contained HTML string out. One card per Session — its type icon, Title
@@ -70,10 +74,6 @@ function documentOf(sessions: OverviewSection[], overrides: Partial<OverviewDocu
 
 function notes(html: string): string {
   return (html.match(/<p class="note[\s\S]*?<\/p>/g) ?? []).join('\n')
-}
-
-function scriptBodies(html: string): string[] {
-  return [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((match) => match[1])
 }
 
 describe('overview HTML renderer', () => {
@@ -151,16 +151,17 @@ describe('overview HTML renderer', () => {
 
     expect(html).toMatch(/<svg class="icon-sun"[^>]*aria-hidden="true"/)
     expect(html).toMatch(/<svg class="icon-moon"[^>]*aria-hidden="true"/)
-    // Exactly one is shown at a time, switched by the scheme in effect.
-    expect(html).toMatch(/:root\[data-theme='light'\][^{]*\.icon-sun[^{]*\{[^}]*display:\s*block/)
-    expect(html).toMatch(/:root\[data-theme='dark'\][^{]*\.icon-moon[^{]*\{[^}]*display:\s*block/)
+    // One source for the sun/moon visibility, driven by the scheme in effect.
+    expect(html).toMatch(/\.theme-toggle \.icon-sun\s*\{\s*display:\s*var\(--sun\)/)
+    expect(html).toMatch(/\.theme-toggle \.icon-moon\s*\{\s*display:\s*var\(--moon\)/)
   })
 
   it('pins the scheme from data-theme and takes the accent from light-dark', () => {
     const html = renderOverviewHtml(documentOf([section({})]), english)
 
-    expect(html).toContain(':root[data-theme="light"] { color-scheme: light; }'.replace(/"/g, "'"))
-    expect(html).toContain(':root[data-theme="dark"] { color-scheme: dark; }'.replace(/"/g, "'"))
+    expect(html).toContain(":root[data-theme='light'] { color-scheme: light; }")
+    expect(html).toContain(":root[data-theme='dark'] { color-scheme: dark; }")
+    expect(html).toContain('--accent: #5b4be6;')
     expect(html).toContain('--accent: light-dark(#5b4be6, #a99bff)')
     expect(html).not.toMatch(/@media \(prefers-color-scheme: dark\) \{ :root \{ --accent/)
   })
@@ -168,7 +169,7 @@ describe('overview HTML renderer', () => {
   it('hides the switch when the page is printed', () => {
     const html = renderOverviewHtml(documentOf([section({})]), english)
 
-    expect(html).toMatch(/@media print \{[^@]*\.theme-toggle[^{]*\{\s*display:\s*none/)
+    expect(html).toMatch(/@media print[\s\S]*?\.theme-toggle\s*\{[^}]*display:\s*none/)
   })
 
   it('admits exactly the shipped theme script by hash', () => {

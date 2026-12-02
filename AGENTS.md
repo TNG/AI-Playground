@@ -1470,7 +1470,12 @@ deliberate way out — instead of minting a new certificate and forgetting every
   sends no FIN, so the client treats 40 s without a byte on `/events` (the host pings every 15 s)
   as a lost stream and reconnects with `since`. The `hello` frame carries the bus's seq
   (`kernelSequence`), and every reconnect after the first hello sends `since` — `0` included — so a
-  gap is replayed or answered with `resync`, never skipped because nothing had arrived yet. An RPC fails after 60 s of _silence_, not 60 s in
+  gap is replayed or answered with `resync`, never skipped because nothing had arrived yet.
+- **The host bounds what it holds for peers** (tool images ride events as data URIs, megabytes
+  each). A peer whose unsent backlog passes 8 MB is cut and comes back with `since`; the replay
+  buffer is capped at 32 MB (and 5000 events) and is kept only while a peer is connected or for 10
+  minutes after the last one left — with nobody to replay to it is dropped, and a client returning
+  later resyncs. A replay may exceed the backlog cap on its own; only what piles up after it counts. An RPC fails after 60 s of _silence_, not 60 s in
   total: a handler still running after one heartbeat answers `200` early and pads the body with
   whitespace every 15 s, so installs, downloads and prompts that wait on the user never time out
   while the host is alive — no per-row exemption list to keep up to date.

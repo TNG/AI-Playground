@@ -569,3 +569,84 @@ describe('remote kernel reconnect replay', () => {
     expect(rehydrate).not.toHaveBeenCalled()
   })
 })
+
+/** The frame names an `/events?since=` request opens with, read until the first ping. */
+function openingFrames(token: string, since: number): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        host: '127.0.0.1',
+        port: host.port,
+        path: `/aipg/remote/v1/events?since=${since}`,
+        headers: { 'x-aipg-remote-token': token },
+        rejectUnauthorized: false,
+        agent: false,
+      },
+      (res) => {
+        let text = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk: string) => {
+          text += chunk
+          if (!text.includes(': ping')) return
+          req.destroy()
+          resolve([...text.matchAll(/^event: (\w+)$/gm)].map((match) => match[1]))
+        })
+      },
+    )
+    req.on('error', (error) => (error.message === 'socket hang up' ? null : reject(error)))
+    req.end()
+  })
+}
+
+describe('remote kernel event backlog', () => {
+  it('cuts a peer that stopped reading instead of buffering for it without end', async () => {
+    await host.close()
+    host = await startHost(identity, 0, { limits: { peerBacklogBytes: 2 * 1024 * 1024 } })
+    const target = await pair()
+    const relay = await startRelay(host.port)
+    relayToClose = relay
+    const remote = await connectClient({ ...target, port: relay.port })
+    await vi.waitFor(() => expect(remote.status().connection).toBe('connected'))
+    expect(host.peerCount()).toBe(1)
+    relay.stopReadingFromHost()
+    const blob = 'x'.repeat(1024 * 1024)
+    for (let seq = 1; seq <= 40; seq++) {
+      for (const tap of taps)
+        tap({ type: 'activity', seq, scope: { kind: 'global' }, blob } as never)
+    }
+    await vi.waitFor(() => expect(host.peerCount()).toBe(0), { timeout: 5000 })
+  })
+
+  it('keeps replay under its byte cap and has a returning client resync', async () => {
+    await host.close()
+    host = await startHost(identity, 0, { limits: { replayBytes: 250 * 1024 } })
+    const target = await pair()
+    const remote = await connectClient(target)
+    await vi.waitFor(() => expect(remote.status().connection).toBe('connected'))
+    emitKernelEvent(1)
+    await vi.waitFor(() => expect(relayed).toHaveLength(1))
+    host.disconnectDevice(target.deviceId)
+    const blob = 'y'.repeat(100 * 1024)
+    for (let seq = 2; seq <= 6; seq++) {
+      for (const tap of taps)
+        tap({ type: 'activity', seq, scope: { kind: 'global' }, blob } as never)
+    }
+    await vi.waitFor(() => expect(rehydrate).toHaveBeenCalledTimes(1), { timeout: 5000 })
+    expect(relayed.map((event) => event.seq)).toEqual([1])
+  })
+
+  it('keeps no replay while no peer is connected or recently gone', async () => {
+    await host.close()
+    host = await startHost(identity, 0, { heartbeatMs: 50, limits: { replayGraceMs: 100 } })
+    const target = await pair()
+    emitKernelEvent(1)
+    expect(await openingFrames(target.token, 0)).toEqual(['hello', 'resync'])
+
+    await vi.waitFor(() => expect(host.peerCount()).toBe(0))
+    emitKernelEvent(2)
+    expect(await openingFrames(target.token, 1)).toEqual(['hello', 'kernel'])
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    emitKernelEvent(3)
+    expect(await openingFrames(target.token, 2)).toEqual(['hello', 'resync'])
+  })
+})

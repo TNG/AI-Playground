@@ -29,6 +29,15 @@ export type RemoteKernelHostDeps = {
   log: (message: string, level?: 'info' | 'warn' | 'error') => void
   /** SSE pings and RPC padding; the client counts silence longer than two as a dead link. */
   heartbeatMs?: number
+  limits?: Partial<RemoteKernelHostLimits>
+}
+
+export type RemoteKernelHostLimits = {
+  /** A peer whose unsent backlog grows past this is cut; it reconnects with `since`. */
+  peerBacklogBytes: number
+  replayBytes: number
+  /** How long events are still kept for peers once the last one has gone. */
+  replayGraceMs: number
 }
 
 export type RemoteKernelHost = {
@@ -41,6 +50,11 @@ export type RemoteKernelHost = {
 
 const MAX_RPC_BODY = 128 * 1024 * 1024
 const EVENT_REPLAY = 5000
+const DEFAULT_LIMITS: RemoteKernelHostLimits = {
+  peerBacklogBytes: 8 * 1024 * 1024,
+  replayBytes: 32 * 1024 * 1024,
+  replayGraceMs: 10 * 60 * 1000,
+}
 const HEARTBEAT_MS = 15_000
 const MAX_FAILURES = 10
 const FAILURE_WINDOW_MS = 60_000
@@ -60,11 +74,6 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
 function refuse(res: http.ServerResponse, status: number, message: string): void {
   res.setHeader('Connection', 'close')
   sendJson(res, status, { ok: false, error: message })
-}
-
-function writeFrame(res: http.ServerResponse, frame: string): void {
-  if (res.writableEnded || res.destroyed) return
-  res.write(frame)
 }
 
 function readBody(req: http.IncomingMessage, limit: number): Promise<string> {
@@ -89,16 +98,45 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
   const bootId = randomUUID()
   const heartbeatMs = deps.heartbeatMs ?? HEARTBEAT_MS
   const failures = new Map<string, FailureRecord>()
-  const replay: KernelEvent[] = []
-  const streams = new Map<http.ServerResponse, string>()
+  const limits = { ...DEFAULT_LIMITS, ...deps.limits }
+  const replay: { seq: number; frame: string; bytes: number }[] = []
+  let replayBytes = 0
+  const streams = new Map<http.ServerResponse, { peerId: string; allowance: number }>()
   let latestSeq = deps.currentSeq?.() ?? 0
+  let lastPeerGoneAt: number | null = null
+
+  // Replay exists for a peer that drops and comes back; with none connected or recently gone,
+  // a returning client is told to resync instead (tool images make events megabytes each).
+  function keepingReplay(): boolean {
+    if (streams.size > 0) return true
+    return lastPeerGoneAt !== null && Date.now() - lastPeerGoneAt < limits.replayGraceMs
+  }
+
+  function writeFrame(res: http.ServerResponse, frame: string): void {
+    if (res.writableEnded || res.destroyed) return
+    res.write(frame)
+    const stream = streams.get(res)
+    if (stream && res.writableLength > stream.allowance) {
+      deps.log(`remote peer ${stream.peerId} stopped reading; dropping its stream`, 'warn')
+      res.destroy()
+    }
+  }
 
   const unsubscribe = deps.onKernelEvent((event) => {
     latestSeq = Math.max(latestSeq, event.seq)
-    replay.push(event)
-    if (replay.length > EVENT_REPLAY) replay.shift()
     const frame = `event: kernel\ndata: ${encodeWire(event)}\n\n`
-    for (const stream of streams.keys()) writeFrame(stream, frame)
+    if (keepingReplay()) {
+      const bytes = Buffer.byteLength(frame)
+      replay.push({ seq: event.seq, frame, bytes })
+      replayBytes += bytes
+      while (replay.length > EVENT_REPLAY || replayBytes > limits.replayBytes) {
+        replayBytes -= replay.shift()!.bytes
+      }
+    } else if (replay.length > 0) {
+      replay.length = 0
+      replayBytes = 0
+    }
+    for (const stream of [...streams.keys()]) writeFrame(stream, frame)
   })
 
   function rateLimited(ip: string): boolean {
@@ -187,17 +225,25 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
     res.write(
       `event: hello\ndata: ${encodeWire({ hostname: deps.hostname, bootId, seq: latestSeq })}\n\n`,
     )
+    let replayed = 0
     if (Number.isInteger(since) && since >= 0 && since < latestSeq) {
       const oldest = replay[0]?.seq
       if (oldest === undefined || oldest > since + 1) {
         res.write('event: resync\ndata: {}\n\n')
       } else {
-        for (const event of replay) {
-          if (event.seq > since) res.write(`event: kernel\ndata: ${encodeWire(event)}\n\n`)
+        for (const entry of replay) {
+          if (entry.seq <= since) continue
+          res.write(entry.frame)
+          replayed += entry.bytes
         }
       }
     }
-    streams.set(res, peerId)
+    // The replay itself may exceed the backlog cap; only what piles up after it counts.
+    streams.set(res, { peerId, allowance: replayed + limits.peerBacklogBytes })
+    res.on('drain', () => {
+      const stream = streams.get(res)
+      if (stream) stream.allowance = limits.peerBacklogBytes
+    })
     const removePeer = addRemotePeer({
       id: peerId,
       push: (channel, payload) =>
@@ -209,6 +255,7 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
     req.on('close', () => {
       clearInterval(heartbeat)
       streams.delete(res)
+      if (streams.size === 0) lastPeerGoneAt = Date.now()
       removePeer()
       deps.log(`remote peer ${peerId} disconnected`)
     })
@@ -373,8 +420,8 @@ export function startRemoteKernelHost(deps: RemoteKernelHostDeps): Promise<Remot
         port,
         peerCount: remotePeerCount,
         disconnectDevice: (deviceId) => {
-          for (const [stream, owner] of streams) {
-            if (owner === deviceId) stream.destroy()
+          for (const [stream, { peerId }] of streams) {
+            if (peerId === deviceId) stream.destroy()
           }
         },
         close: () =>

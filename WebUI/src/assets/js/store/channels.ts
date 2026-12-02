@@ -40,6 +40,7 @@ import { channelQuestionNote, createChannelDownloadConsent } from './channels/do
 import { CHANNELS } from './channels/channelRegistry'
 import { createRemoteSpeech, type SpeechClip } from './channels/remoteSpeech'
 import { closeDownloadMessages } from './channels/headlessDownload'
+import { migrateLegacyChannels } from './channels/legacyMigration'
 import { channelQuestionTemplates } from '@/lib/channelQuestionWording'
 import { registerRemoteTurnPort } from '@/assets/js/permissions/remoteTurnPort'
 import { requestDownloadConsent } from '@/assets/js/permissions/permissions'
@@ -290,11 +291,15 @@ export const useChannels = defineStore('channels', () => {
   /** The kernel's state, the legacy copy handed over once, and the saved secrets for the forms. */
   async function init(): Promise<void> {
     try {
-      const legacy = legacyState()
-      if (legacy) {
-        await window.electronAPI.channelHost.migrate(legacy)
-        demoAwareStorage.removeItem(LEGACY_STORAGE_KEY)
-      }
+      await migrateLegacyChannels({
+        legacy: legacyState,
+        isThinClient: async () => {
+          const status = await window.electronAPI.remoteKernel.getStatus()
+          return status.activeMode === 'client' || status.configuredMode === 'client'
+        },
+        migrate: (legacy) => window.electronAPI.channelHost.migrate(legacy),
+        forget: () => demoAwareStorage.removeItem(LEGACY_STORAGE_KEY),
+      })
       apply(await window.electronAPI.channelHost.getState())
       for (const kind of channelKinds()) {
         const cfg = await window.electronAPI.channels.loadConfig(kind)

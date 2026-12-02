@@ -185,18 +185,26 @@ h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; font-weight: 650; letter-
 @media print { .theme-toggle { display: none; } .cards { display: block; } .card { break-inside: avoid; margin-bottom: 1rem; } }
 `
 
-// Fixed, code-owned: it mirrors the OS scheme and its checked state, reads no
-// storage and pins nothing, and is the only script the CSP admits.
+// Fixed, code-owned: it mirrors the OS scheme and its checked state until the
+// switch is clicked, then pins the chosen theme for the visit; it reads and
+// writes no storage, and is the only script the CSP admits.
 const THEME_SCRIPT = `(function () {
   var media = window.matchMedia('(prefers-color-scheme: dark)');
   var root = document.documentElement;
   var toggle = document.getElementById('theme-toggle');
+  var pinned = false;
   function apply(dark) {
     root.setAttribute('data-theme', dark ? 'dark' : 'light');
     if (toggle) toggle.setAttribute('aria-checked', dark ? 'true' : 'false');
   }
   apply(media.matches);
-  media.addEventListener('change', function (event) { apply(event.matches); });
+  media.addEventListener('change', function (event) {
+    if (!pinned) apply(event.matches);
+  });
+  if (toggle) toggle.addEventListener('click', function () {
+    pinned = true;
+    apply(root.getAttribute('data-theme') !== 'dark');
+  });
 })();
 `
 

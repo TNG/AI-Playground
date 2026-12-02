@@ -187,15 +187,17 @@ describe('overview HTML renderer', () => {
     expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/)
   })
 
-  it('mirrors the OS theme and keeps following it, with no storage and no click', () => {
+  it('mirrors the OS theme until the switch is clicked, then pins the choice', () => {
     const html = renderOverviewHtml(documentOf([section({})]), english)
     const script = scriptBodies(html)[0]
 
     expect(script).toContain('prefers-color-scheme')
     expect(script).toContain('matchMedia')
     expect(script).toContain("addEventListener('change'")
+    // The switch is wired: a click pins the theme and the change listener stops following the OS.
+    expect(script).toContain("addEventListener('click'")
+    expect(script).toMatch(/pinned/)
     expect(script).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie/)
-    expect(script).not.toMatch(/addEventListener\('click'/)
   })
 
   it('escapes every interpolated string and admits only the fixed theme script', () => {

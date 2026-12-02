@@ -84,8 +84,12 @@ export async function turnWorkspaceDir(
   workspaceDir: string,
   firstTitle?: string,
 ): Promise<string> {
+  // Only the folder this turn works in: a game turn must not create the Session's unused one.
   // Moved here, the old path no longer exists and is followed below.
-  if (firstTitle) await nameWorkspaceForTurn(sessionId, firstTitle)
+  const ownFolder = currentWorkspaceEntry(sessionId)?.hostPath
+  if (firstTitle && ownFolder && path.resolve(ownFolder) === path.resolve(workspaceDir)) {
+    await nameWorkspaceForTurn(sessionId, firstTitle)
+  }
   if (!workspaceDir || fs.existsSync(workspaceDir)) return workspaceDir
   if (isInGamesLibrary(workspaceDir)) return workspaceDir
   if (!currentWorkspaceEntry(sessionId)?.appCreated) return workspaceDir

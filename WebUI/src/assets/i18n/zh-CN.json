@@ -348,6 +348,7 @@
   "AGENT_RUN_QUEUED_PROMPT_RETURNED": "未发送：在智能体运行“{name}”结束前你离开了该会话。你的提示已放回该会话的输入栏。",
   "AGENT_RUN_QUEUED_PROMPT_DROPPED": "未发送：在智能体运行“{name}”结束前你离开了该会话。",
   "AGENT_ENABLE_MEDIA_PRESET_TITLE": "开启预设 {preset}？",
+  "AGENT_ENABLE_TOOL_TITLE": "开启工具 {tool}？",
   "AGENT_ENABLE_REQUEST_SUMMARY": "仅在此会话中开启，你的请求将立即继续。",
   "CHANNEL_QUEUED_PROMPT_RETURNED": "未发送：在会话中排队的频道消息运行之前你已离开该会话。你的提示已放回该会话的提示栏。",
   "CHANNEL_QUEUED_PROMPT_DROPPED": "未发送：在会话中排队的频道消息运行之前你已离开该会话。",

@@ -12,6 +12,7 @@ import {
   mediaSpecialistOf,
   replaceMediaSpecialistCatalog,
   withMediaPresetOn,
+  withMediaToolOn,
 } from './mediaSpecialistCatalog.ts'
 import type { AskEnable } from '../../permissions/enableGate.ts'
 import {
@@ -34,7 +35,7 @@ import {
 // (step 12). The catalog is the Session's own for its Turn (mediaSpecialistCatalog.ts);
 // screenshot / web-browse stay on the renderer bridge.
 
-/** Asks the Session's window; a yes also switches the preset on for the Session's next `media` call. */
+/** Asks the Session's window; a yes also switches the item on for the Session's next `media` call. */
 function askEnableInSession(sessionId: string, toolCallId: string): AskEnable {
   return async (target: EnableTarget, signal?: AbortSignal) => {
     try {
@@ -51,7 +52,10 @@ function askEnableInSession(sessionId: string, toolCallId: string): AskEnable {
       return false
     }
     const held = mediaSpecialistOf(sessionId)
-    if (held) replaceMediaSpecialistCatalog(sessionId, withMediaPresetOn(held.catalog, target.name))
+    if (held) {
+      const switchOn = target.kind === 'tool' ? withMediaToolOn : withMediaPresetOn
+      replaceMediaSpecialistCatalog(sessionId, switchOn(held.catalog, target.name))
+    }
     return true
   }
 }

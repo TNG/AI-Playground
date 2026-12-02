@@ -197,6 +197,27 @@ describe('a stored turn with delegation on', () => {
       switchedOff: ['Edit By Prompt'],
     })
   })
+
+  it('keeps a switched-off media Tool in the catalog, marked, for the Media Specialist to ask for', () => {
+    const tools = stored({ builtinToolEnablement: { comfyUI: false } })
+    const inner = serializeMediaAgentInner(turnMediaToolSettings(tools), {
+      offerSwitchedOff: true,
+    })
+
+    expect(inner?.toolSpecs.map((spec) => spec.name)).toEqual(['comfyUI', 'comfyUiImageEdit'])
+    expect(inner?.repairData.comfyUI).toMatchObject({
+      names: ['Draft Image', 'HD Image', 'Pro Image'],
+      toolSwitchedOff: true,
+    })
+    expect(inner?.repairData.comfyUiImageEdit?.toolSwitchedOff).toBeUndefined()
+  })
+
+  it('leaves a switched-off media Tool out when the catalog offers nothing switched off', () => {
+    const tools = stored({ builtinToolEnablement: { comfyUiImageEdit: false } })
+    const inner = serializeMediaAgentInner(turnMediaToolSettings(tools))
+
+    expect(inner?.toolSpecs.map((spec) => spec.name)).toEqual(['comfyUI'])
+  })
 })
 
 describe('a live turn', () => {

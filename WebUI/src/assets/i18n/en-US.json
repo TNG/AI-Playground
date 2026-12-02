@@ -348,6 +348,7 @@
   "AGENT_RUN_QUEUED_PROMPT_RETURNED": "Not sent: you left the session before Agent Run “{name}” ended. Your prompt is back in that session’s prompt bar.",
   "AGENT_RUN_QUEUED_PROMPT_DROPPED": "Not sent: you left the session before Agent Run “{name}” ended.",
   "AGENT_ENABLE_MEDIA_PRESET_TITLE": "Switch on the {preset} preset?",
+  "AGENT_ENABLE_TOOL_TITLE": "Switch on the {tool} tool?",
   "AGENT_ENABLE_REQUEST_SUMMARY": "It is switched on for this Session only, and your request continues right away.",
   "CHANNEL_QUEUED_PROMPT_RETURNED": "Not sent: you left the session before the Channel messages queued in it had run. Your prompt is back in that session’s prompt bar.",
   "CHANNEL_QUEUED_PROMPT_DROPPED": "Not sent: you left the session before the Channel messages queued in it had run.",

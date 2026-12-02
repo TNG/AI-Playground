@@ -1154,3 +1154,29 @@ describe('an Enable Request for a Media Preset', () => {
     expect(chat.state.live.builtinToolPresetEnablement).toBeUndefined()
   })
 })
+
+describe('an Enable Request for a media Tool', () => {
+  it('asks naming the Tool and on yes switches it on in the asking Session only', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const first = store.openSessionId
+    await store.newSession()
+    useI18N().state.AGENT_ENABLE_TOOL_TITLE = 'Switch on {tool}?'
+
+    const answer = turnConfig.storeTools[ENABLE_REQUEST_TOOL](
+      { kind: 'tool', name: 'comfyUI' },
+      first,
+    )
+    const card = await vi.waitFor(() => {
+      const pending = useConfirmations().forConversation(first)
+      if (!pending) throw new Error('no question yet')
+      return pending
+    })
+    expect(card.title).toBe('Switch on Generate media?')
+    useConfirmations().resolve(card.id, true)
+
+    expect(await answer).toEqual({ enabled: true })
+    expect(savedSettings(first)?.builtinToolEnablement).toMatchObject({ comfyUI: true })
+    expect(chat.state.live.builtinToolEnablement).toBeUndefined()
+  })
+})

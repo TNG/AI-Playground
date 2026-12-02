@@ -20,6 +20,7 @@ import { settleStreamingParts } from '@/lib/agentTranscript'
 import { stampHarnessTurnEnd } from '@/lib/harnessTurnEnd'
 import { applyEditedPrompt } from '@/lib/editedPrompt'
 import { fillTemplate } from '@/lib/fillTemplate'
+import { toolDisplayLabel } from '@/assets/js/tools/toolLabels'
 import { cloneForIpc } from '@/lib/cloneForIpc'
 import { agentOverridesOf, effectiveFolders } from '@/lib/effectiveFolders'
 import {
@@ -1957,7 +1958,11 @@ export const useAgentMode = defineStore(
         title:
           target.kind === 'capability'
             ? fillTemplate(i18n.state.AGENT_ENABLE_CAPABILITY_TITLE, { name: target.label })
-            : fillTemplate(i18n.state.AGENT_ENABLE_MEDIA_PRESET_TITLE, { preset: target.name }),
+            : target.kind === 'tool'
+              ? fillTemplate(i18n.state.AGENT_ENABLE_TOOL_TITLE, {
+                  tool: toolDisplayLabel(target.name),
+                })
+              : fillTemplate(i18n.state.AGENT_ENABLE_MEDIA_PRESET_TITLE, { preset: target.name }),
         summaryMarkdown: i18n.state.AGENT_ENABLE_REQUEST_SUMMARY,
         origin: 'desktop',
       })
@@ -1966,7 +1971,9 @@ export const useAgentMode = defineStore(
         sessionId,
         target.kind === 'capability'
           ? { capabilities: [target.name] }
-          : { mediaPresets: [target.name] },
+          : target.kind === 'tool'
+            ? { tools: [target.name] }
+            : { mediaPresets: [target.name] },
       )
       return { enabled: true }
     }

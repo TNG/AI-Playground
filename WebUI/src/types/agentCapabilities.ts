@@ -70,7 +70,9 @@ export const ENABLE_REQUEST_TOOL = 'enableRequest'
 
 /** What one Enable Request would switch on in the asking Session. */
 export type EnableTarget =
-  { kind: 'mediaPreset'; name: string } | { kind: 'capability'; name: string; label: string }
+  | { kind: 'mediaPreset'; name: string }
+  | { kind: 'tool'; name: string }
+  | { kind: 'capability'; name: string; label: string }
 
 export type EnableAnswer = { enabled: boolean }
 

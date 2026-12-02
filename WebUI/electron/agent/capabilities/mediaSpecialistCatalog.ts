@@ -63,6 +63,16 @@ export function withMediaPresetOn(catalog: MediaAgentCatalog, name: string): Med
   }
 }
 
+/** The catalog with one switched-off media Tool switched on. */
+export function withMediaToolOn(catalog: MediaAgentCatalog, tool: string): MediaAgentCatalog {
+  const repairData = catalog.repairData
+  if (tool !== 'comfyUI' && tool !== 'comfyUiImageEdit') return catalog
+  const data = repairData?.[tool]
+  if (!repairData || !data?.toolSwitchedOff) return catalog
+  const { toolSwitchedOff: _off, ...on } = data
+  return { ...catalog, repairData: { ...repairData, [tool]: on } }
+}
+
 export function mediaSpecialistOf(sessionId: string): MediaSpecialistSetup | null {
   return bySession.get(sessionId) ?? null
 }

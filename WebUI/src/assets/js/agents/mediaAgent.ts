@@ -88,8 +88,10 @@ const MEDIA_AGENT_SYSTEM = [
  * Respects the same user gating as chat (per-tool toggles + per-workflow
  * sub-checkboxes). Schema only; main runs the tools in-process.
  */
-function buildMediaAgentTools(settings?: MediaToolSettings): ToolSet {
-  const isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled
+function buildMediaAgentTools(
+  settings?: MediaToolSettings,
+  isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled,
+): ToolSet {
   const tools: ToolSet = {}
   if (isToolEnabled('comfyUI') && getAvailableWorkflows(settings?.isWorkflowEnabled).length > 0) {
     tools.comfyUI = settings ? comfyUIFor(settings) : comfyUI
@@ -115,26 +117,34 @@ export type MediaAgentInnerTools = {
 function withSwitchedOff(
   data: WorkflowRepairData | null,
   all: Array<{ name: string }>,
+  toolSwitchedOff: boolean,
 ): WorkflowRepairData | undefined {
   if (!data) return undefined
   const switchedOff = all.map((w) => w.name).filter((name) => !data.names.includes(name))
-  return switchedOff.length > 0 ? { ...data, switchedOff } : data
+  return {
+    ...data,
+    ...(switchedOff.length > 0 ? { switchedOff } : {}),
+    ...(toolSwitchedOff ? { toolSwitchedOff } : {}),
+  }
 }
 
 /**
  * Inner catalog the specialist needs, frozen at the moment the parent asks.
  * `settings` defaults to the chat store's live media tool settings. With `offerSwitchedOff`
- * it also names the switched-off Media Presets, which an agent turn's specialist may ask for.
+ * it also names the switched-off Media Presets and Tools, which an agent turn's specialist may
+ * ask for.
  */
 export function serializeMediaAgentInner(
   settings?: MediaToolSettings,
   options: { offerSwitchedOff?: boolean } = {},
 ): MediaAgentInnerTools | undefined {
-  const tools = buildMediaAgentTools(settings)
-  if (Object.keys(tools).length === 0) return undefined
+  const isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled
+  const enabled = buildMediaAgentTools(settings, isToolEnabled)
+  if (Object.keys(enabled).length === 0) return undefined
+  const offer = options.offerSwitchedOff === true
+  const tools = offer ? buildMediaAgentTools(settings, () => true) : enabled
   const create = createToolRepairData(settings)
   const edit = createEditToolRepairData(settings)
-  const offer = options.offerSwitchedOff === true
   return {
     system: MEDIA_AGENT_SYSTEM,
     toolSpecs: serializeToolSet(tools),
@@ -145,6 +155,7 @@ export function serializeMediaAgentInner(
               ? withSwitchedOff(
                   create,
                   getAvailableWorkflows(() => true),
+                  !isToolEnabled('comfyUI'),
                 )
               : (create ?? undefined),
           }
@@ -155,6 +166,7 @@ export function serializeMediaAgentInner(
               ? withSwitchedOff(
                   edit,
                   getAvailableEditWorkflows(() => true),
+                  !isToolEnabled('comfyUiImageEdit'),
                 )
               : (edit ?? undefined),
           }

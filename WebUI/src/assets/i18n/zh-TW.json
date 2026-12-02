@@ -348,6 +348,7 @@
   "AGENT_RUN_QUEUED_PROMPT_RETURNED": "未傳送：在代理程式執行「{name}」結束前你離開了該工作階段。你的提示已放回該工作階段的輸入列。",
   "AGENT_RUN_QUEUED_PROMPT_DROPPED": "未傳送：在代理程式執行「{name}」結束前你離開了該工作階段。",
   "AGENT_ENABLE_MEDIA_PRESET_TITLE": "開啟預設 {preset}？",
+  "AGENT_ENABLE_TOOL_TITLE": "開啟工具 {tool}？",
   "AGENT_ENABLE_REQUEST_SUMMARY": "僅在此工作階段中開啟，你的請求將立即繼續。",
   "CHANNEL_QUEUED_PROMPT_RETURNED": "未傳送：在工作階段中排隊的頻道訊息執行之前你已離開該工作階段。你的提示已放回該工作階段的提示列。",
   "CHANNEL_QUEUED_PROMPT_DROPPED": "未傳送：在工作階段中排隊的頻道訊息執行之前你已離開該工作階段。",

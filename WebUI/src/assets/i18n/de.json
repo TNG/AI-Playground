@@ -348,6 +348,7 @@
   "AGENT_RUN_QUEUED_PROMPT_RETURNED": "Nicht gesendet: Sie haben die Sitzung verlassen, bevor der Agent-Lauf „{name}“ endete. Ihr Prompt steht wieder in der Eingabeleiste dieser Sitzung.",
   "AGENT_RUN_QUEUED_PROMPT_DROPPED": "Nicht gesendet: Sie haben die Sitzung verlassen, bevor der Agent-Lauf „{name}“ endete.",
   "AGENT_ENABLE_MEDIA_PRESET_TITLE": "Das Preset {preset} einschalten?",
+  "AGENT_ENABLE_TOOL_TITLE": "Das Tool {tool} einschalten?",
   "AGENT_ENABLE_REQUEST_SUMMARY": "Es wird nur für diese Session eingeschaltet, und deine Anfrage läuft sofort weiter.",
   "CHANNEL_QUEUED_PROMPT_RETURNED": "Nicht gesendet: Du hast die Sitzung verlassen, bevor die darin wartenden Kanal-Nachrichten gelaufen sind. Dein Prompt steht wieder in der Eingabeleiste dieser Sitzung.",
   "CHANNEL_QUEUED_PROMPT_DROPPED": "Nicht gesendet: Du hast die Sitzung verlassen, bevor die darin wartenden Kanal-Nachrichten gelaufen sind.",

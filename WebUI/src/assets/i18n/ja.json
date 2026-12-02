@@ -348,6 +348,7 @@
   "AGENT_RUN_QUEUED_PROMPT_RETURNED": "未送信：エージェント「{name}」の実行が終わる前にセッションを離れました。プロンプトはそのセッションの入力欄に戻されています。",
   "AGENT_RUN_QUEUED_PROMPT_DROPPED": "未送信：エージェント「{name}」の実行が終わる前にセッションを離れました。",
   "AGENT_ENABLE_MEDIA_PRESET_TITLE": "プリセット {preset} をオンにしますか？",
+  "AGENT_ENABLE_TOOL_TITLE": "ツール {tool} をオンにしますか？",
   "AGENT_ENABLE_REQUEST_SUMMARY": "このセッションでのみオンになり、リクエストはすぐに続行されます。",
   "CHANNEL_QUEUED_PROMPT_RETURNED": "送信されませんでした: キュー内のチャンネルのメッセージが実行される前にセッションを離れました。プロンプトはそのセッションのプロンプトバーに戻っています。",
   "CHANNEL_QUEUED_PROMPT_DROPPED": "送信されませんでした: キュー内のチャンネルのメッセージが実行される前にセッションを離れました。",

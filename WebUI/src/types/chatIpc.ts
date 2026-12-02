@@ -102,6 +102,8 @@ export const WorkflowRepairDataSchema = z.object({
   defaultWorkflow: z.string(),
   /** Media Presets switched off in the Session; the Media Specialist may ask to switch one on. */
   switchedOff: z.array(z.string()).optional(),
+  /** The Tool itself is switched off in the Session; the Media Specialist may ask to switch it on. */
+  toolSwitchedOff: z.boolean().optional(),
 })
 export type WorkflowRepairData = z.infer<typeof WorkflowRepairDataSchema>
 

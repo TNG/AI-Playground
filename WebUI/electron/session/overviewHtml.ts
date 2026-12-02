@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { fillTemplate } from '@/lib/fillTemplate'
 import type { OverviewChrome, OverviewChromeKey } from '@/types/overviewChrome'
 import {
@@ -148,12 +149,24 @@ function sessionCard(session: OverviewSection, chrome: OverviewChrome): string {
 }
 
 const STYLE = `
-:root { color-scheme: light dark; --accent: #5b4be6; }
-@media (prefers-color-scheme: dark) { :root { --accent: #a99bff; } }
+:root { color-scheme: light dark; --accent: light-dark(#5b4be6, #a99bff); }
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
 body { margin: 0; font: 16px/1.6 system-ui, sans-serif; }
 main { max-width: 68rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
-.head { margin: 0 0 2rem; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0 2rem; }
 h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; font-weight: 650; letter-spacing: -.02em; color: var(--accent); }
+.theme-toggle { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 1px solid rgba(127, 127, 127, .35); border-radius: .6rem; background: rgba(127, 127, 127, .08); color: var(--accent); cursor: pointer; }
+.theme-toggle:hover { background: rgba(127, 127, 127, .16); }
+.theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-toggle svg { width: 1.25rem; height: 1.25rem; }
+.theme-toggle .icon-sun { display: block; }
+.theme-toggle .icon-moon { display: none; }
+@media (prefers-color-scheme: dark) { .theme-toggle .icon-sun { display: none; } .theme-toggle .icon-moon { display: block; } }
+:root[data-theme='light'] .theme-toggle .icon-sun { display: block; }
+:root[data-theme='light'] .theme-toggle .icon-moon { display: none; }
+:root[data-theme='dark'] .theme-toggle .icon-sun { display: none; }
+:root[data-theme='dark'] .theme-toggle .icon-moon { display: block; }
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 1.25rem; }
 .card { display: flex; flex-direction: column; min-height: 13rem; padding: 1.15rem 1.35rem 1.35rem; border: 1px solid rgba(127, 127, 127, .25); border-radius: 1rem; background: rgba(127, 127, 127, .06); background: color-mix(in srgb, var(--accent) 6%, transparent); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
 .card-head { padding-bottom: .65rem; margin-bottom: .85rem; border-bottom: 1px solid rgba(127, 127, 127, .2); }
@@ -169,13 +182,31 @@ h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; font-weight: 650; letter-
 .count-value { font-weight: 650; font-variant-numeric: tabular-nums; }
 .note { margin: 1.5rem 0 0; padding: .65rem .9rem; font-size: .9rem; border-left: .2rem solid rgba(127, 127, 127, .5); background: rgba(127, 127, 127, .08); }
 @media (max-width: 48rem) { .cards { grid-template-columns: minmax(0, 1fr); } }
-@media print { .cards { display: block; } .card { break-inside: avoid; margin-bottom: 1rem; } }
+@media print { .theme-toggle { display: none; } .cards { display: block; } .card { break-inside: avoid; margin-bottom: 1rem; } }
 `
+
+// Fixed, code-owned: it mirrors the OS scheme and its checked state, reads no
+// storage and pins nothing, and is the only script the CSP admits.
+const THEME_SCRIPT = `(function () {
+  var media = window.matchMedia('(prefers-color-scheme: dark)');
+  var root = document.documentElement;
+  var toggle = document.getElementById('theme-toggle');
+  function apply(dark) {
+    root.setAttribute('data-theme', dark ? 'dark' : 'light');
+    if (toggle) toggle.setAttribute('aria-checked', dark ? 'true' : 'false');
+  }
+  apply(media.matches);
+  media.addEventListener('change', function (event) { apply(event.matches); });
+})();
+`
+
+const THEME_HASH = createHash('sha256').update(THEME_SCRIPT).digest('base64')
 
 export function renderOverviewHtml(overview: OverviewDocument, chrome: OverviewChrome): string {
   const from = overviewDateTime(overview.window.from)
   const to = overviewDateTime(overview.window.to)
   const title = chromeHtml(chrome, 'OVERVIEW_PAGE_TITLE', { from, to })
+  const themeLabel = chromeHtml(chrome, 'OVERVIEW_THEME_DARK')
   const footnotes =
     footnote(chrome, 'OVERVIEW_OMITTED_NOTE', overview.omitted, 'omitted', overview.locale) +
     footnote(chrome, 'OVERVIEW_BEHIND_NOTE', overview.behind, 'behind', overview.locale)
@@ -185,17 +216,22 @@ export function renderOverviewHtml(overview: OverviewDocument, chrome: OverviewC
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-${THEME_HASH}'">
 <title>${title}</title>
 <style>${STYLE}</style>
 </head>
 <body>
 <main>
-<header class="head"><h1>${title}</h1></header>
+<header class="head"><h1>${title}</h1>
+<button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-checked="false" aria-label="${themeLabel}">
+<svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"/></svg>
+<svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z"/></svg>
+</button></header>
 <div class="cards">
 ${overview.sessions.map((session) => sessionCard(session, chrome)).join('\n')}
 </div>
 ${footnotes}</main>
+<script>${THEME_SCRIPT}</script>
 </body>
 </html>
 `

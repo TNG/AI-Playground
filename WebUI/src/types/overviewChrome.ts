@@ -14,6 +14,7 @@ export const OVERVIEW_CHROME_KEYS = [
   'OVERVIEW_COUNT_AUDIO',
   'OVERVIEW_COUNT_TRANSCRIPTIONS',
   'OVERVIEW_COUNT_AGENT_RUNS',
+  'OVERVIEW_THEME_DARK',
 ] as const
 
 export type OverviewChromeKey = (typeof OVERVIEW_CHROME_KEYS)[number]

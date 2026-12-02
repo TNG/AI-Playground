@@ -408,3 +408,22 @@ export function ipcRoute(channel: string): IpcRoute | undefined {
 export function pushRoute(channel: string): PushRoute {
   return (PUSH_ROUTES as Record<string, PushRoute>)[channel] ?? 'local'
 }
+
+/**
+ * Preference sections that describe the device a person sits at, not the workstation's kernel:
+ * a thin client keeps them in its own preferences file. Every other section (inference, presets,
+ * models, voices, backends, Cloud Mode providers, whose keys live on the workstation) is the
+ * workstation's and shared by every device that renders it.
+ */
+export const DEVICE_PREFERENCE_SECTIONS: ReadonlySet<string> = new Set([
+  'theme',
+  'promptBarStyle',
+  'chatAware',
+  'messageHiding',
+  'mediaModes',
+  'developerSettings',
+])
+
+export function isDevicePreferenceSection(section: unknown): boolean {
+  return typeof section === 'string' && DEVICE_PREFERENCE_SECTIONS.has(section)
+}

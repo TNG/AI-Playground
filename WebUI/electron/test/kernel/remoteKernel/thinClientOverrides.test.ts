@@ -27,6 +27,12 @@ const workstation = {
         entryPath: String.raw`C:\Users\ws\Documents\AI-Playground\games\space-rocks\index.html`,
       }
     }
+    if (channel === 'preferences:read') {
+      return {
+        success: true,
+        sections: { theme: { selected: 'workstation-theme' }, textInference: { shared: true } },
+      }
+    }
     if (channel === 'ragDocuments:upload') {
       return { success: true, path: '/ws/rag/uploads/ab/plan.md' }
     }
@@ -63,7 +69,14 @@ function asThinClient() {
 
 /** Register `channel` the way the registries do and call it as the window would. */
 async function call(channel: string, ...args: unknown[]): Promise<unknown> {
-  const own = vi.fn(async () => 'ran on this device')
+  return callWith(channel, async () => 'ran on this device', ...args)
+}
+
+async function callWith(
+  channel: string,
+  own: (...args: unknown[]) => Promise<unknown>,
+  ...args: unknown[]
+): Promise<unknown> {
   typedHandle(channel as never, own as never)
   const registered = handle.mock.calls.at(-1)![1]
   return registered({} as IpcMainInvokeEvent, ...args)
@@ -188,6 +201,36 @@ describe('thin-client desktop actions', () => {
 
     expect(workstation.invoke).toHaveBeenCalledTimes(1)
     expect(workstation.invoke).toHaveBeenCalledWith('addDocumentToRAGList', [document, undefined])
+  })
+
+  it("keeps this device's own sections and shares the workstation's others", async () => {
+    const own = vi.fn(async () => ({
+      success: true,
+      sections: { theme: { selected: 'client-theme' }, textInference: { stale: true } },
+    }))
+
+    await expect(callWith('preferences:read', own)).resolves.toEqual({
+      success: true,
+      sections: { theme: { selected: 'client-theme' }, textInference: { shared: true } },
+    })
+  })
+
+  it("writes a device section to this device's file and the rest to the workstation's", async () => {
+    const own = vi.fn(async () => ({ success: true }))
+
+    await callWith('preferences:write', own, 'developerSettings', { openDevConsoleOnStartup: true })
+    expect(own).toHaveBeenCalledTimes(1)
+    expect(workstation.invoke).not.toHaveBeenCalled()
+
+    await callWith('preferences:migrate', own, 'promptBarStyle', { selected: 'classic' })
+    expect(own).toHaveBeenCalledTimes(2)
+
+    await callWith('preferences:write', own, 'cloudMode', { providers: [] })
+    expect(own).toHaveBeenCalledTimes(2)
+    expect(workstation.invoke).toHaveBeenCalledWith('preferences:write', [
+      'cloudMode',
+      { providers: [] },
+    ])
   })
 
   it('still forwards every other remote row', async () => {

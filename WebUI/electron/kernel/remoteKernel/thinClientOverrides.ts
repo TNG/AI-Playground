@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { IpcFail } from '@/types/ipcChannels'
+import { isDevicePreferenceSection } from '@/types/ipcRouting'
 import type { ClientOverrides } from './dispatch'
 import type { MediaCopies } from './mediaCopies'
 
@@ -80,6 +81,23 @@ export function buildThinClientOverrides(deps: ThinClientOverrideDeps): ClientOv
         deps.openPage(ARCADE_PAGE_URL, 'Arcade')
         return { success: true, path: ARCADE_PAGE_URL }
       },
+      // Device sections come from this device's own file, the rest from the workstation's.
+      'preferences:read': async ({ local, forward }) => {
+        const [shared, own] = await Promise.all([forward('preferences:read'), local()])
+        if (!shared.success) return shared
+        const sections: Record<string, unknown> = {}
+        for (const [name, value] of Object.entries(shared.sections)) {
+          if (!isDevicePreferenceSection(name)) sections[name] = value
+        }
+        for (const [name, value] of Object.entries(own.success ? own.sections : {})) {
+          if (isDevicePreferenceSection(name)) sections[name] = value
+        }
+        return { success: true, sections }
+      },
+      'preferences:migrate': async ({ args, local, forward }) =>
+        isDevicePreferenceSection(args[0]) ? local() : forward('preferences:migrate', ...args),
+      'preferences:write': async ({ args, local, forward }) =>
+        isDevicePreferenceSection(args[0]) ? local() : forward('preferences:write', ...args),
       // A document picked or dropped here: the workstation indexes the bytes, not this path.
       addDocumentToRAGList: async ({ args: [document, phisonKmConfig], forward }) => {
         const bytes = await deps.readLocalFile(document.filepath)

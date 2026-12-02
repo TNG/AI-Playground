@@ -1,4 +1,6 @@
+import { isDevicePreferenceSection } from '@/types/ipcRouting'
 import type { PreferencesInvokeName, InvokeHandlerMap } from '../ipcRegistries'
+import { remoteCallerOf } from '../remoteKernel/dispatch'
 import { ipcFail } from '../typedIpc'
 import type {
   migratePreferenceSection,
@@ -11,6 +13,13 @@ export type PreferencesDeps = {
   readAllPreferences: typeof readAllPreferences
   migratePreferenceSection: typeof migratePreferenceSection
   writePreferenceSection: typeof writePreferenceSection
+}
+
+/** A paired device keeps its own device sections; it never changes the workstation's. */
+function refuseDeviceSection(event: unknown, section: unknown): void {
+  if (remoteCallerOf(event) && isDevicePreferenceSection(section)) {
+    throw new Error(`The '${String(section)}' preferences belong to each device`)
+  }
 }
 
 export function buildPreferencesRegistry(deps: PreferencesDeps) {
@@ -26,9 +35,10 @@ export function buildPreferencesRegistry(deps: PreferencesDeps) {
       }
     },
 
-    'preferences:migrate': async (_event, section, payload) => {
+    'preferences:migrate': async (event, section, payload) => {
       try {
         if (typeof section !== 'string') throw new Error('preference section must be a string')
+        refuseDeviceSection(event, section)
         await deps.migratePreferenceSection(section, payload)
         return { success: true as const }
       } catch (e) {
@@ -36,9 +46,10 @@ export function buildPreferencesRegistry(deps: PreferencesDeps) {
       }
     },
 
-    'preferences:write': async (_event, section, value) => {
+    'preferences:write': async (event, section, value) => {
       try {
         if (typeof section !== 'string') throw new Error('preference section must be a string')
+        refuseDeviceSection(event, section)
         await deps.writePreferenceSection(section, value)
         return { success: true as const }
       } catch (e) {

@@ -18,9 +18,14 @@ vi.mock('../../persist/userDataPaths.ts', () => ({
   getAgentSessionsDemoDir: () => dirs.agentDemo,
 }))
 
-vi.mock('../../observability/logger', () => ({
-  appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-}))
+vi.mock('../../observability/logger', async () => {
+  const appLogFiles = await import('../../observability/appLogFiles')
+  return {
+    appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    listAppLogFiles: appLogFiles.listAppLogFiles,
+    fallbackLogDirectory: () => logsFallback,
+  }
+})
 
 vi.mock('../../kernel/kernelBus', () => ({
   emitSessionChanged: vi.fn(),
@@ -37,8 +42,11 @@ const {
 } = await import('../../persist/sessionFiles')
 const { resetAgentSessionFilesForTest, saveAgentSession, setAgentSessionFileDeps } =
   await import('../../persist/agentSessionFiles')
-const { bugReportFileName, writeSessionBugReport } = await import('../../session/sessionBugReport')
-type BugReportEnvironment = import('../../session/sessionBugReport').BugReportEnvironment
+const { BUG_REPORT_LOG_BUDGET_BYTES, bugReportFileName, writeSessionBugReport } =
+  await import('../../session/sessionBugReport')
+type BugReportDeps = import('../../session/sessionBugReport').BugReportDeps
+type BugReportEnvironmentSnapshot =
+  import('../../session/sessionBugReport').BugReportEnvironmentSnapshot
 
 let root = ''
 let demo = false
@@ -74,7 +82,7 @@ function fixedNow(): Date {
   return new Date(Date.UTC(2026, 0, 4, 8, 30, 0))
 }
 
-const FIXED_ENVIRONMENT: BugReportEnvironment = {
+const FIXED_ENVIRONMENT: BugReportEnvironmentSnapshot = {
   app: { version: '1.2.3', commit: 'abc1234' },
   platform: 'linux',
   arch: 'x64',
@@ -85,15 +93,7 @@ const FIXED_ENVIRONMENT: BugReportEnvironment = {
   selectedModelIds: ['model-a', 'model-b'],
 }
 
-type ReportDeps = {
-  now: () => Date
-  logDirectory: string
-  fallbackLogDirectory?: string
-  comfyuiLogPath?: string | null
-  environment?: BugReportEnvironment
-}
-
-function reportDeps(overrides: Partial<ReportDeps> = {}): ReportDeps {
+function reportDeps(overrides: Partial<BugReportDeps> = {}): BugReportDeps {
   return {
     now: fixedNow,
     logDirectory: logsPrimary,
@@ -248,6 +248,51 @@ describe('Session Bug Report archive', () => {
     expect(await fs.readFile(path.join(dirs.real, id, 'session.json'), 'utf8')).toBe(before)
     expect((await readSessionFile(id)).status).toBe('ok')
   })
+
+  it('never includes attachments, Workspace files, generated media or listed-folder files', async () => {
+    const id = 'no-media'
+    const listedFolder = path.join(root, 'listed-folder')
+    const file = sessionFile(id)
+    file.folders = [
+      {
+        id: 'workspace',
+        hostPath: path.join(`${dirs.real}-workspaces`, 'My Session'),
+        access: 'read-write',
+        slug: 'workspace',
+        appCreated: true,
+      },
+      { id: 'listed', hostPath: listedFolder, access: 'read-only', slug: 'listed' },
+    ]
+    await createSessionFolder(file)
+
+    const markers = {
+      attachments: 'ATTACHMENTS-SECRET',
+      workspace: 'WORKSPACE-SECRET',
+      media: 'GENERATED-MEDIA-SECRET',
+      appWorkspace: 'APP-WORKSPACE-SECRET',
+      listed: 'LISTED-FOLDER-SECRET',
+    }
+    await fs.mkdir(path.join(dirs.real, id, 'attachments'), { recursive: true })
+    await fs.writeFile(path.join(dirs.real, id, 'attachments', 'secret.png'), markers.attachments)
+    await fs.mkdir(path.join(dirs.real, id, 'files'), { recursive: true })
+    await fs.writeFile(path.join(dirs.real, id, 'files', 'note.txt'), markers.workspace)
+    await fs.writeFile(path.join(dirs.real, id, 'files', 'generated.png'), markers.media)
+    const appWorkspace = path.join(`${dirs.real}-workspaces`, 'My Session')
+    await fs.mkdir(appWorkspace, { recursive: true })
+    await fs.writeFile(path.join(appWorkspace, 'workspace.txt'), markers.appWorkspace)
+    await fs.mkdir(listedFolder, { recursive: true })
+    await fs.writeFile(path.join(listedFolder, 'listed.txt'), markers.listed)
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const zip = new AdmZip(target)
+    const entries = readEntries(target)
+    const text = entries.map((entry) => zip.readAsText(entry)).join('\n')
+    for (const marker of Object.values(markers)) expect(text).not.toContain(marker)
+    expect(entries.some((entry) => entry.startsWith('session/attachments'))).toBe(false)
+    expect(entries.some((entry) => entry.startsWith('session/files'))).toBe(false)
+  })
 })
 
 describe('Bug Report harness records', () => {
@@ -310,6 +355,39 @@ describe('Bug Report harness records', () => {
     expect(readme).toMatch(/Missing \(record not found\)/)
     expect(readme).toContain('h-gone')
   })
+
+  it('strips inline media data URIs from harness records', async () => {
+    const id = 'harness-inline-media'
+    const file = sessionFile(id)
+    file.harnessSessions = { Assistant: 'h-inline-media' }
+    await createSessionFolder(file)
+    const payload = 'data:image/png;base64,AAAABBBBCCCCDDDD'
+    await saveAgentSession({
+      id: 'h-inline-media',
+      workspaceDir: '',
+      title: 'Harness with an image',
+      createdAt: Date.UTC(2026, 0, 2, 11, 0, 0),
+      updatedAt: Date.UTC(2026, 0, 3, 13, 0, 0),
+      messages: [
+        {
+          id: 'message-1',
+          role: 'user',
+          parts: [
+            { type: 'text', text: 'look at this' },
+            { type: 'file', mediaType: 'image/png', url: payload },
+          ],
+        },
+      ],
+    })
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const harness = new AdmZip(target).readAsText('session/harness/h-inline-media.json')
+    expect(harness).not.toContain('AAAABBBBCCCCDDDD')
+    expect(harness).not.toContain('data:image/png')
+    expect(harness).toContain('[inline media removed]')
+  })
 })
 
 describe('Bug Report environment', () => {
@@ -329,14 +407,19 @@ describe('Bug Report environment', () => {
     })
   })
 
-  it('redacts home paths and never writes token-like extras', async () => {
+  it('is path-free and never writes token-like extras', async () => {
     const id = 'environment-safe'
     await createSessionFolder(sessionFile(id))
     const home = os.homedir()
-    const environment: BugReportEnvironment & { huggingfaceToken: string } = {
+    const environment: BugReportEnvironmentSnapshot & { huggingfaceToken: string } = {
       ...FIXED_ENVIRONMENT,
+      app: { version: '1.2.3', commit: path.join(home, 'repo') },
       device: { id: 'GPU.0', name: path.join(home, 'gpu') },
-      selectedModelIds: [path.join(home, 'models', 'model.gguf')],
+      selectedModelIds: [
+        path.join(home, 'models', 'model.gguf'),
+        '~/models/secret.gguf',
+        'org/model',
+      ],
       huggingfaceToken: 'hf_super_secret',
     }
 
@@ -344,14 +427,29 @@ describe('Bug Report environment', () => {
     await writeSessionBugReport(id, target, reportDeps({ environment }))
 
     const text = new AdmZip(target).readAsText('environment.json')
+    const parsed = JSON.parse(text)
     expect(text).not.toContain(home)
+    expect(text).not.toContain('~')
     expect(text).not.toContain('hf_super_secret')
-    expect(text).toContain('~')
+    expect(parsed.device.name).toBe('<path>')
+    expect(parsed.app.commit).toBe('<path>')
+    expect(parsed.selectedModelIds).toEqual(['<path>', '<path>', 'org/model'])
+    expect(Object.keys(parsed).sort()).toEqual([
+      'app',
+      'arch',
+      'backendVersions',
+      'device',
+      'hardwareMode',
+      'osRelease',
+      'platform',
+      'presets',
+      'selectedModelIds',
+    ])
   })
 })
 
 describe('Bug Report logs', () => {
-  const BUDGET = 25 * 1024 * 1024
+  const BUDGET = BUG_REPORT_LOG_BUDGET_BYTES
 
   it('includes only days from the Session creation day through today', async () => {
     const id = 'window'
@@ -520,6 +618,59 @@ describe('Bug Report logs', () => {
     await writeSessionBugReport(id, target, reportDeps({ comfyuiLogPath: comfyLog }))
 
     expect(readEntries(target)).not.toContain('logs/comfyui_5010.log')
+  })
+
+  it('keeps the ComfyUI log within the same budget as the app logs', async () => {
+    const id = 'comfy-budget'
+    await createSessionFolder(sessionFile(id))
+    await writeLog(logsPrimary, '2026-01-04', 'today\n')
+    await fs.mkdir(comfyDir, { recursive: true })
+    const comfyLog = path.join(comfyDir, 'comfyui_5010.log')
+    const marker = 'THE-VERY-END-OF-THE-COMFY-LOG'
+    await fs.writeFile(comfyLog, '')
+    await fs.truncate(comfyLog, BUDGET + 5 * 1024 * 1024)
+    await fs.appendFile(comfyLog, marker)
+    const overlapping = new Date(Date.UTC(2026, 0, 3, 9, 0, 0))
+    await fs.utimes(comfyLog, overlapping, overlapping)
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps({ comfyuiLogPath: comfyLog }))
+
+    const zip = new AdmZip(target)
+    const data = zip.getEntry('logs/comfyui_5010.log')!.getData()
+    expect(data.length).toBe(BUDGET)
+    expect(data.subarray(data.length - marker.length).toString()).toBe(marker)
+    expect(readEntries(target)).not.toContain('logs/aip-2026-01-04.log')
+
+    const manifest = zip.readAsText('logs/manifest.txt')
+    expect(manifest).toContain('comfyui_5010.log  truncated')
+    expect(manifest).toContain('2026-01-04  dropped')
+  })
+
+  it('accounts for an included ComfyUI log before the app days', async () => {
+    const id = 'comfy-first'
+    await createSessionFolder(sessionFile(id))
+    await writeSparseLog(logsPrimary, '2026-01-03', 12 * 1024 * 1024)
+    await writeSparseLog(logsPrimary, '2026-01-04', 12 * 1024 * 1024)
+    await fs.mkdir(comfyDir, { recursive: true })
+    const comfyLog = path.join(comfyDir, 'comfyui_5010.log')
+    await fs.writeFile(comfyLog, '')
+    await fs.truncate(comfyLog, 20 * 1024 * 1024)
+    const overlapping = new Date(Date.UTC(2026, 0, 3, 9, 0, 0))
+    await fs.utimes(comfyLog, overlapping, overlapping)
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps({ comfyuiLogPath: comfyLog }))
+
+    const zip = new AdmZip(target)
+    expect(zip.getEntry('logs/comfyui_5010.log')!.getData().length).toBe(20 * 1024 * 1024)
+    expect(zip.getEntry('logs/aip-2026-01-04.log')!.getData().length).toBe(5 * 1024 * 1024)
+    expect(readEntries(target)).not.toContain('logs/aip-2026-01-03.log')
+
+    const manifest = zip.readAsText('logs/manifest.txt')
+    expect(manifest).toContain('comfyui_5010.log  included')
+    expect(manifest).toContain('2026-01-04  truncated')
+    expect(manifest).toContain('2026-01-03  dropped')
   })
 })
 

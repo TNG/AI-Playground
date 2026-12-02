@@ -188,9 +188,6 @@ export const getChannelMessageMapFile = () => path.join(aipgUserDataRoot(), 'cha
 export const getChannelMessageMapDemoFile = () =>
   getChannelMessageMapFile().replace(/\.json$/, '-demo.json')
 
-/** Electron's per-user data directory; the logger's fallback when its primary log dir is unwritable. */
-export const getUserDataDir = () => app.getPath('userData')
-
 /**
  * Each Session's internal storage (ADR-0013): `session.json`, the Session History and
  * `attachments/`. In the app's own data folder, since `AI-Playground/Sessions/` holds the

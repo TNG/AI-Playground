@@ -1507,6 +1507,8 @@
   "SESSIONS_BUG_REPORT_CONTENTS": "アーカイブに含まれるもの:",
   "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "セッションのレコード",
   "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "セッション履歴の台帳",
+  "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "セッションが参照するハーネスセッションの記録",
+  "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "環境の概要（アプリとマシンの詳細）",
   "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "セッションと重複するアプリログ",
   "SESSIONS_BUG_REPORT_CONTENTS_README": "アーカイブを説明する README",
   "SESSIONS_BUG_REPORT_INCLUDES": "このレポートには、セッションの会話テキストとアプリログが含まれます。",

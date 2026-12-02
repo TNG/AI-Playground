@@ -4,6 +4,17 @@ import path from 'node:path'
 import { app } from 'electron'
 import { writableConfigRoot } from '../kernel/aipgRoot.ts'
 import { typedSend } from '../kernel/typedIpc'
+import { listAppLogFiles } from './appLogFiles'
+
+export { APP_LOG_FILE_PATTERN, listAppLogFiles, type AppLogFile } from './appLogFiles'
+
+export function fallbackLogDirectory(): string | null {
+  try {
+    return app.getPath('userData')
+  } catch {
+    return null
+  }
+}
 
 // Telegram bot tokens (`<id>:<token>`) and similar secrets must never appear in
 // console output, log files, or the renderer debug stream. Belt-and-suspenders
@@ -17,7 +28,6 @@ const TOKEN_REDACTION = '<TOKEN_REDACTED>'
 // Log files are never rotated within a day, so the directory only grows. Cap the
 // combined size of all `aip-*.log` files; oldest are pruned first.
 const MAX_TOTAL_LOG_SIZE_BYTES = 100 * 1024 * 1024
-const LOG_FILE_PATTERN = /^aip-\d{4}-\d{2}-\d{2}\.log$/
 
 const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const
 type LogLevel = (typeof LOG_LEVELS)[number]
@@ -153,7 +163,7 @@ class Logger {
     // back to a guaranteed-writable location so early failures are never lost.
     // Never throw: logging must not be able to crash startup.
     if (this.tryAppend(this.pathToLogFiles, fileName, logMessage)) return
-    const fallback = this.fallbackLogDir()
+    const fallback = fallbackLogDirectory()
     if (fallback && fallback !== this.pathToLogFiles) {
       this.tryAppend(fallback, fileName, logMessage)
     }
@@ -178,32 +188,11 @@ class Logger {
     }
   }
 
-  /**
-   * A location that is always writable regardless of install type, used only
-   * when the primary log dir cannot be written (surfaces startup hangs/crashes
-   * that occur before the resources root is usable). Electron's per-user
-   * `userData` is created early and is always writable.
-   */
-  private fallbackLogDir(): string | null {
-    try {
-      return app.getPath('userData')
-    } catch {
-      return null
-    }
-  }
-
   // Deletes the oldest log files until the combined size of all log files is
   // within the limit. The freshly created file is kept regardless.
   private enforceTotalLogSizeLimit() {
     try {
-      const logFiles = fs
-        .readdirSync(this.pathToLogFiles)
-        .filter((name) => LOG_FILE_PATTERN.test(name))
-        .map((name) => ({
-          name,
-          path: path.join(this.pathToLogFiles, name),
-          size: fs.statSync(path.join(this.pathToLogFiles, name)).size,
-        }))
+      const logFiles = (listAppLogFiles(this.pathToLogFiles) ?? [])
         // Oldest first: file names sort chronologically (aip-YYYY-MM-DD.log).
         .sort((a, b) => a.name.localeCompare(b.name))
 

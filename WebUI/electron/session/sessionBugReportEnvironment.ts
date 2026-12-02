@@ -1,7 +1,7 @@
 import os from 'node:os'
 import { app } from 'electron'
 import { readAllPreferences } from '../persist/preferencesFile'
-import type { BugReportEnvironment } from './sessionBugReport'
+import type { BugReportEnvironmentSnapshot } from './sessionBugReport'
 
 function buildCommit(): string {
   return (
@@ -35,7 +35,7 @@ export type BugReportEnvironmentInput = {
 /** Only the fields the report declares; a token or home path has no route in. */
 export function collectBugReportEnvironment(
   input: BugReportEnvironmentInput,
-): BugReportEnvironment {
+): BugReportEnvironmentSnapshot {
   return {
     app: { version: app.getVersion(), commit: buildCommit() },
     platform: process.platform,

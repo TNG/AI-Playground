@@ -208,6 +208,8 @@
                 <ul class="mt-1 list-disc pl-5">
                   <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_SESSION }}</li>
                   <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_HISTORY }}</li>
+                  <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_HARNESS }}</li>
+                  <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT }}</li>
                   <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_LOGS }}</li>
                   <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_README }}</li>
                 </ul>
@@ -392,12 +394,9 @@ async function saveBugReport(): Promise<void> {
     bugReportOpen.value = false
     menuOpen.value = false
     if (!savedPath) return
-    toast.show(i18nState.SESSIONS_BUG_REPORT_SAVED, {
-      style: { content: { background: '#22c55e', color: '#ffffff' } },
-      action: {
-        label: i18nState.SESSIONS_BUG_REPORT_SHOW_IN_FOLDER,
-        run: () => void sessions.revealBugReport(savedPath),
-      },
+    toast.success(i18nState.SESSIONS_BUG_REPORT_SAVED, undefined, {
+      label: i18nState.SESSIONS_BUG_REPORT_SHOW_IN_FOLDER,
+      run: () => void sessions.revealBugReport(savedPath),
     })
   } finally {
     savingBugReport.value = false

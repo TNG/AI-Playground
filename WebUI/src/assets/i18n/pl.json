@@ -1507,6 +1507,8 @@
   "SESSIONS_BUG_REPORT_CONTENTS": "Archiwum będzie zawierać:",
   "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Rekord sesji",
   "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Dziennik historii sesji",
+  "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "Rekordy sesji harness, do których odwołuje się sesja",
+  "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "Podsumowanie środowiska (szczegóły aplikacji i maszyny)",
   "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "Dzienniki aplikacji pokrywające się z sesją",
   "SESSIONS_BUG_REPORT_CONTENTS_README": "README opisujący archiwum",
   "SESSIONS_BUG_REPORT_INCLUDES": "Ten raport zawiera tekst rozmowy i dzienniki aplikacji sesji.",

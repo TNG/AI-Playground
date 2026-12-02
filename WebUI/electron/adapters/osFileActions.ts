@@ -8,12 +8,10 @@ export function openFileWithSystem(filePath: string): Promise<string> {
   return shell.openPath(filePath)
 }
 
-/** The user's Downloads folder, the default place for a saved report. */
 export function downloadsDirectory(): string {
   return app.getPath('downloads')
 }
 
-/** The OS save dialog; null when the user cancels it. */
 export async function chooseSavePath(options: {
   defaultPath: string
   filters?: { name: string; extensions: string[] }[]

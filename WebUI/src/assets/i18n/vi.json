@@ -1507,6 +1507,8 @@
   "SESSIONS_BUG_REPORT_CONTENTS": "Kho lưu trữ sẽ chứa:",
   "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Bản ghi phiên",
   "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Sổ lịch sử phiên",
+  "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "Các bản ghi Phiên Harness mà Phiên tham chiếu",
+  "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "Tóm tắt môi trường (chi tiết ứng dụng và máy)",
   "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "Nhật ký ứng dụng trùng với phiên",
   "SESSIONS_BUG_REPORT_CONTENTS_README": "README mô tả kho lưu trữ",
   "SESSIONS_BUG_REPORT_INCLUDES": "Báo cáo này bao gồm văn bản hội thoại và nhật ký ứng dụng của phiên.",

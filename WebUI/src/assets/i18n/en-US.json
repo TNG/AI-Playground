@@ -1507,6 +1507,8 @@
   "SESSIONS_BUG_REPORT_CONTENTS": "The archive will contain:",
   "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "The Session record",
   "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "The Session history ledger",
+  "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "The Harness Session records the Session references",
+  "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "An environment summary (app and machine details)",
   "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "App logs that overlap the Session",
   "SESSIONS_BUG_REPORT_CONTENTS_README": "A README describing the archive",
   "SESSIONS_BUG_REPORT_INCLUDES": "This report includes the Session's conversation text and app logs.",

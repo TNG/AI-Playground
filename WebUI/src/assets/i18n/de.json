@@ -1507,6 +1507,8 @@
   "SESSIONS_BUG_REPORT_CONTENTS": "Das Archiv enthält:",
   "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Den Session-Datensatz",
   "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Das Session-Verlaufsprotokoll",
+  "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "Die Harness-Session-Datensätze, auf die die Session verweist",
+  "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "Eine Umgebungszusammenfassung (App- und Maschinendetails)",
   "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "App-Protokolle, die sich mit der Session überschneiden",
   "SESSIONS_BUG_REPORT_CONTENTS_README": "Eine README, die das Archiv beschreibt",
   "SESSIONS_BUG_REPORT_INCLUDES": "Dieser Bericht enthält den Gesprächstext und die App-Protokolle der Session.",

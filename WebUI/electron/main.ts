@@ -2126,7 +2126,13 @@ function initEventHandle() {
       readShowMore,
       setShowMore,
       deleteSession,
-      saveBugReport: saveSessionBugReport,
+      saveBugReport: (id) =>
+        saveSessionBugReport(id, {
+          comfyuiLogPath:
+            (
+              serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | undefined
+            )?.currentLogFilePath() ?? null,
+        }),
       revealBugReport: revealFileInFolder,
       sessionDeletePreview,
       harnessSessionFor,

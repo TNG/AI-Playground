@@ -37,6 +37,9 @@ const { bugReportFileName, writeSessionBugReport } = await import('../../session
 let root = ''
 let demo = false
 let destination = ''
+let logsPrimary = ''
+let logsFallback = ''
+let comfyDir = ''
 
 function sessionFile(id: string, title = 'My Session'): SessionFile {
   return {
@@ -65,6 +68,23 @@ function fixedNow(): Date {
   return new Date(Date.UTC(2026, 0, 4, 8, 30, 0))
 }
 
+type ReportDeps = {
+  now: () => Date
+  logDirectory: string
+  fallbackLogDirectory?: string
+  comfyuiLogPath?: string | null
+}
+
+function reportDeps(overrides: Partial<ReportDeps> = {}): ReportDeps {
+  return {
+    now: fixedNow,
+    logDirectory: logsPrimary,
+    fallbackLogDirectory: logsFallback,
+    comfyuiLogPath: null,
+    ...overrides,
+  }
+}
+
 function readEntries(zipPath: string): string[] {
   return new AdmZip(zipPath)
     .getEntries()
@@ -72,19 +92,34 @@ function readEntries(zipPath: string): string[] {
     .sort()
 }
 
+async function writeLog(directory: string, day: string, content: string): Promise<void> {
+  await fs.mkdir(directory, { recursive: true })
+  await fs.writeFile(path.join(directory, `aip-${day}.log`), content)
+}
+
+async function writeSparseLog(directory: string, day: string, bytes: number): Promise<void> {
+  await fs.mkdir(directory, { recursive: true })
+  const file = path.join(directory, `aip-${day}.log`)
+  await fs.writeFile(file, '')
+  await fs.truncate(file, bytes)
+}
+
 beforeAll(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-bug-report-'))
   dirs.real = path.join(root, 'sessions')
   dirs.demo = path.join(root, 'sessions-demo')
   destination = path.join(root, 'out')
+  logsPrimary = path.join(root, 'logs')
+  logsFallback = path.join(root, 'logs-fallback')
+  comfyDir = path.join(root, 'comfy')
 })
 
 beforeEach(async () => {
   demo = false
   setSessionFileDeps({ isDemoMode: () => demo })
-  await fs.rm(dirs.real, { recursive: true, force: true })
-  await fs.rm(dirs.demo, { recursive: true, force: true })
-  await fs.rm(destination, { recursive: true, force: true })
+  for (const dir of [dirs.real, dirs.demo, destination, logsPrimary, logsFallback, comfyDir]) {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
   await fs.mkdir(destination, { recursive: true })
 })
 
@@ -99,11 +134,12 @@ describe('Session Bug Report archive', () => {
     await writeHistoryLines(id, ['{"id":"entry-1"}', '{"id":"entry-2"}'])
 
     const target = path.join(destination, 'report.zip')
-    const result = await writeSessionBugReport(id, target, { now: fixedNow })
+    const result = await writeSessionBugReport(id, target, reportDeps())
 
     expect(result.path).toBe(target)
     expect(readEntries(target)).toEqual([
       'README.txt',
+      'logs/manifest.txt',
       'session/session-history.jsonl',
       'session/session.json',
     ])
@@ -115,13 +151,16 @@ describe('Session Bug Report archive', () => {
     expect(zip.readAsText('session/session-history.jsonl')).toBe(
       await fs.readFile(path.join(dirs.real, id, 'session-history.jsonl'), 'utf8'),
     )
-    expect(zip.readAsText('README.txt')).toContain('My Session')
+    const readme = zip.readAsText('README.txt')
+    expect(readme).toContain('My Session')
+    expect(readme).toContain('logs/manifest.txt')
+    expect(readme).toMatch(/warn and error/i)
   })
 
   it('fails on a missing Session without leaving a partial archive', async () => {
     const target = path.join(destination, 'report.zip')
 
-    await expect(writeSessionBugReport('missing', target, { now: fixedNow })).rejects.toThrow(
+    await expect(writeSessionBugReport('missing', target, reportDeps())).rejects.toThrow(
       /could not be read/i,
     )
     await expect(fs.access(target)).rejects.toThrow()
@@ -136,7 +175,7 @@ describe('Session Bug Report archive', () => {
     await fs.writeFile(path.join(folder, 'session-history.jsonl'), '')
 
     const target = path.join(destination, 'report.zip')
-    await expect(writeSessionBugReport(id, target, { now: fixedNow })).rejects.toThrow(
+    await expect(writeSessionBugReport(id, target, reportDeps())).rejects.toThrow(
       /could not be read/i,
     )
     await expect(fs.access(target)).rejects.toThrow()
@@ -149,11 +188,12 @@ describe('Session Bug Report archive', () => {
     await createSessionFolder(sessionFile(id, 'Demo Session'))
 
     const target = path.join(destination, 'report.zip')
-    await writeSessionBugReport(id, target, { now: fixedNow })
+    await writeSessionBugReport(id, target, reportDeps())
 
     const zip = new AdmZip(target)
     expect(readEntries(target)).toEqual([
       'README.txt',
+      'logs/manifest.txt',
       'session/session-history.jsonl',
       'session/session.json',
     ])
@@ -169,10 +209,182 @@ describe('Session Bug Report archive', () => {
     await createSessionFolder(sessionFile(id))
     const before = await fs.readFile(path.join(dirs.real, id, 'session.json'), 'utf8')
 
-    await writeSessionBugReport(id, path.join(destination, 'report.zip'), { now: fixedNow })
+    await writeSessionBugReport(id, path.join(destination, 'report.zip'), reportDeps())
 
     expect(await fs.readFile(path.join(dirs.real, id, 'session.json'), 'utf8')).toBe(before)
     expect((await readSessionFile(id)).status).toBe('ok')
+  })
+})
+
+describe('Bug Report logs', () => {
+  const BUDGET = 25 * 1024 * 1024
+
+  it('includes only days from the Session creation day through today', async () => {
+    const id = 'window'
+    await createSessionFolder(sessionFile(id))
+    await writeLog(logsPrimary, '2026-01-01', 'before\n')
+    await writeLog(logsPrimary, '2026-01-02', 'start-day\n')
+    await writeLog(logsPrimary, '2026-01-03', 'middle\n')
+    await writeLog(logsPrimary, '2026-01-04', 'today\n')
+    await writeLog(logsPrimary, '2026-01-05', 'after\n')
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    expect(readEntries(target)).toEqual([
+      'README.txt',
+      'logs/aip-2026-01-02.log',
+      'logs/aip-2026-01-03.log',
+      'logs/aip-2026-01-04.log',
+      'logs/manifest.txt',
+      'session/session-history.jsonl',
+      'session/session.json',
+    ])
+
+    const manifest = new AdmZip(target).readAsText('logs/manifest.txt')
+    expect(manifest).not.toContain('2026-01-01')
+    expect(manifest).not.toContain('2026-01-05')
+    expect(manifest).toContain('2026-01-02  included')
+  })
+
+  it('keeps the newest days first under the source-byte budget', async () => {
+    const id = 'budget'
+    await createSessionFolder(sessionFile(id))
+    await writeSparseLog(logsPrimary, '2026-01-02', 12 * 1024 * 1024)
+    await writeSparseLog(logsPrimary, '2026-01-03', 12 * 1024 * 1024)
+    await writeSparseLog(logsPrimary, '2026-01-04', 12 * 1024 * 1024)
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const entries = readEntries(target)
+    expect(entries).toContain('logs/aip-2026-01-03.log')
+    expect(entries).toContain('logs/aip-2026-01-04.log')
+    expect(entries).not.toContain('logs/aip-2026-01-02.log')
+
+    const manifest = new AdmZip(target).readAsText('logs/manifest.txt')
+    expect(manifest).toContain('2026-01-04  included')
+    expect(manifest).toContain('2026-01-03  included')
+    expect(manifest).toContain('2026-01-02  dropped')
+  })
+
+  it('truncates an oversized newest log to its tail', async () => {
+    const id = 'truncated'
+    await createSessionFolder(sessionFile(id))
+    await fs.mkdir(logsPrimary, { recursive: true })
+    const file = path.join(logsPrimary, 'aip-2026-01-04.log')
+    const marker = 'THE-VERY-END-OF-THE-LOG'
+    await fs.writeFile(file, '')
+    await fs.truncate(file, 30 * 1024 * 1024)
+    await fs.appendFile(file, marker)
+    await writeLog(logsPrimary, '2026-01-02', 'older\n')
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const zip = new AdmZip(target)
+    const kept = zip.getEntry('logs/aip-2026-01-04.log')
+    expect(kept).toBeDefined()
+    const data = kept!.getData()
+    expect(data.length).toBe(BUDGET)
+    expect(data.subarray(data.length - marker.length).toString()).toBe(marker)
+    expect(readEntries(target)).not.toContain('logs/aip-2026-01-02.log')
+
+    const manifest = zip.readAsText('logs/manifest.txt')
+    expect(manifest).toContain('2026-01-04  truncated')
+    expect(manifest).toContain('2026-01-02  dropped')
+  })
+
+  it('records included, absent and budget-dropped days in the manifest', async () => {
+    const id = 'manifest'
+    await createSessionFolder(sessionFile(id))
+    await writeLog(logsPrimary, '2026-01-04', 'today\n')
+    await writeSparseLog(logsPrimary, '2026-01-02', 30 * 1024 * 1024)
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const manifest = new AdmZip(target).readAsText('logs/manifest.txt')
+    expect(manifest).toContain('2026-01-04  included')
+    expect(manifest).toContain('2026-01-03  absent')
+    expect(manifest).toContain('2026-01-02  dropped')
+  })
+
+  it('uses the per-user fallback directory when the primary has no logs', async () => {
+    const id = 'fallback-empty'
+    await createSessionFolder(sessionFile(id))
+    await fs.mkdir(logsPrimary, { recursive: true })
+    await writeLog(logsFallback, '2026-01-03', 'from-the-fallback\n')
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const zip = new AdmZip(target)
+    expect(readEntries(target)).toContain('logs/aip-2026-01-03.log')
+    expect(zip.readAsText('logs/aip-2026-01-03.log')).toBe('from-the-fallback\n')
+  })
+
+  it('uses the fallback directory when the primary is unreadable', async () => {
+    const id = 'fallback-unreadable'
+    await createSessionFolder(sessionFile(id))
+    await writeLog(logsFallback, '2026-01-03', 'from-the-fallback\n')
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(
+      id,
+      target,
+      reportDeps({ logDirectory: path.join(root, 'no-such-logs') }),
+    )
+
+    expect(readEntries(target)).toContain('logs/aip-2026-01-03.log')
+  })
+
+  it('does not merge the fallback directory when the primary has logs', async () => {
+    const id = 'fallback-not-merged'
+    await createSessionFolder(sessionFile(id))
+    await writeLog(logsPrimary, '2026-01-04', 'primary\n')
+    await writeLog(logsFallback, '2026-01-03', 'fallback\n')
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const entries = readEntries(target)
+    expect(entries).toContain('logs/aip-2026-01-04.log')
+    expect(entries).not.toContain('logs/aip-2026-01-03.log')
+    expect(new AdmZip(target).readAsText('logs/manifest.txt')).toContain('2026-01-03  absent')
+  })
+
+  it('includes the running ComfyUI log when it overlaps the Session', async () => {
+    const id = 'comfy-overlap'
+    await createSessionFolder(sessionFile(id))
+    await fs.mkdir(comfyDir, { recursive: true })
+    const comfyLog = path.join(comfyDir, 'comfyui_5010.log')
+    await fs.writeFile(comfyLog, 'comfyui output\n')
+    const overlapping = new Date(Date.UTC(2026, 0, 3, 9, 0, 0))
+    await fs.utimes(comfyLog, overlapping, overlapping)
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps({ comfyuiLogPath: comfyLog }))
+
+    const zip = new AdmZip(target)
+    expect(readEntries(target)).toContain('logs/comfyui_5010.log')
+    expect(zip.readAsText('logs/comfyui_5010.log')).toBe('comfyui output\n')
+    expect(zip.readAsText('logs/manifest.txt')).toContain('comfyui_5010.log')
+  })
+
+  it('omits a ComfyUI log that predates the Session', async () => {
+    const id = 'comfy-old'
+    await createSessionFolder(sessionFile(id))
+    await fs.mkdir(comfyDir, { recursive: true })
+    const comfyLog = path.join(comfyDir, 'comfyui_5010.log')
+    await fs.writeFile(comfyLog, 'old output\n')
+    const before = new Date(Date.UTC(2025, 11, 31, 9, 0, 0))
+    await fs.utimes(comfyLog, before, before)
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps({ comfyuiLogPath: comfyLog }))
+
+    expect(readEntries(target)).not.toContain('logs/comfyui_5010.log')
   })
 })
 

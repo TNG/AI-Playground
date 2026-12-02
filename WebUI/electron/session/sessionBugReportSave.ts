@@ -1,13 +1,19 @@
 import path from 'node:path'
 import { chooseSavePath, downloadsDirectory } from '../adapters/osFileActions'
 import { isDeveloperMode } from '../kernel/developerMode'
+import { appLoggerInstance } from '../observability/logger'
 import { readSessionFile } from '../persist/sessionFiles'
+import { getUserDataDir } from '../persist/userDataPaths'
 import { bugReportFileName, writeSessionBugReport } from './sessionBugReport'
 
 export type SaveBugReportResult = { path: string | null }
+export type SaveBugReportOptions = { comfyuiLogPath?: string | null }
 
 /** Developer-gated; `path` is null when the user cancels the OS save dialog. */
-export async function saveSessionBugReport(sessionId: string): Promise<SaveBugReportResult> {
+export async function saveSessionBugReport(
+  sessionId: string,
+  options: SaveBugReportOptions = {},
+): Promise<SaveBugReportResult> {
   if (!isDeveloperMode()) throw new Error('Bug Reports require Developer Access.')
   const read = await readSessionFile(sessionId)
   if (read.status !== 'ok') throw new Error(`The Session ${sessionId} could not be read.`)
@@ -22,6 +28,11 @@ export async function saveSessionBugReport(sessionId: string): Promise<SaveBugRe
   })
   if (!destination) return { path: null }
 
-  const archive = await writeSessionBugReport(sessionId, destination, { now: () => new Date() })
+  const archive = await writeSessionBugReport(sessionId, destination, {
+    now: () => new Date(),
+    logDirectory: appLoggerInstance.pathToLogFiles,
+    fallbackLogDirectory: getUserDataDir(),
+    comfyuiLogPath: options.comfyuiLogPath ?? null,
+  })
   return { path: archive.path }
 }

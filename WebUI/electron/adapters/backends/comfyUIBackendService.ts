@@ -265,6 +265,16 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
     return this.loopbackAuthToken
   }
 
+  /** ComfyUI-Manager's current `comfyui_<port>.log`, or null when the service is not running. */
+  currentLogFilePath(): string | null {
+    if (this.currentStatus !== 'running') return null
+    const userDir =
+      writableConfigRoot() !== packagedResourcesRoot()
+        ? path.join(writableConfigRoot(), 'comfyui', 'user')
+        : path.join(this.serviceDir, 'user')
+    return path.join(userDir, `comfyui_${this.port}.log`)
+  }
+
   private liveWindow(): BrowserWindow {
     return getKernelEventWindow() ?? this.win
   }

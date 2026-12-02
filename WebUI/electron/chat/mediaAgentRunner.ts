@@ -24,7 +24,7 @@ import { createMainChatModel } from './chatModelMain'
 import { executeChatComfyTool } from './chatComfyTool'
 import { toolDeclinedOutput } from '../artifact/inProcessComfy'
 import type { EnableGate } from '../permissions/enableGate'
-import { SWITCHED_OFF_MEDIA_PRESET_NOTE } from '@/types/agentCapabilities'
+import { switchedOffMediaPresetsSection } from '@/types/agentCapabilities'
 import {
   MEDIA_SPECIALIST_TOOLS,
   isMediaSpecialistTool,
@@ -160,17 +160,12 @@ function withoutSwitchedOff(repairData: RepairData): RepairData {
 function switchedOffSection(repairData: RepairData): string {
   const tools = switchedOffTools(repairData).map((tool) => `- ${tool} (${SWITCHED_OFF_TOOL_NOTE})`)
   const presets = MEDIA_SPECIALIST_TOOLS.flatMap((tool) =>
-    (repairData?.[tool]?.switchedOff ?? []).map(
-      (name) => `- ${tool}: ${name} (${SWITCHED_OFF_MEDIA_PRESET_NOTE})`,
-    ),
+    (repairData?.[tool]?.switchedOff ?? []).map((name) => `${tool}: ${name}`),
   )
-  return [
-    tools.length > 0 ? `\n\nTools switched off in this Session:\n${tools.join('\n')}` : '',
-    presets.length > 0
-      ? '\n\nMedia Presets switched off in this Session. Calling a tool with one asks the user ' +
-        `to switch it on:\n${presets.join('\n')}`
-      : '',
-  ].join('')
+  return (
+    (tools.length > 0 ? `\n\nTools switched off in this Session:\n${tools.join('\n')}` : '') +
+    switchedOffMediaPresetsSection(presets, 'a tool')
+  )
 }
 
 function innerComfyTools(

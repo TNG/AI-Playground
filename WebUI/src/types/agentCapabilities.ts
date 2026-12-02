@@ -85,6 +85,16 @@ export type EnableAnswer = { enabled: boolean }
 /** How a model's tool catalog marks a Media Preset switched off in the Session. */
 export const SWITCHED_OFF_MEDIA_PRESET_NOTE = 'switched off — use only when the request names it'
 
+/** The catalog section naming switched-off Media Presets; `caller` is who asks by calling. */
+export function switchedOffMediaPresetsSection(presets: readonly string[], caller: string): string {
+  if (presets.length === 0) return ''
+  const lines = presets.map((name) => `- ${name} (${SWITCHED_OFF_MEDIA_PRESET_NOTE})`)
+  return (
+    `\n\nMedia Presets switched off in this Session. Calling ${caller} with one asks the user ` +
+    `to switch it on:\n${lines.join('\n')}`
+  )
+}
+
 export function mcpCapabilityId(serverId: string): string {
   return `${MCP_CAPABILITY_PREFIX}${serverId}`
 }

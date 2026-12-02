@@ -2505,10 +2505,13 @@ app.whenReady().then(async () => {
     })
     appLogger.info('startup step: creating window', 'electron-backend', true)
     const window = await createWindow()
-    setComputeMetricsSink((snapshot) => {
-      if (!window.isDestroyed()) typedSend(window.webContents, 'computeMetricsUpdate', snapshot)
-    })
-    startComputeMetricsSampler({ xpuSmiPath: getXpuSmiExePath() })
+    // A thin client shows the workstation's GPU, broadcast by its sampler, not its own.
+    if (!remoteKernel.isClient()) {
+      setComputeMetricsSink((snapshot) => {
+        if (!window.isDestroyed()) typedSend(window.webContents, 'computeMetricsUpdate', snapshot)
+      })
+      startComputeMetricsSampler({ xpuSmiPath: getXpuSmiExePath() })
+    }
     if (!settings.isDemoModeEnabled) {
       // Before anything reads a Session: their records now live in the app's internal storage.
       await moveSessionBookkeeping().catch((error) =>

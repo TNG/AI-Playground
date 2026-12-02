@@ -70,6 +70,16 @@ describe('remote-kernel routing table', () => {
     }
   })
 
+  it("judges the workstation's model against the workstation's GPU", () => {
+    expect(ipcRoute('getComputeMetrics')).toBe('remote')
+    expect(ipcRoute('getComputeMetricsDiagnostics')).toBe('remote')
+    expect(PUSH_ROUTES.computeMetricsUpdate).toBe('broadcast')
+  })
+
+  it("asks this device's platform for this device's camera", () => {
+    expect(ipcRoute('getPlatform')).toBe('local')
+  })
+
   it('never forwards the remote-kernel settings themselves', () => {
     for (const channel of Object.keys(INVOKE_ROUTES).filter((n) => n.startsWith('remoteKernel:'))) {
       expect(ipcRoute(channel), channel).toBe('local')

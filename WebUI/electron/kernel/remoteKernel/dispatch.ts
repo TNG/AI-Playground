@@ -46,6 +46,12 @@ export function isDriverChannel(channel: string): boolean {
   return DRIVER_CHANNELS.has(channel)
 }
 
+/** The paired device behind a call, or undefined when this app's own window made it. */
+export function remoteCallerOf(event: unknown): string | undefined {
+  const peerId = (event as { remotePeerId?: unknown } | null)?.remotePeerId
+  return typeof peerId === 'string' ? peerId : undefined
+}
+
 export type RemoteDispatchError = Error & { status: number }
 
 function dispatchError(message: string, status: number): RemoteDispatchError {

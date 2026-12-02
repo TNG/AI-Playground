@@ -1430,7 +1430,9 @@ the client's paired host are three files in userData (`remote-kernel-tls.json`, 
   `remote` (`satisfies Record<…>`, so a new manifest row fails the build until classified), every
   push row `local` / `broadcast` / `driver`. The host dispatches `remote` rows only. Handlers that
   read the caller's window off `event.sender` must stay `local` — remote calls get a synthetic
-  event whose `sender` is the workstation window.
+  event whose `sender` is the workstation window. That event carries `remotePeerId`
+  (`remoteCallerOf` in `dispatch.ts`): `getLocalSettings` drops the demo passcode for it, and
+  `updateLocalSettings` lets it change only the allow-list in `remoteKernel/remoteSettings.ts`.
 - **Seams:** `typedHandle`/`typedOn` record every handler (`kernel/remoteKernel/dispatch.ts`) and,
   in client mode, register forwarders for `remote` rows instead; `typedSend` goes through
   `kernel/rendererSinks.ts`. Pushes that make a renderer _execute_ work (`agentMode:executeTool`,

@@ -16,6 +16,8 @@ import {
 import z from 'zod'
 import { LocalSettingsSchema } from '../localSettings'
 import { ipcErrorText, ipcFail, typedSend } from '../typedIpc'
+import { remoteCallerOf } from '../remoteKernel/dispatch'
+import { refusedRemoteSettingKeys, withoutRemoteSecrets } from '../remoteKernel/remoteSettings'
 import { hintFromError } from '../../adapters/backends/applicationControl.ts'
 import { revealFileInFolder, saveFileCopy, startFileDrag } from '../../adapters/osFileActions.ts'
 import { isFolder } from '../../agent/hostPathContainment.ts'
@@ -205,11 +207,21 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       }
     },
 
-    getLocalSettings: () => {
-      return LocalSettingsSchema.parse(deps.settings)
+    getLocalSettings: (event) => {
+      const parsed = LocalSettingsSchema.parse(deps.settings)
+      return remoteCallerOf(event) ? withoutRemoteSecrets(parsed) : parsed
     },
 
-    updateLocalSettings: (_event, updates: Partial<LocalSettings>): IpcMutationResult => {
+    updateLocalSettings: (event, updates: Partial<LocalSettings>): IpcMutationResult => {
+      const peerId = remoteCallerOf(event)
+      const refused = peerId ? refusedRemoteSettingKeys(updates, deps.settings) : []
+      if (refused.length > 0) {
+        deps.appLogger.warn(
+          `Refused a settings change from paired device ${peerId}: ${refused.join(', ')}`,
+          'remote-kernel',
+        )
+        return { success: false, error: `Only the workstation can change: ${refused.join(', ')}` }
+      }
       // The demoMode:* rows own these keys: they know about the Demo Policy and Demo Mode's lock.
       if (deps.demoModeConfig.touchesDemoModeKeys(updates)) {
         deps.appLogger.warn(
@@ -263,7 +275,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
     // only-when-default: settings.json may already hold a value a previous
     // partial migration wrote, and a null flag is a valid user choice that
     // must not be mistaken for "never set".
-    migrateBackendLaunchSettings: (_event, payload: unknown) => {
+    migrateBackendLaunchSettings: (event, payload: unknown) => {
       const parsed = z
         .object({
           versionOverrides: z
@@ -298,7 +310,11 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       ) {
         deps.settings.llamaCppBuildVariant = incoming.llamaCppBuildVariant
       }
-      if (incoming.llamaCppOffloadDrive != null && deps.settings.llamaCppOffloadDrive === null) {
+      if (
+        incoming.llamaCppOffloadDrive != null &&
+        deps.settings.llamaCppOffloadDrive === null &&
+        !remoteCallerOf(event)
+      ) {
         deps.settings.llamaCppOffloadDrive = incoming.llamaCppOffloadDrive
       }
       if (incoming.openvinoKvCacheU4 === true && deps.settings.openvinoKvCacheU4 === false) {

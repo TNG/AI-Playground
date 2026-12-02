@@ -1,0 +1,142 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('electron', () => ({ app: { getPath: () => '/tmp', isPackaged: false } }))
+
+import { buildPresetCatalog, type PresetFile } from '../../artifact/catalog'
+import {
+  applySharedUsePolicyToCatalog,
+  applySharedUsePolicyToFiles,
+} from '../../artifact/sharedUsePolicy'
+import {
+  CLASSROOM_OPTIONS,
+  contentPolicyOf,
+  TRADE_SHOW_OPTIONS,
+  type SharedUseOptions,
+} from '@/lib/sharedUsePolicy'
+import { devPresets } from '@/lib/devPresetWorkflows'
+import type { ComfyInput, ComfyUiPreset, Setting } from '@/lib/presetSchemas'
+
+const presetsDir = path.resolve(__dirname, '../../../../modes/base/presets')
+
+function bundledFiles(): PresetFile[] {
+  return fs
+    .readdirSync(presetsDir)
+    .filter((file) => file.endsWith('.json') && !file.startsWith('_'))
+    .map((file) => ({
+      content: fs.readFileSync(path.join(presetsDir, file), 'utf-8'),
+      image: null,
+    }))
+}
+
+function policy(options: SharedUseOptions) {
+  return contentPolicyOf({ ...options, isDemoModeEnabled: true })
+}
+
+function namesOf(files: PresetFile[]): string[] {
+  return files.map((file) => JSON.parse(file.content).name).sort()
+}
+
+function safetyInput(preset: ComfyUiPreset): ComfyInput | undefined {
+  return preset.settings.find(
+    (s): s is ComfyInput => 'nodeTitle' in s && s.nodeTitle === 'SafetyCheckerStrength',
+  )
+}
+
+function previewSetting(preset: ComfyUiPreset): Setting | undefined {
+  return preset.settings.find((s) => 'settingName' in s && s.settingName === 'showPreview')
+}
+
+describe('applySharedUsePolicyToFiles on the bundled presets', () => {
+  it('passes everything through while Shared Use is off', () => {
+    const files = bundledFiles()
+    expect(applySharedUsePolicyToFiles(files, null)).toBe(files)
+  })
+
+  it('reduces Trade-show to the curated presets that carry a safety checker', () => {
+    expect(
+      namesOf(applySharedUsePolicyToFiles(bundledFiles(), policy(TRADE_SHOW_OPTIONS))),
+    ).toEqual([
+      'Assistant',
+      'Draft Image',
+      'Edit by Prompt 2',
+      'HD Image',
+      'Inpaint',
+      'Outpaint',
+      'Pro 2 Image',
+      'Pro Image',
+      'Sketch to Photo',
+    ])
+  })
+
+  it('keeps every chat preset and every safe ComfyUI preset in a Classroom', () => {
+    const names = namesOf(applySharedUsePolicyToFiles(bundledFiles(), policy(CLASSROOM_OPTIONS)))
+    expect(names).toEqual(expect.arrayContaining(['Assistant', 'Draft Image', 'Edit By Prompt']))
+    for (const unsafe of [
+      'Image To 3D Model',
+      'Colorize',
+      'Change Face',
+      'LTX-2.3-i2v',
+      'LTX-2.3',
+      'LTX-Video',
+      'Wan2.1-VACE',
+      'Wan2.2-14B-i2v',
+      'Pixel3D-Trellis',
+      'Upscale',
+    ]) {
+      expect(names).not.toContain(unsafe)
+    }
+  })
+
+  it('shows unsafe presets again once the safety checker is unlocked', () => {
+    const unlocked = { ...CLASSROOM_OPTIONS, demoModeSafetyLocked: false }
+    const names = namesOf(applySharedUsePolicyToFiles(bundledFiles(), policy(unlocked)))
+    expect(names).toEqual(expect.arrayContaining(['LTX-Video', 'Upscale', 'Colorize']))
+  })
+
+  it('drops the admin-disabled presets', () => {
+    const options = { ...CLASSROOM_OPTIONS, demoModeDisabledPresets: ['Draft Image', 'Assistant'] }
+    const names = namesOf(applySharedUsePolicyToFiles(bundledFiles(), policy(options)))
+    expect(names).not.toContain('Draft Image')
+    expect(names).not.toContain('Assistant')
+    expect(names).toContain('HD Image')
+  })
+})
+
+describe('applySharedUsePolicyToCatalog', () => {
+  const catalog = () => buildPresetCatalog(bundledFiles(), { includeDevPresets: true })
+
+  it('locks the strength and the preview on every remaining ComfyUI preset', () => {
+    const options = { ...CLASSROOM_OPTIONS, demoModeSafetyStrength: 0.8 }
+    const patched = applySharedUsePolicyToCatalog(catalog(), policy(options))
+    expect(patched.comfy.size).toBeGreaterThan(0)
+    for (const preset of patched.comfy.values()) {
+      expect(safetyInput(preset)).toMatchObject({ defaultValue: 0.8, modifiable: false })
+      expect(previewSetting(preset)).toMatchObject({ defaultValue: false, modifiable: false })
+    }
+  })
+
+  it('drops variants whose workflow has no safety node', () => {
+    const patched = applySharedUsePolicyToCatalog(catalog(), policy(CLASSROOM_OPTIONS))
+    const draft = patched.comfy.get('Draft Image')!
+    expect(draft.variants?.map((v) => v.name)).toEqual(['Fast', 'Standard'])
+    const outpaint = patched.comfy.get('Outpaint')!
+    expect(outpaint.variants?.map((v) => v.name)).toEqual(['Draft', 'HD'])
+  })
+
+  it('keeps the strength editable when only the preview is locked', () => {
+    const options = { ...CLASSROOM_OPTIONS, demoModeSafetyLocked: false }
+    const patched = applySharedUsePolicyToCatalog(catalog(), policy(options))
+    expect(safetyInput(patched.comfy.get('Draft Image')!)).toMatchObject({ modifiable: true })
+    expect(previewSetting(patched.comfy.get('Draft Image')!)).toMatchObject({ modifiable: false })
+  })
+
+  it('keeps the dummy image and edit workflows, which carry a safety stand-in', () => {
+    const patched = applySharedUsePolicyToCatalog(catalog(), policy(CLASSROOM_OPTIONS))
+    expect(patched.comfy.has('Dummy Image (test)')).toBe(true)
+    expect(patched.comfy.has('Dummy Edit (test)')).toBe(true)
+    expect(patched.comfy.has('Dummy Video (test)')).toBe(false)
+    expect(devPresets.find((p) => p.name === 'Dummy Image (test)')).toBeDefined()
+  })
+})

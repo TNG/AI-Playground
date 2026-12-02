@@ -117,6 +117,126 @@ export function contentPolicyOf(
   }
 }
 
+type WorkflowNode = { inputs?: Record<string, unknown>; _meta?: { title?: string } }
+type Workflow = Record<string, WorkflowNode>
+type SettingLike = {
+  label?: string
+  nodeTitle?: string
+  nodeInput?: string
+  settingName?: string
+  defaultValue?: unknown
+  modifiable?: boolean
+}
+type VariantLike = {
+  name: string
+  replaceWorkflow?: boolean
+  overrides?: { settings?: SettingLike[]; comfyUiApiWorkflow?: Workflow }
+}
+/** Structural view shared by raw preset files and parsed `Preset`s. */
+export type PolicyPreset = {
+  name: string
+  type?: string
+  settings?: SettingLike[]
+  comfyUiApiWorkflow?: Workflow
+  variants?: VariantLike[]
+}
+
+export function workflowHasSafetyNode(workflow: Workflow | undefined): boolean {
+  return Object.values(workflow ?? {}).some((node) => node?._meta?.title === SAFETY_NODE_TITLE)
+}
+
+function variantHasSafetyNode(preset: PolicyPreset, variant: VariantLike): boolean {
+  const own = variant.overrides?.comfyUiApiWorkflow
+  if (variant.replaceWorkflow && own) return workflowHasSafetyNode(own)
+  return workflowHasSafetyNode(preset.comfyUiApiWorkflow) || workflowHasSafetyNode(own)
+}
+
+/** Whether the preset as run — its base, or whichever variant is picked — has a safety node. */
+export function presetHasSafetyNode(preset: PolicyPreset): boolean {
+  if (preset.variants?.length) return preset.variants.some((v) => variantHasSafetyNode(preset, v))
+  return workflowHasSafetyNode(preset.comfyUiApiWorkflow)
+}
+
+const SHOW_PREVIEW_SETTING: SettingLike & Record<string, unknown> = {
+  type: 'boolean',
+  label: 'Show Preview',
+  displayed: true,
+  modifiable: false,
+  defaultValue: false,
+  settingName: 'showPreview',
+}
+
+function lockSettings(
+  settings: SettingLike[],
+  policy: SharedUseContentPolicy,
+  lockedLabels: Set<string>,
+): SettingLike[] {
+  return settings.map((setting) => {
+    const isSafety =
+      setting.nodeTitle === SAFETY_NODE_TITLE ||
+      (setting.label !== undefined && lockedLabels.has(`safety:${setting.label}`))
+    if (isSafety && policy.safetyStrength !== null) {
+      return { ...setting, defaultValue: policy.safetyStrength, modifiable: false }
+    }
+    const isPreview =
+      setting.settingName === 'showPreview' ||
+      (setting.label !== undefined && lockedLabels.has(`preview:${setting.label}`))
+    if (isPreview && policy.previewDisabled) {
+      return { ...setting, defaultValue: false, modifiable: false }
+    }
+    return setting
+  })
+}
+
+/**
+ * The preset as Shared Use shows it, or null when it must be hidden: a disabled preset, or
+ * one with no safety node while the checker is locked. Variants without a safety node are
+ * dropped, and the safety strength and preview are locked wherever they are declared.
+ */
+export function applySharedUsePolicyToPreset<T extends PolicyPreset>(
+  preset: T,
+  policy: SharedUseContentPolicy | null,
+): T | null {
+  if (!policy) return preset
+  if (isPresetDisabledByList(policy.options, preset.name)) return null
+  if (preset.type !== 'comfy') return preset
+  const safetyLocked = policy.safetyStrength !== null
+  if (safetyLocked && !presetHasSafetyNode(preset)) return null
+
+  const lockedLabels = new Set<string>()
+  for (const setting of preset.settings ?? []) {
+    if (setting.label === undefined) continue
+    if (setting.nodeTitle === SAFETY_NODE_TITLE) lockedLabels.add(`safety:${setting.label}`)
+    if (setting.settingName === 'showPreview') lockedLabels.add(`preview:${setting.label}`)
+  }
+  const baseSettings = lockSettings(preset.settings ?? [], policy, lockedLabels)
+  if (policy.previewDisabled && !baseSettings.some((s) => s.settingName === 'showPreview')) {
+    baseSettings.push({ ...SHOW_PREVIEW_SETTING })
+  }
+  const variants = preset.variants
+    ?.filter((variant) => !safetyLocked || variantHasSafetyNode(preset, variant))
+    .map((variant) =>
+      variant.overrides?.settings
+        ? {
+            ...variant,
+            overrides: {
+              ...variant.overrides,
+              settings: lockSettings(variant.overrides.settings, policy, lockedLabels),
+            },
+          }
+        : variant,
+    )
+  return { ...preset, settings: baseSettings, ...(variants ? { variants } : {}) }
+}
+
+export function applySharedUsePolicy<T extends PolicyPreset>(
+  presets: T[],
+  policy: SharedUseContentPolicy | null,
+): T[] {
+  if (!policy) return presets
+  return presets.flatMap((preset) => applySharedUsePolicyToPreset(preset, policy) ?? [])
+}
+
 export type PresetRefusal = 'disabled' | 'no-safety-checker'
 
 export function presetRefusal(

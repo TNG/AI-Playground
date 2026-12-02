@@ -166,6 +166,7 @@ import {
   submitArtifactRun,
 } from './kernel/orchestrator'
 import { setMediaCatalogProvider } from './agent/capabilities/mediaDirect'
+import { applySharedUsePolicyToCatalog, sharedUsePolicyOf } from './artifact/sharedUsePolicy'
 import { chatInferenceStreamsActive } from './chat/chatModelMain'
 import {
   ensureChatBackendReady,
@@ -600,13 +601,11 @@ const appSize = {
 }
 function getPresetLoadConfig(s: LocalSettings): PresetLoadConfig {
   const mode = resolveProductMode(s)
-  const variant = s.isDemoModeEnabled ? 'demo' : 'presets'
   const modeConfig = loadModeConfig(mode)
-  const basePresetsDir = path.join(modesDir, 'base', 'presets')
   return {
-    baseDir: path.join(modesDir, 'base', variant),
-    modeDir: path.join(modesDir, mode, variant),
-    imageFallbackDirs: variant === 'demo' ? [basePresetsDir] : [],
+    baseDir: path.join(modesDir, 'base', 'presets'),
+    modeDir: path.join(modesDir, mode, 'presets'),
+    imageFallbackDirs: [],
     includePresets: modeConfig?.includePresets,
     excludePresets: modeConfig?.excludePresets ?? [],
     excludeVariantBackends: modeConfig?.excludeVariantBackends,
@@ -1426,7 +1425,12 @@ function wireArtifactRunner(settings: LocalSettings): void {
 
   // The in-process media tools resolve workflows from the same catalog the
   // runner trusts (bundle + user presets, dummies behind the debug gate).
-  setMediaCatalogProvider(() => getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()))
+  setMediaCatalogProvider(async () =>
+    applySharedUsePolicyToCatalog(
+      await getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()),
+      sharedUsePolicyOf(settings),
+    ),
+  )
 
   setArtifactRunnerDeps({
     getComfyService: comfyService,

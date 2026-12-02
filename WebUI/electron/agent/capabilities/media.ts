@@ -7,6 +7,7 @@ import { DIRECT_MEDIA_TOOL_NAMES } from './directMediaTurn.ts'
 import { buildSpeechTools, SPEECH_TOOL_NAMES } from './mediaSpeech.ts'
 import { buildScreenshotTools, SCREENSHOT_TOOL_NAME } from './mediaScreenshot.ts'
 import { toolSpecIsOn } from '@/types/agentIpc'
+import { toolSettingsLabel } from '@/assets/js/tools/toolLabels'
 
 // ── media capability ─────────────────────────────────────────────────────────
 //
@@ -127,12 +128,13 @@ export function mediaToolNames(host: CapabilityHost): string[] {
     .filter((name) => name === DELEGATION_TOOL_NAME || DIRECT_MEDIA_TOOL_NAMES.has(name))
 }
 
-const PARENT_TOOL_LABELS: Record<string, string> = {
-  synthesizeTextToSpeech: 'Text To Speech',
-  transcribeAudio: 'Speech To Text',
-  [SCREENSHOT_TOOL_NAME]: 'Capture screenshot',
-  generateImage: 'Generate media',
-  editImage: 'Transform image',
+/** The Tools the assistant calls directly, by the name Session Settings switches them under. */
+const PARENT_TOOL_SETTINGS_NAMES: Record<string, string> = {
+  synthesizeTextToSpeech: 'synthesizeTextToSpeech',
+  transcribeAudio: 'transcribeAudio',
+  [SCREENSHOT_TOOL_NAME]: SCREENSHOT_TOOL_NAME,
+  generateImage: 'comfyUI',
+  editImage: 'comfyUiImageEdit',
 }
 
 const NO_VISION = 'This model cannot see images; choose a model with vision in Session Settings.'
@@ -150,8 +152,9 @@ function buildableSpecs(host: CapabilityHost): AgentToolSpec[] {
 /** Where the Tools the assistant calls directly stand in this session. */
 function parentToolStates(host: CapabilityHost): ToolState[] {
   return host.toolSpecs.flatMap((spec): ToolState[] => {
-    const label = PARENT_TOOL_LABELS[spec.name]
-    if (!label) return []
+    const switchName = PARENT_TOOL_SETTINGS_NAMES[spec.name]
+    if (!switchName) return []
+    const label = toolSettingsLabel(switchName)
     const reason = unavailableReasonOf(host, spec)
     if (reason) return [{ name: spec.name, label, state: 'unavailable', reason }]
     if (!spec.switchedOffTool) return [{ name: spec.name, label, state: 'active' }]

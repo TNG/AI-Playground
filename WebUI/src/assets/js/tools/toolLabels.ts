@@ -11,6 +11,16 @@ const FRIENDLY_LABELS: Record<string, string> = {
   visualizeObjectDetections: 'Visualize detections',
 }
 
+const SESSION_SETTINGS_LABELS: Record<string, string> = {
+  synthesizeTextToSpeech: 'Text To Speech',
+  transcribeAudio: 'Speech To Text',
+}
+
+/** A Tool's name as Session Settings lists it. */
+export function toolSettingsLabel(name: string): string {
+  return SESSION_SETTINGS_LABELS[name] ?? toolDisplayLabel(name)
+}
+
 /**
  * Turn a raw tool name (a static tool name, a `tool-*` part type, or an MCP
  * `mcp__<server>__<tool>` dynamic name) into a concise human-readable label.

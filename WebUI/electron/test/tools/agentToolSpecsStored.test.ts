@@ -58,6 +58,7 @@ vi.mock('@/assets/js/toast.ts', () => ({}))
 const { getAgentToolSpecs } = await import('@/assets/js/tools/agentBridge')
 type SpeechReadiness = Parameters<typeof getAgentToolSpecs>[1]
 const { serializeMediaAgentInner } = await import('@/assets/js/agents/mediaAgent')
+const { useCapabilityCatalog } = await import('@/assets/js/capabilityCatalog')
 
 function stored(overrides: Partial<ToolsForTurn> = {}): ToolsForTurn {
   return {
@@ -334,5 +335,27 @@ describe('a turn that offers nothing switched off', () => {
     expect(getAgentToolSpecs(tools, ready, offerNothing).map((spec) => spec.name)).not.toContain(
       'media',
     )
+  })
+})
+
+describe('the settings view of the Capability catalog', () => {
+  it('asks main about the switched-on Tools only, so Media generation with every Tool off is not offered', async () => {
+    const listCapabilities = vi.fn(async (_query: { toolSpecs: AgentToolSpec[] }) => [])
+    vi.stubGlobal('window', { electronAPI: { agentMode: { listCapabilities } } })
+    const mediaTools = turnMediaToolSettings(
+      stored({
+        builtinToolEnablement: {
+          comfyUI: false,
+          comfyUiImageEdit: false,
+          synthesizeTextToSpeech: false,
+          transcribeAudio: false,
+        },
+      }),
+    )
+
+    await useCapabilityCatalog({ workspaceDir: '/work', mediaTools }).refresh()
+
+    expect(listCapabilities.mock.calls[0][0].toolSpecs).toEqual([])
+    vi.unstubAllGlobals()
   })
 })

@@ -17,7 +17,7 @@ export function useCapabilityCatalog(query: MaybeRefOrGetter<CapabilityCatalogQu
     const { workspaceDir, embeddingModel, mediaTools } = toValue(query)
     catalog.value = await window.electronAPI.agentMode.listCapabilities({
       workspaceDir,
-      toolSpecs: agentToolSpecsFor(mediaTools, undefined, { offerSwitchedOff: true }),
+      toolSpecs: agentToolSpecsFor(mediaTools, undefined, { offerSwitchedOff: false }),
       embeddingModel: embeddingModel ?? undefined,
     })
   }
@@ -30,7 +30,7 @@ export function useCapabilityCatalog(query: MaybeRefOrGetter<CapabilityCatalogQu
       return [
         workspaceDir,
         embeddingModel,
-        mediaAgentHasTools(mediaTools, { offerSwitchedOff: true }),
+        mediaAgentHasTools(mediaTools),
         mediaTools.delegationEnabled(),
         mediaTools.isToolEnabled('synthesizeTextToSpeech'),
         mediaTools.isToolEnabled('transcribeAudio'),

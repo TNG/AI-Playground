@@ -391,7 +391,12 @@ function getToolDefinition(settings?: WorkflowSettings) {
   return {
     description,
     inputSchema: z.object({
-      workflow: workflowEnum.describe(workflowDescription),
+      workflow: workflowEnum
+        .optional()
+        .describe(
+          workflowDescription +
+            ' Omit it when the user does not name a workflow; the default is then used.',
+        ),
       variant: z
         .string()
         .optional()
@@ -431,6 +436,7 @@ function getToolDefinition(settings?: WorkflowSettings) {
         ),
       batchSize: z
         .number()
+        .optional()
         .describe('Number of images to generate. Use 1 if not explicitly specified by the user.'),
       dynamicInputs: dynamicInputsSchema,
     }),

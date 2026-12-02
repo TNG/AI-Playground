@@ -75,6 +75,10 @@ function workflowEnum(spec: { inputSchema: Record<string, unknown> } | undefined
   return properties.workflow.enum
 }
 
+function requiredOf(spec: { inputSchema: Record<string, unknown> } | undefined): unknown[] {
+  return (spec?.inputSchema.required as unknown[] | undefined) ?? []
+}
+
 beforeEach(() => {
   live.toolDelegationEnabled = true
   live.tools = {}
@@ -118,6 +122,15 @@ describe('a stored turn with delegation off', () => {
     expect(workflowEnum(edit)).toEqual(['Edit By Prompt'])
     expect(edit?.allowedWorkflows).toEqual(['Edit By Prompt'])
     expect(edit?.defaultWorkflow).toBe('Edit By Prompt')
+  })
+
+  it('lets the model omit workflow and batch size, which main fills from the defaults', () => {
+    const specs = getAgentToolSpecs(stored({ toolDelegationEnabled: false }))
+    const generate = specs.find((spec) => spec.name === 'generateImage')
+    const edit = specs.find((spec) => spec.name === 'editImage')
+    expect(requiredOf(generate)).not.toContain('workflow')
+    expect(requiredOf(generate)).not.toContain('batchSize')
+    expect(requiredOf(edit)).not.toContain('workflow')
   })
 
   it('gets no image tool when its settings turn the image tool off', () => {

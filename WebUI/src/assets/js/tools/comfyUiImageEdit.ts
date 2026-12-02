@@ -234,7 +234,13 @@ function getToolDefinition(settings?: WorkflowSettings) {
   return {
     description,
     inputSchema: z.object({
-      workflow: z.enum(workflowNames).describe(workflowDescription),
+      workflow: z
+        .enum(workflowNames)
+        .optional()
+        .describe(
+          workflowDescription +
+            ' Omit it when the user does not name a workflow; the default is then used.',
+        ),
       variant: z
         .string()
         .optional()

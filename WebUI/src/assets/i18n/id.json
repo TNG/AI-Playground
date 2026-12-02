@@ -1498,5 +1498,6 @@
   "SESSION_WORKSPACE_START_NEW": "Mulai Workspace baru",
   "SESSION_WORKSPACE_USE_OWN": "Gunakan Workspace awal lagi",
   "SESSION_FOLDER_OPEN": "Buka folder",
-  "SESSION_FOLDER_OPEN_NAMED": "Buka {folder}"
+  "SESSION_FOLDER_OPEN_NAMED": "Buka {folder}",
+  "REMOTE_OPENS_ON_WORKSTATION": "Ini terbuka di layar workstation, bukan di perangkat ini. Gunakan di workstation."
 }

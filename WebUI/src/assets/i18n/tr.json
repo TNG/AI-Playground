@@ -1498,5 +1498,6 @@
   "SESSION_WORKSPACE_START_NEW": "Yeni bir Workspace başlat",
   "SESSION_WORKSPACE_USE_OWN": "İlk Workspace’i yeniden kullan",
   "SESSION_FOLDER_OPEN": "Klasörü aç",
-  "SESSION_FOLDER_OPEN_NAMED": "{folder} klasörünü aç"
+  "SESSION_FOLDER_OPEN_NAMED": "{folder} klasörünü aç",
+  "REMOTE_OPENS_ON_WORKSTATION": "Bu, bu cihazda değil, iş istasyonunun ekranında açılır. İş istasyonunda kullanın."
 }

@@ -1,4 +1,10 @@
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
+import type {
+  ChannelArgs,
+  ChannelResult,
+  InvokeChannelName,
+  SendChannelName,
+} from '@/types/ipcChannels'
 import { DRIVER_CHANNELS, driverWorkKeys, ipcRoute } from '@/types/ipcRouting'
 import { noteWorkOwner } from '../rendererSinks'
 
@@ -11,13 +17,63 @@ export type RemoteForwarder = {
   send: (channel: string, args: unknown[]) => void
 }
 
+/** Call a `remote` row on the workstation. */
+export type ForwardInvoke = <C extends InvokeChannelName>(
+  channel: C,
+  ...args: ChannelArgs<C>
+) => Promise<ChannelResult<C>>
+
+export type ClientInvokeCall<N extends InvokeChannelName> = {
+  args: ChannelArgs<N>
+  /** This device's own handler for the row. */
+  local: () => Promise<ChannelResult<N>>
+  forward: ForwardInvoke
+}
+
+/**
+ * What a thin client does in place of forwarding (or running locally) a row whose effect
+ * belongs on this device — its desktop, its own files — or on neither machine.
+ */
+export type ClientOverrides = {
+  invoke: { [N in InvokeChannelName]?: (call: ClientInvokeCall<N>) => Promise<ChannelResult<N>> }
+  send: { [N in SendChannelName]?: (args: ChannelArgs<N>) => void }
+}
+
 const invokeHandlers = new Map<string, AnyInvokeHandler>()
 const sendHandlers = new Map<string, AnySendHandler>()
 let forwarder: RemoteForwarder | null = null
+let clientOverrides: ClientOverrides | null = null
 
 /** Must be set before the registries register, so remote rows get forwarders instead. */
 export function setRemoteForwarder(next: RemoteForwarder | null): void {
   forwarder = next
+}
+
+/** Takes effect only while a forwarder is set, and like it must be set before registration. */
+export function setClientOverrides(next: ClientOverrides | null): void {
+  clientOverrides = next
+}
+
+/** The thin-client override for a row, bound to its local handler; null when there is none. */
+export function clientInvokeOverride(
+  channel: string,
+): ((args: unknown[], local: () => Promise<unknown>) => Promise<unknown>) | null {
+  const override = (clientOverrides?.invoke as Record<string, unknown> | undefined)?.[channel] as
+    | ((call: { args: unknown[]; local: () => Promise<unknown>; forward: unknown }) => unknown)
+    | undefined
+  if (!forwarder || !override) return null
+  const target = forwarder
+  const forward = (name: string, ...args: unknown[]) => {
+    if (ipcRoute(name) !== 'remote') throw new Error(`Channel ${name} is not served remotely`)
+    return target.invoke(name, args)
+  }
+  return async (args, local) => override({ args, local, forward })
+}
+
+export function clientSendOverride(channel: string): ((args: unknown[]) => void) | null {
+  const override = (clientOverrides?.send as Record<string, unknown> | undefined)?.[channel] as
+    ((args: unknown[]) => void) | undefined
+  return forwarder && override ? override : null
 }
 
 export function recordInvokeHandler(channel: string, handler: AnyInvokeHandler): void {
@@ -95,4 +151,5 @@ export function resetRemoteDispatchForTest(): void {
   invokeHandlers.clear()
   sendHandlers.clear()
   forwarder = null
+  clientOverrides = null
 }

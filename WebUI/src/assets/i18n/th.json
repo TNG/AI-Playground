@@ -1498,5 +1498,6 @@
   "SESSION_WORKSPACE_START_NEW": "เริ่ม Workspace ใหม่",
   "SESSION_WORKSPACE_USE_OWN": "กลับไปใช้ Workspace เริ่มต้น",
   "SESSION_FOLDER_OPEN": "เปิดโฟลเดอร์",
-  "SESSION_FOLDER_OPEN_NAMED": "เปิด {folder}"
+  "SESSION_FOLDER_OPEN_NAMED": "เปิด {folder}",
+  "REMOTE_OPENS_ON_WORKSTATION": "รายการนี้จะเปิดบนหน้าจอของเวิร์กสเตชัน ไม่ใช่บนอุปกรณ์นี้ ใช้งานบนเวิร์กสเตชันแทน"
 }

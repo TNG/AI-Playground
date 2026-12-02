@@ -524,6 +524,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       invoke('agentMode:sessionFileAction', sessionId, filePath, action),
     readSessionFile: (sessionId: string, filePath: string, full?: boolean) =>
       invoke('agentMode:readSessionFile', sessionId, filePath, full),
+    sessionFileBytes: (sessionId: string, filePath: string) =>
+      invoke('agentMode:sessionFileBytes', sessionId, filePath),
     onExecuteTool: (callback: (data: AgentToolExecuteRequest) => void) =>
       onPush('agentMode:executeTool', callback),
     submitToolResult: (requestId: string, result: unknown, error?: string) =>

@@ -1498,5 +1498,6 @@
   "SESSION_WORKSPACE_START_NEW": "Bắt đầu Workspace mới",
   "SESSION_WORKSPACE_USE_OWN": "Dùng lại Workspace ban đầu",
   "SESSION_FOLDER_OPEN": "Mở thư mục",
-  "SESSION_FOLDER_OPEN_NAMED": "Mở {folder}"
+  "SESSION_FOLDER_OPEN_NAMED": "Mở {folder}",
+  "REMOTE_OPENS_ON_WORKSTATION": "Mục này mở trên màn hình của máy trạm, không phải trên thiết bị này. Hãy dùng nó trên máy trạm."
 }

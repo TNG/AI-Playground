@@ -11,6 +11,8 @@ import type {
 import { driverWorkKeys } from '@/types/ipcRouting'
 import { deliverPush, noteWorkOwner } from './rendererSinks'
 import {
+  clientInvokeOverride,
+  clientSendOverride,
   isDriverChannel,
   recordInvokeHandler,
   recordSendHandler,
@@ -28,6 +30,13 @@ export function typedHandle<N extends InvokeChannelName>(
   handler: InvokeHandler<N>,
 ): void {
   recordInvokeHandler(channel, handler as never)
+  const override = clientInvokeOverride(channel)
+  if (override) {
+    ipcMain.handle(channel, (event, ...args: unknown[]) =>
+      override(args, async () => handler(event, ...(args as unknown as ChannelArgs<N>))),
+    )
+    return
+  }
   const forward = remoteInvokeForwarder(channel)
   if (forward) {
     ipcMain.handle(channel, (_event, ...args: unknown[]) => forward(args))
@@ -50,6 +59,11 @@ export type SendHandler<N extends SendChannelName> = (
 
 export function typedOn<N extends SendChannelName>(channel: N, listener: SendHandler<N>): void {
   recordSendHandler(channel, listener as never)
+  const override = clientSendOverride(channel)
+  if (override) {
+    ipcMain.on(channel, (_event, ...args: unknown[]) => override(args))
+    return
+  }
   const forward = remoteSendForwarder(channel)
   if (forward) {
     ipcMain.on(channel, (_event, ...args: unknown[]) => forward(args))

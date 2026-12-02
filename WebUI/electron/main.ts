@@ -130,6 +130,8 @@ import {
 } from './kernel/kernelBus'
 import { createRemoteKernel } from './kernel/remoteKernel/remoteKernel'
 import { createMediaCopies } from './kernel/remoteKernel/mediaCopies'
+import { setClientOverrides } from './kernel/remoteKernel/dispatch'
+import { buildThinClientOverrides } from './kernel/remoteKernel/thinClientOverrides'
 import { createProtectedJsonFile } from './persist/remoteKernelSecrets'
 import { createLanDiscovery } from './adapters/lanDiscovery'
 import { buildRemoteKernelRegistry } from './kernel/registries/remoteKernel'
@@ -163,7 +165,11 @@ import {
   sessionDocuments,
 } from './agent/sessionDocuments.ts'
 import { workspaceMediaFileActions } from './agent/workspaceMediaFile.ts'
-import { sessionFileActions, sessionFileReader } from './agent/sessionFileAction.ts'
+import {
+  sessionFileActions,
+  sessionFileBytesReader,
+  sessionFileReader,
+} from './agent/sessionFileAction.ts'
 import { sessionFileMounts, sessionWorkspaceDir } from './agent/sessionWorkspace.ts'
 import { migrateAgentLibrary } from './agent/agentLibraryMigration.ts'
 import { migrateAgentMakerSessions } from './agent/agentMakerMigration.ts'
@@ -887,6 +893,34 @@ const workstationFileCopies = createMediaCopies({
     throw new Error('This file is on the workstation and cannot be opened on this device')
   },
 })
+/**
+ * A workstation page (a game, the arcade) in a sandboxed window of its own session, which serves
+ * only the game library: the page's script cannot read the rest of the workstation's media.
+ */
+function openWorkstationPage(url: string, title: string): void {
+  const pageSession = session.fromPartition('aipg-workstation-games')
+  if (!pageSession.protocol.isProtocolHandled('aipg-media')) {
+    pageSession.protocol.handle('aipg-media', (request) => {
+      const remote = new URL(request.url).host === 'games' ? remoteKernel.fetchMedia(request) : null
+      return remote ?? new Response('Not Found', { status: 404 })
+    })
+  }
+  const page = new BrowserWindow({
+    title,
+    width: 1024,
+    height: 768,
+    autoHideMenuBar: true,
+    webPreferences: {
+      session: pageSession,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+  page.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  void page.loadURL(url)
+}
+
 /** A local copy of a workstation file on a thin client; null when this app owns its files. */
 function thinClientMediaCopy(url: string): Promise<string> | null {
   return remoteKernel.isClient() ? workstationFileCopies.ofUrl(url) : null
@@ -2140,6 +2174,7 @@ function initEventHandle() {
         delete: discardPath,
       }),
       readSessionFile: sessionFileReader({ mountsOf: sessionFileMounts }),
+      sessionFileBytes: sessionFileBytesReader({ mountsOf: sessionFileMounts }),
       bootstrapAgentSessions,
       migrateLegacyAgentSessions,
       saveAgentSession,
@@ -2421,6 +2456,14 @@ app.whenReady().then(async () => {
       })
     ) {
       setKernelRelayOnly(true)
+      setClientOverrides(
+        buildThinClientOverrides({
+          copies: workstationFileCopies,
+          openPath: (filePath) => shell.openPath(filePath),
+          reveal: revealFileInFolder,
+          openPage: openWorkstationPage,
+        }),
+      )
     }
 
     appLogger.info('startup step: initializing event handlers', 'electron-backend', true)

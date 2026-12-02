@@ -1498,5 +1498,6 @@
   "SESSION_WORKSPACE_START_NEW": "新建 Workspace",
   "SESSION_WORKSPACE_USE_OWN": "重新使用初始 Workspace",
   "SESSION_FOLDER_OPEN": "打开文件夹",
-  "SESSION_FOLDER_OPEN_NAMED": "打开 {folder}"
+  "SESSION_FOLDER_OPEN_NAMED": "打开 {folder}",
+  "REMOTE_OPENS_ON_WORKSTATION": "此项会在工作站的屏幕上打开，而不是在此设备上。请在工作站上使用。"
 }

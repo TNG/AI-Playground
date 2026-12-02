@@ -1,3 +1,5 @@
+import { readonly, ref, type Ref } from 'vue'
+
 /** This device renders a workstation's kernel, or is set to: the workstation owns shared runs. */
 export async function isThinClient(): Promise<boolean> {
   try {
@@ -6,4 +8,38 @@ export async function isThinClient(): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+let renders: Promise<boolean> | null = null
+
+/**
+ * This window renders a paired workstation's kernel right now: its files, folders and desktop are
+ * the workstation's. Fixed for the life of the window (a mode change restarts the app).
+ */
+export function rendersWorkstation(): Promise<boolean> {
+  renders ??= (async () => {
+    try {
+      return (await window.electronAPI.remoteKernel.getStatus()).activeMode === 'client'
+    } catch {
+      return false
+    }
+  })()
+  return renders
+}
+
+let shared: Ref<boolean> | null = null
+
+/** `rendersWorkstation()` for a template: false until the answer arrives. */
+export function useRendersWorkstation(): Readonly<Ref<boolean>> {
+  if (!shared) {
+    const value = ref(false)
+    shared = value
+    void rendersWorkstation().then((answer) => (value.value = answer))
+  }
+  return readonly(shared)
+}
+
+export function resetThinClientForTest(): void {
+  renders = null
+  shared = null
 }

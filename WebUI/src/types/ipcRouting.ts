@@ -106,6 +106,7 @@ export const INVOKE_ROUTES = {
   'agentMode:openTaskFolder': 'remote',
   'agentMode:sessionFileAction': 'remote',
   'agentMode:readSessionFile': 'remote',
+  'agentMode:sessionFileBytes': 'remote',
   'agentMode:listCapabilities': 'remote',
   'agentMode:toolResult': 'remote',
   'chat:submitTurn': 'remote',

@@ -8,6 +8,7 @@ import type {
   AttachmentTarget,
   GameLibraryEntry,
   SessionFileAction,
+  SessionFileBytesResult,
   SessionFileReadResult,
 } from './agentIpc'
 import type { AgentMediaFileAction, AgentMediaFileRef } from './agentMediaDetails'
@@ -943,6 +944,16 @@ export const CHANNELS = {
     owner: 'main',
     args: [] as unknown as readonly [string, string, boolean | undefined],
     result: null as unknown as SessionFileReadResult,
+  },
+  /**
+   * A file an agent turn wrote, whole, for a remote-kernel thin client to open or reveal a
+   * copy of on its own desktop. Same path validation as sessionFileAction.
+   */
+  'agentMode:sessionFileBytes': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [string, string],
+    result: null as unknown as SessionFileBytesResult,
   },
   /** What the agent could be equipped with, for the Capabilities checkboxes. */
   'agentMode:listCapabilities': {

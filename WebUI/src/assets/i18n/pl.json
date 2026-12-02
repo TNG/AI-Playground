@@ -1498,5 +1498,6 @@
   "SESSION_WORKSPACE_START_NEW": "Rozpocznij nowy Workspace",
   "SESSION_WORKSPACE_USE_OWN": "Użyj ponownie początkowego Workspace",
   "SESSION_FOLDER_OPEN": "Otwórz folder",
-  "SESSION_FOLDER_OPEN_NAMED": "Otwórz {folder}"
+  "SESSION_FOLDER_OPEN_NAMED": "Otwórz {folder}",
+  "REMOTE_OPENS_ON_WORKSTATION": "To otwiera się na ekranie stacji roboczej, a nie na tym urządzeniu. Użyj tego na stacji roboczej."
 }

@@ -104,17 +104,22 @@
           </label>
           <Tooltip>
             <TooltipTrigger as-child>
-              <Button
-                variant="ghost"
-                size="icon"
-                class="h-8 w-8"
-                :aria-label="openLabel(row.name)"
-                @click="open(row.folder.id)"
-              >
-                <FolderOpenIcon class="size-4" aria-hidden="true" />
-              </Button>
+              <span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8"
+                  :disabled="remote"
+                  :aria-label="openLabel(row.name)"
+                  @click="open(row.folder.id)"
+                >
+                  <FolderOpenIcon class="size-4" aria-hidden="true" />
+                </Button>
+              </span>
             </TooltipTrigger>
-            <TooltipContent>{{ languages.SESSION_FOLDER_OPEN }}</TooltipContent>
+            <TooltipContent>
+              {{ remote ? languages.REMOTE_OPENS_ON_WORKSTATION : languages.SESSION_FOLDER_OPEN }}
+            </TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger as-child>
@@ -190,8 +195,10 @@ import SettingsHeading from '@/components/SettingsHeading.vue'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
 import { folderBaseName, isWritable, type MountedFolderRefusal } from '@/lib/mountedFolders'
+import { useRendersWorkstation } from '@/lib/thinClient'
 
 const languages = useI18N().state
+const remote = useRendersWorkstation()
 const errors = useErrors()
 const sessions = useSessions()
 const agentMode = useAgentMode()

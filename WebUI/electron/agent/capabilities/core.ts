@@ -1,13 +1,10 @@
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { appLoggerInstance } from '../../observability/logger.ts'
 import { agentTurns } from '../piAgentState.ts'
-import { executeToolInRenderer, jsonSchemaParameters, textResult } from '../piCustomTools.ts'
-import { createEnableGate, type AskEnable, type EnableGate } from '../../permissions/enableGate.ts'
-import {
-  ENABLE_REQUEST_TOOL,
-  type EnableAnswer,
-  type EnableTarget,
-} from '@/types/agentCapabilities'
+import { jsonSchemaParameters, textResult } from '../piCustomTools.ts'
+import { createEnableGate, type EnableGate } from '../../permissions/enableGate.ts'
+import type { EnableTarget } from '@/types/agentCapabilities'
+import { askEnableInRenderer } from './enableRequest.ts'
 import type { AgentCapability, CapabilityAvailability } from './types.ts'
 
 // ── The capabilities meta-tool ───────────────────────────────────────────────
@@ -117,25 +114,6 @@ export function capabilitiesPromptSection(availability: CapabilityAvailability[]
   return sections.join('\n\n')
 }
 
-/** The Enable Request: the renderer asks the user in the Session and writes a yes to it. */
-function askInSession(sessionId: string, toolCallId: string): AskEnable {
-  return async (target, signal) => {
-    try {
-      const answer = (await executeToolInRenderer(
-        sessionId,
-        ENABLE_REQUEST_TOOL,
-        target,
-        toolCallId,
-        signal,
-      )) as EnableAnswer | null
-      return answer?.enabled === true
-    } catch (error) {
-      if (signal?.aborted) throw error
-      return false
-    }
-  }
-}
-
 /**
  * The extension that owns the `capabilities` tool. `availability` is every Capability of the
  * session; `skillLocations` says where the model reads a hidden one's skills.
@@ -155,7 +133,10 @@ export function createCapabilitiesExtension(options: {
   const gateFor = (toolCallId: string): EnableGate => {
     const turnId = agentTurns.get(sessionId)?.turnId
     if (!turnGate || turnGate.turnId !== turnId) {
-      turnGate = { turnId, gate: createEnableGate(targets, askInSession(sessionId, toolCallId)) }
+      turnGate = {
+        turnId,
+        gate: createEnableGate(targets, askEnableInRenderer(sessionId, toolCallId)),
+      }
     }
     return turnGate.gate
   }

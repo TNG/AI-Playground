@@ -1234,6 +1234,7 @@
   "AGENT_DOCUMENT_REMOVE_FAILED": "Could not remove {file}.",
   "AGENT_CAPABILITY_NO_TOOL_CALLING": "This model cannot call tools.",
   "AGENT_CAPABILITY_NOT_AGENTIC": "Needs a model suited to agent work.",
+  "AGENT_ENABLE_CAPABILITY_TITLE": "Switch on {name}?",
   "AGENT_UNVERIFIED_AGENTIC_WARN": "This model has not been marked as agentic, so multi-step tool use is unverified. Set it under Edit capabilities in Model Management.",
   "AGENT_EMPTY_STATE_ASSISTANT": "Ask the Assistant anything. With the tools you turn on, it can search the web, look things up in documents you attach and create images, video or speech.",
   "AGENT_EMPTY_STATE_WORKSPACE": "Files: {path}",

@@ -1234,6 +1234,7 @@
   "AGENT_DOCUMENT_REMOVE_FAILED": "Không thể xóa {file}.",
   "AGENT_CAPABILITY_NO_TOOL_CALLING": "Mô hình này không thể gọi công cụ.",
   "AGENT_CAPABILITY_NOT_AGENTIC": "Cần một mô hình phù hợp với công việc của tác tử.",
+  "AGENT_ENABLE_CAPABILITY_TITLE": "Bật {name}?",
   "AGENT_UNVERIFIED_AGENTIC_WARN": "Mô hình này chưa được đánh dấu là hỗ trợ agent, nên việc dùng công cụ nhiều bước chưa được xác minh. Bạn có thể đặt trong \"Sửa khả năng\" trong Quản lý mô hình.",
   "AGENT_EMPTY_STATE_ASSISTANT": "Hãy hỏi Assistant bất cứ điều gì. Với các công cụ bạn bật, nó có thể tìm kiếm trên web, tra cứu trong tài liệu bạn đính kèm và tạo hình ảnh, video hoặc giọng nói.",
   "AGENT_EMPTY_STATE_WORKSPACE": "Tệp: {path}",

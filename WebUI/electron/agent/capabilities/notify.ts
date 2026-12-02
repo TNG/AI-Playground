@@ -75,5 +75,6 @@ export const notifyCapability: AgentCapability = {
     'Sends the user a notification on their Channels. Activate it whenever the user ' +
     'asks to be notified, pinged or told when something happens.',
   buildTools: buildNotifyTools,
+  requestable: true,
   lazyEligible: true,
 }

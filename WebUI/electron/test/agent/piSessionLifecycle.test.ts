@@ -167,9 +167,9 @@ vi.mock('../../agent/capabilities/index.ts', () => ({
     extensionPaths: [],
     skillSources: [],
     announcedSkillNames: [],
-    dormantToolNames: [],
+    hiddenToolNames: [],
     dormantIds: [],
-    dormantPromptSection: '',
+    capabilitiesPromptSection: '',
   })),
 }))
 
@@ -628,9 +628,9 @@ describe('capability wiring', () => {
     extensionPaths: [] as string[],
     skillSources: [] as unknown[],
     announcedSkillNames: [] as string[],
-    dormantToolNames: [] as string[],
+    hiddenToolNames: [] as string[],
     dormantIds: [] as string[],
-    dormantPromptSection: '',
+    capabilitiesPromptSection: '',
     ownSession: undefined as { baseTools: string[]; writableFiles?: string[] } | undefined,
     planningEnd: undefined as 'plan-file' | 'first-write' | undefined,
     planHandoff: undefined as string | undefined,
@@ -663,7 +663,7 @@ describe('capability wiring', () => {
   })
 
   it('hides the tools of capabilities that start dormant', async () => {
-    const manager = await managerWith({ dormantToolNames: ['media', 'browser'] })
+    const manager = await managerWith({ hiddenToolNames: ['media', 'browser'] })
     await manager.startAgentTurn('t1', 'hello', configFor())
 
     const session = await liveSession()

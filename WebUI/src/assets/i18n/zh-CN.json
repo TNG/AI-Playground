@@ -1234,6 +1234,7 @@
   "AGENT_DOCUMENT_REMOVE_FAILED": "无法移除 {file}。",
   "AGENT_CAPABILITY_NO_TOOL_CALLING": "此模型无法调用工具。",
   "AGENT_CAPABILITY_NOT_AGENTIC": "需要适合智能体工作的模型。",
+  "AGENT_ENABLE_CAPABILITY_TITLE": "要开启 {name} 吗？",
   "AGENT_UNVERIFIED_AGENTIC_WARN": "此模型未被标记为支持智能体，多步骤工具使用因此未经证实。可在“模型管理”的“编辑能力”中设置。",
   "AGENT_EMPTY_STATE_ASSISTANT": "向 Assistant 提出任何问题。借助你开启的工具，它可以搜索网页、查阅你附加的文档，并生成图像、视频或语音。",
   "AGENT_EMPTY_STATE_WORKSPACE": "文件：{path}",

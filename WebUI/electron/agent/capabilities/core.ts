@@ -1,18 +1,21 @@
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { appLoggerInstance } from '../../observability/logger.ts'
-import { jsonSchemaParameters, textResult } from '../piCustomTools.ts'
-import type { ResolvedCapability } from './types.ts'
+import { agentTurns } from '../piAgentState.ts'
+import { executeToolInRenderer, jsonSchemaParameters, textResult } from '../piCustomTools.ts'
+import { createEnableGate, type AskEnable, type EnableGate } from '../../permissions/enableGate.ts'
+import {
+  ENABLE_REQUEST_TOOL,
+  type EnableAnswer,
+  type EnableTarget,
+} from '@/types/agentCapabilities'
+import type { AgentCapability, CapabilityAvailability } from './types.ts'
 
 // ── The capabilities meta-tool ───────────────────────────────────────────────
 //
-// Only used when the activation policy keeps capabilities dormant (small context
-// windows). Dormant capabilities are
-// registered with Pi but not in the active tool set, so their schemas cost
-// nothing until the model asks for them.
-//
-// Activation is sticky: `setActiveTools` makes Pi rebuild the system prompt,
-// which invalidates the whole prompt cache and re-processes the conversation, so
-// a capability is activated at most once and never deactivated.
+// Lists every Capability of the session and loads the hidden ones: held back for a
+// small context window (loaded on request), or switched off in Session Settings
+// (loaded after the user says yes to an Enable Request). Loading is sticky, since
+// `setActiveTools` makes Pi rebuild the system prompt and so costs one cache miss.
 
 const logger = appLoggerInstance
 const LOG_SOURCE = 'capabilities/core'
@@ -28,7 +31,8 @@ const CAPABILITIES_INPUT_SCHEMA: Record<string, unknown> = {
       enum: ['list', 'activate'],
       description:
         'list: show every capability in this session and whether its tools are loaded; ' +
-        'activate: load a capability\u2019s tools so you can call them.',
+        'activate: load a capability’s tools so you can call them (a switched-off one ' +
+        'asks the user first).',
     },
     id: {
       type: 'string',
@@ -40,71 +44,149 @@ const CAPABILITIES_INPUT_SCHEMA: Record<string, unknown> = {
 
 export type CoreCapabilityExtension = {
   factory: ExtensionFactory
-  /** Prompt text describing the dormant capabilities, or '' when there are none. */
-  promptSection: string
 }
 
+const requestable = (item: CapabilityAvailability) =>
+  item.state === 'switched-off' && item.tools.length > 0
+
+const targetOf = (capability: AgentCapability): EnableTarget => ({
+  kind: 'capability',
+  name: capability.id,
+  label: capability.label,
+})
+
+const capabilityLine = (capability: AgentCapability, text: string) =>
+  `  <capability id="${capability.id}">${text}</capability>`
+
 /**
- * The one-line-per-capability block that replaces dormant tool schemas in the
- * system prompt: enough for the model to know the functionality exists, at a
- * fraction of the tokens.
+ * The instructions' note on what is hidden, switched off or unavailable in this session: one
+ * line each, '' when everything is on. Fixed at session build, so the prompt prefix stays put.
  */
-export function dormantCapabilitiesPromptSection(dormant: ResolvedCapability[]): string {
-  if (dormant.length === 0) return ''
-  const lines = [
-    'Additional capabilities exist in this session but their tools are not loaded yet, to keep',
-    'the context small. Load one with the `capabilities` tool',
-    '({"action":"activate","id":"<id>"}) before using it; it stays loaded afterwards.',
-    '',
-    '<dormant_capabilities>',
-  ]
-  for (const { capability } of dormant) {
-    lines.push(`  <capability id="${capability.id}">${capability.summary}</capability>`)
+export function capabilitiesPromptSection(availability: CapabilityAvailability[]): string {
+  const of = (state: CapabilityAvailability['state']) =>
+    availability.filter((item) => item.state === state)
+  const heldBack = of('held-back')
+  const switchedOff = of('switched-off')
+  const unavailable = of('unavailable')
+  const sections: string[] = []
+  if (heldBack.length > 0) {
+    sections.push(
+      [
+        'Additional capabilities exist in this session but their tools are not loaded yet, to keep',
+        'the context small. Load one with the `capabilities` tool',
+        '({"action":"activate","id":"<id>"}) before using it; it stays loaded afterwards.',
+        '',
+        '<dormant_capabilities>',
+        ...heldBack.map(({ capability }) => capabilityLine(capability, capability.summary)),
+        '</dormant_capabilities>',
+      ].join('\n'),
+    )
   }
-  lines.push('</dormant_capabilities>')
-  return lines.join('\n')
+  if (switchedOff.length > 0) {
+    sections.push(
+      [
+        'Switched off in this Session. When the user’s request needs one, call the',
+        '`capabilities` tool with {"action":"activate","id":"<id>"}: the user is asked to switch',
+        'it on, and on a yes its tools are callable straight away. Do not substitute other tools.',
+        '<switched_off>',
+        ...switchedOff.map((item) =>
+          capabilityLine(
+            item.capability,
+            requestable(item)
+              ? item.capability.label
+              : `${item.capability.label} — only the user can switch it on, in Session Settings`,
+          ),
+        ),
+        '</switched_off>',
+      ].join('\n'),
+    )
+  }
+  if (unavailable.length > 0) {
+    sections.push(
+      [
+        'Unavailable in this Session; no switch fixes these. If the request needs one, tell the',
+        'user what is missing.',
+        '<unavailable>',
+        ...unavailable.map(({ capability, reason }) =>
+          capabilityLine(capability, `${capability.label}: ${reason}`),
+        ),
+        '</unavailable>',
+      ].join('\n'),
+    )
+  }
+  return sections.join('\n\n')
+}
+
+/** The Enable Request: the renderer asks the user in the Session and writes a yes to it. */
+function askInSession(sessionId: string, toolCallId: string): AskEnable {
+  return async (target, signal) => {
+    try {
+      const answer = (await executeToolInRenderer(
+        sessionId,
+        ENABLE_REQUEST_TOOL,
+        target,
+        toolCallId,
+        signal,
+      )) as EnableAnswer | null
+      return answer?.enabled === true
+    } catch (error) {
+      if (signal?.aborted) throw error
+      return false
+    }
+  }
 }
 
 /**
- * The extension that owns dormant-capability activation. `resolved` is every
- * capability in the session (active and dormant) so `list` can describe all of
- * them, `dormant` the subset whose tools still need activating.
+ * The extension that owns the `capabilities` tool. `availability` is every Capability of the
+ * session; `skillLocations` says where the model reads a hidden one's skills.
  */
 export function createCapabilitiesExtension(options: {
-  resolved: ResolvedCapability[]
-  dormant: ResolvedCapability[]
-  /** Where the model can read a capability's skills, per capability id. */
+  sessionId: string
+  availability: CapabilityAvailability[]
   skillLocations: Record<string, string[]>
 }): CoreCapabilityExtension {
-  const { resolved, dormant, skillLocations } = options
-  const dormantById = new Map(dormant.map((entry) => [entry.capability.id, entry]))
+  const { sessionId, availability, skillLocations } = options
+  const byId = new Map(availability.map((item) => [item.capability.id, { ...item }]))
+  const targets: EnableTarget[] = availability
+    .filter(requestable)
+    .map(({ capability }) => targetOf(capability))
+  // One gate per Turn: it asks each item once, and its answer holds until the Turn ends.
+  let turnGate: { turnId: string | undefined; gate: EnableGate } | undefined
+  const gateFor = (toolCallId: string): EnableGate => {
+    const turnId = agentTurns.get(sessionId)?.turnId
+    if (!turnGate || turnGate.turnId !== turnId) {
+      turnGate = { turnId, gate: createEnableGate(targets, askInSession(sessionId, toolCallId)) }
+    }
+    return turnGate.gate
+  }
 
-  const describe = (pi: ExtensionAPI): string => {
-    const active = new Set(pi.getActiveTools())
-    const lines = resolved.map(({ capability, tools }) => {
-      const loaded = tools.length === 0 || tools.every((tool) => active.has(tool.name))
-      const state = loaded ? 'loaded' : 'not loaded'
+  const describe = (): string => {
+    const lines = [...byId.values()].map(({ capability, state, tools, reason }) => {
       const toolList = tools.length > 0 ? ` tools: ${tools.map((t) => t.name).join(', ')};` : ''
-      return `- ${capability.id} (${state}):${toolList} ${capability.summary}`
+      const status =
+        state === 'active'
+          ? 'loaded'
+          : state === 'held-back'
+            ? 'not loaded'
+            : state === 'unavailable'
+              ? `unavailable: ${reason}`
+              : tools.length > 0
+                ? 'switched off; activate asks the user to switch it on'
+                : 'switched off; only the user can switch it on, in Session Settings'
+      return `- ${capability.id} (${status}):${toolList} ${capability.summary}`
     })
     return lines.length > 0 ? lines.join('\n') : 'No capabilities are enabled in this session.'
   }
 
-  const activate = (pi: ExtensionAPI, id: string): string => {
-    const entry = dormantById.get(id)
-    if (!entry) {
-      const known = resolved.map(({ capability }) => capability.id).join(', ')
-      // Already-active capabilities land here too, which is the right answer:
-      // there is nothing to do and the tools are callable.
-      return `No dormant capability with id "${id}". Available capabilities: ${known || 'none'}.`
-    }
-    dormantById.delete(id)
-    const toolNames = entry.tools.map((tool) => tool.name)
+  const load = (pi: ExtensionAPI, id: string, verb: string): string => {
+    const item = byId.get(id)!
+    item.state = 'active'
+    const toolNames = item.tools.map((tool) => tool.name)
     pi.setActiveTools([...new Set([...pi.getActiveTools(), ...toolNames])])
-    logger.info(`activated capability '${id}' (${toolNames.join(', ') || 'no tools'})`, LOG_SOURCE)
+    logger.info(`${verb} capability '${id}' (${toolNames.join(', ') || 'no tools'})`, LOG_SOURCE)
     const skills = skillLocations[id] ?? []
     return [
-      `Activated "${id}". ${entry.capability.summary}`,
+      `${verb === 'activated' ? 'Activated' : 'Switched on'} "${id}". ${item.capability.summary}`,
       toolNames.length > 0
         ? `Its tools are now callable: ${toolNames.join(', ')}.`
         : 'It contributes instructions only, no tools.',
@@ -112,24 +194,71 @@ export function createCapabilitiesExtension(options: {
     ].join(' ')
   }
 
+  const switchOn = async (
+    pi: ExtensionAPI,
+    item: CapabilityAvailability,
+    toolCallId: string,
+    signal: AbortSignal | undefined,
+  ): Promise<string> => {
+    const { id, label } = item.capability
+    const accepted = await gateFor(toolCallId).grant(targetOf(item.capability), signal)
+    if (byId.get(id)?.state === 'active')
+      return `"${id}" is already loaded; call its tools directly.`
+    if (!accepted) {
+      return (
+        `The user declined to switch on "${label}" in this Turn. Do not ask again; answer as ` +
+        'well as you can without it.'
+      )
+    }
+    return load(pi, id, 'switched on')
+  }
+
+  const activate = async (
+    pi: ExtensionAPI,
+    id: string,
+    toolCallId: string,
+    signal: AbortSignal | undefined,
+  ): Promise<string> => {
+    const item = byId.get(id)
+    if (!item) {
+      const known = [...byId.keys()].join(', ')
+      return `No capability with id "${id}". Capabilities in this session: ${known || 'none'}.`
+    }
+    const { label } = item.capability
+    if (item.state === 'active') {
+      return `"${id}" is already loaded; call its tools directly.`
+    }
+    if (item.state === 'held-back') return load(pi, id, 'activated')
+    if (item.state === 'unavailable') {
+      return `"${label}" is unavailable in this Session: ${item.reason} Tell the user what is missing.`
+    }
+    if (!requestable(item)) {
+      return (
+        `"${label}" is switched off, and only the user can switch it on, in Session Settings. ` +
+        'Tell them so if their request needs it.'
+      )
+    }
+    return switchOn(pi, item, toolCallId, signal)
+  }
+
   const factory: ExtensionFactory = (pi) => {
     pi.registerTool({
       name: CAPABILITIES_TOOL_NAME,
       label: CAPABILITIES_TOOL_NAME,
       description:
-        'List the extra capabilities available in this session and load one so its tools ' +
-        'become callable. Use it before attempting a task a dormant capability covers.',
+        'List the capabilities of this session and load one that is not loaded or switched ' +
+        'off, so its tools become callable. Use it before attempting a task one of them covers.',
       parameters: jsonSchemaParameters(CAPABILITIES_INPUT_SCHEMA),
-      execute: async (_toolCallId, params) => {
+      execute: async (toolCallId, params, signal) => {
         const { action, id } = params as { action?: string; id?: string }
         if (action === 'activate') {
           if (!id) return textResult('activate needs an "id". Call {"action":"list"} first.')
-          return textResult(activate(pi, id))
+          return textResult(await activate(pi, id, toolCallId, signal ?? undefined))
         }
-        return textResult(describe(pi))
+        return textResult(describe())
       },
     })
   }
 
-  return { factory, promptSection: dormantCapabilitiesPromptSection(dormant) }
+  return { factory }
 }

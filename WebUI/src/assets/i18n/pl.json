@@ -1234,6 +1234,7 @@
   "AGENT_DOCUMENT_REMOVE_FAILED": "Nie udało się usunąć pliku {file}.",
   "AGENT_CAPABILITY_NO_TOOL_CALLING": "Ten model nie potrafi wywoływać narzędzi.",
   "AGENT_CAPABILITY_NOT_AGENTIC": "Wymaga modelu przystosowanego do pracy agenta.",
+  "AGENT_ENABLE_CAPABILITY_TITLE": "Włączyć {name}?",
   "AGENT_UNVERIFIED_AGENTIC_WARN": "Ten model nie został oznaczony jako agentowy, więc wieloetapowe użycie narzędzi jest niezweryfikowane. Ustaw to w „Edytuj możliwości” w Zarządzaniu modelami.",
   "AGENT_EMPTY_STATE_ASSISTANT": "Zapytaj Assistant o cokolwiek. Dzięki włączonym narzędziom może przeszukiwać internet, sprawdzać dołączone dokumenty i tworzyć obrazy, wideo lub mowę.",
   "AGENT_EMPTY_STATE_WORKSPACE": "Pliki: {path}",

@@ -1234,6 +1234,7 @@
   "AGENT_DOCUMENT_REMOVE_FAILED": "No se pudo quitar {file}.",
   "AGENT_CAPABILITY_NO_TOOL_CALLING": "Este modelo no puede llamar a herramientas.",
   "AGENT_CAPABILITY_NOT_AGENTIC": "Necesita un modelo adecuado para el trabajo de agente.",
+  "AGENT_ENABLE_CAPABILITY_TITLE": "¿Activar {name}?",
   "AGENT_UNVERIFIED_AGENTIC_WARN": "Este modelo no está marcado como apto para agentes, por lo que el uso de herramientas en varios pasos no está verificado. Configúralo en «Editar capacidades» en Gestión de modelos.",
   "AGENT_EMPTY_STATE_ASSISTANT": "Pregunta lo que quieras a Assistant. Con las herramientas que actives, puede buscar en la web, consultar los documentos que adjuntes y crear imágenes, vídeo o voz.",
   "AGENT_EMPTY_STATE_WORKSPACE": "Archivos: {path}",

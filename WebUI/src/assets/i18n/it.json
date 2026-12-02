@@ -1234,6 +1234,7 @@
   "AGENT_DOCUMENT_REMOVE_FAILED": "Impossibile rimuovere {file}.",
   "AGENT_CAPABILITY_NO_TOOL_CALLING": "Questo modello non può chiamare strumenti.",
   "AGENT_CAPABILITY_NOT_AGENTIC": "Richiede un modello adatto al lavoro da agente.",
+  "AGENT_ENABLE_CAPABILITY_TITLE": "Attivare {name}?",
   "AGENT_UNVERIFIED_AGENTIC_WARN": "Questo modello non è contrassegnato come adatto agli agenti, quindi l'uso degli strumenti in più passaggi non è verificato. Impostalo in «Modifica funzionalità» in Gestione modelli.",
   "AGENT_EMPTY_STATE_ASSISTANT": "Chiedi qualsiasi cosa ad Assistant. Con gli strumenti che attivi può cercare sul web, consultare i documenti che alleghi e creare immagini, video o voce.",
   "AGENT_EMPTY_STATE_WORKSPACE": "File: {path}",

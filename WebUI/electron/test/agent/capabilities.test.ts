@@ -54,6 +54,7 @@ const {
 const { expandCapabilityIds, estimateToolTokens, shouldDeferCapabilityTools } =
   await import('../../agent/capabilities/types.ts')
 const { createCapabilitiesExtension } = await import('../../agent/capabilities/core.ts')
+const { hideCapabilityTools } = await import('../../agent/capabilities/hiddenTools.ts')
 const { testables: memoryTestables } = await import('../../agent/capabilities/memory.ts')
 
 type Host = Parameters<typeof resolveCapabilities>[0]
@@ -112,6 +113,17 @@ function fakeExtensionApi() {
     tools,
     activeTools: () => [...active],
   }
+}
+
+/** The tool names a session built from `resolution` starts with, the meta-tool aside. */
+function loadedTools(resolution: Awaited<ReturnType<typeof resolveCapabilities>>): string[] {
+  const registry = fakeExtensionApi()
+  for (const factory of resolution.extensionFactories) factory(registry.api as never)
+  hideCapabilityTools(
+    { getActiveToolNames: registry.activeTools, setActiveToolsByName: registry.api.setActiveTools },
+    resolution,
+  )
+  return registry.activeTools().filter((name) => name !== CAPABILITIES_TOOL_NAME)
 }
 
 beforeEach(() => {
@@ -244,19 +256,9 @@ describe('resolveCapabilities', () => {
       'web-debug',
       'media',
     ])
-    expect(resolution.extensionFactories).toHaveLength(2)
-    expect(resolution.skillSources.map((skill) => skill.name)).toEqual([
-      'browser-debugging',
-      'media-generation',
-    ])
     expect(resolution.announcedSkillNames).toEqual(['browser-debugging', 'media-generation'])
     expect(resolution.dormantIds).toEqual([])
-    expect(resolution.dormantToolNames).toEqual([])
-    expect(resolution.dormantPromptSection).toBe('')
-
-    const registry = fakeExtensionApi()
-    for (const factory of resolution.extensionFactories) factory(registry.api as never)
-    expect(registry.tools.map((tool) => tool.name)).toEqual(['browser', 'media'])
+    expect(loadedTools(resolution)).toEqual(['browser', 'media'])
   })
 
   // Speech is not a workflow the `media` specialist can pick, so the tools only
@@ -271,13 +273,7 @@ describe('resolveCapabilities', () => {
     })
     const resolution = await resolveCapabilities(host, ['media'])
 
-    const registry = fakeExtensionApi()
-    for (const factory of resolution.extensionFactories) factory(registry.api as never)
-    expect(registry.tools.map((tool) => tool.name)).toEqual([
-      'media',
-      'synthesizeTextToSpeech',
-      'transcribeAudio',
-    ])
+    expect(loadedTools(resolution)).toEqual(['media', 'synthesizeTextToSpeech', 'transcribeAudio'])
     expect(resolution.announcedSkillNames).toContain('speech-audio')
 
     // Speech alone is enough to keep the capability available.
@@ -420,11 +416,11 @@ describe('resolveCapabilities', () => {
   it('registers the webScreenshot tool when website screenshots is enabled', async () => {
     const resolution = await resolveCapabilities(hostWith(), ['web-screenshot'])
     expect(resolution.resolved.map(({ capability }) => capability.id)).toEqual(['web-screenshot'])
-    expect(resolution.skillSources).toEqual([])
+    expect(resolution.announcedSkillNames).toEqual([])
+    expect(loadedTools(resolution)).toEqual(['webScreenshot'])
 
     const registry = fakeExtensionApi()
     for (const factory of resolution.extensionFactories) factory(registry.api as never)
-    expect(registry.tools.map((tool) => tool.name)).toEqual(['webScreenshot'])
     // The tool captures the viewport only: no element targeting, and it says so.
     const webShot = registry.tools.find((tool) => tool.name === 'webScreenshot') as unknown as {
       description: string
@@ -557,19 +553,12 @@ describe('resolveCapabilities', () => {
 
   it('attaches MCP servers as capabilities of their own', async () => {
     const resolution = await resolveCapabilities(hostWith(), ['mcp:web'])
-    const registry = fakeExtensionApi()
-    for (const factory of resolution.extensionFactories) factory(registry.api as never)
-    expect(registry.tools.map((tool) => tool.name)).toEqual(['mcp__web__search'])
+    expect(loadedTools(resolution)).toEqual(['mcp__web__search'])
   })
 
   it('names agent MCP tools per server, so two servers can share a tool name', async () => {
     const resolution = await resolveCapabilities(hostWith(), ['mcp:web', 'mcp:shop'])
-    const registry = fakeExtensionApi()
-    for (const factory of resolution.extensionFactories) factory(registry.api as never)
-    expect(registry.tools.map((tool) => tool.name)).toEqual([
-      'mcp__web__search',
-      'mcp__shop__search',
-    ])
+    expect(loadedTools(resolution)).toEqual(['mcp__web__search', 'mcp__shop__search'])
   })
 
   it('parks lazy-eligible tools when the context window is tight', async () => {
@@ -580,10 +569,10 @@ describe('resolveCapabilities', () => {
     ])
 
     expect(resolution.dormantIds).toEqual(['web-debug', 'media'])
-    expect(resolution.dormantToolNames).toEqual(['browser', 'media'])
+    expect(resolution.hiddenToolNames).toEqual(['browser', 'media'])
     // Dormant capabilities are described in one line each instead of a schema,
     // and their skills are not advertised until they are activated.
-    expect(resolution.dormantPromptSection).toContain('<capability id="media">')
+    expect(resolution.capabilitiesPromptSection).toContain('<capability id="media">')
     expect(resolution.announcedSkillNames).toEqual(['html-game-studio'])
     expect(resolution.skillSources.map((skill) => skill.name)).toContain('media-generation')
 
@@ -616,17 +605,23 @@ describe('the capabilities meta-tool', () => {
     dormantIds: string[],
     params: Record<string, unknown>,
   ) {
-    const resolved = [resolvedEntry('media', ['media']), resolvedEntry('web-debug', ['browser'])]
-    const dormant = resolved.filter(({ capability }) => dormantIds.includes(capability.id))
+    const availability = [
+      resolvedEntry('media', ['media']),
+      resolvedEntry('web-debug', ['browser']),
+    ].map(({ capability, tools }) => ({
+      capability,
+      tools,
+      state: dormantIds.includes(capability.id) ? 'held-back' : 'active',
+    }))
     // The session starts with the eager capabilities' tools already active.
     api.api.setActiveTools(
-      resolved
-        .filter(({ capability }) => !dormantIds.includes(capability.id))
+      availability
+        .filter(({ state }) => state === 'active')
         .flatMap(({ tools }) => tools.map((tool) => tool.name)),
     )
     const extension = createCapabilitiesExtension({
-      resolved: resolved as never,
-      dormant: dormant as never,
+      sessionId: 'session-1',
+      availability: availability as never,
       skillLocations: { media: ['media-skill/SKILL.md'] },
     })
     extension.factory(api.api as never)
@@ -657,7 +652,7 @@ describe('the capabilities meta-tool', () => {
   it('answers instead of failing when there is nothing to activate', async () => {
     const api = fakeExtensionApi()
     expect(await callTool(api, ['media'], { action: 'activate', id: 'web-debug' })).toContain(
-      'No dormant capability',
+      'already loaded',
     )
     expect(await callTool(api, ['media'], { action: 'activate' })).toContain('needs an "id"')
   })

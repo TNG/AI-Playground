@@ -1954,12 +1954,20 @@ export const useAgentMode = defineStore(
     ): Promise<EnableAnswer> {
       const accepted = await confirmations.request({
         conversationKey: sessionId,
-        title: fillTemplate(i18n.state.AGENT_ENABLE_MEDIA_PRESET_TITLE, { preset: target.name }),
+        title:
+          target.kind === 'capability'
+            ? fillTemplate(i18n.state.AGENT_ENABLE_CAPABILITY_TITLE, { name: target.label })
+            : fillTemplate(i18n.state.AGENT_ENABLE_MEDIA_PRESET_TITLE, { preset: target.name }),
         summaryMarkdown: i18n.state.AGENT_ENABLE_REQUEST_SUMMARY,
         origin: 'desktop',
       })
       if (!accepted) return { enabled: false }
-      await enableInSessionSettings(sessionId, { mediaPresets: [target.name] })
+      await enableInSessionSettings(
+        sessionId,
+        target.kind === 'capability'
+          ? { capabilities: [target.name] }
+          : { mediaPresets: [target.name] },
+      )
       return { enabled: true }
     }
 

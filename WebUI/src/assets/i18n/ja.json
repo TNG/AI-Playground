@@ -1234,6 +1234,7 @@
   "AGENT_DOCUMENT_REMOVE_FAILED": "{file} を削除できませんでした。",
   "AGENT_CAPABILITY_NO_TOOL_CALLING": "このモデルはツールを呼び出せません。",
   "AGENT_CAPABILITY_NOT_AGENTIC": "エージェント作業に適したモデルが必要です。",
+  "AGENT_ENABLE_CAPABILITY_TITLE": "{name} をオンにしますか？",
   "AGENT_UNVERIFIED_AGENTIC_WARN": "このモデルはエージェント対応としてマークされていないため、複数ステップのツール使用は未検証です。「モデル管理」の「機能を編集」で設定できます。",
   "AGENT_EMPTY_STATE_ASSISTANT": "Assistant に何でも聞いてください。有効にしたツールに応じて、Web 検索、添付したドキュメントの参照、画像・動画・音声の作成ができます。",
   "AGENT_EMPTY_STATE_WORKSPACE": "ファイル: {path}",

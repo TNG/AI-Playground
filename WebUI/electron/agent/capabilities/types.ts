@@ -37,6 +37,8 @@ export type CapabilityHost = {
   agentDir: string
   /** Whether the session's model takes images; the screenshot tool is offered only then. */
   supportsVision?: boolean
+  /** Whether the preset owns its prompt, the only case in which Files and shell can be off. */
+  ownsPrompt?: boolean
   /** The model's context window, for the activation policy. */
   contextWindow?: number
   /** Downloaded embedding model for the `rag` capability; absent disables it. */
@@ -96,6 +98,8 @@ export type AgentCapability = {
    * carry no tools at all.
    */
   lazyEligible?: boolean
+  /** May be switched on mid-Turn by an Enable Request: its value is its tools alone, built without side effects. */
+  requestable?: boolean
   /**
    * Set by a capability that belongs to the preset that names it in
    * `agentCapabilities` rather than to a checkbox next to another preset's
@@ -145,6 +149,21 @@ export type ResolvedCapability = {
   tools: ToolDefinition[]
   /** Declared skills plus whatever `buildSkills` found on disk. */
   skills: SkillSource[]
+}
+
+/**
+ * Where a Capability stands in one session. Held back = built but hidden for a small context
+ * window; switched off = not enabled in Session Settings; unavailable = no switch fixes it.
+ */
+export type CapabilityState = 'active' | 'held-back' | 'switched-off' | 'unavailable'
+
+export type CapabilityAvailability = {
+  capability: AgentCapability
+  state: CapabilityState
+  /** What it registered with Pi; none for a switched-off one an Enable Request cannot ask for. */
+  tools: ToolDefinition[]
+  /** Why it is unavailable, for the model to pass on. */
+  reason?: string
 }
 
 /**

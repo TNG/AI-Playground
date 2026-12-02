@@ -1234,6 +1234,7 @@
   "AGENT_DOCUMENT_REMOVE_FAILED": "{file} konnte nicht entfernt werden.",
   "AGENT_CAPABILITY_NO_TOOL_CALLING": "Dieses Modell kann keine Tools aufrufen.",
   "AGENT_CAPABILITY_NOT_AGENTIC": "Benötigt ein Modell, das für Agentenarbeit geeignet ist.",
+  "AGENT_ENABLE_CAPABILITY_TITLE": "{name} einschalten?",
   "AGENT_UNVERIFIED_AGENTIC_WARN": "Dieses Modell wurde nicht als agentenfähig markiert, Mehrschritt-Werkzeugnutzung ist daher unerprobt. Legen Sie es unter „Fähigkeiten bearbeiten“ in der Modellverwaltung fest.",
   "AGENT_EMPTY_STATE_ASSISTANT": "Fragen Sie den Assistant, was Sie möchten. Mit den aktivierten Tools kann er im Web suchen, in angehängten Dokumenten nachschlagen und Bilder, Videos oder Sprache erstellen.",
   "AGENT_EMPTY_STATE_WORKSPACE": "Dateien: {path}",

@@ -15,6 +15,7 @@ import {
   type SessionMediaTarget,
 } from './piCustomTools.ts'
 import { resolveCapabilities, type CapabilityHost } from './capabilities/index.ts'
+import { hideCapabilityTools } from './capabilities/hiddenTools.ts'
 import { enabledCapabilityIds, FILES_CAPABILITY_ID } from '@/types/agentCapabilities'
 import { mountedFolderSandboxPath, type ResolvedMountedFolder } from '@/lib/mountedFolders'
 import { turnModelToolUse } from '@/lib/modelToolUse'
@@ -283,6 +284,7 @@ async function createSession(
     sessionId,
     ...(config.sessionRef ? { sessionRef: config.sessionRef } : {}),
     modelToolUse,
+    ...(config.ownsPrompt ? { ownsPrompt: true } : {}),
     workspaceDir,
     ...(attachmentsDir ? { attachmentsDir } : {}),
     mountedFolders,
@@ -408,7 +410,7 @@ async function createSession(
       ? [
           (config.instructions ?? '').trim() || FALLBACK_OWN_PROMPT,
           ...(presetFileTools ? [instructions, skillsSection] : []),
-          capabilities.dormantPromptSection,
+          capabilities.capabilitiesPromptSection,
         ]
           .filter((section) => section !== '')
           .join('\n\n')
@@ -473,7 +475,7 @@ async function createSession(
       // The preset's own instructions come last so they read as the task the app
       // was opened for, after the environment it is working in.
       skillsSection,
-      capabilities.dormantPromptSection,
+      capabilities.capabilitiesPromptSection,
       (config.instructions ?? '').trim(),
     ].filter((section) => section !== ''),
   })
@@ -507,7 +509,7 @@ async function createSession(
   // and `resources_discover` only fire from bindExtensions, and third-party
   // extensions (persistent memory) do all their work there.
   await bindSessionExtensions(session, sessionId)
-  hideDormantTools(session, capabilities.dormantToolNames)
+  hideCapabilityTools(session, capabilities)
 
   const unsubscribe = session.subscribe((event) => agentTurns.get(sessionId)?.onEvent?.(event))
   savePointer({
@@ -643,17 +645,6 @@ function extensionUiContext(sessionId: string): ExtensionUIContext {
   // The TUI-only members (`theme`, component factories) have no meaning outside
   // a terminal; the cast keeps the stub to what an extension can usefully call.
   return context as unknown as ExtensionUIContext
-}
-
-/**
- * Hide the tools of capabilities that start dormant. Everything Pi registered is
- * active by default, which is the fast path, so this narrows rather than pins the
- * set — tools a third-party extension registered for itself stay untouched.
- */
-function hideDormantTools(session: AgentSession, dormantToolNames: string[]): void {
-  if (dormantToolNames.length === 0) return
-  const dormant = new Set(dormantToolNames)
-  session.setActiveToolsByName(session.getActiveToolNames().filter((name) => !dormant.has(name)))
 }
 
 // The renderer's opt-in is persisted, so a stale one must not outlive developer mode.

@@ -861,7 +861,7 @@ describe('the Assistant preset in a Session', () => {
     expect(systemPrompt(bodies[0])).not.toContain('project workspace')
   }, 30000)
 
-  it('fits the NPU prompt cap with its NPU default set, every tool offered up front', async () => {
+  it('fits the NPU prompt cap with its NPU default set, the switched-off ones named only', async () => {
     const session = await sessions.createSession()
     const config = await assistantConfig(session.id, ['media', 'rag', 'web'], {
       backend: 'openVINO',
@@ -875,7 +875,7 @@ describe('the Assistant preset in a Session', () => {
 
     const offered = offeredToolNames(bodies[0])
     expect(offered).toEqual(expect.arrayContaining(['web_search', 'session_history']))
-    expect(offered).not.toContain('capabilities')
+    expect(offered).not.toContain('browser')
     const prefix = JSON.stringify({
       messages: bodies[0]?.messages,
       tools: bodies[0] && (bodies[0] as OfferedTools).tools,

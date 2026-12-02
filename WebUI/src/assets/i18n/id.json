@@ -1234,6 +1234,7 @@
   "AGENT_DOCUMENT_REMOVE_FAILED": "Tidak dapat menghapus {file}.",
   "AGENT_CAPABILITY_NO_TOOL_CALLING": "Model ini tidak dapat memanggil alat.",
   "AGENT_CAPABILITY_NOT_AGENTIC": "Memerlukan model yang cocok untuk pekerjaan agen.",
+  "AGENT_ENABLE_CAPABILITY_TITLE": "Aktifkan {name}?",
   "AGENT_UNVERIFIED_AGENTIC_WARN": "Model ini belum ditandai sebagai agentic, sehingga penggunaan alat multi-langkah belum terverifikasi. Atur di \"Ubah kemampuan\" di Manajemen Model.",
   "AGENT_EMPTY_STATE_ASSISTANT": "Tanyakan apa saja kepada Assistant. Dengan alat yang Anda aktifkan, ia dapat mencari di web, mencari informasi dalam dokumen yang Anda lampirkan, serta membuat gambar, video, atau suara.",
   "AGENT_EMPTY_STATE_WORKSPACE": "File: {path}",

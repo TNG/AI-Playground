@@ -79,4 +79,5 @@ export const webScreenshotCapability: AgentCapability = {
     'Open a web page and save a picture of its visible area into the workspace, so the ' +
     'agent can show the user what a site looks like.',
   buildTools: buildWebScreenshotTool,
+  requestable: true,
 }

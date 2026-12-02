@@ -1234,6 +1234,7 @@
   "AGENT_DOCUMENT_REMOVE_FAILED": "{file} kaldırılamadı.",
   "AGENT_CAPABILITY_NO_TOOL_CALLING": "Bu model araç çağıramaz.",
   "AGENT_CAPABILITY_NOT_AGENTIC": "Ajan çalışmasına uygun bir model gerekir.",
+  "AGENT_ENABLE_CAPABILITY_TITLE": "{name} açılsın mı?",
   "AGENT_UNVERIFIED_AGENTIC_WARN": "Bu model ajan olarak işaretlenmedi, bu yüzden çok adımlı araç kullanımı doğrulanmadı. Model Yönetimi'ndeki 'Yetenekleri düzenle' altından ayarlayabilirsiniz.",
   "AGENT_EMPTY_STATE_ASSISTANT": "Assistant'a istediğinizi sorun. Açtığınız araçlarla web'de arama yapabilir, eklediğiniz belgelerde bilgi arayabilir ve görüntü, video veya konuşma oluşturabilir.",
   "AGENT_EMPTY_STATE_WORKSPACE": "Dosyalar: {path}",

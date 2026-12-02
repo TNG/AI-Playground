@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { containedIn } from './hostPathContainment.ts'
+import { followWorkspaceRenames } from '../session/workspaceRenames.ts'
 import { promptImageAttachments } from '@/types/agentIpc'
 
 // ── Workspace attachments ────────────────────────────────────────────────────
@@ -39,7 +40,11 @@ export function agentFileRoot(
   files: AgentFiles,
   reference: string,
 ): { root: string; relative: string } {
-  const ref = reference.replace(/^@/, '').replace(/^"(.*)"$/, '$1')
+  const quoted = reference.replace(/^@/, '').replace(/^"(.*)"$/, '$1')
+  const ref =
+    path.isAbsolute(quoted) && !containedIn(files.workspaceDir, quoted)
+      ? followWorkspaceRenames(quoted)
+      : quoted
   const { attachmentsDir } = files
   if (attachmentsDir && ref.startsWith(`${SANDBOX_ATTACHMENTS_DIR}/`)) {
     return { root: attachmentsDir, relative: ref.slice(SANDBOX_ATTACHMENTS_DIR.length + 1) }

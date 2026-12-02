@@ -230,16 +230,28 @@ export function ordinalIn(language: string, n: number): string {
   return `#${n}`
 }
 
+/** The router's copy as data, which is what crosses IPC; `ordinal` is rebuilt from `language`. */
+export type AnswerRouterText = Omit<AnswerRouterCopy, 'ordinal'> & { language: string }
+
+/** The router's wording out of `text` (the window's i18n state), in `language`. */
+export function answerRouterTextFrom(
+  text: Record<string, string | undefined>,
+  language = 'en-US',
+): AnswerRouterText {
+  const entries = Object.entries(KEYS).map(([field, key]) => [field, text[key] ?? ''])
+  return { ...(Object.fromEntries(entries) as Omit<AnswerRouterCopy, 'ordinal'>), language }
+}
+
+export function answerRouterCopyOf({ language, ...text }: AnswerRouterText): AnswerRouterCopy {
+  return { ...text, ordinal: (n) => ordinalIn(language, n) }
+}
+
 /** The router's copy in the language `text` holds (the window's i18n state). */
 export function answerRouterCopyFrom(
   text: Record<string, string | undefined>,
   language = 'en-US',
 ): AnswerRouterCopy {
-  const entries = Object.entries(KEYS).map(([field, key]) => [field, text[key] ?? ''])
-  return {
-    ...(Object.fromEntries(entries) as Omit<AnswerRouterCopy, 'ordinal'>),
-    ordinal: (n) => ordinalIn(language, n),
-  }
+  return answerRouterCopyOf(answerRouterTextFrom(text, language))
 }
 
 // Only reached before the window has pushed its locale (tests, a reload mid-boot).

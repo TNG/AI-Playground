@@ -10,7 +10,11 @@ import { registerSessionLabeler } from '@/assets/js/permissions/sessionPromptPor
 import { notificationSessionLabel, trialRunLabel } from '@/lib/notificationLabel'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { registerChannelQuestionTemplates } from '@/lib/channelQuestionWording'
-import { answerRouterCopyFrom, registerAnswerRouterCopy } from '@/lib/answerRouterWording'
+import {
+  answerRouterCopyFrom,
+  answerRouterTextFrom,
+  registerAnswerRouterCopy,
+} from '@/lib/answerRouterWording'
 import { registerChannelSessionPort } from '@/lib/channelSessionPort'
 import { startChannelWindowPort } from '@/lib/channelWindowPort'
 import type { NotificationConfig } from '@/types/notificationsIpc'
@@ -112,10 +116,10 @@ export function startNotificationConfigPush(): void {
         agentTrialRuns.trialRunOfSession(sessionId)?.name || agentMode.sessions[sessionId]?.title,
       ),
   })
-  registerAnswerRouterCopy(() => answerRouterCopyFrom(i18n.state))
+  registerAnswerRouterCopy(() => answerRouterCopyFrom(i18n.state, i18n.langName))
   startChannelWindowPort({
     mirror,
-    copy: () => answerRouterCopyFrom(i18n.state),
+    copy: () => answerRouterTextFrom(i18n.state, i18n.langName),
     services: channelStore.windowServices,
   })
   registerChannelQuestionTemplates(() => {

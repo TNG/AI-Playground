@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createWindowPort } from '../../channels/windowPort'
-import { answerRouterCopy } from '@/lib/answerRouterWording'
+import english from '@/assets/i18n/en-US.json'
+import { answerRouterTextFrom } from '@/lib/answerRouterWording'
 import type { ChannelAdapter } from '@/assets/js/store/channels/adapter'
 import type { ChannelPortAsk, ChannelPortState } from '@/types/channelHostIpc'
 
@@ -14,7 +15,7 @@ function mirror(overrides: Partial<ChannelPortState> = {}): ChannelPortState {
     harness: { 'h-1': { realShell: false, assistantOf: 's-1' }, 'h-2': { realShell: true } },
     agentNames: { 'agent-1': 'Morning news' },
     typedQuestionKinds: [],
-    copy: answerRouterCopy(),
+    copy: answerRouterTextFrom(english),
     ...overrides,
   }
 }
@@ -207,6 +208,16 @@ describe('windowPort', () => {
     port.reset('The app window reloaded')
 
     expect(port.questions.handleInbound(adapter, { text: 'yes' })).toBe(false)
+  })
+
+  it('words a queue position in the window’s language after the mirror crossed IPC as JSON', () => {
+    const { port } = setup()
+    const sent = mirror({ copy: answerRouterTextFrom(english, 'de-DE') })
+
+    port.mirror(JSON.parse(JSON.stringify(sent)) as ChannelPortState)
+
+    expect(port.copy()!.ordinal(2)).toBe('2.')
+    expect(port.copy()!.queued).toBe(english.AGENT_ANSWER_QUEUED)
   })
 
   it('fails a call at once when there is no window to post it to', async () => {

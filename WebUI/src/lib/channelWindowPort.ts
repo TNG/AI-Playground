@@ -3,7 +3,7 @@ import { sessionPort } from '@/assets/js/store/channels/sessionPort'
 import type { ChannelKind, InboundMeta, RemoteAudio } from '@/assets/js/store/channels/types'
 import type { InboundChannelMessage } from '@/assets/js/store/channels/answerRouter'
 import { extractMessage } from '@/assets/js/errors/appError'
-import type { AnswerRouterCopy } from '@/lib/answerRouterWording'
+import type { AnswerRouterText } from '@/lib/answerRouterWording'
 import type { SessionPortMirror } from '@/lib/channelSessionPort'
 import type {
   ChannelPortAsk,
@@ -35,7 +35,7 @@ let stop: (() => void) | null = null
  */
 export function startChannelWindowPort(options: {
   mirror: ComputedRef<SessionPortMirror>
-  copy: () => AnswerRouterCopy
+  copy: () => AnswerRouterText
   services: ChannelWindowServices
 }): void {
   const api = window.electronAPI?.channelHost

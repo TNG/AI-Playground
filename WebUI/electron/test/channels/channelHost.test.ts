@@ -3,7 +3,8 @@ import { createChannelHost } from '../../channels/channelHost'
 import { createChannelState, type ChannelStore } from '../../channels/channelState'
 import { createWindowPort } from '../../channels/windowPort'
 import { setChannelTransport } from '@/assets/js/store/channels/channelTransport'
-import { answerRouterCopy } from '@/lib/answerRouterWording'
+import english from '@/assets/i18n/en-US.json'
+import { answerRouterTextFrom } from '@/lib/answerRouterWording'
 import type { ChannelPortAsk, ChannelPortState } from '@/types/channelHostIpc'
 import type { ChannelInboundMessage } from '@/types/channelIpc'
 
@@ -16,7 +17,7 @@ const portState = (): ChannelPortState => ({
   harness: {},
   agentNames: {},
   typedQuestionKinds: [],
-  copy: answerRouterCopy(),
+  copy: answerRouterTextFrom(english),
 })
 
 const store: ChannelStore = {

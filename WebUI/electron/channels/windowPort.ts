@@ -6,7 +6,7 @@ import type {
   SessionPort,
   TrialRunChange,
 } from '@/assets/js/store/channels/answerRouter'
-import type { AnswerRouterCopy } from '@/lib/answerRouterWording'
+import { answerRouterCopyOf, type AnswerRouterCopy } from '@/lib/answerRouterWording'
 import type { ChannelQuestionRegistry } from '@/assets/js/store/channels/channelQuestions'
 import { parseConfirmationReply } from '@/assets/js/store/confirmationReply'
 import type {
@@ -264,6 +264,6 @@ export function createWindowPort(deps: WindowPortDeps): WindowPort {
     mirror,
     reset,
     ready: () => state !== null,
-    copy: () => state?.copy ?? null,
+    copy: () => (state ? answerRouterCopyOf(state.copy) : null),
   }
 }

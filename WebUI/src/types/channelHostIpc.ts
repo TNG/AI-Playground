@@ -16,7 +16,7 @@ import type {
 } from '@/assets/js/store/channels/answerRouter'
 import type { AttachResult, ChannelFile } from '@/assets/js/store/channels/channelInbound'
 import type { QueuedChannelMessage } from '@/assets/js/store/channels/channelQueue'
-import type { AnswerRouterCopy } from '@/lib/answerRouterWording'
+import type { AnswerRouterText } from '@/lib/answerRouterWording'
 import type { AgentAnswerOrigin } from '@/types/agentIpc'
 
 /** The Channels as the kernel runs them: one copy, on the machine whose backend polls. */
@@ -63,7 +63,7 @@ export type ChannelPortState = {
   agentNames: Record<string, string>
   /** Channels with an open Channel Question that takes a typed yes/no. */
   typedQuestionKinds: ChannelKind[]
-  copy: AnswerRouterCopy
+  copy: AnswerRouterText
 }
 
 export type ChannelPortCall =

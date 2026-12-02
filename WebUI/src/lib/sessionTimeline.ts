@@ -22,7 +22,6 @@ import { runInputOf } from '@/lib/taskSteps'
 import { turnMessageIds, turnRemovalOf } from '@/lib/turnRemoval'
 import {
   generationFailure,
-  oneLine,
   placeholderArtifacts,
   runArtifacts,
   runFailure,
@@ -960,7 +959,7 @@ function markLiveAgentTurns(
             ? { kind: 'queued' }
             : (partsLiveStatus('agent', last.answers, mediaSteps) ?? { kind: 'working' })
     const error = joinErrors([last.details.error, agent.error])
-    const errorLine = oneLine(agent.error)
+    const errorLine = agent.error?.trim() || undefined
     last.details = {
       ...last.details,
       ...(live ? { live } : {}),

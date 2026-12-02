@@ -2581,7 +2581,7 @@ describe('the live status line of a running Turn', () => {
     })
 
     expect(items[0]).toMatchObject({
-      result: [{ kind: 'failure', state: 'failed', reason: 'HTTP 500: the model crashed' }],
+      result: [{ kind: 'failure', state: 'failed', reason: error }],
       details: { error },
     })
     expect(detailsOf(items[0]).live).toBeUndefined()
@@ -3138,7 +3138,7 @@ describe('failed and cancelled artifacts on every Turn', () => {
   const resultOf = (item: SessionTimelineItem) => ('result' in item ? item.result : [])
   const errorOf = (item: SessionTimelineItem) => ('details' in item ? item.details.error : '')
 
-  it('settles a failed generation into a card of its size with a one-line reason', () => {
+  it('settles a failed generation into a card of its size with its full reason', () => {
     const surfaces = [
       chatToolTurn(chatFailure('failed', [slot('f1', 'failed')])),
       agentToolTurn(agentFailure('failed', [slot('f1', 'failed')])),
@@ -3150,7 +3150,7 @@ describe('failed and cancelled artifacts on every Turn', () => {
         expect.objectContaining({
           state: 'failed',
           size: { width: 1024, height: 768 },
-          reason: 'CUDA out of memory',
+          reason: fullError,
           actions: ['info'],
         }),
       ])
@@ -3214,12 +3214,12 @@ describe('failed and cancelled artifacts on every Turn', () => {
       expect(artifact).toMatchObject({
         state: 'failed',
         size: { width: 1024, height: 768 },
-        reason: 'CUDA out of memory',
+        reason: fullError,
       })
     }
   })
 
-  it('says in one line why a Turn failed before it generated anything', () => {
+  it('says why a Turn failed before it generated anything', () => {
     const backendError = 'ComfyUI did not start\nexit code 1'
     const chat = turnOf(
       itemsOf(
@@ -3244,7 +3244,7 @@ describe('failed and cancelled artifacts on every Turn', () => {
     for (const turn of [chat, agent, media]) {
       expect(artifactsOf(turn)).toEqual([])
       expect(resultOf(turn).filter((part) => part.kind === 'failure')).toEqual([
-        expect.objectContaining({ state: 'failed', reason: 'ComfyUI did not start' }),
+        expect.objectContaining({ state: 'failed', reason: backendError }),
       ])
       expect(errorOf(turn)).toBe(backendError)
     }

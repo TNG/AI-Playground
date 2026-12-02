@@ -1,0 +1,184 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import os from 'node:os'
+import type { AgentToolSpec } from '@/types/agentIpc'
+import type { ComfyUiPreset } from '@/lib/presetSchemas'
+import { ENABLE_REQUEST_TOOL } from '@/types/agentCapabilities'
+import type { ArtifactRunResult } from '../../artifact/runner'
+
+// An Enable Request for a switched-off Media Preset with delegation off: the direct
+// generateImage tool and the in-process Comfy run are real; the artifact run and the
+// renderer's answer are stubbed.
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: vi.fn(() => os.tmpdir()) },
+}))
+
+vi.mock('../../observability/logger.ts', () => ({
+  appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}))
+
+vi.mock('../../agent/piRuntime.ts', () => ({
+  loadPi: async () => ({ defineTool: (definition: unknown) => definition }),
+}))
+
+const submitArtifactRun = vi.fn<(payload: unknown) => Promise<ArtifactRunResult>>()
+vi.mock('../../kernel/orchestrator.ts', () => ({
+  submitArtifactRun: (payload: unknown) => submitArtifactRun(payload),
+  cancelArtifactRun: vi.fn(),
+}))
+
+const executeToolInRenderer = vi.fn()
+vi.mock('../../agent/piCustomTools.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../agent/piCustomTools.ts')>()
+  return {
+    ...actual,
+    executeToolInRenderer: (...args: unknown[]) => executeToolInRenderer(...args),
+    saveGeneratedMediaToWorkspace: async (result: unknown) => result,
+  }
+})
+
+const { buildDirectMediaTools, setMediaCatalogProvider } =
+  await import('../../agent/capabilities/mediaDirect.ts')
+const { holdDirectMediaTurn, releaseDirectMediaTurn } =
+  await import('../../agent/capabilities/directMediaTurn.ts')
+
+const SESSION = 'aipg-agent-s1-Assistant'
+const SWITCHED_OFF_NOTE = 'switched off — use only when the request names it'
+
+function preset(name: string): ComfyUiPreset {
+  return {
+    type: 'comfy',
+    backend: 'comfyui',
+    name,
+    category: 'create-images',
+    toolCategory: 'create-images',
+    settings: [],
+    comfyUiApiWorkflow: {},
+  } as unknown as ComfyUiPreset
+}
+
+const GENERATE: AgentToolSpec = {
+  name: 'generateImage',
+  description: 'generate an image',
+  inputSchema: { type: 'object' },
+  defaultWorkflow: 'Draft Image',
+  allowedWorkflows: ['Draft Image'],
+  switchedOffWorkflows: ['Fancy'],
+}
+
+type BuiltTool = {
+  description: string
+  execute: (id: string, params: unknown, signal: AbortSignal) => Promise<unknown>
+}
+
+async function generateTool(spec = GENERATE): Promise<BuiltTool> {
+  const host = {
+    sessionId: SESSION,
+    workspaceDir: os.tmpdir(),
+    toolSpecs: [spec],
+    agentDir: os.tmpdir(),
+    keepModelsLoaded: false,
+  }
+  const [tool] = (await buildDirectMediaTools(host, [spec])) as unknown as BuiltTool[]
+  return tool
+}
+
+function parseOutput(output: unknown): Record<string, unknown> {
+  return JSON.parse((output as { content: Array<{ text: string }> }).content[0].text)
+}
+
+function presetsRun(): string[] {
+  return submitArtifactRun.mock.calls.map(
+    ([payload]) => (payload as { preset: { name: string } }).preset.name,
+  )
+}
+
+const signal = new AbortController().signal
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  setMediaCatalogProvider(async () => ({
+    comfy: new Map([preset('Draft Image'), preset('Fancy')].map((p) => [p.name, p])),
+    chat: new Map(),
+  }))
+  submitArtifactRun.mockImplementation(async () => ({
+    state: 'completed',
+    items: [
+      { id: 'i1', type: 'image', state: 'done', mode: 'imageGen', imageUrl: 'x.png', settings: {} },
+    ] as ArtifactRunResult['items'],
+  }))
+  holdDirectMediaTurn(SESSION, 'turn-1', [GENERATE])
+})
+
+afterEach(() => releaseDirectMediaTurn(SESSION))
+
+describe('Enable Request for a Media Preset with delegation off', () => {
+  it('lists the switched-off Media Preset to the model, marked as such', async () => {
+    expect((await generateTool()).description).toContain(`Fancy (${SWITCHED_OFF_NOTE})`)
+  })
+
+  it('asks once naming the preset, and on yes runs it in the same Turn', async () => {
+    executeToolInRenderer.mockResolvedValue({ enabled: true })
+    const tool = await generateTool()
+
+    await tool.execute('c1', { workflow: 'Fancy', prompt: 'a castle' }, signal)
+    await tool.execute('c2', { workflow: 'Fancy', prompt: 'another' }, signal)
+
+    expect(executeToolInRenderer).toHaveBeenCalledTimes(1)
+    expect(executeToolInRenderer).toHaveBeenCalledWith(
+      SESSION,
+      ENABLE_REQUEST_TOOL,
+      { kind: 'mediaPreset', name: 'Fancy' },
+      expect.any(String),
+      expect.anything(),
+    )
+    expect(presetsRun()).toEqual(['Fancy', 'Fancy'])
+  })
+
+  it('on no returns the declined result and does not ask again in that Turn', async () => {
+    executeToolInRenderer.mockResolvedValue({ enabled: false })
+    const tool = await generateTool()
+
+    const first = parseOutput(await tool.execute('c1', { workflow: 'Fancy', prompt: 'x' }, signal))
+    const second = parseOutput(await tool.execute('c2', { workflow: 'Fancy', prompt: 'y' }, signal))
+
+    expect(executeToolInRenderer).toHaveBeenCalledTimes(1)
+    expect(submitArtifactRun).not.toHaveBeenCalled()
+    for (const output of [first, second]) {
+      expect(output).toMatchObject({ success: false, state: 'cancelled', declined: true })
+      expect(output.message).not.toContain('not enabled for this agent')
+    }
+  })
+
+  it('asks again in the next Turn after a no', async () => {
+    executeToolInRenderer.mockResolvedValue({ enabled: false })
+    const tool = await generateTool()
+    await tool.execute('c1', { workflow: 'Fancy', prompt: 'x' }, signal)
+
+    releaseDirectMediaTurn(SESSION, 'turn-1')
+    holdDirectMediaTurn(SESSION, 'turn-2', [GENERATE])
+    await tool.execute('c2', { workflow: 'Fancy', prompt: 'x' }, signal)
+
+    expect(executeToolInRenderer).toHaveBeenCalledTimes(2)
+  })
+
+  it("runs a preset the Turn's settings switched on since the tool was built", async () => {
+    const tool = await generateTool()
+    releaseDirectMediaTurn(SESSION, 'turn-1')
+    holdDirectMediaTurn(SESSION, 'turn-2', [
+      { ...GENERATE, allowedWorkflows: ['Draft Image', 'Fancy'], switchedOffWorkflows: [] },
+    ])
+
+    await tool.execute('c1', { workflow: 'Fancy', prompt: 'x' }, signal)
+
+    expect(executeToolInRenderer).not.toHaveBeenCalled()
+    expect(presetsRun()).toEqual(['Fancy'])
+  })
+
+  it('uses a switched-on preset and asks nothing when the call names none', async () => {
+    await (await generateTool()).execute('c1', { prompt: 'a castle' }, signal)
+
+    expect(executeToolInRenderer).not.toHaveBeenCalled()
+    expect(presetsRun()).toEqual(['Draft Image'])
+  })
+})

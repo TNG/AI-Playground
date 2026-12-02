@@ -1,6 +1,5 @@
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 import {
-  executeToolInRenderer,
   jsonSchemaParameters,
   mediaToolResult,
   saveGeneratedMediaToWorkspace,
@@ -15,11 +14,7 @@ import {
   withMediaToolOn,
 } from './mediaSpecialistCatalog.ts'
 import type { AskEnable } from '../../permissions/enableGate.ts'
-import {
-  ENABLE_REQUEST_TOOL,
-  type EnableAnswer,
-  type EnableTarget,
-} from '@/types/agentCapabilities'
+import { askEnableInRenderer } from './enableRequest.ts'
 import {
   condenseMediaAgentRun,
   slimCondensedMedia,
@@ -37,20 +32,9 @@ import {
 
 /** Asks the Session's window; a yes also switches the item on for the Session's next `media` call. */
 function askEnableInSession(sessionId: string, toolCallId: string): AskEnable {
-  return async (target: EnableTarget, signal?: AbortSignal) => {
-    try {
-      const answer = (await executeToolInRenderer(
-        sessionId,
-        ENABLE_REQUEST_TOOL,
-        target,
-        toolCallId,
-        signal,
-      )) as EnableAnswer | null
-      if (answer?.enabled !== true) return false
-    } catch (error) {
-      if (signal?.aborted) throw error
-      return false
-    }
+  const ask = askEnableInRenderer(sessionId, toolCallId)
+  return async (target, signal) => {
+    if (!(await ask(target, signal))) return false
     const held = mediaSpecialistOf(sessionId)
     if (held) {
       const switchOn = target.kind === 'tool' ? withMediaToolOn : withMediaPresetOn

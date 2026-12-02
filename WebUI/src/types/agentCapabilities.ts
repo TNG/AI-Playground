@@ -76,6 +76,9 @@ export type EnableTarget =
 
 export type EnableAnswer = { enabled: boolean }
 
+/** How a model's tool catalog marks a Media Preset switched off in the Session. */
+export const SWITCHED_OFF_MEDIA_PRESET_NOTE = 'switched off — use only when the request names it'
+
 export function mcpCapabilityId(serverId: string): string {
   return `${MCP_CAPABILITY_PREFIX}${serverId}`
 }

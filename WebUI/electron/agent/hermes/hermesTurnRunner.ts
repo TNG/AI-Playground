@@ -36,6 +36,7 @@ import {
   mediaSpecialistSetup,
   releaseMediaSpecialist,
 } from '../capabilities/mediaSpecialistCatalog.ts'
+import { holdDirectMediaTurn, releaseDirectMediaTurn } from '../capabilities/directMediaTurn.ts'
 import {
   claimSessionTurn,
   releaseSessionTurn,
@@ -319,6 +320,7 @@ export async function startHermesTurn(
     )
     const attachments = await storedAttachmentsFolder(config, workspaceDir)
     holdMediaSpecialist(sessionId, turnId, mediaSpecialistSetup(config))
+    holdDirectMediaTurn(sessionId, turnId, config.toolSpecs)
     const turnTools = await aipgToolsFor(config, workspaceDir, attachments)
     aipgTools = turnTools.tools
     aipgSkills = turnTools.skills
@@ -412,6 +414,7 @@ export async function startHermesTurn(
     finishTextRequest(turnId)
     if (agentTurns.get(sessionId) === turn) agentTurns.delete(sessionId)
     releaseMediaSpecialist(sessionId, turnId)
+    releaseDirectMediaTurn(sessionId, turnId)
     const end: AgentTurnEnd =
       failedWith !== undefined
         ? { sessionId, turnId, outcome: 'failed', error: failedWith }

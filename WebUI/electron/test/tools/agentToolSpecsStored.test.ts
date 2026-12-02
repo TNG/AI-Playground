@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ToolsForTurn } from '@/lib/storedSessionInference'
+import type { AgentToolSpec } from '@/types/agentIpc'
 import { turnMediaToolSettings } from '@/lib/mediaToolSettings'
 
 // The live chat store stands for the open Session's settings; a stored turn must not read it.
@@ -87,17 +88,35 @@ beforeEach(() => {
 })
 
 describe('a stored turn with delegation off', () => {
-  it('offers generateImage only the workflows its settings enable', () => {
+  it('lists generateImage every Media Preset, naming the switched-off ones apart', () => {
     const specs = getAgentToolSpecs(
       stored({ toolDelegationEnabled: false, builtinToolPresetEnablement: onlyHdImage }),
     )
     const generate = specs.find((spec) => spec.name === 'generateImage')
 
-    expect(workflowEnum(generate)).toEqual(['HD Image'])
-    expect(generate?.description).not.toContain('Draft Image')
-    expect(generate?.description).not.toContain('Pro Image')
+    expect(workflowEnum(generate)).toEqual(['Draft Image', 'HD Image', 'Pro Image'])
     expect(generate?.defaultWorkflow).toBe('HD Image')
     expect(generate?.allowedWorkflows).toEqual(['HD Image'])
+    expect(generate?.switchedOffWorkflows).toEqual(['Draft Image', 'Pro Image'])
+  })
+
+  it('changes only the on/off lists when a Media Preset is switched on', () => {
+    const before = getAgentToolSpecs(
+      stored({ toolDelegationEnabled: false, builtinToolPresetEnablement: onlyHdImage }),
+    )
+    const after = getAgentToolSpecs(
+      stored({
+        toolDelegationEnabled: false,
+        builtinToolPresetEnablement: { 'Draft Image': false },
+      }),
+    )
+    const strip = ({ allowedWorkflows: _on, switchedOffWorkflows: _off, ...rest }: AgentToolSpec) =>
+      rest
+
+    expect(after.map(strip)).toEqual(before.map(strip))
+    expect(after.find((spec) => spec.name === 'generateImage')?.switchedOffWorkflows).toEqual([
+      'Draft Image',
+    ])
   })
 
   it("uses the stored default workflows, not the window's", () => {
@@ -111,7 +130,7 @@ describe('a stored turn with delegation off', () => {
     expect(specs.find((spec) => spec.name === 'generateImage')?.defaultWorkflow).toBe('HD Image')
   })
 
-  it('offers editImage only its enabled edit workflows', () => {
+  it('lists editImage its switched-off edit workflows apart', () => {
     const specs = getAgentToolSpecs(
       stored({
         toolDelegationEnabled: false,
@@ -119,8 +138,9 @@ describe('a stored turn with delegation off', () => {
       }),
     )
     const edit = specs.find((spec) => spec.name === 'editImage')
-    expect(workflowEnum(edit)).toEqual(['Edit By Prompt'])
+    expect(workflowEnum(edit)).toEqual(['Edit By Prompt', 'Image To 3D Model'])
     expect(edit?.allowedWorkflows).toEqual(['Edit By Prompt'])
+    expect(edit?.switchedOffWorkflows).toEqual(['Image To 3D Model'])
     expect(edit?.defaultWorkflow).toBe('Edit By Prompt')
   })
 
@@ -227,7 +247,8 @@ describe('a live turn', () => {
     live.defaults = { 'comfyUI:image': 'HD Image' }
     const generate = getAgentToolSpecs().find((spec) => spec.name === 'generateImage')
 
-    expect(workflowEnum(generate)).toEqual(['Draft Image', 'HD Image'])
+    expect(workflowEnum(generate)).toEqual(['Draft Image', 'HD Image', 'Pro Image'])
+    expect(generate?.switchedOffWorkflows).toEqual(['Pro Image'])
     expect(generate?.defaultWorkflow).toBe('HD Image')
   })
 

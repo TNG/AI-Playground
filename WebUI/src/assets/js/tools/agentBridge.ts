@@ -1,6 +1,11 @@
 import { asSchema } from 'ai'
 import { z } from 'zod'
-import { comfyUIFor, getAvailableWorkflows, resolveDefaultImageWorkflow } from './comfyUi'
+import {
+  comfyUIFor,
+  getAvailableWorkflows,
+  resolveDefaultImageWorkflow,
+  type WorkflowSettings,
+} from './comfyUi'
 import {
   comfyUiImageEditFor,
   createEditToolRepairData,
@@ -165,6 +170,30 @@ export function agentToolSpecsFor(settings: MediaToolSettings): AgentToolSpec[] 
   ]
 }
 
+/** Lists every Media Preset while defaults still resolve among the switched-on ones. */
+function everyPresetListed(settings: MediaToolSettings): WorkflowSettings {
+  return {
+    isWorkflowEnabled: () => true,
+    defaultWorkflow: (slot, available) =>
+      settings.defaultWorkflow(
+        slot,
+        available.filter((name) => settings.isWorkflowEnabled(name)),
+      ),
+  }
+}
+
+function presetSwitches(
+  workflows: Array<{ name: string }>,
+  settings: MediaToolSettings,
+): Pick<AgentToolSpec, 'allowedWorkflows' | 'switchedOffWorkflows'> {
+  const names = workflows.map((w) => w.name)
+  const off = names.filter((name) => !settings.isWorkflowEnabled(name))
+  return {
+    allowedWorkflows: names.filter((name) => settings.isWorkflowEnabled(name)),
+    ...(off.length > 0 ? { switchedOffWorkflows: off } : {}),
+  }
+}
+
 function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
   // With tool delegation on (the default), the agent sees a single thin
   // `media` tool backed by the nested media agent (agents/mediaAgent.ts).
@@ -181,11 +210,15 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
       },
     ]
   }
+  // Every Media Preset is listed whatever its switch, so a yes to an Enable Request changes
+  // only `allowedWorkflows` / `switchedOffWorkflows`.
+  const listed = everyPresetListed(settings)
   const specs: AgentToolSpec[] = []
-  const workflows = getAvailableWorkflows(settings.isWorkflowEnabled)
-  if (settings.isToolEnabled('comfyUI') && workflows.length > 0) {
-    const imageNames = workflows.filter((w) => w.mediaType !== 'video').map((w) => w.name)
-    const generate = comfyUIFor(settings)
+  const workflows = getAvailableWorkflows(listed.isWorkflowEnabled)
+  const enabled = workflows.filter((w) => settings.isWorkflowEnabled(w.name))
+  if (settings.isToolEnabled('comfyUI') && enabled.length > 0) {
+    const imageNames = enabled.filter((w) => w.mediaType !== 'video').map((w) => w.name)
+    const generate = comfyUIFor(listed)
     specs.push({
       name: 'generateImage',
       description: generate.description + GENERATED_FILES_NOTE,
@@ -193,12 +226,15 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
       // Main executes this in-process and can't see the enabled-workflow list;
       // the default is what the description already tells the model to use.
       defaultWorkflow: resolveDefaultImageWorkflow(imageNames, settings),
-      allowedWorkflows: workflows.map((w) => w.name),
+      ...presetSwitches(workflows, settings),
     })
   }
-  const editWorkflows = getAvailableEditWorkflows(settings.isWorkflowEnabled)
-  if (settings.isToolEnabled('comfyUiImageEdit') && editWorkflows.length > 0) {
-    const edit = comfyUiImageEditFor(settings)
+  const editWorkflows = getAvailableEditWorkflows(listed.isWorkflowEnabled)
+  if (
+    settings.isToolEnabled('comfyUiImageEdit') &&
+    editWorkflows.some((w) => settings.isWorkflowEnabled(w.name))
+  ) {
+    const edit = comfyUiImageEditFor(listed)
     specs.push({
       name: 'editImage',
       description: (edit.description ?? '') + SOURCE_IMAGE_NOTE + GENERATED_FILES_NOTE,
@@ -208,7 +244,7 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
       >,
       workspacePathInputs: ['sourceImagePath'],
       defaultWorkflow: createEditToolRepairData(settings)?.defaultWorkflow,
-      allowedWorkflows: editWorkflows.map((w) => w.name),
+      ...presetSwitches(editWorkflows, settings),
     })
   }
   return specs

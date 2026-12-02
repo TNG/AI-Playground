@@ -102,6 +102,8 @@ export const AgentToolSpecSchema = z.object({
   defaultWorkflow: z.string().optional(),
   /** The workflows this turn's settings enable; main refuses any other. */
   allowedWorkflows: z.array(z.string()).optional(),
+  /** Media Presets switched off in the Session; calling one asks an Enable Request. */
+  switchedOffWorkflows: z.array(z.string()).optional(),
 })
 
 /** Assistant turns to delete from a Harness Session, with their messages in the Session's timeline. */

@@ -23,7 +23,7 @@ import { markDelegatedMediaRun, noteMainChatTurnContext } from '../observability
 import { createMainChatModel } from './chatModelMain'
 import { executeChatComfyTool } from './chatComfyTool'
 import { createEnableGate, type AskEnable, type EnableGate } from '../permissions/enableGate'
-import type { EnableTarget } from '@/types/agentCapabilities'
+import { SWITCHED_OFF_MEDIA_PRESET_NOTE, type EnableTarget } from '@/types/agentCapabilities'
 
 // ── Nested media specialist, run in main (docs/architecture-target.md §8) ───
 //
@@ -51,8 +51,6 @@ type InnerRunArgs = MediaAgentRunArgs & { enableGate?: EnableGate }
 type RepairData = MediaAgentRunRequest['repairData']
 
 const COMFY_TOOL_NAMES = ['comfyUI', 'comfyUiImageEdit'] as const
-
-const SWITCHED_OFF_PRESET_NOTE = 'switched off — use only when the request names it'
 
 const SWITCHED_OFF_TOOL_NOTE =
   'switched off in this Session — calling it when the request needs it asks the user to switch it on'
@@ -194,7 +192,7 @@ function switchedOffSection(repairData: RepairData): string {
   const tools = switchedOffTools(repairData).map((tool) => `- ${tool} (${SWITCHED_OFF_TOOL_NOTE})`)
   const presets = COMFY_TOOL_NAMES.flatMap((tool) =>
     (repairData?.[tool]?.switchedOff ?? []).map(
-      (name) => `- ${tool}: ${name} (${SWITCHED_OFF_PRESET_NOTE})`,
+      (name) => `- ${tool}: ${name} (${SWITCHED_OFF_MEDIA_PRESET_NOTE})`,
     ),
   )
   return [

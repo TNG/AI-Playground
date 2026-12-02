@@ -7,6 +7,8 @@ import {
 } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
 import type { AgentToolSpec, CapabilityHost } from './types.ts'
+import { directMediaTurnOf } from './directMediaTurn.ts'
+import { SWITCHED_OFF_MEDIA_PRESET_NOTE } from '@/types/agentCapabilities'
 import {
   runInProcessComfyTool,
   setMediaCatalogProvider,
@@ -34,12 +36,15 @@ async function runDirectTool(
   signal?: AbortSignal,
 ): Promise<unknown> {
   const isEdit = spec.name === 'editImage'
+  const turn = directMediaTurnOf(host.sessionId)
+  const current = turn?.specs.get(spec.name) ?? spec
   return await runInProcessComfyTool({
     kind: isEdit ? 'edit' : 'create',
     toolName: spec.name,
     declinedWorkflows,
-    ...(spec.allowedWorkflows ? { allowedWorkflows: spec.allowedWorkflows } : {}),
-    args: { ...rawArgs, defaultWorkflow: spec.defaultWorkflow },
+    ...(current.allowedWorkflows ? { allowedWorkflows: current.allowedWorkflows } : {}),
+    ...(turn ? { enableGate: turn.gate } : {}),
+    args: { ...rawArgs, defaultWorkflow: current.defaultWorkflow },
     source: isEdit ? (rawArgs.sourceImagePath as string | undefined) : undefined,
     origin: 'agent',
     ...(toolCallId ? { owner: { kind: 'tool' as const, toolCallId } } : {}),
@@ -49,6 +54,15 @@ async function runDirectTool(
     keepModelsLoaded: host.keepModelsLoaded,
     signal,
   })
+}
+
+function switchedOffSection(spec: AgentToolSpec): string {
+  const off = spec.switchedOffWorkflows ?? []
+  if (off.length === 0) return ''
+  return (
+    '\n\nMedia Presets switched off in this Session. Calling this tool with one asks the user ' +
+    `to switch it on:\n${off.map((name) => `- ${name} (${SWITCHED_OFF_MEDIA_PRESET_NOTE})`).join('\n')}`
+  )
 }
 
 /** Builds the in-process `generateImage` / `editImage` tools for the shipped specs. */
@@ -65,7 +79,7 @@ export async function buildDirectMediaTools(
         pi.defineTool({
           name: spec.name,
           label: spec.name,
-          description: spec.description,
+          description: spec.description + switchedOffSection(spec),
           parameters: jsonSchemaParameters(spec.inputSchema),
           execute: async (toolCallId, params, signal) => {
             const args = { ...(params as DirectArgs) }

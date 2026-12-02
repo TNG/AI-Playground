@@ -40,6 +40,7 @@ import {
 } from '../observability/laminarAttributes.ts'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
 import { releaseMediaSpecialist } from './capabilities/mediaSpecialistCatalog.ts'
+import { releaseDirectMediaTurn } from './capabilities/directMediaTurn.ts'
 import {
   piAgentDir,
   piSessionDir,
@@ -135,7 +136,10 @@ export async function endActiveSession(): Promise<void> {
 /** Tears one live session down; the per-call globals are the caller's business. */
 export async function disposeSession(current: ActiveSession): Promise<void> {
   const turn = agentTurns.get(current.sessionId)
-  if (!turn || turn.live === current) releaseMediaSpecialist(current.sessionId)
+  if (!turn || turn.live === current) {
+    releaseMediaSpecialist(current.sessionId)
+    releaseDirectMediaTurn(current.sessionId)
+  }
   rejectPendingToolCalls('Agent session ended.', current.sessionId)
   current.unsubscribe()
   await shutdownSessionExtensions(current.session)

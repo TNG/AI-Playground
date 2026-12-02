@@ -56,8 +56,10 @@ import {
   validateRequiredImageInputs,
   type ArtifactRunInput,
 } from './workflowRewrite'
+import { missingNodeTypes, missingNodesMessage, type ComfyUiVersions } from './workflowNodeCheck'
 import {
   clearQueue,
+  fetchNodeTypes,
   getComfySocket,
   interruptExecution,
   releaseComfySocket,
@@ -150,6 +152,7 @@ export type RunnerComfyService = {
   getTorchBackendEnv(): Record<string, string>
   comfyUiVariantName: string
   setPresetParameters(parameters: string[], dropped?: string[]): Promise<void>
+  getComfyUiVersions(): Promise<ComfyUiVersions>
 }
 
 export type ArtifactRunnerDeps = {
@@ -210,6 +213,8 @@ type ActiveRun = {
 
 let activeRun: ActiveRun | null = null
 let runnerDeps: ArtifactRunnerDeps | null = null
+// Keyed by token: each spawn mints a new one, so a restarted backend is re-asked.
+let nodeTypesCache: { key: string; nodeTypes: Promise<Set<string>> } | null = null
 
 export function setArtifactRunnerDeps(deps: ArtifactRunnerDeps): void {
   runnerDeps = deps
@@ -294,6 +299,7 @@ export function resetArtifactRunnerForTest(): void {
   if (activeRun?.comfyBaseUrl) releaseComfySocket(activeRun.comfyBaseUrl)
   activeRun = null
   runnerDeps = null
+  nodeTypesCache = null
 }
 
 // ── Run internals ────────────────────────────────────────────────────────────
@@ -865,6 +871,44 @@ function handleBinaryPreview(run: ActiveRun, mime: string, bytes: ArrayBuffer): 
   } as MediaItem)
 }
 
+function nodeTypesOf(baseUrl: string): Promise<Set<string>> {
+  const key = `${baseUrl}#${clientDeps().getToken()}`
+  if (nodeTypesCache?.key !== key) {
+    const nodeTypes = fetchNodeTypes(baseUrl, clientDeps())
+    nodeTypesCache = { key, nodeTypes }
+    nodeTypes.catch(() => {
+      if (nodeTypesCache?.nodeTypes === nodeTypes) nodeTypesCache = null
+    })
+  }
+  return nodeTypesCache.nodeTypes
+}
+
+/** An error message when the workflow uses node types ComfyUI does not have, else null. */
+async function checkWorkflowNodes(
+  run: ActiveRun,
+  workflow: ComfyUIApiWorkflow,
+  comfyService: RunnerComfyService,
+  baseUrl: string,
+): Promise<string | null> {
+  let nodeTypes: Set<string>
+  try {
+    nodeTypes = await nodeTypesOf(baseUrl)
+  } catch (error) {
+    // ComfyUI's own /prompt validation still runs; this check only improves its message.
+    appLogger.warn(`Skipping workflow node check: ${extractMessage(error)}`, 'electron-backend')
+    return null
+  }
+  const missing = missingNodeTypes(workflow, nodeTypes)
+  if (missing.length === 0) return null
+  const versions = await comfyService.getComfyUiVersions().catch(() => null)
+  appLogger.warn(
+    `Workflow for ${run.payload.preset.name} uses unregistered nodes: ${missing.join(', ')} ` +
+      `(ComfyUI installed ${versions?.installed ?? 'unknown'}, target ${versions?.target ?? 'unknown'})`,
+    'electron-backend',
+  )
+  return missingNodesMessage(run.payload.preset.name, missing, versions)
+}
+
 async function driveRun(run: ActiveRun, deps: ArtifactRunnerDeps): Promise<void> {
   armIdleTimeout(run)
   setPhase(run, 'preparing-backend')
@@ -952,6 +996,13 @@ async function driveRun(run: ActiveRun, deps: ArtifactRunnerDeps): Promise<void>
       uploadInputFile: (file) => uploadInputFile(baseUrl, clientDeps(), file),
     },
   )
+  const missingNodesError = await checkWorkflowNodes(run, workflow, comfyService, baseUrl)
+  if (run.settled) return
+  if (missingNodesError) {
+    failRun(run, missingNodesError, false)
+    return
+  }
+
   run.loaderNodes = [
     ...findKeysByClassType(workflow, 'CheckpointLoaderSimple'),
     ...findKeysByClassType(workflow, 'Unet Loader (GGUF)'),

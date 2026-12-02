@@ -707,6 +707,13 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
     }
   }
 
+  async getComfyUiVersions(): Promise<{ installed?: string; target: string }> {
+    return {
+      installed: await this.getCurrentVersion(),
+      target: normalizeComfyUiRef(getBundledComfyUiGitRefSync()),
+    }
+  }
+
   async getInstalledVersion(): Promise<{ version?: string; releaseTag?: string } | undefined> {
     if (!this.isSetUp) return undefined
     try {

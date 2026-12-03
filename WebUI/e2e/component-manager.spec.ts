@@ -231,11 +231,10 @@ test('the Component Manager shows the machine as it is and toggles a Component',
   })
 })
 
-// The two setup screens that used to replace the app with the first-run wizard
-// now render inside the tab, with Back returning to the Component list. Their
-// entry points (the title-bar Channels gear and the Permissions link) land on the
-// same Channels sub-view.
-test('Channels and Hybrid Cloud setup open inside the Component Manager tab', async ({
+// The Hybrid Cloud setup renders inside the Component Manager tab, with Back
+// returning to the Component list. Channels have their own App Settings tab,
+// reached from the title-bar Channels gear and the Permissions link.
+test('Hybrid Cloud setup opens inside the Component Manager tab, Channels in their own tab', async ({
   app,
   window,
 }) => {
@@ -259,18 +258,16 @@ test('Channels and Hybrid Cloud setup open inside the Component Manager tab', as
     await expect(app.components.healthLine).toBeVisible()
   })
 
-  await test.step('the title-bar Channels gear opens the Channels setup inside the tab', async () => {
+  await test.step('the title-bar Channels gear opens the Channels tab', async () => {
     if (!channelsAvailable) return
 
-    await app.components.openChannelsFromGear()
-    await expect(app.components.channelsView).toBeVisible()
-
-    await app.components.backButton.click()
-    await expect(app.components.channelsView).toBeHidden()
-    await expect(app.components.healthLine).toBeVisible()
+    await app.shell.ensureSettingsClosed()
+    await window.getByRole('button', { name: 'Revisit Channel setup', exact: true }).click()
+    await expect(app.shell.settingsTab('Channels')).toHaveAttribute('aria-selected', 'true')
+    await expect(app.shell.settingsPanel('Channels')).toBeVisible()
   })
 
-  await test.step('the Permissions "Set up Channels" link lands on the same sub-view', async () => {
+  await test.step('the Permissions "Set up Channels" link lands on the same tab', async () => {
     if (!channelsAvailable) return
 
     await app.shell.openAppSettings()
@@ -285,10 +282,9 @@ test('Channels and Hybrid Cloud setup open inside the Component Manager tab', as
     if (!(await link.isVisible().catch(() => false))) return
 
     await link.click()
-    await expect(app.components.tabPanel).toBeVisible()
-    await expect(app.components.channelsView).toBeVisible()
+    await expect(app.shell.settingsPanel('Channels')).toBeVisible()
 
-    await app.components.close()
+    await app.shell.ensureSettingsClosed()
   })
 })
 

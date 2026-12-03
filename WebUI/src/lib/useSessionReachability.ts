@@ -48,7 +48,7 @@ export function useSessionReachability() {
     if (!state || !sessionRef) return
     if (state.action === 'setUp') {
       if (globalSetup.loadingState === 'setupWizard') void setupWizard.openChannelsSetup()
-      else ui.openComponentManagerChannels()
+      else ui.openChannelsSettings()
     } else if (state.action === 'toggle') await setReachable(sessionRef, !state.reachable)
   }
 

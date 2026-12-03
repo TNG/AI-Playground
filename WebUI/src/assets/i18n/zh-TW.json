@@ -28,6 +28,8 @@
   "COM_SESSIONS": "工作階段",
   "COM_APP_SETTINGS": "應用程式設定",
   "SETTINGS_TAB_COMPONENT_MANAGER": "元件管理員",
+  "SETTINGS_TAB_CHANNELS": "頻道",
+  "SETTINGS_CHANNELS_NOT_INSTALLED": "尚未安裝頻道。請在元件管理員中啟用並安裝頻道，以連接 Telegram、Slack 或區域網路聊天。",
   "SETTINGS_TAB_MODEL_LIBRARY": "模型庫",
   "COMPONENT_MANAGER_HEALTH": "{running} 個執行中 · {updates} 個有更新 · {attention} 個需要關注",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "變更",

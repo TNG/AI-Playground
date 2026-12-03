@@ -36,6 +36,11 @@ export function getSharedModelDir(type: string): string | undefined {
   return paths?.[type]
 }
 
+/** Every configured model directory, absolute; empty before main creates the manager. */
+export function getSharedModelPaths(): Record<string, string> {
+  return { ...(sharedPathsManager?.modelPaths as Record<string, string> | undefined) }
+}
+
 export class PathsManager {
   modelPaths: ModelPaths = {
     ggufLLM: '',

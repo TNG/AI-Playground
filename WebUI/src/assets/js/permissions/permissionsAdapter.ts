@@ -4,6 +4,7 @@ import {
   isAgentSessionTurn,
   sessionAnswerOrigin,
   sessionLabel,
+  sessionOnScreen,
   sessionTurnReachesChannels,
   whenSessionInView,
   whenSessionTurnEnds,
@@ -147,12 +148,16 @@ function channelQuestionFor(
   label: string,
   alreadyDownloading: DownloadModelParam[],
 ): DownloadChannelQuestion | null {
-  const forAnswer = answerDownloadSession(conversationKey) !== null
-  const reaches = isAgentSessionTurn(conversationKey) && sessionTurnReachesChannels(conversationKey)
+  const answer = sessionAnswerOrigin(conversationKey)
+  const forAnswer = answerDownloadSession(conversationKey) !== null || !!answer
+  // Like main's paused/failed Notifications: a Reachable Session asks only while off screen.
+  const reaches =
+    isAgentSessionTurn(conversationKey) &&
+    sessionTurnReachesChannels(conversationKey) &&
+    !sessionOnScreen(conversationKey)
   if (!forAnswer && !reaches) return null
   const port = remoteTurnPort()
   if (!port.canAskChannelQuestion()) return null
-  const answer = sessionAnswerOrigin(conversationKey)
   return port.askDownloadQuestion(models, {
     label,
     conversationKey,

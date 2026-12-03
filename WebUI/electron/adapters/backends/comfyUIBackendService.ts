@@ -26,6 +26,7 @@ import {
 } from '../install/uvBasedBackends/uv.ts'
 import {
   COMFYUI_DEPS_MARKER_FILENAME,
+  expectedComfyUiRef,
   normalizeComfyUiRef,
   useLockedComfyUiDeps,
   type ComfyUiDepsMarker,
@@ -227,6 +228,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
 
   private readonly remoteUrl = 'https://github.com/comfyanonymous/ComfyUI.git'
   private revision = getBundledComfyUiGitRefSync()
+  private requestedRevision: string | null = null
   private environmentMismatchError: ErrorDetails | null = null
 
   private comfyUiParametersString: string = COMFYUI_DEFAULT_PARAMETERS
@@ -546,6 +548,8 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       return false
     }
 
+    if (await this.removeStaleDevCheckout()) return false
+
     const installedVersion = await this.getCurrentVersion()
     if (installedVersion) {
       this.appLogger.info(`comfyUI version ${installedVersion} detected`, this.name)
@@ -655,6 +659,28 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   isSetUp = false
 
   /**
+   * Unpackaged runs (dev, e2e) delete a checkout that is not at the expected ref, so they
+   * reinstall at the pin instead of silently adopting whatever an earlier branch left behind.
+   */
+  private async removeStaleDevCheckout(): Promise<boolean> {
+    if (app.isPackaged) return false
+    if (this.currentStatus === 'running' || this.currentStatus === 'starting') return false
+    if (!(await this.isOwnGitRepo())) return false
+    const expected = expectedComfyUiRef({
+      requested: this.requestedRevision,
+      override: this.settings.versionOverrides[this.name]?.version,
+      bundled: getBundledComfyUiGitRefSync(),
+    })
+    if (await this.checkoutMatchesRevision(expected)) return false
+    this.appLogger.warn(
+      `ComfyUI checkout is at ${await this.getCurrentVersion()}, not ${expected}; removing it so it is reinstalled`,
+      this.name,
+    )
+    await this.removeServiceDirWithRetries('reinstall')
+    return true
+  }
+
+  /**
    * Launch flags a preset requires (e.g. `--use-quad-cross-attention`) and
    * default flags it cannot run with (e.g. `--lowvram`, which on XPU pins the
    * text encoder to the CPU). A running backend is stopped so the next start
@@ -679,6 +705,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   async updateSettings(settings: ServiceSettings): Promise<void> {
     if (settings.version) {
       this.revision = settings.version
+      this.requestedRevision = settings.version
       this.appLogger.info(`applied new comfyUI version ${this.revision}`, this.name)
     }
     if (typeof settings.comfyUiParameters === 'string') {

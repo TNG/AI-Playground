@@ -560,7 +560,14 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       return false
     }
 
-    if (await this.removeStaleDevCheckout()) return false
+    const stale = await this.staleDevCheckout()
+    if (stale) {
+      this.appLogger.warn(
+        `ComfyUI checkout is at ${stale.current}, not ${stale.expected}; reporting it as not installed so it is reinstalled`,
+        this.name,
+      )
+      return false
+    }
 
     const installedVersion = await this.getCurrentVersion()
     if (installedVersion) {
@@ -671,25 +678,21 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   isSetUp = false
 
   /**
-   * Unpackaged runs (dev, e2e) delete a checkout that is not at the expected ref, so they
-   * reinstall at the pin instead of silently adopting whatever an earlier branch left behind.
+   * Unpackaged runs (dev, e2e) must not adopt a checkout an earlier branch left at another ref:
+   * the setup check reports it as not installed, and set_up deletes it before installing at the
+   * expected ref. Only reads here — the check runs concurrently and must stay fast.
    */
-  private async removeStaleDevCheckout(): Promise<boolean> {
-    if (app.isPackaged) return false
-    if (this.currentStatus === 'running' || this.currentStatus === 'starting') return false
-    if (!(await this.isOwnGitRepo())) return false
+  private async staleDevCheckout(): Promise<{ current: string; expected: string } | null> {
+    if (app.isPackaged) return null
+    if (this.currentStatus === 'running' || this.currentStatus === 'starting') return null
+    if (!(await this.isOwnGitRepo())) return null
     const expected = expectedComfyUiRef({
       requested: this.requestedRevision,
       override: this.settings.versionOverrides[this.name]?.version,
       bundled: getBundledComfyUiGitRefSync(),
     })
-    if (await this.checkoutMatchesRevision(expected)) return false
-    this.appLogger.warn(
-      `ComfyUI checkout is at ${await this.getCurrentVersion()}, not ${expected}; removing it so it is reinstalled`,
-      this.name,
-    )
-    await this.removeServiceDirWithRetries('reinstall')
-    return true
+    if (await this.checkoutMatchesRevision(expected)) return null
+    return { current: (await this.getCurrentVersion()) ?? 'an unknown ref', expected }
   }
 
   /**
@@ -1350,6 +1353,18 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       }
 
       await this.git.ensureInstalled()
+
+      const stale = await this.staleDevCheckout()
+      if (stale) {
+        currentStep = 'remove stale comfyUI'
+        yield {
+          serviceName: this.name,
+          step: currentStep,
+          status: 'executing',
+          debugMessage: `removing the ComfyUI checkout at ${stale.current} to install ${stale.expected}`,
+        }
+        await this.removeServiceDirWithRetries('reinstall')
+      }
 
       currentStep = 'install comfyUI'
       yield {

@@ -615,6 +615,12 @@ describe('the switched-off section of the instructions', () => {
     expect(section).toContain('Before telling the user you cannot do something')
   })
 
+  it('offers Channel notifications for a request to have a file sent', () => {
+    const notify = capabilityCatalog(['notify']).find((capability) => capability.id === 'notify')
+    expect(notify?.summary).toMatch(/messages and files/)
+    expect(notify?.summary).toMatch(/sent to them on a Channel/)
+  })
+
   it('names only the label of one the user alone can switch on', () => {
     const section = capabilitiesPromptSection([
       switchedOff('files', 'Files and shell', 'Read and write files.', []),

@@ -194,6 +194,12 @@ function lockSettings(
   lockedLabels: Set<string>,
 ): SettingLike[] {
   return settings.map((setting) => {
+    // The boolean flag shares the strength's "Safety Check" label, so it must not reach the label match.
+    if (setting.settingName === 'safetyCheck') {
+      return policy.safetyStrength !== null
+        ? { ...setting, defaultValue: true, modifiable: false }
+        : setting
+    }
     const isSafety =
       setting.nodeTitle === SAFETY_NODE_TITLE ||
       (setting.label !== undefined && lockedLabels.has(`safety:${setting.label}`))

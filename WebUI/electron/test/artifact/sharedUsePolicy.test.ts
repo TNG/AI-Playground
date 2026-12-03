@@ -124,6 +124,17 @@ describe('applySharedUsePolicyToCatalog', () => {
     }
   })
 
+  it('locks the boolean safetyCheck flag on, not to the strength sharing its label', () => {
+    const patched = applySharedUsePolicyToCatalog(catalog(), policy(CLASSROOM_OPTIONS))
+    const flags = [...patched.comfy.values()].flatMap((preset) =>
+      [preset.settings, ...(preset.variants ?? []).map((v) => v.overrides?.settings ?? [])]
+        .flat()
+        .filter((s) => 'settingName' in s && s.settingName === 'safetyCheck'),
+    )
+    expect(flags.length).toBeGreaterThan(0)
+    for (const flag of flags) expect(flag).toMatchObject({ defaultValue: true, modifiable: false })
+  })
+
   it('drops variants whose workflow has no safety node', () => {
     const patched = applySharedUsePolicyToCatalog(catalog(), policy(CLASSROOM_OPTIONS))
     const draft = patched.comfy.get('Draft Image')!

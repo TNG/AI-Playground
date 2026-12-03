@@ -9,7 +9,7 @@ import { jsonSchema, tool } from '@ai-sdk/provider-utils'
 import type { JSONSchema7, LanguageModelV4Prompt } from '@ai-sdk/provider'
 import { appLoggerInstance } from '../observability/logger'
 import { createToolAgent, type ToolAgentEvent, type ToolAgentRunOptions } from '@/lib/toolAgent'
-import { repairWorkflowToolInput } from '@/lib/comfyToolRepair'
+import { presetNamedIn, repairWorkflowToolInput } from '@/lib/comfyToolRepair'
 import { slimItemSettings } from '@/lib/mediaAgentResult'
 import type {
   ChatToolSpec,
@@ -379,6 +379,20 @@ function safeParse(json: string): unknown {
   }
 }
 
+// A model that leaves out the workflow would get the default, even for a request naming a preset.
+function withNamedPreset(
+  rawInput: string,
+  requestText: string,
+  data: WorkflowRepairData,
+): string | null {
+  const input = safeParse(rawInput)
+  if (!input || typeof input !== 'object') return null
+  const workflow = (input as { workflow?: unknown }).workflow
+  if (typeof workflow === 'string' && workflow.trim() !== '') return null
+  const named = presetNamedIn(requestText, offeredWorkflows(data))
+  return named ? JSON.stringify({ ...input, workflow: named }) : null
+}
+
 function buildRepair(
   request: MediaAgentRunRequest,
 ): NonNullable<ToolAgentRunOptions['repairToolCall']> {
@@ -391,7 +405,9 @@ function buildRepair(
           ? request.repairData?.comfyUI
           : undefined
     if (!data) return null
-    const repaired = repairWorkflowToolInput(toolCall.input, data)
+    const repaired =
+      withNamedPreset(toolCall.input, request.request, data) ??
+      repairWorkflowToolInput(toolCall.input, data)
     appLogger.info(
       `specialist ${toolCall.toolName} input failed validation, workflow ` +
         `${JSON.stringify(workflowOf(safeParse(toolCall.input)))} → ` +

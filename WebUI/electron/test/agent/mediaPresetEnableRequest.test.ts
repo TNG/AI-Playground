@@ -105,13 +105,13 @@ function stream(...parts: Record<string, unknown>[]) {
   }
 }
 
-const callComfy = (workflow: string, id: string) =>
+const callComfy = (workflow: string | null, id: string) =>
   stream(
     {
       type: 'tool-call',
       toolCallId: id,
       toolName: 'comfyUI',
-      input: JSON.stringify({ workflow, prompt: 'a castle' }),
+      input: JSON.stringify(workflow ? { workflow, prompt: 'a castle' } : { prompt: 'a castle' }),
     },
     { type: 'finish', finishReason: { unified: 'tool-calls', raw: undefined }, usage },
   )
@@ -126,8 +126,8 @@ const reply = (text: string) =>
 
 type Seen = { system: string; workflowEnum: unknown; toolResults: unknown[] }
 
-/** A specialist that calls comfyUI with each of `workflows` in turn, then reports. */
-function scriptedSpecialist(workflows: string[]): Seen[] {
+/** A specialist that calls comfyUI with each of `workflows` in turn (null: none), then reports. */
+function scriptedSpecialist(workflows: (string | null)[]): Seen[] {
   const seen: Seen[] = []
   let call = 0
   const model = new MockLanguageModelV3({
@@ -143,9 +143,9 @@ function scriptedSpecialist(workflows: string[]): Seen[] {
           .flatMap((m) => m.content)
           .map((part) => ('output' in part ? part.output : undefined)),
       })
-      const workflow = workflows[call]
+      const next = call
       call++
-      return workflow ? callComfy(workflow, `c${call}`) : reply('Done.')
+      return next < workflows.length ? callComfy(workflows[next], `c${call}`) : reply('Done.')
     },
   })
   vi.mocked(createMainChatModel).mockReturnValue(model)
@@ -331,5 +331,28 @@ describe('Enable Request for a named Media Preset of a switched-off Tool', () =>
       { kind: 'mediaPreset', name: 'Fancy' },
     ])
     expect(presetsRun()).toEqual(['Fancy'])
+  })
+})
+
+describe('a media call that leaves out the workflow', () => {
+  it('runs the preset the request names, asking to switch it on', async () => {
+    scriptedSpecialist([null])
+    executeToolInRenderer.mockResolvedValue({ enabled: true })
+
+    await (await mediaTool()).execute('m1', { request: 'Generate a fancy image of a dog' }, signal)
+
+    expect(executeToolInRenderer.mock.calls.map((call) => call[2])).toEqual([
+      { kind: 'mediaPreset', name: 'Fancy' },
+    ])
+    expect(presetsRun()).toEqual(['Fancy'])
+  })
+
+  it('runs the default and asks nothing when the request names no preset', async () => {
+    scriptedSpecialist([null])
+
+    await (await mediaTool()).execute('m1', { request: 'Generate an image of a dog' }, signal)
+
+    expect(executeToolInRenderer).not.toHaveBeenCalled()
+    expect(presetsRun()).toEqual(['Draft Image'])
   })
 })

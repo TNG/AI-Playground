@@ -17,6 +17,17 @@ export type ChatBackend = z.infer<typeof ChatBackendSchema>
 export const ChatEmbeddingServiceSchema = z.enum(['llamacpp-backend', 'openvino-backend'])
 
 /**
+ * A device a Session's turn runs on: the selector id plus the stable vendor
+ * uuid for re-resolving across driver/enumeration changes. Absent means the
+ * machine-level selection applies.
+ */
+export const DeviceChoiceSchema = z.object({
+  id: z.string(),
+  uuid: z.string().nullable().optional(),
+})
+export type DeviceChoice = z.infer<typeof DeviceChoiceSchema>
+
+/**
  * Document ids + query for kernel RAG retrieval after GPU admit (step 9).
  * The renderer does not precompute context; main reads the kernel-owned
  * document file, embeds, and augments the system prompt.
@@ -66,6 +77,8 @@ export const ChatModelConfigSchema = z.object({
       embeddingModelName: z.string().optional(),
       contextSize: z.number().optional(),
       modelArgs: z.string().optional(),
+      /** The Session's device: a launch-time override of the machine selection. */
+      device: DeviceChoiceSchema.optional(),
     })
     .optional(),
   /** Sampling the publisher recommends + user settings (`textInference.samplingRequestBody`). */

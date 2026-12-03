@@ -136,6 +136,7 @@ function deps(overrides: Partial<Parameters<typeof setArtifactRunnerDeps>[0]> = 
         getTorchBackendEnv: () => ({}),
         comfyUiVariantName: 'cpu',
         setPresetParameters,
+        applySessionDevice: vi.fn(async () => {}),
         getComfyUiVersions: async () => comfyUiVersions,
       }) as unknown as RunnerComfyService,
     onServiceStatusChange: (cb: (status: string) => void) => {

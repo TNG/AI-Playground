@@ -71,6 +71,7 @@ vi.mock('@/assets/js/store/imageGenerationPresets', () => ({
     failGeneration: failGenerationMock,
     trackArtifactRun: vi.fn(),
     untrackArtifactRun: vi.fn(),
+    runDeviceChoicesFor: () => undefined,
   }),
 }))
 

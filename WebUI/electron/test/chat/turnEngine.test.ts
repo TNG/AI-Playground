@@ -374,6 +374,7 @@ describe('turn engine', () => {
       undefined,
       undefined,
       undefined,
+      undefined,
     )
     expect(textQueueEvents().map((e) => e.action)).toEqual(['enqueued', 'started', 'finished'])
   })

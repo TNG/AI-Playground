@@ -197,6 +197,7 @@ import { ingestDocument, retrieveChunks } from './rag/langchainCalls.ts'
 import { handleChatAnswer, rejectAllChatAsks } from './chat/chatAsk.ts'
 import type { ArtifactMissingModel } from '@/types/mediaRequests'
 import type { IpcOkWith } from '@/types/ipcChannels'
+import type { DeviceChoice } from '@/lib/deviceChoice'
 import {
   cancelActiveArtifactRun,
   setArtifactRunnerDeps,
@@ -1762,8 +1763,8 @@ function wireArtifactRunner(settings: LocalSettings): void {
         throw error
       }
     },
-    ensureOvmsImageReady: (modelId, keepModelsLoaded, resolution) =>
-      ensureOvmsImageServerReady('openvino-backend', modelId, keepModelsLoaded, resolution),
+    ensureOvmsImageReady: (modelId, keepModelsLoaded, resolution, device) =>
+      ensureOvmsImageServerReady('openvino-backend', modelId, keepModelsLoaded, resolution, device),
     readMediaAsDataUri: readAipgMediaAsDataUri,
     getPlatform: () => process.platform,
     devPresetsEnabled: () => isDeveloperMode(),
@@ -1873,6 +1874,7 @@ async function ensureOvmsImageServerReady(
   modelName: string,
   keepModelsLoaded?: boolean,
   resolution?: string,
+  device?: DeviceChoice,
 ): Promise<IpcOkWith<{ url: string }>> {
   if (!serviceRegistry) {
     return { success: false, error: 'Service registry not ready' }
@@ -1884,7 +1886,7 @@ async function ensureOvmsImageServerReady(
 
   if ('startImageServer' in service && typeof service.startImageServer === 'function') {
     try {
-      await service.startImageServer(modelName, keepModelsLoaded, resolution)
+      await service.startImageServer(modelName, keepModelsLoaded, resolution, device)
       const url =
         'getImageServerUrl' in service && typeof service.getImageServerUrl === 'function'
           ? service.getImageServerUrl()

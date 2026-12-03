@@ -48,6 +48,7 @@ import {
   withSelectedDevice,
 } from '../hardware/deviceDetection.ts'
 import { resolveDefaultDevice } from '../hardware/defaultDeviceSelection.ts'
+import { type DeviceChoice, resolveSessionDevice } from '../../../src/lib/deviceChoice.ts'
 import {
   getMissingPackages,
   hasAptGet,
@@ -238,6 +239,10 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   private droppedPresetParameters: string[] = []
   private comfyUiVariant: ComfyUiVariant = 'xpu'
   private variantMismatchToastSent = false
+  /** Session device the next launch bakes into its env; null = machine selection. */
+  private deviceOverride: DeviceChoice | null = null
+  /** The device env the running process was launched with. */
+  private launchedDeviceId: string | undefined
 
   // Tri-state record of whether a torch.xpu device probe has positively
   // confirmed at least one usable Intel GPU. `null` = not probed yet (or last
@@ -1559,7 +1564,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   }
 
   private getDeviceSelectorEnv(): Record<string, string> {
-    const selectedId = this.devices.find((d) => d.selected)?.id
+    const selectedId = this.effectiveDeviceId()
     if (this.comfyUiVariant === 'cuda') {
       return cudaVisibleDevicesEnv(selectedId)
     }
@@ -1567,6 +1572,35 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       return levelZeroDeviceSelectorEnv(selectedId)
     }
     return {}
+  }
+
+  /** The device the next launch uses: the Session's pick, else the machine's. */
+  private effectiveDeviceId(): string | undefined {
+    return resolveSessionDevice(this.devices, this.deviceOverride ?? undefined)?.id
+  }
+
+  /**
+   * Apply a Session's ComfyUI device: remembered for the next launch, and a
+   * running server launched with a different device is stopped so the run the
+   * caller is about to make restarts it on the Session's pick.
+   */
+  async applySessionDevice(device?: DeviceChoice): Promise<void> {
+    this.deviceOverride = device ?? null
+    if (
+      this.currentStatus === 'running' &&
+      this.launchedDeviceId !== undefined &&
+      this.launchedDeviceId !== this.effectiveDeviceId()
+    ) {
+      await this.stop()
+    }
+  }
+
+  async selectDevice(deviceId: string): Promise<void> {
+    if (!this.devices.find((d) => d.id === deviceId)) return
+    this.devices = this.devices.map((d) => ({ ...d, selected: d.id === deviceId }))
+    // A machine-level pick replaces any Session override.
+    this.deviceOverride = null
+    this.updateStatus()
   }
 
   getEnvVars() {
@@ -2000,6 +2034,7 @@ ${yaml}`,
     }
 
     const additionalEnvVariables = this.getEnvVars()
+    this.launchedDeviceId = this.effectiveDeviceId()
     const mediaDir = getMediaDir()
 
     // Shared all-users install: ComfyUI's install (this.serviceDir) lives in the

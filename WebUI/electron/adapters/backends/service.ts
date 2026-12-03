@@ -31,6 +31,7 @@ import {
 import { Arch, getArchPriority, getDeviceArch } from '../hardware/deviceArch.ts'
 import { z } from 'zod'
 import type { LocalSettings } from '../../kernel/localSettings.ts'
+import type { DeviceChoice } from '@/types/chatIpc'
 
 const exec = promisify(childProcess.exec)
 const execFileAsync = promisify(childProcess.execFile)
@@ -531,6 +532,8 @@ export interface ApiService {
     contextSize?: number,
     /** Extra server flags the model asks for; only llama.cpp acts on them. */
     modelArgs?: string,
+    /** The Session's device: a launch-time override of the machine selection. */
+    device?: DeviceChoice,
   ): Promise<void>
 }
 
@@ -1017,9 +1020,10 @@ export abstract class LongLivedPythonApiService implements ApiService {
     embeddingModelName?: string,
     contextSize?: number,
     modelArgs?: string,
+    device?: DeviceChoice,
   ): Promise<void> {
     this.appLogger.info(
-      `ensureBackendReadiness called for LLM: ${llmModelName}, Embedding: ${embeddingModelName ?? 'none'}, Context Size: ${contextSize} ?? 'undefined', Model args: ${modelArgs ?? 'none'}`,
+      `ensureBackendReadiness called for LLM: ${llmModelName}, Embedding: ${embeddingModelName ?? 'none'}, Context Size: ${contextSize} ?? 'undefined', Model args: ${modelArgs ?? 'none'}, Device: ${device?.id ?? 'machine default'}`,
       this.name,
     )
   }

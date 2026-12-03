@@ -460,11 +460,15 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
   function saveAsDefault(): boolean {
     const active = activeBag()
     if (!active?.bag) return false
-    const values = clone(active.bag.values)
+    // The device is a Session Setting only: the Default Settings never pin one,
+    // so a new Session keeps inheriting the machine selection.
+    const { devices: _devices, ...values } = clone(active.bag.values)
     if (active.preset.type === 'chat') {
       textInference.settingsPerPreset = { ...textInference.settingsPerPreset, [active.key]: values }
     } else {
-      const comfy = comfyValues(active.bag)
+      const comfy = comfyValues({ ...active.bag, values })
+      // Same rule on the ComfyUI side: the device map lives in `settings`.
+      delete comfy.settings.devices
       imageGeneration.settingsPerPreset = {
         ...imageGeneration.settingsPerPreset,
         [active.key]: comfy.settings,

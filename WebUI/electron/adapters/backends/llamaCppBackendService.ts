@@ -27,6 +27,8 @@ import {
 } from '../hardware/deviceDetection.ts'
 import { resolveDefaultDevice } from '../hardware/defaultDeviceSelection.ts'
 import type { LocalSettings } from '../../kernel/localSettings.ts'
+import type { DeviceChoice } from '@/types/chatIpc'
+import { resolveSessionDevice } from '@/lib/deviceChoice'
 import getPort, { portNumbers } from 'get-port'
 import { binary, extract, restoreTreeWritePermissions } from '../install/tools.ts'
 import * as llamaCppPhison from './llamaCppPhison.ts'
@@ -306,6 +308,8 @@ export class LlamaCppBackendService implements ApiService {
   /** The device the running servers were launched with; a device change relaunches them. */
   private currentLlmDeviceId: string | null = null
   private currentEmbeddingDeviceId: string | null = null
+  /** The Session device the next readiness launch uses; null means the machine selection. */
+  private deviceOverride: DeviceChoice | null = null
   /**
    * The full command line the running LLM server was launched with. Flags are
    * baked into the process, so this is the only place the effective sampling /
@@ -430,11 +434,15 @@ export class LlamaCppBackendService implements ApiService {
     embeddingModelName?: string,
     contextSize?: number,
     modelArgs?: string,
+    device?: DeviceChoice,
   ): Promise<void> {
     this.appLogger.info(
-      `Ensuring LlamaCPP backend readiness for LLM: ${llmModelName}, Embedding: ${embeddingModelName ?? 'none'}, Context: ${contextSize ?? 'default'}, Model args: ${modelArgs ?? 'none'}`,
+      `Ensuring LlamaCPP backend readiness for LLM: ${llmModelName}, Embedding: ${embeddingModelName ?? 'none'}, Context: ${contextSize ?? 'default'}, Model args: ${modelArgs ?? 'none'}, Device: ${device?.id ?? 'machine default'}`,
       this.name,
     )
+    // The device is a launch argument, so a Session's pick only affects the
+    // servers this call (re)launches; the machine selection stays untouched.
+    this.deviceOverride = device ?? null
 
     try {
       // Handle LLM model
@@ -528,6 +536,9 @@ export class LlamaCppBackendService implements ApiService {
   async selectDevice(deviceId: string): Promise<void> {
     if (!this.devices.find((d) => d.id === deviceId)) return
     this.devices = this.devices.map((d) => ({ ...d, selected: d.id === deviceId }))
+    // A machine-level pick replaces any Session override: the wizard's Default
+    // GPU is what the next plain launch must use.
+    this.deviceOverride = null
     this.updateStatus()
   }
 
@@ -1397,7 +1408,7 @@ export class LlamaCppBackendService implements ApiService {
   }
 
   private selectedDevice(): InferenceDevice | undefined {
-    return this.devices.find((d) => d.selected)
+    return resolveSessionDevice(this.devices, this.deviceOverride ?? undefined)
   }
 
   private selectedDeviceId(): string | undefined {

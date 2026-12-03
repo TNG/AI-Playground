@@ -1,4 +1,5 @@
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
+import type { DeviceChoice } from '@/types/chatIpc'
 import { llmBackendTypes } from '@/types/shared'
 import { isHarnessChatPreset } from '@/lib/harnessChatPreset'
 
@@ -45,6 +46,7 @@ const SESSION_OWNED_KEYS = [
   'backend',
   'selectedModels',
   'selectedEmbeddingModels',
+  'devices',
   'contextSize',
   'requestedContextSize',
   'contextSizeEdited',
@@ -69,6 +71,7 @@ const BAG_DERIVED_SETTINGS = [
   'backend',
   'model',
   'embeddingModel',
+  'devices',
   'contextSize',
   'contextSizeEdited',
   'thinkingEnabled',
@@ -110,6 +113,8 @@ export function sessionSettingsFromBag(
     ? asRecord<string | null>(bag.selectedEmbeddingModels)?.[embeddingSlot as string]
     : undefined
   if (typeof embedding === 'string') settings.embeddingModel = embedding
+  const devices = asRecord<DeviceChoice>(bag.devices)
+  if (devices && Object.keys(devices).length > 0) settings.devices = devices
   const contextSize = bag.requestedContextSize ?? bag.contextSize
   if (typeof contextSize === 'number') settings.contextSize = contextSize
   if (typeof bag.contextSizeEdited === 'boolean') settings.contextSizeEdited = bag.contextSizeEdited
@@ -152,6 +157,7 @@ export function sessionSettingsToBag(
       [embeddingSlot]: settings.embeddingModel,
     }
   }
+  if (settings.devices !== undefined) bag.devices = { ...settings.devices }
   if (settings.contextSize !== undefined) {
     bag.contextSize = settings.contextSize
     bag.requestedContextSize = settings.contextSize

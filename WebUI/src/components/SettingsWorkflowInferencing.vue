@@ -23,14 +23,27 @@
         ></drop-down-new>
       </SettingsRow>
 
-      <template v-if="!usesInProcessOpenVINO" #machine>
-        <SettingsRow role="group" :aria-label="languages.DEVICE" :label="languages.DEVICE">
-          <DeviceSelector
-            :backend="deviceSelectorBackend"
-            :allowed-device-prefixes="deviceSelectorAllowedPrefixes"
-          />
-        </SettingsRow>
-      </template>
+      <!-- A Session-owned pick: it applies at the Session's next run, not machine-wide. -->
+      <SettingsRow
+        v-if="!usesInProcessOpenVINO"
+        role="group"
+        :aria-label="languages.DEVICE"
+        :label="languages.DEVICE"
+      >
+        <DeviceSelector
+          :backend="deviceSelectorBackend"
+          :allowed-device-prefixes="deviceSelectorAllowedPrefixes"
+          :model-value="imageGeneration.sessionDeviceDisplayId(deviceSelectorBackend)"
+          @update:model-value="
+            (_id: string, device: InferenceDevice | undefined) =>
+              device &&
+              imageGeneration.setSessionDevice(deviceSelectorBackend, {
+                id: device.id,
+                uuid: device.uuid,
+              })
+          "
+        />
+      </SettingsRow>
 
       <template #reset-fallback>
         <PresetResetButton :reset="imageGeneration.resetActivePresetSettings" />

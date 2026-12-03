@@ -46,6 +46,26 @@
         <CapabilityIcons v-if="currentModel" :model="currentModel" />
       </div>
     </SettingsRow>
+    <!-- A Session-owned pick: it applies at the Session's next turn, not machine-wide. -->
+    <SettingsRow
+      v-if="textInference.backend !== 'cloud'"
+      role="group"
+      :aria-label="languages.DEVICE"
+      :label="languages.DEVICE"
+    >
+      <DeviceSelector
+        :backend="deviceServiceName"
+        :model-value="textInference.sessionDeviceDisplayId(deviceServiceName)"
+        @update:model-value="
+          (_id: string, device: InferenceDevice | undefined) =>
+            device &&
+            textInference.setSessionDevice(deviceServiceName, {
+              id: device.id,
+              uuid: device.uuid,
+            })
+        "
+      />
+    </SettingsRow>
     <div class="grid grid-cols-2 gap-4">
       <SettingsRow :label="languages.ANSWER_MAX_TOKENS" label-for="chat-max-tokens">
         <div class="flex flex-col gap-1">
@@ -152,12 +172,6 @@
         @change="(value: string) => (textInference.reasoningEffort = value as ReasoningEffort)"
       ></drop-down-new>
     </SettingsRow>
-
-    <template v-if="textInference.backend !== 'cloud'" #machine>
-      <SettingsRow role="group" :aria-label="languages.DEVICE" :label="languages.DEVICE">
-        <DeviceSelector :backend="deviceServiceName" />
-      </SettingsRow>
-    </template>
 
     <template #reset-fallback>
       <PresetResetButton :reset="textInference.resetActivePresetSettings" />

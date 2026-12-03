@@ -514,10 +514,17 @@ export const useAgentMode = defineStore(
       if (!sessionScoped.value || !settings) return
       const bags = textInference.settingsPerPreset ?? {}
       const base = bags[HARNESS_CHAT_PRESET] ?? {}
+      // The device is a Session Setting only: the Default Settings never pin one,
+      // so a new Session keeps inheriting the machine selection.
+      const { devices: _devices, ...bag } = sessionSettingsToBag(
+        settings,
+        base,
+        textInference.embeddingBackend,
+      )
       textInference.settingsPerPreset = {
         ...bags,
         [HARNESS_CHAT_PRESET]: {
-          ...sessionSettingsToBag(settings, base, textInference.embeddingBackend),
+          ...bag,
           [DEFAULT_CAPABILITIES_KEY]: [...capabilities.value],
           [DEFAULT_PLANNING_THINKING_ONLY_KEY]: effectivePlanningThinkingOnly.value,
         },

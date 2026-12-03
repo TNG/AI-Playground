@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ComfyInputSchema, ComfyUiPresetSchema } from '@/lib/presetSchemas'
+import { DeviceChoiceSchema } from './chatIpc'
 import { SummariserSchema } from './sessionIpc'
 import type { MediaItem } from './mediaItem'
 
@@ -44,6 +45,8 @@ export const ArtifactRunRequestSchema = z.object({
   activityId: z.string().optional(),
   /** The Session a panel run belongs to. */
   sessionId: z.string().optional(),
+  /** The Session's device picks by backend service; absent = machine selection. */
+  devices: z.record(z.string(), DeviceChoiceSchema).optional(),
   /** The renderer-resolved local model and reply language for that Session's summary. */
   summariser: SummariserSchema.optional(),
 })

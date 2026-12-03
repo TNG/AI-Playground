@@ -62,6 +62,26 @@
         <CapabilityIcons v-if="binding.currentModel" :model="binding.currentModel" />
       </div>
     </SettingsRow>
+    <!-- A Session-owned pick: it applies at the Session's next turn, not machine-wide. -->
+    <SettingsRow
+      v-if="!template && binding.backend !== 'cloud'"
+      role="group"
+      :aria-label="languages.DEVICE"
+      :label="languages.DEVICE"
+    >
+      <DeviceSelector
+        :backend="deviceServiceName"
+        :model-value="textInference.sessionDeviceDisplayId(deviceServiceName)"
+        @update:model-value="
+          (_id: string, device: InferenceDevice | undefined) =>
+            device &&
+            textInference.setSessionDevice(deviceServiceName, {
+              id: device.id,
+              uuid: device.uuid,
+            })
+        "
+      />
+    </SettingsRow>
     <SettingsRow
       v-if="binding.contextSizeSupported"
       :label="languages.ANSWER_CONTEXT_SIZE"
@@ -203,12 +223,6 @@
     <p v-if="!template" class="text-xs text-warning">
       {{ languages.AGENT_SETTINGS_NEXT_TURN }}
     </p>
-
-    <template v-if="!template && binding.backend !== 'cloud'" #machine>
-      <SettingsRow role="group" :aria-label="languages.DEVICE" :label="languages.DEVICE">
-        <DeviceSelector :backend="deviceServiceName" />
-      </SettingsRow>
-    </template>
 
     <template v-if="!template" #reset-fallback>
       <AgentPresetDefaultsActions @reset="template || panel.refreshCapabilityCatalog()" />

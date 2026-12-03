@@ -78,6 +78,7 @@ function localInference(overrides: Record<string, unknown> = {}) {
     getCurrentDeviceName: () => 'Intel Arc',
     contextSize: 8192,
     activeLlmModel: { llamaCppArgs: '--jinja' },
+    readinessDeviceChoice: () => undefined,
     ...overrides,
   }
 }

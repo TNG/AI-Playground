@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ChannelKindSchema } from '@/assets/js/store/channels/types'
+import { DeviceChoiceSchema } from './chatIpc'
 import { llmBackendTypes } from './shared'
 
 /**
@@ -51,6 +52,8 @@ export const AgentSessionSettingsSchema = z.object({
   cloudProviderId: z.string().optional(),
   /** Stored before the device became a Machine Setting; ignored on read. */
   device: z.object({ id: z.string(), uuid: z.string().nullable().optional() }).optional(),
+  /** The Session's own inference devices, keyed by backend service name. */
+  devices: z.record(z.string(), DeviceChoiceSchema).optional(),
   model: z.string().optional(),
   contextSize: z.number().optional(),
   contextSizeEdited: z.boolean().optional(),

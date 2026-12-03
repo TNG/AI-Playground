@@ -190,8 +190,8 @@ export const useSetupWizard = defineStore('setupWizard', () => {
   }
 
   /** Select the preferred device on every local backend a chat preset uses, restarting
-   *  the running ones so it binds immediately (mirrors DeviceSelector). The device is a
-   *  Machine Setting, so no preset or Session stores it. */
+   *  the running ones so it binds immediately. The pick is machine-level and replaces
+   *  any Session override on that backend (services clear it in selectDevice). */
   async function applyPreferredDevice(pref: PreferredDevice) {
     const chatPresets = presetsStore.presets.filter((p): p is ChatPreset => p.type === 'chat')
 

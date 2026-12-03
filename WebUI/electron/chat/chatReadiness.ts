@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { appLoggerInstance } from '../observability/logger'
-import type { ChatModelConfig } from '@/types/chatIpc'
+import type { ChatModelConfig, DeviceChoice } from '@/types/chatIpc'
 import { emitActivity, emitFailure, setInferenceProfileSnapshot } from '../kernel/kernelBus'
 
 // ── Last-load memory for chat backends (kernel-owned inference policy) ────────
@@ -37,6 +37,7 @@ export type ChatBackendHandle = {
     embeddingModelName?: string,
     contextSize?: number,
     modelArgs?: string,
+    device?: DeviceChoice,
   ): Promise<void>
   readonly baseUrl?: string | null
 }
@@ -160,6 +161,7 @@ export async function ensureChatBackendReady(
       args.embeddingModelName,
       args.contextSize,
       args.modelArgs,
+      args.device,
     )
     if (options?.remember !== false) {
       lastLoad = { ...args }

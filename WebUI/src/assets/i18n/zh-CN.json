@@ -28,6 +28,8 @@
   "COM_SESSIONS": "会话",
   "COM_APP_SETTINGS": "应用设置",
   "SETTINGS_TAB_COMPONENT_MANAGER": "组件管理器",
+  "SETTINGS_TAB_CHANNELS": "渠道",
+  "SETTINGS_CHANNELS_NOT_INSTALLED": "尚未安装渠道。请在组件管理器中启用并安装渠道，以连接 Telegram、Slack 或局域网聊天。",
   "SETTINGS_TAB_MODEL_LIBRARY": "模型库",
   "COMPONENT_MANAGER_HEALTH": "{running} 个运行中 · {updates} 个有更新 · {attention} 个需要关注",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "更改",

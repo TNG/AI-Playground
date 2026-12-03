@@ -28,6 +28,8 @@
   "COM_SESSIONS": "Sesje",
   "COM_APP_SETTINGS": "Ustawienia aplikacji",
   "SETTINGS_TAB_COMPONENT_MANAGER": "Menedżer komponentów",
+  "SETTINGS_TAB_CHANNELS": "Kanały",
+  "SETTINGS_CHANNELS_NOT_INSTALLED": "Kanały nie są zainstalowane. Włącz i zainstaluj kanały w Menedżerze komponentów, aby połączyć Telegram, Slack lub czat LAN.",
   "SETTINGS_TAB_MODEL_LIBRARY": "Biblioteka modeli",
   "COMPONENT_MANAGER_HEALTH": "{running} działa · {updates} z aktualizacjami · {attention} wymaga uwagi",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "Zmień",

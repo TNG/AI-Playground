@@ -139,7 +139,7 @@ function handleUninstall() {
 function handleChannelsSetup() {
   menuOpen.value = false
   if (globalSetup.loadingState === 'setupWizard') void setupWizard.openChannelsSetup()
-  else ui.openComponentManagerChannels()
+  else ui.openChannelsSettings()
 }
 
 // Get backend-specific placeholders and descriptions

@@ -28,6 +28,8 @@
   "COM_SESSIONS": "เซสชัน",
   "COM_APP_SETTINGS": "การตั้งค่าแอป",
   "SETTINGS_TAB_COMPONENT_MANAGER": "ตัวจัดการคอมโพเนนต์",
+  "SETTINGS_TAB_CHANNELS": "ช่องทาง",
+  "SETTINGS_CHANNELS_NOT_INSTALLED": "ยังไม่ได้ติดตั้งช่องทาง เปิดใช้และติดตั้งช่องทางในตัวจัดการคอมโพเนนต์เพื่อเชื่อมต่อ Telegram, Slack หรือแชท LAN",
   "SETTINGS_TAB_MODEL_LIBRARY": "คลังโมเดล",
   "COMPONENT_MANAGER_HEALTH": "{running} กำลังทำงาน · {updates} มีการอัปเดต · {attention} ต้องให้ความสนใจ",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "เปลี่ยน",

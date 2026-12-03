@@ -28,6 +28,8 @@
   "COM_SESSIONS": "Phiên",
   "COM_APP_SETTINGS": "Cài đặt ứng dụng",
   "SETTINGS_TAB_COMPONENT_MANAGER": "Trình quản lý thành phần",
+  "SETTINGS_TAB_CHANNELS": "Kênh",
+  "SETTINGS_CHANNELS_NOT_INSTALLED": "Kênh chưa được cài đặt. Hãy bật và cài đặt Kênh trong Trình quản lý thành phần để kết nối Telegram, Slack hoặc trò chuyện LAN.",
   "SETTINGS_TAB_MODEL_LIBRARY": "Thư viện mô hình",
   "COMPONENT_MANAGER_HEALTH": "{running} đang chạy · {updates} có bản cập nhật · {attention} cần chú ý",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "Thay đổi",

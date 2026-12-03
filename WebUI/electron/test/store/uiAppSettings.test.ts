@@ -269,29 +269,32 @@ describe('The Component Manager tab', () => {
   })
 })
 
-describe('The Component Manager sub-views', () => {
+describe('The Channels tab', () => {
   beforeEach(() => setActivePinia(createPinia()))
 
-  it('opens the Channels setup inside the tab from the title-bar gear', () => {
+  it('opens App Settings on the Channels tab from the title-bar gear', () => {
     const ui = useUIStore()
 
-    ui.openComponentManagerChannels()
+    ui.openChannelsSettings()
 
     expect(ui.appSettingsOpen).toBe(true)
-    expect(ui.appSettingsTab).toBe('components')
-    expect(ui.componentManagerSubView).toBe('channels')
-    expect(ui.componentManagerShowing).toBe(true)
+    expect(ui.appSettingsTab).toBe('channels')
+    expect(ui.componentManagerShowing).toBe(false)
+    expect(ui.frontmost).toBe('settings')
   })
 
-  it('opens the Channels setup inside the tab from the Permissions link over the App tab', () => {
+  it('switches to the Channels tab from the Permissions link over the App tab', () => {
     const ui = useUIStore()
     ui.openAppSettings('app')
 
-    ui.openComponentManagerChannels()
+    ui.openChannelsSettings()
 
-    expect(ui.appSettingsTab).toBe('components')
-    expect(ui.componentManagerSubView).toBe('channels')
+    expect(ui.appSettingsTab).toBe('channels')
   })
+})
+
+describe('The Component Manager sub-views', () => {
+  beforeEach(() => setActivePinia(createPinia()))
 
   it('opens the Hybrid Cloud provider setup inside the tab', () => {
     const ui = useUIStore()
@@ -305,7 +308,7 @@ describe('The Component Manager sub-views', () => {
 
   it('returns to the Component list when a sub-view closes, leaving the tab open', () => {
     const ui = useUIStore()
-    ui.openComponentManagerChannels()
+    ui.openComponentManagerCloud()
 
     ui.closeComponentManagerSubView()
 
@@ -316,7 +319,7 @@ describe('The Component Manager sub-views', () => {
 
   it('shows the Component list again when the tab is reopened from the header', () => {
     const ui = useUIStore()
-    ui.openComponentManagerChannels()
+    ui.openComponentManagerCloud()
 
     ui.toggleComponentManager()
     ui.toggleComponentManager()
@@ -327,7 +330,7 @@ describe('The Component Manager sub-views', () => {
 
   it('leaves a sub-view when another App Settings tab is shown', () => {
     const ui = useUIStore()
-    ui.openComponentManagerChannels()
+    ui.openComponentManagerCloud()
 
     ui.setAppSettingsTab('models')
 

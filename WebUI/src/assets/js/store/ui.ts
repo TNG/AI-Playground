@@ -5,10 +5,10 @@ import { useLocalStorage } from '@vueuse/core'
 /** `sessionRef` narrows the Library to the Agents scheduled in that Session. */
 export type AgentLibraryView = { agentId?: string; sessionRef?: string; showTrialRun?: boolean }
 
-export type AppSettingsTab = 'app' | 'components' | 'models'
+export type AppSettingsTab = 'app' | 'components' | 'channels' | 'models'
 
 /** The setup screens the Component Manager shows in place of its list. */
-export type ComponentManagerSubView = 'channels' | 'cloud'
+export type ComponentManagerSubView = 'cloud'
 
 /** The surface over the Session whose title-bar button shows pressed. */
 export type FrontmostSurface = 'settings' | 'models' | 'agent'
@@ -92,8 +92,8 @@ export const useUIStore = defineStore('ui', () => {
     componentManagerSubView.value = subView
   }
 
-  function openComponentManagerChannels() {
-    openComponentManager('channels')
+  function openChannelsSettings() {
+    openAppSettings('channels')
   }
 
   function openComponentManagerCloud() {
@@ -161,7 +161,7 @@ export const useUIStore = defineStore('ui', () => {
     openModelLibrary,
     toggleModelLibrary,
     openComponentManager,
-    openComponentManagerChannels,
+    openChannelsSettings,
     openComponentManagerCloud,
     closeComponentManagerSubView,
     toggleComponentManager,

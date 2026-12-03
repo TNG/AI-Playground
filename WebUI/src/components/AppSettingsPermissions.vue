@@ -13,7 +13,7 @@
             <button
               type="button"
               class="text-primary underline-offset-2 hover:underline"
-              @click="ui.openComponentManagerChannels()"
+              @click="ui.openChannelsSettings()"
             >
               {{ languages.SETTINGS_PERMISSIONS_SETUP_CHANNELS }}
             </button>

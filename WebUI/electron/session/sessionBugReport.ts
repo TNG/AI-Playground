@@ -12,6 +12,8 @@ export type BugReportEnvironmentSnapshot = {
   platform: string
   arch: string
   osRelease: string
+  timeZone: string
+  utcOffsetMinutes: number
   hardwareMode: string
   device: { id: string; name: string } | null
   backendVersions: Record<string, string>
@@ -80,6 +82,8 @@ const EMPTY_ENVIRONMENT: BugReportEnvironmentSnapshot = {
   platform: '',
   arch: '',
   osRelease: '',
+  timeZone: '',
+  utcOffsetMinutes: 0,
   hardwareMode: '',
   device: null,
   backendVersions: {},
@@ -114,6 +118,8 @@ function environmentFor(
     platform: pathFree(source.platform),
     arch: pathFree(source.arch),
     osRelease: pathFree(source.osRelease),
+    timeZone: pathFree(source.timeZone),
+    utcOffsetMinutes: source.utcOffsetMinutes,
     hardwareMode: pathFree(source.hardwareMode),
     device: source.device
       ? { id: pathFree(source.device.id), name: pathFree(source.device.name) }
@@ -292,8 +298,9 @@ function manifestFor(days: LogDay[], comfy: ComfyLog | null, startDay: string, e
   const lines = [
     'AI Playground Bug Report - logs',
     '===============================',
-    `Window: ${startDay} .. ${endDay} (UTC)`,
-    `Budget: ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes, newest first.`,
+    `Window: UTC days ${startDay} .. ${endDay} (Session creation day through report day).`,
+    'Each aip-YYYY-MM-DD.log holds one UTC day.',
+    `Budget: ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes, spent newest day first.`,
     'The ComfyUI log is counted before the app log days.',
     '',
   ]
@@ -401,8 +408,15 @@ function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): strin
       '',
       `Session: ${file.title || 'Untitled Session'}`,
       `Session id: ${file.id}`,
-      `Created: ${new Date(file.createdAt).toISOString()}`,
-      `Generated: ${now.toISOString()}`,
+      `Session created (UTC): ${new Date(file.createdAt).toISOString()}`,
+      `Report generated (UTC): ${now.toISOString()}`,
+      '',
+      'Times',
+      '-----',
+      'All times in this archive are UTC unless stated otherwise. App log lines start with a UTC',
+      'ISO timestamp; logs written before that format was introduced start with HH:MM:SS in the',
+      "reporter's local time. ComfyUI log lines use ComfyUI's own local-time stamps. The reporter's",
+      `timezone and UTC offset are in ${ENVIRONMENT_ENTRY}.`,
       '',
       'Contents',
       '--------',
@@ -410,10 +424,11 @@ function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): strin
       `${HISTORY_ENTRY} - the Session history ledger, unmodified.`,
       `${HARNESS_DIR}/<harness-session-id>.json - each Harness Session record the Session references`,
       '  (current, retired and Task Run), parsed and with inline media removed.',
-      `${ENVIRONMENT_ENTRY} - app and machine summary: version and commit, platform, Hardware Mode,`,
-      "  selected device, backend versions, selected model ids and the Session's used presets.",
+      `${ENVIRONMENT_ENTRY} - app and machine summary: version and commit, platform, timezone and`,
+      '  UTC offset, Hardware Mode, selected device, backend versions, selected model ids and the',
+      "  Session's used presets.",
       '  It carries no tokens and no user home paths.',
-      `${LOGS_DIR}/aip-YYYY-MM-DD.log - the app log days overlapping the Session, newest first.`,
+      `${LOGS_DIR}/aip-YYYY-MM-DD.log - the app log for each UTC day overlapping the Session.`,
       `${LOGS_DIR}/comfyui_<port>.log - the running ComfyUI backend's current log, when it overlaps.`,
       `${MANIFEST_ENTRY} - which log days were included, truncated, dropped or absent.`,
       `${README_ENTRY} - this file.`,

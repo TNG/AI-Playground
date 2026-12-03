@@ -150,13 +150,8 @@ class Logger {
 
   logMessageToFile(message: string, source: string) {
     const fileName = `${this.getDebugFileName()}.log`
-    const currentDate = new Date()
-    const hours = currentDate.getHours().toString().padStart(2, '0')
-    const minutes = currentDate.getMinutes().toString().padStart(2, '0')
-    const seconds = currentDate.getSeconds().toString().padStart(2, '0')
-
-    const formattedTime = `${hours}:${minutes}:${seconds}`
-    const logMessage = `${formattedTime}|${source}|${redact(message)}`
+    // UTC like the file name, so a line's day always matches the file it is in.
+    const logMessage = `${new Date().toISOString()}|${source}|${redact(message)}`
 
     // Best-effort write to the primary log dir. If it isn't writable yet (e.g. a
     // read-only resources root, or a shared/relocated root not seeded yet), fall

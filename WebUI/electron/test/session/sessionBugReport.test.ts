@@ -87,6 +87,8 @@ const FIXED_ENVIRONMENT: BugReportEnvironmentSnapshot = {
   platform: 'linux',
   arch: 'x64',
   osRelease: '6.8.0-test',
+  timeZone: 'Europe/Berlin',
+  utcOffsetMinutes: 60,
   hardwareMode: 'studio',
   device: { id: 'GPU.0', name: 'Intel Arc B580' },
   backendVersions: { 'llamacpp-backend': 'b1234', 'openvino-backend': '2025.1' },
@@ -188,6 +190,9 @@ describe('Session Bug Report archive', () => {
     expect(readme).toContain('My Session')
     expect(readme).toContain('logs/manifest.txt')
     expect(readme).toMatch(/warn and error/i)
+    expect(readme).toContain('Session created (UTC): 2026-01-02T10:00:00.000Z')
+    expect(readme).toContain('Report generated (UTC): 2026-01-04T08:30:00.000Z')
+    expect(zip.readAsText('logs/manifest.txt')).toContain('Window: UTC days ')
   })
 
   it('fails on a missing Session without leaving a partial archive', async () => {
@@ -444,6 +449,8 @@ describe('Bug Report environment', () => {
       'platform',
       'presets',
       'selectedModelIds',
+      'timeZone',
+      'utcOffsetMinutes',
     ])
   })
 })

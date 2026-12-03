@@ -41,6 +41,8 @@ export function collectBugReportEnvironment(
     platform: process.platform,
     arch: process.arch,
     osRelease: os.release(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '',
+    utcOffsetMinutes: -new Date().getTimezoneOffset(),
     hardwareMode: input.hardwareMode,
     device: selectedDevice(input.services),
     backendVersions: backendVersions(input.services),

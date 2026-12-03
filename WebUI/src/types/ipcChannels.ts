@@ -20,7 +20,12 @@ import type {
 import type { AgentDraft, AgentTask, TrialRunRecord } from './agentTaskIpc'
 import type { AgentWorkspaceState } from './agentWorkspaceIpc'
 import type { ArtifactRunRequest, ArtifactRunResult } from './artifactIpc'
-import type { ChatModelConfig, ChatTurnRequest, ChatTurnResumeResult } from './chatIpc'
+import type {
+  ChatModelConfig,
+  ChatTurnRequest,
+  ChatTurnResumeResult,
+  DeviceChoice,
+} from './chatIpc'
 import type { ChatAnswerPayload, ChatAskPayload } from './chatRequests'
 import type { ComfyUICustomNodeRepoId } from './comfyuiIpc'
 import type { ComputeSnapshot, ProbeReport } from './computeMetrics'
@@ -1308,7 +1313,7 @@ export const CHANNELS = {
       number?,
       string?,
       boolean?,
-      { remember?: boolean }?,
+      { remember?: boolean; device?: DeviceChoice }?,
     ],
     result: null as unknown as IpcMutationResult & { service?: ApiServiceInformation },
   },
@@ -1706,6 +1711,18 @@ export const CHANNELS = {
     kind: 'invoke',
     owner: 'main',
     args: [] as unknown as readonly [string],
+    result: null as unknown as IpcMutationResult,
+  },
+  /**
+   * Apply a Session's device to a speech server, by the settings bag's device
+   * key: a running server on another device is bounced; the pick also sticks
+   * for the next launch. Keys: `whisper-backend`, `qwen3-tts-backend`,
+   * `openvino-backend` (kokoro speech), `openvino-backend:stt` (whisper STT).
+   */
+  applySessionDevice: {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [string, DeviceChoice | undefined],
     result: null as unknown as IpcMutationResult,
   },
   /** Stop the whisper (STT) sub-server. */

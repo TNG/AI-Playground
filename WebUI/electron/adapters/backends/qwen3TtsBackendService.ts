@@ -14,6 +14,7 @@ import {
   type UvExtra,
 } from '../install/uvBasedBackends/uv.ts'
 import { levelZeroDeviceSelectorEnv, withSelectedDevice } from '../hardware/deviceDetection.ts'
+import { type DeviceChoice, resolveSessionDevice } from '../../../src/lib/deviceChoice.ts'
 import { spawnBackend } from '../install/processLifecycle.ts'
 import { QWEN3_TTS_MODEL_REPOS } from '@/assets/js/qwen3TtsConstants'
 
@@ -29,6 +30,10 @@ export class Qwen3TtsBackendService extends LongLivedPythonApiService {
   // `devices` is just the CPU placeholder, so spawnAPIProcess must not force that
   // onto the engine (it would pin CPU on a GPU box). See spawnAPIProcess.
   private devicesDetected = false
+  /** Session device the next launch bakes into its env; null = machine selection. */
+  private deviceOverride: DeviceChoice | null = null
+  /** The device the running process was launched with. */
+  private launchedDeviceId: string | null = null
   readonly git = new GitService()
 
   isSetUp: boolean = false
@@ -300,6 +305,30 @@ export class Qwen3TtsBackendService extends LongLivedPythonApiService {
     await super.assertReadyToStart()
   }
 
+  /** The device the next launch uses: the Session's pick, else the machine's. */
+  private effectiveDeviceId(): string {
+    return resolveSessionDevice(this.devices, this.deviceOverride ?? undefined)?.id ?? 'cpu'
+  }
+
+  /**
+   * Apply a Session's device: remembered for the next launch, and a running
+   * server on another device is stopped so the next synthesis lands on it.
+   */
+  async applySessionDevice(device?: DeviceChoice): Promise<void> {
+    this.deviceOverride = device ?? null
+    if (this.currentStatus === 'running' && this.launchedDeviceId !== this.effectiveDeviceId()) {
+      await this.stop()
+    }
+  }
+
+  async selectDevice(deviceId: string): Promise<void> {
+    if (!this.devices.find((d) => d.id === deviceId)) return
+    this.devices = this.devices.map((d) => ({ ...d, selected: d.id === deviceId }))
+    // A machine-level pick replaces any Session override.
+    this.deviceOverride = null
+    this.updateStatus()
+  }
+
   async spawnAPIProcess(): Promise<{
     process: ChildProcess
     didProcessExitEarlyTracker: Promise<boolean>
@@ -313,7 +342,8 @@ export class Qwen3TtsBackendService extends LongLivedPythonApiService {
     // Pass the user-selected accelerator through to tts_engine. Defaults to CPU
     // if nothing is marked selected; a legacy 'auto' selection is left unset so
     // the engine resolves the device itself.
-    const selectedDevice = this.devices.find((d) => d.selected)?.id ?? 'cpu'
+    const selectedDevice = this.effectiveDeviceId()
+    this.launchedDeviceId = selectedDevice
     const deviceEnv: Record<string, string> =
       selectedDevice === 'auto' ? {} : { QWEN3_TTS_DEVICE: selectedDevice }
     this.appLogger.info(`starting qwen3-tts on device: ${selectedDevice}`, this.name)

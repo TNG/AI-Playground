@@ -72,6 +72,7 @@ vi.mock('@/assets/js/store/textInference', () => ({
     backend: 'llamaCPP',
     activeModel: 'Live-9B',
     settingsPerPreset: {},
+    readinessDeviceChoice: () => undefined,
     ensureReadyForInference: vi.fn(),
     getMissingLlmModels: vi.fn(async (_backend: string, model: string | undefined) =>
       missingModels.list.filter((missing) => missing.repo_id === model),
@@ -87,7 +88,12 @@ vi.mock('@/assets/js/store/textInference', () => ({
       embeddingBackend: 'llamaCPP',
     },
     inferenceForSettings: (_presetName: string, settings: AgentSessionSettings) => ({
-      inference: { ...inference, backend: settings.backend, activeModel: settings.model },
+      inference: {
+        ...inference,
+        backend: settings.backend,
+        activeModel: settings.model,
+        readinessDeviceChoice: () => undefined,
+      },
       cloud: {
         selectedProviderId: 'custom',
         activeProviderAuthStyle: 'bearer',

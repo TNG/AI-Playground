@@ -37,6 +37,7 @@ import {
 } from '../install/linuxPackageInstaller.ts'
 import { resolveDefaultDevice } from '../hardware/defaultDeviceSelection.ts'
 import { npuPromptLen } from '../../../src/types/shared.ts'
+import { type DeviceChoice, resolveSessionDevice } from '../../../src/lib/deviceChoice.ts'
 import {
   OVMS_MTP_GRAPH_FILE,
   ovmsMtpLaunchArgs,
@@ -114,6 +115,16 @@ export class OpenVINOBackendService implements ApiService {
   private currentSpeechDevice: string | null = null
   private currentImageModel: string | null = null
   private currentImageResolution: string | null = null
+  private currentImageDeviceId: string | null = null
+  /** Session device for image-gen runs; the LLM override is deliberately separate. */
+  private imageDeviceOverride: DeviceChoice | null = null
+  /** Session device the next LLM/embedding/speech launch uses; null = machine selection. */
+  private deviceOverride: DeviceChoice | null = null
+  /** Session device for the whisper sub-server's own list; null = machine selection. */
+  private sttDeviceOverride: DeviceChoice | null = null
+  /** Devices the running sub-servers were launched with; a change relaunches them. */
+  private currentLlmDeviceId: string | null = null
+  private currentEmbeddingDeviceId: string | null = null
 
   // OVMS --kv_cache_precision for the LLM (text_generation) server.
   // '' means use OVMS's default; 'u4' enables INT4 KV cache compression.
@@ -838,15 +849,35 @@ export class OpenVINOBackendService implements ApiService {
     })
   }
 
+  /** The device the next LLM/embedding/speech launch uses (Session override or machine). */
+  private effectiveDeviceId(): string {
+    return resolveSessionDevice(this.devices, this.deviceOverride ?? undefined)?.id || 'AUTO'
+  }
+
+  /** The device the whisper sub-server launches on (Session override or machine). */
+  private effectiveSttDeviceId(): string {
+    return resolveSessionDevice(this.sttDevices, this.sttDeviceOverride ?? undefined)?.id || 'AUTO'
+  }
+
+  /** The device the next image-gen launch uses (Session override or machine). */
+  private effectiveImageDeviceId(): string {
+    return resolveSessionDevice(this.devices, this.imageDeviceOverride ?? undefined)?.id || 'AUTO'
+  }
+
   async ensureBackendReadiness(
     llmModelName: string,
     embeddingModelName?: string,
     contextSize?: number,
+    _modelArgs?: string,
+    device?: DeviceChoice,
   ): Promise<void> {
     this.appLogger.info(
-      `Ensuring OpenVINO backend readiness for LLM: ${llmModelName}, Embedding: ${embeddingModelName ?? 'none'}, Context: ${contextSize ?? 'default'}`,
+      `Ensuring OpenVINO backend readiness for LLM: ${llmModelName}, Embedding: ${embeddingModelName ?? 'none'}, Context: ${contextSize ?? 'default'}, Device: ${device?.id ?? 'machine default'}`,
       this.name,
     )
+    // The device is a launch argument (OVMS compiles the graph for it), so a
+    // Session's pick only affects the servers this call (re)launches.
+    this.deviceOverride = device ?? null
 
     try {
       if (process.platform === 'linux') {
@@ -856,12 +887,13 @@ export class OpenVINOBackendService implements ApiService {
       // Handle LLM model. The draft path is baked into the command line the
       // same way llama.cpp's model flags are, so a catalog or snapshot change
       // only takes effect on a relaunch.
-      const selectedDevice = this.devices.find((d) => d.selected)?.id || 'AUTO'
+      const selectedDevice = this.effectiveDeviceId()
       const mtp = await this.resolveMtpLaunch(llmModelName, selectedDevice)
       const needsLlmRestart =
         this.currentModel !== llmModelName ||
         (contextSize && contextSize !== this.currentContextSize) ||
         mtp.draftModelPath !== this.currentDraftModelPath ||
+        selectedDevice !== this.currentLlmDeviceId ||
         !this.ovmsLlmProcess?.isReady
 
       if (needsLlmRestart) {
@@ -875,7 +907,9 @@ export class OpenVINOBackendService implements ApiService {
       // Handle embedding model if provided
       if (embeddingModelName) {
         const needsEmbeddingRestart =
-          this.currentEmbeddingModel !== embeddingModelName || !this.ovmsEmbeddingProcess?.isReady
+          this.currentEmbeddingModel !== embeddingModelName ||
+          this.effectiveDeviceId() !== this.currentEmbeddingDeviceId ||
+          !this.ovmsEmbeddingProcess?.isReady
 
         if (needsEmbeddingRestart) {
           await this.stopOvmsEmbeddingServer()
@@ -906,6 +940,8 @@ export class OpenVINOBackendService implements ApiService {
   async selectDevice(deviceId: string): Promise<void> {
     if (!this.devices.find((d) => d.id === deviceId)) return
     this.devices = this.devices.map((d) => ({ ...d, selected: d.id === deviceId }))
+    // A machine-level pick replaces any Session override.
+    this.deviceOverride = null
     this.updateStatus()
   }
 
@@ -913,10 +949,44 @@ export class OpenVINOBackendService implements ApiService {
     if (!this.sttDevices.find((d) => d.id === deviceId)) return
     const previous = this.sttDevices.find((d) => d.selected)?.id
     this.sttDevices = this.sttDevices.map((d) => ({ ...d, selected: d.id === deviceId }))
+    this.sttDeviceOverride = null
     this.updateStatus()
     if (previous === deviceId) return
     if (this.ovmsTranscriptionProcess?.isReady && this.currentTranscriptionModel) {
       await this.startTranscriptionServer(this.currentTranscriptionModel)
+    }
+  }
+
+  /**
+   * Apply a Session's device to the whisper sub-server: remembered for its next
+   * launch, and bounced now when it is already running on a different device.
+   */
+  async applySttSessionDevice(device?: DeviceChoice): Promise<void> {
+    this.sttDeviceOverride = device ?? null
+    const next = this.effectiveSttDeviceId()
+    if (
+      this.ovmsTranscriptionProcess?.isReady &&
+      this.currentTranscriptionModel &&
+      this.currentTranscriptionDevice !== next
+    ) {
+      await this.startTranscriptionServer(this.currentTranscriptionModel)
+    }
+  }
+
+  /**
+   * Apply a Session's device to the kokoro speech sub-server: remembered for its
+   * next launch, and bounced now when it is already running on a different device.
+   * The LLM/embedding servers relaunch through their own readiness compares.
+   */
+  async applySpeechSessionDevice(device?: DeviceChoice): Promise<void> {
+    this.deviceOverride = device ?? null
+    const next = this.effectiveDeviceId()
+    if (
+      this.ovmsSpeechProcess?.isReady &&
+      this.currentSpeechModel &&
+      this.currentSpeechDevice !== next
+    ) {
+      await this.startSpeechServer(this.currentSpeechModel)
     }
   }
 
@@ -1850,7 +1920,7 @@ export class OpenVINOBackendService implements ApiService {
         await this.ensureLinuxRuntimeDependenciesForStartup()
       }
 
-      const selectedDevice = this.sttDevices.find((d) => d.selected)?.id || 'AUTO'
+      const selectedDevice = this.effectiveSttDeviceId()
       if (
         this.ovmsTranscriptionProcess?.isReady &&
         this.currentTranscriptionModel === modelName &&
@@ -1916,7 +1986,7 @@ export class OpenVINOBackendService implements ApiService {
    */
   async startSpeechServer(modelName: string): Promise<void> {
     try {
-      const selectedDevice = this.devices.find((d) => d.selected)?.id || 'AUTO'
+      const selectedDevice = this.effectiveDeviceId()
       this.appLogger.info(`Starting speech server for model: ${modelName}`, this.name)
 
       if (
@@ -1984,13 +2054,17 @@ export class OpenVINOBackendService implements ApiService {
     modelName: string,
     keepModelsLoaded?: boolean,
     resolution?: string,
+    device?: DeviceChoice,
   ): Promise<void> {
     try {
       if (process.platform === 'linux') {
         await this.ensureLinuxRuntimeDependenciesForStartup()
       }
 
-      const selectedDevice = this.devices.find((d) => d.selected)?.id || 'AUTO'
+      // The image server has its own Session override: an image run's device
+      // must not move the chat LLM's next launch, nor vice versa.
+      this.imageDeviceOverride = device ?? null
+      const selectedDevice = this.effectiveImageDeviceId()
       const isNpu = selectedDevice.startsWith('NPU')
       // Resolution only matters for NPU; ignore it on other devices so the model server
       // keeps a dynamic pipeline and accepts whatever resolution the client asks for.
@@ -2005,7 +2079,8 @@ export class OpenVINOBackendService implements ApiService {
       if (
         this.ovmsImageProcess?.isReady &&
         this.currentImageModel === modelName &&
-        this.currentImageResolution === (effectiveResolution ?? null)
+        this.currentImageResolution === (effectiveResolution ?? null) &&
+        this.currentImageDeviceId === selectedDevice
       ) {
         this.appLogger.info(`Image server already running with model: ${modelName}`, this.name)
         return
@@ -2154,7 +2229,7 @@ export class OpenVINOBackendService implements ApiService {
     mtp: OvmsMtpLaunch,
   ): Promise<OvmsServerProcess> {
     try {
-      const selectedDevice = this.devices.find((d) => d.selected)?.id || 'AUTO'
+      const selectedDevice = this.effectiveDeviceId()
       const toolParser = await this.resolveToolParser(modelRepoId)
       const reasoningParser = await this.resolveReasoningParser(modelRepoId)
       const servedModelName = modelRepoId.split('/').join('---')
@@ -2252,6 +2327,7 @@ export class OpenVINOBackendService implements ApiService {
           this.currentModel = null
           this.currentContextSize = null
           this.currentDraftModelPath = null
+          this.currentLlmDeviceId = null
           this.ovmsMtpArmed = false
           this.ovmsMtpStaleModel = null
         }
@@ -2284,6 +2360,7 @@ export class OpenVINOBackendService implements ApiService {
       this.ovmsLlmProcess = ovmsProcess
       this.currentModel = modelRepoId
       this.currentContextSize = contextSize ?? null
+      this.currentLlmDeviceId = selectedDevice
       this.currentLlmServerArgs = args
       this.currentDraftModelPath = mtp.draftModelPath
       this.ovmsMtpArmed = mtp.draftModelPath !== null
@@ -2349,6 +2426,7 @@ export class OpenVINOBackendService implements ApiService {
       this.currentModel = null
       this.currentContextSize = null
       this.currentDraftModelPath = null
+      this.currentLlmDeviceId = null
       this.ovmsMtpArmed = false
       this.ovmsMtpStaleModel = null
     }
@@ -2356,7 +2434,7 @@ export class OpenVINOBackendService implements ApiService {
 
   private async startOvmsEmbeddingServer(modelRepoId: string): Promise<OvmsServerProcess> {
     try {
-      const selectedDevice = this.devices.find((d) => d.selected)?.id || 'AUTO'
+      const selectedDevice = this.effectiveDeviceId()
       const port = await getPort({ port: portNumbers(29100, 29199) })
       // Validate model path exists
       this.resolveEmbeddingModelPath(modelRepoId)
@@ -2424,6 +2502,7 @@ export class OpenVINOBackendService implements ApiService {
         if (this.ovmsEmbeddingProcess === ovmsProcess) {
           this.ovmsEmbeddingProcess = null
           this.currentEmbeddingModel = null
+          this.currentEmbeddingDeviceId = null
         }
       })
 
@@ -2433,6 +2512,7 @@ export class OpenVINOBackendService implements ApiService {
 
       this.ovmsEmbeddingProcess = ovmsProcess
       this.currentEmbeddingModel = modelRepoId
+      this.currentEmbeddingDeviceId = selectedDevice
 
       this.appLogger.info(`OVMS embedding server ready for model: ${modelRepoId}`, this.name)
       return ovmsProcess
@@ -2455,12 +2535,13 @@ export class OpenVINOBackendService implements ApiService {
 
       this.ovmsEmbeddingProcess = null
       this.currentEmbeddingModel = null
+      this.currentEmbeddingDeviceId = null
     }
   }
 
   private async startOvmsTranscriptionServer(modelRepoId: string): Promise<OvmsServerProcess> {
     try {
-      const selectedDevice = this.sttDevices.find((d) => d.selected)?.id || 'AUTO'
+      const selectedDevice = this.effectiveSttDeviceId()
       const port = await getPort({ port: portNumbers(29200, 29299) })
       // Validate model path exists
       this.resolveTranscriptionModelPath(modelRepoId)
@@ -2573,7 +2654,7 @@ export class OpenVINOBackendService implements ApiService {
 
   private async startOvmsSpeechServer(modelRepoId: string): Promise<OvmsServerProcess> {
     try {
-      const selectedDevice = this.devices.find((d) => d.selected)?.id || 'AUTO'
+      const selectedDevice = this.effectiveDeviceId()
       const port = await getPort({ port: portNumbers(29400, 29499) })
       // Validate model path exists
       this.resolveSpeechModelPath(modelRepoId)
@@ -2686,7 +2767,7 @@ export class OpenVINOBackendService implements ApiService {
     resolution?: string,
   ): Promise<OvmsServerProcess> {
     try {
-      const selectedDevice = this.devices.find((d) => d.selected)?.id || 'AUTO'
+      const selectedDevice = this.effectiveDeviceId()
       const port = await getPort({ port: portNumbers(29300, 29399) })
 
       this.appLogger.info(
@@ -2759,6 +2840,7 @@ export class OpenVINOBackendService implements ApiService {
           this.ovmsImageProcess = null
           this.currentImageModel = null
           this.currentImageResolution = null
+          this.currentImageDeviceId = null
         }
       })
 
@@ -2769,6 +2851,7 @@ export class OpenVINOBackendService implements ApiService {
       this.ovmsImageProcess = ovmsProcess
       this.currentImageModel = modelRepoId
       this.currentImageResolution = resolution ?? null
+      this.currentImageDeviceId = selectedDevice
 
       this.appLogger.info(`OVMS image server ready for model: ${modelRepoId}`, this.name)
       return ovmsProcess
@@ -2792,6 +2875,7 @@ export class OpenVINOBackendService implements ApiService {
       this.ovmsImageProcess = null
       this.currentImageModel = null
       this.currentImageResolution = null
+      this.currentImageDeviceId = null
     }
   }
 

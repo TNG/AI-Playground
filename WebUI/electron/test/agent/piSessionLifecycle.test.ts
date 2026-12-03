@@ -1360,6 +1360,7 @@ describe('turn streaming', () => {
       undefined,
       undefined,
       undefined,
+      undefined,
     )
     expect(finishTextRequest).toHaveBeenCalledWith('t1')
     resetChatReadinessForTest()

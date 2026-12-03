@@ -12,7 +12,13 @@ import {
 const available = {
   models: [{ name: 'Qwen3-9B', type: 'llamaCPP' }],
   embeddingModels: [],
-  services: [{ backend: 'llamaCPP' as const, isSetUp: true }],
+  services: [
+    {
+      backend: 'llamaCPP' as const,
+      isSetUp: true,
+      devices: [{ id: 'GPU.0', uuid: 'gpu-uuid-0' }],
+    },
+  ],
   cloudEnabled: false,
   cloudProviderIds: [],
   embeddingBackend: 'llamaCPP' as const,

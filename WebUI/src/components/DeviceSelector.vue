@@ -1,7 +1,7 @@
 <template>
   <drop-down-new
     :title="languages.SETTINGS_INFERENCE_DEVICE"
-    @change="selectInferenceDevice"
+    @change="pickDevice"
     :value="selectedDevice?.id ?? ''"
     :items="items"
   ></drop-down-new>
@@ -18,35 +18,28 @@ const props = defineProps<{
   // Show only the device name (e.g. "CPU") instead of "id: name" (e.g. "cpu: CPU").
   // Used by TTS, whose ids are torch device strings that add no user value.
   nameOnly?: boolean
-  // Bound to a draft: the pick is only emitted; nothing is selected or restarted.
-  bound?: boolean
+  // The device the bound dropdown shows; picks are only emitted, never applied.
   modelValue?: string
+  // Read the OpenVINO service's whisper (STT) device list instead of its LLM one.
+  sttList?: boolean
 }>()
 const emit = defineEmits<{
   'update:modelValue': [deviceId: string, device: InferenceDevice | undefined]
 }>()
 
-const selectInferenceDevice = async (item: string) => {
-  if (props.bound) {
-    emit(
-      'update:modelValue',
-      item,
-      devices.value.find((d) => d.id === item),
-    )
-    return
-  }
-  await backendServices.selectDevice(props.backend, item)
-  // Persist the pick for the next start. Only bounce a running service so
-  // changing device on an idle on-demand backend (TTS/STT) does not load it.
-  const info = backendServices.info.find((s) => s.serviceName === props.backend)
-  if (info?.status === 'running') {
-    await backendServices.stopService(props.backend)
-    await backendServices.startService(props.backend)
-  }
+const pickDevice = (item: string) => {
+  emit(
+    'update:modelValue',
+    item,
+    devices.value.find((d) => d.id === item),
+  )
 }
 const backendServices = useBackendServices()
-const devices = computed(
-  () => backendServices?.info?.find((bs) => bs.serviceName === props.backend)?.devices ?? [],
+const serviceInfo = computed(() =>
+  backendServices?.info?.find((bs) => bs.serviceName === props.backend),
+)
+const devices = computed(() =>
+  props.sttList ? (serviceInfo.value?.sttDevices ?? []) : (serviceInfo.value?.devices ?? []),
 )
 const visibleDevices = computed(() => {
   const prefixes = props.allowedDevicePrefixes
@@ -56,13 +49,11 @@ const visibleDevices = computed(() => {
   return devices.value.filter((d) => upper.some((p) => d.id.toUpperCase().startsWith(p)))
 })
 // `selectedDevice` reads from the unfiltered device list so the dropdown's
-// value reflects the backend's actual selection even if that device has been
+// value reflects the bound pick even if that device has been
 // filtered out -- avoids silently lying about which device is in use. Items
 // shown to the user are still restricted to `visibleDevices`.
 const selectedDevice = computed(
-  () =>
-    devices.value.find((d) => (props.bound ? d.id === props.modelValue : d.selected)) ??
-    visibleDevices.value[0],
+  () => devices.value.find((d) => d.id === props.modelValue) ?? visibleDevices.value[0],
 )
 const items = computed(() => visibleDevices.value.map(deviceToItem))
 const deviceToItem = (d: InferenceDevice) => ({

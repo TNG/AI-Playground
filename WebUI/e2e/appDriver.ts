@@ -885,8 +885,9 @@ export class AppDriver {
   /**
    * Open the Inferencing tab and select the first inference device whose label contains
    * `substring` (e.g. 'NPU'). Returns false when the active backend exposes no matching
-   * device (or no device picker at all). Selecting a device restarts the backend, so
-   * callers should resolve any model-download dialog before asserting the next turn.
+   * device (or no device picker at all). The pick is Session-owned and applies at the
+   * Session's next turn — the backend relaunches on that device while the turn's model
+   * loads, so callers should resolve any model-download dialog at the send.
    */
   async selectChatDeviceOrSkip(substring: string): Promise<boolean> {
     return test.step(`Select chat inference device: ${substring}`, async () => {

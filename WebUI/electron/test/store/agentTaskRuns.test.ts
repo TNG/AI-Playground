@@ -66,6 +66,7 @@ const inference = vi.hoisted(() => {
     effectiveContextWindow: 8192,
     getCurrentDeviceId: () => '0',
     getCurrentDeviceName: () => 'Arc B580',
+    readinessDeviceChoice: () => undefined,
     activeLlmModel: null,
     embeddingBackend: 'llamaCPP' as const,
   }
@@ -106,6 +107,7 @@ vi.mock('@/assets/js/store/textInference', () => ({
       return inference.live.activeModel
     },
     settingsPerPreset: {},
+    readinessDeviceChoice: () => undefined,
     ensureReadyForInference: vi.fn(),
     getMissingLlmModels,
     bindSessionSettings: vi.fn(),

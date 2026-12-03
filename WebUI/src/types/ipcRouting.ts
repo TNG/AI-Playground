@@ -205,6 +205,7 @@ export const INVOKE_ROUTES = {
   deleteGeneratedAudio: 'remote',
   readAipgMediaAsBase64: 'remote',
   startTranscriptionServer: 'remote',
+  applySessionDevice: 'remote',
   stopTranscriptionServer: 'remote',
   getTranscriptionServerUrl: 'remote',
   startSpeechServer: 'remote',

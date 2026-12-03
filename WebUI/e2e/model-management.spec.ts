@@ -252,11 +252,12 @@ test('the model library lists, filters and round-trips a model through download,
   await test.step('Unload the model so its files can be deleted', async () => {
     // The turn above left the model loaded in the backend, and a backend that still
     // holds the weights open makes the delete below fail on Windows ("stop the backend
-    // and try again"). Nothing in the UI stops a backend, but changing the inference
-    // device restarts one, which is enough to release the files. Best-effort: a
-    // machine with a single device has nothing to switch to, and llama.cpp loads
-    // without mmap anyway, so the delete is asserted either way. The next spec's
-    // installAllBackends() re-pins every preset to the default GPU.
+    // and try again"). The device row is Session-owned now, so switching it does not
+    // restart the backend here — it relaunches on the new device at the Session's next
+    // turn. Best-effort belt-and-braces: the idle backend reset is what usually
+    // releases the files, a machine with a single device has nothing to switch to,
+    // and llama.cpp loads without mmap anyway, so the delete is asserted either way.
+    // The next spec's installAllBackends() re-pins every preset to the default GPU.
     await app.settings.open()
     const switched = await app.settings.selectOtherDevice()
     await app.settings.close()

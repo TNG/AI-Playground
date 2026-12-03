@@ -255,7 +255,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     contextSize?: number,
     modelArgs?: string,
     skipGpuAdmission?: boolean,
-    options?: { remember?: boolean },
+    options?: { remember?: boolean; device?: import('../src/types/chatIpc').DeviceChoice },
   ) =>
     invoke(
       'ensureBackendReadiness',
@@ -429,6 +429,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   migrateBackendLaunchSettings: (payload: unknown) =>
     invoke('migrateBackendLaunchSettings', cloneForIpc(payload)),
   startTranscriptionServer: (modelName: string) => invoke('startTranscriptionServer', modelName),
+  applySessionDevice: (key: string, device?: import('../src/types/chatIpc').DeviceChoice) =>
+    invoke('applySessionDevice', key, device),
   stopTranscriptionServer: () => invoke('stopTranscriptionServer'),
   getTranscriptionServerUrl: () => invoke('getTranscriptionServerUrl'),
   startSpeechServer: (modelName: string) => invoke('startSpeechServer', modelName),

@@ -4,6 +4,7 @@ import { acceptHMRUpdate } from 'pinia'
 import { rethrowCancellationAs } from '../errors/appError'
 import { makeFileBackedPreference } from '@/lib/fileBackedPreferences'
 import { useBackendServices } from './backendServices'
+import { useTextInference } from './textInference'
 import { useModels } from './models'
 import { notify, requestDownload } from '@/assets/js/permissions/permissions'
 import * as toast from '@/assets/js/toast'
@@ -81,6 +82,23 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
   // The Kokoro voice used for the OVMS text2speech path.
   const selectedKokoroVoice = ref<KokoroVoice>('af_heart')
   const backendServices = useBackendServices()
+  const textInference = useTextInference()
+
+  /**
+   * The Session's Kokoro speech device pick, applied before the OVMS speech
+   * server is (re)started. Best-effort — a failure falls back to the machine
+   * selection rather than blocking speech.
+   */
+  async function applySessionSpeechDevice(): Promise<void> {
+    try {
+      await backendServices.applySessionDevice(
+        'openvino-backend',
+        textInference.sessionDeviceChoice('openvino-backend'),
+      )
+    } catch {
+      // The wrapper logged; speech continues on the machine selection.
+    }
+  }
   const models = useModels()
   const setupWizard = useSetupWizard()
   const productMode = useProductMode()
@@ -201,6 +219,7 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
     try {
       // startSpeechServer no-ops when this model is already up on the selected device,
       // and relaunches when the device changed.
+      await applySessionSpeechDevice()
       await backendServices.startSpeechServer(SPEECHT5_MODEL_NAME)
     } catch (error) {
       console.error('Failed to ensure speech server is running:', error)
@@ -235,6 +254,7 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
 
     // startSpeechServer no-ops when this model is already up on the selected device,
     // and relaunches when the device changed.
+    await applySessionSpeechDevice()
     await backendServices.startSpeechServer(SPEECHT5_MODEL_NAME)
   }
 
@@ -364,6 +384,7 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
             return
           }
           try {
+            await applySessionSpeechDevice()
             await backendServices.startSpeechServer(SPEECHT5_MODEL_NAME)
             enabled.value = true
             toast.success('Text To Speech enabled')
@@ -375,6 +396,7 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
       }
 
       try {
+        await applySessionSpeechDevice()
         await backendServices.startSpeechServer(SPEECHT5_MODEL_NAME)
         enabled.value = true
         toast.success('Text To Speech enabled')

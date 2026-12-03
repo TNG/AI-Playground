@@ -29,6 +29,7 @@ import type {
 } from '../ipcRegistries'
 import type { PathsManager } from '../pathsManager'
 import type { DemoModeConfig } from '../demoModeConfig'
+import { OVMS_STT_DEVICE_KEY } from '@/lib/deviceChoice'
 import type { LocalSettings, ProductMode, resolveProductMode } from '../localSettings'
 import type { appLoggerInstance } from '../../observability/logger'
 import type {
@@ -69,6 +70,7 @@ import type {
   rememberChatBackendLoad,
   setLastChatBackendLoadActive,
 } from '../../chat/chatReadiness'
+import type { DeviceChoice } from '@/types/chatIpc'
 import type {
   PresetLoadConfig,
   invalidatePresetCatalog,
@@ -1109,7 +1111,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       contextSize?: number,
       modelArgs?: string,
       skipGpuAdmission?: boolean,
-      options?: { remember?: boolean },
+      options?: { remember?: boolean; device?: DeviceChoice },
     ) => {
       const serviceRegistry = deps.getServiceRegistry()
       if (!serviceRegistry) {
@@ -1122,7 +1124,14 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
 
       try {
         await deps.ensureChatBackendReady(
-          { serviceName, llmModelName, embeddingModelName, contextSize, modelArgs },
+          {
+            serviceName,
+            llmModelName,
+            embeddingModelName,
+            contextSize,
+            modelArgs,
+            device: options?.device,
+          },
           {
             skipGpuAdmission: Boolean(skipGpuAdmission),
             remember: options?.remember,
@@ -1252,6 +1261,49 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       }
 
       return { success: false, error: 'Transcription server not supported' }
+    },
+
+    applySessionDevice: async (
+      _event: IpcMainInvokeEvent,
+      key: string,
+      device?: DeviceChoice,
+    ): Promise<IpcMutationResult> => {
+      const serviceRegistry = deps.getServiceRegistry()
+      if (!serviceRegistry) {
+        return { success: false, error: 'Service registry not ready' }
+      }
+      // The OVMS whisper sub-server keeps its own device list, so its pick is
+      // bag-keyed apart from the OpenVINO service's other devices.
+      const serviceName = key === OVMS_STT_DEVICE_KEY ? 'openvino-backend' : key
+      const service = serviceRegistry.getService(serviceName)
+      if (!service) {
+        return { success: false, error: `Service ${serviceName} not found` }
+      }
+      const speech = service as {
+        applySessionDevice?: (device?: DeviceChoice) => Promise<void>
+        applySttSessionDevice?: (device?: DeviceChoice) => Promise<void>
+        applySpeechSessionDevice?: (device?: DeviceChoice) => Promise<void>
+      }
+      const apply =
+        key === OVMS_STT_DEVICE_KEY
+          ? speech.applySttSessionDevice
+          : key === 'openvino-backend'
+            ? speech.applySpeechSessionDevice
+            : speech.applySessionDevice
+      if (typeof apply !== 'function') {
+        return { success: false, error: `Service ${serviceName} does not support session devices` }
+      }
+      try {
+        await apply.call(service, device)
+        return { success: true }
+      } catch (error) {
+        const errorMessage = ipcErrorText(error)
+        deps.appLogger.error(
+          `Failed to apply session device ${key}: ${errorMessage}`,
+          'electron-backend',
+        )
+        return { success: false, error: errorMessage }
+      }
     },
 
     stopTranscriptionServer: async (_event: IpcMainInvokeEvent): Promise<IpcMutationResult> => {

@@ -45,6 +45,12 @@ import {
 import type { MediaRerun, TurnDeletion, TurnRemoval } from '@/lib/turnTypes'
 import type { Preset } from './presets'
 import {
+  coerceDeviceMap,
+  displayDeviceId,
+  resolveSessionDevice,
+  type DeviceChoice,
+} from '@/lib/deviceChoice'
+import {
   getDemoModeInputImage,
   getDemoModeSketchInputImage,
   getDemoModeUpscaleInputImage,
@@ -467,6 +473,49 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
 
   // Note: Preset/variant changes are now handled by the orchestrator (usePresetSwitching),
   // which calls loadSettingsForActivePreset() explicitly. No watcher needed.
+
+  /** The Session's device pick for a service, when the open Session holds this preset's settings. */
+  function sessionDeviceChoice(serviceName: string): DeviceChoice | undefined {
+    const settingsKey = getSettingsKey()
+    if (!settingsKey) return undefined
+    return coerceDeviceMap(savedSettingsFor(settingsKey)?.devices)[serviceName]
+  }
+
+  /** What a bound dropdown shows: the Session's pick, else the machine selection. */
+  function sessionDeviceDisplayId(serviceName: string): string | undefined {
+    const info = backendServices.info.find((s) => s.serviceName === serviceName)
+    return displayDeviceId(info?.devices ?? [], sessionDeviceChoice(serviceName))
+  }
+
+  /**
+   * A Session-owned device pick. Only written while the open Session holds this
+   * preset's settings — never into the Default Settings.
+   */
+  function setSessionDevice(serviceName: string, choice: DeviceChoice): void {
+    const settingsKey = getSettingsKey()
+    if (!settingsKey || !sessionBinding.value?.peek(settingsKey)) return
+    const devices = coerceDeviceMap(savedSettingsFor(settingsKey)?.devices)
+    patchSaved(settingsKey, 'settings', { devices: { ...devices, [serviceName]: choice } })
+  }
+
+  /**
+   * The verified device picks a run ships: entries whose stored choice still
+   * resolves to a live device. Absent when the Session never picked one.
+   */
+  function runDeviceChoicesFor(settingsKey?: string): Record<string, DeviceChoice> | undefined {
+    const key = settingsKey ?? getSettingsKey()
+    if (!key) return undefined
+    const stored = coerceDeviceMap(savedSettingsFor(key)?.devices)
+    const verified: Record<string, DeviceChoice> = {}
+    for (const [serviceName, choice] of Object.entries(stored)) {
+      const info = backendServices.info.find((s) => s.serviceName === serviceName)
+      const device = info ? resolveSessionDevice(info.devices, choice) : undefined
+      if (device && (device.id === choice.id || device.uuid === choice.uuid)) {
+        verified[serviceName] = { id: device.id, uuid: device.uuid }
+      }
+    }
+    return Object.keys(verified).length > 0 ? verified : undefined
+  }
 
   function applyReferenceUrl(imageUrl: string) {
     const inputs = comfyInputs.value.filter((input) => input.type === 'image')
@@ -1343,6 +1392,10 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     bindSessionSettings,
     defaultsFor,
     savedInputsFor,
+    sessionDeviceChoice,
+    sessionDeviceDisplayId,
+    setSessionDevice,
+    runDeviceChoicesFor,
     resetActivePresetSettings,
     getMissingModels,
     getMissingModelsFor,

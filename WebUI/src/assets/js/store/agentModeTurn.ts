@@ -231,6 +231,9 @@ export async function buildTurnConfig(options: {
       : size
   const toolUse = catalogModelToolUse(textInference.backend, textInference.activeLlmModel)
   const embeddingModelName = readinessEmbeddingModel(textInference, options.capabilities)
+  const readinessServiceName =
+    textInference.backend === 'openVINO' ? 'openvino-backend' : 'llamacpp-backend'
+  const readinessDevice = textInference.readinessDeviceChoice(readinessServiceName)
   return {
     sessionId: options.sessionId,
     ...(options.sessionRef ? { sessionRef: options.sessionRef } : {}),
@@ -273,8 +276,7 @@ export async function buildTurnConfig(options: {
     ...(activeModel
       ? {
           readiness: {
-            serviceName:
-              textInference.backend === 'openVINO' ? 'openvino-backend' : 'llamacpp-backend',
+            serviceName: readinessServiceName,
             llmModelName: activeModel,
             contextSize:
               textInference.contextSize !== undefined
@@ -284,6 +286,7 @@ export async function buildTurnConfig(options: {
               textInference.backend === 'llamaCPP'
                 ? textInference.activeLlmModel?.llamaCppArgs
                 : undefined,
+            ...(readinessDevice ? { device: readinessDevice } : {}),
             ...(embeddingModelName ? { embeddingModelName } : {}),
           },
         }

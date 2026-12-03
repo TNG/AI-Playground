@@ -238,7 +238,9 @@ export class HermesBackendService extends LongLivedPythonApiService {
     fs.writeFileSync(path.join(this.hermesHome, '.env'), buildHermesEnv(this.port, this.apiKey))
     this.writeRuntimeConfig(this.runSettings)
 
-    const apiProcess = spawnBackend(this.hermesBin, ['gateway', 'run'], {
+    // A leftover gateway on this home holds the host lock with a stale port and key; without
+    // --replace, `gateway run` attaches to it and exits 0. Gateways of other homes are never touched.
+    const apiProcess = spawnBackend(this.hermesBin, ['gateway', 'run', '--replace'], {
       cwd: this.hermesHome,
       env: this.childEnv(),
     })

@@ -118,12 +118,13 @@ export function show(text: string, options?: ToastOptions, transitions?: ToastTr
   }
 }
 
-export function success(text: string, settings?: ToastSettings) {
+export function success(text: string, settings?: ToastSettings, action?: ToastAction) {
   show(text, {
     style: {
       content: { background: '#22c55e', color: '#ffffff' },
     },
     settings: settings,
+    action,
   })
 }
 

@@ -157,6 +157,11 @@ export async function writeHistoryLines(id: string, lines: readonly string[]): P
   await fs.rename(tmp, file)
 }
 
+/** The raw `session.json`, exactly as written; throws when it does not exist. */
+export async function readSessionFileText(id: string): Promise<string> {
+  return fs.readFile(sessionFolderPaths(id).sessionFile, 'utf8')
+}
+
 /** The raw history file; empty when the Session has none yet. */
 export async function readHistoryFile(id: string): Promise<string> {
   try {

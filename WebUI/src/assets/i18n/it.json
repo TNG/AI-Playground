@@ -1500,5 +1500,19 @@
   "SESSION_FOLDER_OPEN": "Apri cartella",
   "SESSION_FOLDER_OPEN_NAMED": "Apri {folder}",
   "REMOTE_OPENS_ON_WORKSTATION": "Si apre sullo schermo della workstation, non su questo dispositivo. Usalo sulla workstation.",
-  "REMOTE_FOLDERS_ON_WORKSTATION": "Queste cartelle si trovano sulla workstation. Aggiungile o sceglile sulla workstation."
+  "REMOTE_FOLDERS_ON_WORKSTATION": "Queste cartelle si trovano sulla workstation. Aggiungile o sceglile sulla workstation.",
+  "SESSIONS_BUG_REPORT": "Crea segnalazione di bug…",
+  "SESSIONS_BUG_REPORT_TITLE": "Crea segnalazione di bug",
+  "SESSIONS_BUG_REPORT_DESCRIPTION": "Salva un archivio diagnostico per \"{title}\".",
+  "SESSIONS_BUG_REPORT_CONTENTS": "L'archivio conterrà:",
+  "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Il record della sessione",
+  "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Il registro della cronologia della sessione",
+  "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "I record delle Harness Session a cui fa riferimento la sessione",
+  "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "Un riepilogo dell'ambiente (dettagli dell'app e della macchina)",
+  "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "Log dell'app che si sovrappongono alla sessione",
+  "SESSIONS_BUG_REPORT_CONTENTS_README": "Un README che descrive l'archivio",
+  "SESSIONS_BUG_REPORT_INCLUDES": "Questa segnalazione include il testo della conversazione e i log dell'app della sessione.",
+  "SESSIONS_BUG_REPORT_EXCLUDES": "Allegati, area di lavoro della sessione, media generati e cartelle montate non vengono mai inclusi.",
+  "SESSIONS_BUG_REPORT_SAVED": "Segnalazione di bug salvata.",
+  "SESSIONS_BUG_REPORT_SHOW_IN_FOLDER": "Mostra nella cartella"
 }

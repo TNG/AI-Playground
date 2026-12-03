@@ -306,6 +306,7 @@ import {
 } from './session/sessions'
 import { attachmentsFolderFor } from './session/sessionAttachments'
 import { migrateSessionLayout } from './session/sessionLayoutMigration'
+import { revealSessionBugReport, saveSessionBugReport } from './session/sessionBugReportSave'
 import { moveSessionBookkeeping } from './persist/sessionBookkeepingMove'
 import { sessionFolderMediaFile, sessionLegacyMediaFile } from './session/sessionFolderMedia'
 import { assertSessionWorkspacePresent, missingSessionWorkspace } from './session/sessionWorkspace'
@@ -2125,6 +2126,16 @@ function initEventHandle() {
       readShowMore,
       setShowMore,
       deleteSession,
+      saveBugReport: (id) =>
+        saveSessionBugReport(id, {
+          comfyuiLogPath:
+            (
+              serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | undefined
+            )?.currentLogFilePath() ?? null,
+          hardwareMode: resolveProductMode(settings),
+          services: serviceRegistry?.getServiceInformation() ?? [],
+        }),
+      revealBugReport: revealSessionBugReport,
       sessionDeletePreview,
       harnessSessionFor,
       taskRunHarnessFor,

@@ -1500,5 +1500,19 @@
   "SESSION_FOLDER_OPEN": "開啟資料夾",
   "SESSION_FOLDER_OPEN_NAMED": "開啟 {folder}",
   "REMOTE_OPENS_ON_WORKSTATION": "此項目會在工作站的螢幕上開啟，而非此裝置。請在工作站上使用。",
-  "REMOTE_FOLDERS_ON_WORKSTATION": "這些資料夾位於工作站上。請在工作站上新增或選擇它們。"
+  "REMOTE_FOLDERS_ON_WORKSTATION": "這些資料夾位於工作站上。請在工作站上新增或選擇它們。",
+  "SESSIONS_BUG_REPORT": "建立錯誤報告…",
+  "SESSIONS_BUG_REPORT_TITLE": "建立錯誤報告",
+  "SESSIONS_BUG_REPORT_DESCRIPTION": "儲存「{title}」的診斷封存。",
+  "SESSIONS_BUG_REPORT_CONTENTS": "封存將包含：",
+  "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "工作階段記錄",
+  "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "工作階段歷程帳本",
+  "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "工作階段所參照的 Harness 工作階段記錄",
+  "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "環境摘要（應用程式與機器詳細資料）",
+  "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "與工作階段重疊的應用程式記錄",
+  "SESSIONS_BUG_REPORT_CONTENTS_README": "說明封存的 README",
+  "SESSIONS_BUG_REPORT_INCLUDES": "此報告包含工作階段的對話文字與應用程式記錄。",
+  "SESSIONS_BUG_REPORT_EXCLUDES": "附件、工作階段工作區、產生的媒體與掛載的資料夾絕不會包含在內。",
+  "SESSIONS_BUG_REPORT_SAVED": "錯誤報告已儲存。",
+  "SESSIONS_BUG_REPORT_SHOW_IN_FOLDER": "在資料夾中顯示"
 }

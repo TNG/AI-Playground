@@ -189,6 +189,12 @@ function bootstrapFromIndex(index: AgentSessionIndexFile): Promise<AgentSessionB
   }))
 }
 
+/** The parsed record, or null when the id is unsafe, absent, corrupt or fails its schema. */
+export async function readAgentSessionRecord(id: string): Promise<AgentSessionRecordWire | null> {
+  if (!isSafeFileId(id)) return null
+  return recordFromDocOrNull(await readJson(sessionFile(id), LOG_SCOPE))
+}
+
 /** Empty while the session has no record on disk yet, or no title. */
 export async function readAgentSessionTitle(id: string): Promise<string> {
   if (!isSafeFileId(id)) return ''

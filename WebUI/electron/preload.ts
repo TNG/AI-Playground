@@ -358,6 +358,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       invoke('sessions:setShowMore', section, shown),
     delete: (id: string) => invoke('sessions:delete', id),
     deletePreview: (id: string) => invoke('sessions:deletePreview', id),
+    saveBugReport: (id: string) => invoke('sessions:saveBugReport', id),
+    revealBugReport: (filePath: string) => invoke('sessions:revealBugReport', filePath),
     harnessSession: (id: string, presetName: string, game?: HarnessGameWorkspace) =>
       invoke('sessions:harnessSession', id, presetName, game),
     taskRunHarness: (id: string) => invoke('sessions:taskRunHarness', id),

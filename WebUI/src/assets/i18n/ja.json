@@ -1500,5 +1500,19 @@
   "SESSION_FOLDER_OPEN": "フォルダーを開く",
   "SESSION_FOLDER_OPEN_NAMED": "{folder} を開く",
   "REMOTE_OPENS_ON_WORKSTATION": "これはこのデバイスではなく、ワークステーションの画面で開きます。ワークステーションで使用してください。",
-  "REMOTE_FOLDERS_ON_WORKSTATION": "これらのフォルダーはワークステーション上にあります。ワークステーションで追加または選択してください。"
+  "REMOTE_FOLDERS_ON_WORKSTATION": "これらのフォルダーはワークステーション上にあります。ワークステーションで追加または選択してください。",
+  "SESSIONS_BUG_REPORT": "バグレポートを作成…",
+  "SESSIONS_BUG_REPORT_TITLE": "バグレポートを作成",
+  "SESSIONS_BUG_REPORT_DESCRIPTION": "「{title}」の診断アーカイブを保存します。",
+  "SESSIONS_BUG_REPORT_CONTENTS": "アーカイブに含まれるもの:",
+  "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "セッションのレコード",
+  "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "セッション履歴の台帳",
+  "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "セッションが参照するハーネスセッションの記録",
+  "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "環境の概要（アプリとマシンの詳細）",
+  "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "セッションと重複するアプリログ",
+  "SESSIONS_BUG_REPORT_CONTENTS_README": "アーカイブを説明する README",
+  "SESSIONS_BUG_REPORT_INCLUDES": "このレポートには、セッションの会話テキストとアプリログが含まれます。",
+  "SESSIONS_BUG_REPORT_EXCLUDES": "添付ファイル、セッションのワークスペース、生成されたメディア、マウントされたフォルダーは含まれません。",
+  "SESSIONS_BUG_REPORT_SAVED": "バグレポートを保存しました。",
+  "SESSIONS_BUG_REPORT_SHOW_IN_FOLDER": "フォルダーで表示"
 }

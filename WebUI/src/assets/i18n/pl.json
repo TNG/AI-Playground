@@ -1500,5 +1500,19 @@
   "SESSION_FOLDER_OPEN": "Otwórz folder",
   "SESSION_FOLDER_OPEN_NAMED": "Otwórz {folder}",
   "REMOTE_OPENS_ON_WORKSTATION": "To otwiera się na ekranie stacji roboczej, a nie na tym urządzeniu. Użyj tego na stacji roboczej.",
-  "REMOTE_FOLDERS_ON_WORKSTATION": "Te foldery znajdują się na stacji roboczej. Dodaj je lub wybierz na stacji roboczej."
+  "REMOTE_FOLDERS_ON_WORKSTATION": "Te foldery znajdują się na stacji roboczej. Dodaj je lub wybierz na stacji roboczej.",
+  "SESSIONS_BUG_REPORT": "Utwórz raport o błędzie…",
+  "SESSIONS_BUG_REPORT_TITLE": "Utwórz raport o błędzie",
+  "SESSIONS_BUG_REPORT_DESCRIPTION": "Zapisz archiwum diagnostyczne dla „{title}”.",
+  "SESSIONS_BUG_REPORT_CONTENTS": "Archiwum będzie zawierać:",
+  "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Rekord sesji",
+  "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Dziennik historii sesji",
+  "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "Rekordy sesji harness, do których odwołuje się sesja",
+  "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "Podsumowanie środowiska (szczegóły aplikacji i maszyny)",
+  "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "Dzienniki aplikacji pokrywające się z sesją",
+  "SESSIONS_BUG_REPORT_CONTENTS_README": "README opisujący archiwum",
+  "SESSIONS_BUG_REPORT_INCLUDES": "Ten raport zawiera tekst rozmowy i dzienniki aplikacji sesji.",
+  "SESSIONS_BUG_REPORT_EXCLUDES": "Załączniki, obszar roboczy sesji, wygenerowane multimedia i zamontowane foldery nigdy nie są dołączane.",
+  "SESSIONS_BUG_REPORT_SAVED": "Raport o błędzie zapisany.",
+  "SESSIONS_BUG_REPORT_SHOW_IN_FOLDER": "Pokaż w folderze"
 }

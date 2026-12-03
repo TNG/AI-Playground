@@ -1500,5 +1500,19 @@
   "SESSION_FOLDER_OPEN": "Klasörü aç",
   "SESSION_FOLDER_OPEN_NAMED": "{folder} klasörünü aç",
   "REMOTE_OPENS_ON_WORKSTATION": "Bu, bu cihazda değil, iş istasyonunun ekranında açılır. İş istasyonunda kullanın.",
-  "REMOTE_FOLDERS_ON_WORKSTATION": "Bu klasörler iş istasyonunda. Onları iş istasyonunda ekleyin veya seçin."
+  "REMOTE_FOLDERS_ON_WORKSTATION": "Bu klasörler iş istasyonunda. Onları iş istasyonunda ekleyin veya seçin.",
+  "SESSIONS_BUG_REPORT": "Hata Raporu Oluştur…",
+  "SESSIONS_BUG_REPORT_TITLE": "Hata Raporu Oluştur",
+  "SESSIONS_BUG_REPORT_DESCRIPTION": "\"{title}\" için tanılama arşivi kaydet.",
+  "SESSIONS_BUG_REPORT_CONTENTS": "Arşiv şunları içerecek:",
+  "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Oturum kaydı",
+  "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Oturum geçmişi defteri",
+  "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "Oturumun başvurduğu Harness Session kayıtları",
+  "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "Ortam özeti (uygulama ve makine ayrıntıları)",
+  "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "Oturumla çakışan uygulama günlükleri",
+  "SESSIONS_BUG_REPORT_CONTENTS_README": "Arşivi açıklayan bir README",
+  "SESSIONS_BUG_REPORT_INCLUDES": "Bu rapor, oturumun konuşma metnini ve uygulama günlüklerini içerir.",
+  "SESSIONS_BUG_REPORT_EXCLUDES": "Ekler, Oturum Çalışma Alanı, oluşturulan medya ve bağlı klasörler hiçbir zaman eklenmez.",
+  "SESSIONS_BUG_REPORT_SAVED": "Hata Raporu kaydedildi.",
+  "SESSIONS_BUG_REPORT_SHOW_IN_FOLDER": "Klasörde göster"
 }

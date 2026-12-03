@@ -57,6 +57,8 @@ describe('per-owner handler registries', () => {
       | 'sessions:setShowMore'
       | 'sessions:delete'
       | 'sessions:deletePreview'
+      | 'sessions:saveBugReport'
+      | 'sessions:revealBugReport'
       | 'sessions:harnessSession'
       | 'sessions:taskRunHarness'
       | 'sessions:saveTimelineMessages'

@@ -535,6 +535,20 @@ export const CHANNELS = {
     args: [] as unknown as readonly [string],
     result: null as unknown as IpcOkWith<{ preview: SessionDeletePreview }>,
   },
+  /** Save a developer-only Bug Report zip for the Session; `path` is null when the user cancels. */
+  'sessions:saveBugReport': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [string],
+    result: null as unknown as IpcOkWith<{ path: string | null }>,
+  },
+  /** Reveal a saved Bug Report in the OS file manager. */
+  'sessions:revealBugReport': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [string],
+    result: null as unknown as IpcMutationResult,
+  },
   /**
    * The Session's Harness Session for an agent preset (minted on first use) and its workspace;
    * a games preset passes its game folder instead of working in `files/`.

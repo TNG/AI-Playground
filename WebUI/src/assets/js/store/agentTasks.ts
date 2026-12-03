@@ -1186,8 +1186,16 @@ export const useAgentTasks = defineStore('agentTasks', () => {
   }
 
   /**
-   * A dedicated new Session for the Agent, created now and named for it; never opened, and
-   * not reachable, so nothing reaches a Channel until the user marks the Session so.
+   * What a Session created for the Agent's Schedules carries: the Agent's own tools, or
+   * Assistant's defaults when its Template names none, so the Session is never pinned bare.
+   */
+  function sessionCapabilities(task: AgentTask): string[] {
+    return task.settingsTemplate.capabilities ?? agentMode.agentDefaults().capabilities
+  }
+
+  /**
+   * A dedicated new Session for the Agent, created now and named for it; never opened.
+   * It starts reachable like every new Session, so its scheduled runs can reach a Channel.
    */
   async function addScheduleToNewSession(
     id: string,
@@ -1199,7 +1207,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     if (problem) return { ok: false, reason: 'invalid', problem }
     let sessionRef: string
     try {
-      sessionRef = await sessionsStore.createUnopened(task.settingsTemplate.capabilities ?? [])
+      sessionRef = await sessionsStore.createUnopened(sessionCapabilities(task))
     } catch (error) {
       errors.report(
         createAppError({
@@ -1364,7 +1372,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       }
       let sessionRef: string
       try {
-        sessionRef = await sessionsStore.createUnopened(current.settingsTemplate.capabilities ?? [])
+        sessionRef = await sessionsStore.createUnopened(sessionCapabilities(current))
       } catch (error) {
         if (!deleting.has(task.id)) await recordNotStarted(current, extractMessage(error), true)
         return

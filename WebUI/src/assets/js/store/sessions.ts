@@ -377,7 +377,10 @@ export const useSessions = defineStore('sessions', () => {
 
   /** A new Session that exists in the store, never opened here; throws with main's reason. */
   async function createUnopened(defaultCapabilities: string[]): Promise<string> {
-    const created = await window.electronAPI.sessions.create(undefined, { defaultCapabilities })
+    // The contextBridge cannot clone a reactive array, so cross it with a plain copy.
+    const created = await window.electronAPI.sessions.create(undefined, {
+      defaultCapabilities: [...defaultCapabilities],
+    })
     if (!created.success) throw new Error(created.error)
     remember(created.session)
     return created.session.id

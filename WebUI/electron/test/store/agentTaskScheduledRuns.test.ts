@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { isReactive } from 'vue'
 import type { ChatPreset } from '@/assets/js/store/presets'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
@@ -863,6 +864,10 @@ describe('a Schedule that creates its own Session', () => {
     expect(window.electronAPI.sessions.create).toHaveBeenCalledWith(undefined, {
       defaultCapabilities: ['files'],
     })
+    // The contextBridge cannot clone the reactive array the Template lives in; the
+    // fire's create is the last call, the boot create came first in readyStores.
+    const sent = vi.mocked(window.electronAPI.sessions.create).mock.calls.at(-1)?.[1]
+    expect(isReactive(sent?.defaultCapabilities)).toBe(false)
     expect(window.electronAPI.sessions.taskRunHarness).toHaveBeenCalledWith('session-created-2')
     // The new Session is not reachable, so its result turn can only no-op in the notifier
     // (agentAutoNotify.test.ts: "a Session that is not reachable").

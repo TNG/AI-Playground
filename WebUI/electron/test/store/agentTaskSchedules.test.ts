@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { isReactive } from 'vue'
 import type { ChatPreset } from '@/assets/js/store/presets'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 import type { AgentSessionSchedule, AgentTask, AgentTaskSchedule } from '@/types/agentTaskIpc'
@@ -791,6 +792,9 @@ describe('scheduling an Agent into a new Session', () => {
     expect(window.electronAPI.sessions.create).toHaveBeenCalledWith(undefined, {
       defaultCapabilities: ['files'],
     })
+    // The contextBridge cannot clone the reactive array the Template lives in.
+    const sent = vi.mocked(window.electronAPI.sessions.create).mock.calls[0][1]
+    expect(isReactive(sent?.defaultCapabilities)).toBe(false)
     expect(window.electronAPI.sessions.rename).toHaveBeenCalledWith('session-created-1', 'Task t1')
     expect(lastSavedTask('t1')?.schedules).toEqual([
       saved(schedule(), NOW + 30 * MINUTE, 'session-created-1'),
@@ -798,6 +802,19 @@ describe('scheduling an Agent into a new Session', () => {
     expect(tasks.agentSchedules('t1').map((entry) => entry.sessionRef)).toEqual([
       'session-created-1',
     ])
+  })
+
+  it("gives the dedicated Session Assistant's defaults when the Template names no capabilities", async () => {
+    vi.setSystemTime(NOW)
+    const { agentMode, tasks } = await readyStores(
+      task('t1', { settingsTemplate: { backend: 'llamaCPP', model: 'Template-27B' } }),
+    )
+
+    expect(await tasks.addScheduleToNewSession('t1', schedule())).toMatchObject({ ok: true })
+
+    expect(window.electronAPI.sessions.create).toHaveBeenCalledWith(undefined, {
+      defaultCapabilities: agentMode.agentDefaults().capabilities,
+    })
   })
 
   it('keeps a per-run Schedule per-run when it is edited', async () => {

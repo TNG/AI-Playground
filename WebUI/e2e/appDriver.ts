@@ -243,6 +243,13 @@ export class AppDriver {
 
     await this.pickChatBackend()
 
+    // With "Files and shell" on, an agent preset just reads the small attachment, which answers
+    // correctly but shows no Source Docs; only `rag` does. A chat preset has no capabilities.
+    if (opts.attach === 'document') {
+      await test.step('Leave document search as the only capability', () =>
+        this.assistant.enforceCapabilities(['Document search']))
+    }
+
     await this.settings.close()
 
     if (opts.attach === 'image') await this.main.attachChatFile(FIXTURE_IMAGE)

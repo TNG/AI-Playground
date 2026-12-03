@@ -277,6 +277,16 @@ describe('Sessions store', () => {
     expect(store.orderedSessions.map((session) => session.id)).toEqual([store.openSessionId])
   })
 
+  it("does not hand a deleted Session's last-turn preset to the new one replacing it", async () => {
+    const store = useSessions()
+    await store.init()
+    store.lastOpenedPreset = { preset: 'Image', variant: 'Quality' }
+
+    await store.remove(store.openSessionId!)
+
+    expect(store.lastOpenedPreset).toBeNull()
+  })
+
   it('shows a media turn that settled into the open Session', async () => {
     const store = useSessions()
     await store.init()

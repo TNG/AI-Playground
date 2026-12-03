@@ -107,8 +107,6 @@ startMediaRequestBridge()
 // Chromium's audio decoder, and a Channel's spoken reply.
 startChatAskBridge()
 startCloseAskBridge()
-// Main's shutdown-time flush ask lands here: the debounced preference writes
-// would otherwise race the quit teardown, which never runs beforeunload.
 startPreferencesFlushBridge()
 startModelDownloader()
 startPermissionsAdapter()
@@ -191,9 +189,7 @@ await migrateHomeAgentThreads({
 // Binds every other preset's settings to the open Session once the Default Settings
 // they copy from have hydrated (ADR-0004).
 await useSessionSettings().whenLoaded()
-// The hydrate-opened Session comes back as an explicit open would: its Agent-preset bag
-// reaches the live controls before any harness session is linked, and its recorded
-// preset puts the prompt bar where the Session left it.
+// Hydrate opened a Session without going through openSession.
 useAgentMode().reloadOpenSessionSettings()
 await useSessionLifecycle().restoreOpenSessionPreset()
 // Edit, Video and Speech-to-Text presets start with the Session's newest matching artifact.

@@ -154,6 +154,17 @@ describe('the preset a reopened Session starts on', () => {
     })
   })
 
+  it('leaves the prompt bar alone when the deleted Session was not the open one', async () => {
+    sessionSettingsMock.selectedPreset = { preset: 'Chat' }
+    sessionsMock.remove.mockImplementation(async () => {})
+    const lifecycle = useSessionLifecycle()
+
+    await lifecycle.removeSession('s3')
+
+    expect(sessionsMock.remove).toHaveBeenCalledWith('s3')
+    expect(switchingMock.switchPreset).not.toHaveBeenCalled()
+  })
+
   it('opens through the same restore, from the open result itself', async () => {
     sessionsMock.lastOpenedPreset = { preset: 'Image', variant: 'Fast' }
     sessionSettingsMock.selectedPreset = { preset: 'Chat' }

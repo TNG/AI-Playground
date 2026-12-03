@@ -43,7 +43,6 @@ const chains = makeWriteChains()
 
 export const serializeSession = chains.serialize
 
-/** Shutdown: settle every in-flight Session-file write (settings, History, record) before exit. */
 export function drainSessionWriteChains(): Promise<void> {
   return chains.drainAll()
 }

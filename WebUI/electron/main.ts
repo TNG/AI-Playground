@@ -430,7 +430,7 @@ import {
   writePreferenceSection,
   drainPreferencesWriteChain,
 } from './persist/preferencesFile'
-import { askWindowToFlushPreferences, handlePreferencesFlushed } from './persist/preferencesFlush'
+import { askWindowToFlushPreferences, handlePreferencesFlushed } from './kernel/preferencesFlushAsk'
 
 import {
   migrateAgentWorkspaceState,
@@ -1392,10 +1392,7 @@ appShutdown.register({
   run: () => tellQueuesDroppedOnQuit(channelsKernel.host.queuedWork()),
 })
 appShutdown.register({ name: 'channels', run: () => channelsKernel.stop() })
-// The window owns the debounced preference writes (fileBackedPreferences.ts),
-// and the helper windows step below destroys it without running its
-// `beforeunload`: ask it to flush while it can still answer, bounded so a
-// wedged window cannot stall the teardown.
+// Before 'helper windows' destroys the window, which skips its `beforeunload` flush.
 appShutdown.register({
   name: 'renderer preferences',
   run: () => askWindowToFlushPreferences(win),
@@ -1416,15 +1413,11 @@ appShutdown.register({
 appShutdown.register({ name: 'web browser', run: () => destroyWebBrowser() })
 // Withdraws the mDNS record, so clients stop listing a workstation that is gone.
 appShutdown.register({ name: 'remote kernel', run: () => remoteKernel.close() })
-// Awaits every preference write already queued on the file chain, so the
-// app.exit below cannot hard-exit with one in flight — and runs before the
-// demo wipe, which a late demo-file write would otherwise recreate.
+// Before the demo wipes: a write landing after them would recreate a wiped file.
 appShutdown.register({
   name: 'preferences write chain',
   run: () => drainPreferencesWriteChain(),
 })
-// The same await for the Session files (settings, History, records): the steps
-// above queue their writes main-side, and the demo wipes below must be last.
 appShutdown.register({
   name: 'session write chains',
   run: () => drainSessionWriteChains(),

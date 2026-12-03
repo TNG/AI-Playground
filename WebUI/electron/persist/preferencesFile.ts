@@ -31,7 +31,7 @@ export function setPreferencesFileDeps(deps: PreferencesFileDeps): void {
   preferencesFileDeps = deps
 }
 
-const { serialize, clear: clearChains } = makeWriteChains()
+const { serialize, clear: clearChains, drainAll } = makeWriteChains()
 
 const FILE_CHAIN = 'file'
 
@@ -86,14 +86,9 @@ export async function writePreferenceSection(section: string, value: unknown): P
   })
 }
 
-/**
- * Shutdown drain: a no-op task queued behind every pending write, so
- * `app.exit(0)` cannot hard-exit with a write still in flight. Runs before the
- * demo wipe — a pending demo-file write landing after it would recreate the
- * file the wipe removes.
- */
-export async function drainPreferencesWriteChain(): Promise<void> {
-  await serialize(FILE_CHAIN, async () => {})
+/** Shutdown: `app.exit(0)` must not cut off a write still in flight. */
+export function drainPreferencesWriteChain(): Promise<void> {
+  return drainAll()
 }
 
 /**

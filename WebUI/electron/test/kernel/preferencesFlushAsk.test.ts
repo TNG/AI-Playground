@@ -2,18 +2,13 @@ import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow, WebContents } from 'electron'
 
-// The quit half of the preferences flush ask (persist/preferencesFlush.ts):
-// the renderer owns the debounced writes, and the teardown destroys the window
-// without ever running its beforeunload — so the ask must settle on an ack, a
-// dead window, or a timeout, never hang the teardown.
-
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() } }))
 vi.mock('../../observability/logger', () => ({
   appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
 const { askWindowToFlushPreferences, handlePreferencesFlushed, resetPreferencesFlushForTest } =
-  await import('../../persist/preferencesFlush')
+  await import('../../kernel/preferencesFlushAsk')
 
 type FlushAsk = { requestId: string }
 

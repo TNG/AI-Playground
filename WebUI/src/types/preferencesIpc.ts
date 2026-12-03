@@ -38,3 +38,6 @@ export type BackendLaunchSettings = {
   openvinoKvCacheU4: boolean
   lastSelectedDevicePerBackend: Record<string, string>
 }
+
+/** Main's quit-time flush ask and the window's ack carry the same shape. */
+export type PreferencesFlushPayload = { requestId: string }

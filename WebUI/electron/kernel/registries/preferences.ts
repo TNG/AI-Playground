@@ -12,6 +12,7 @@ import type {
   readAllPreferences,
   writePreferenceSection,
 } from '../../persist/preferencesFile'
+import type { PreferencesFlushPayload } from '@/types/preferencesIpc'
 
 /** The kernel-owned preferences-file seams the three preferences handlers close over. */
 export type PreferencesDeps = {
@@ -27,9 +28,8 @@ function refuseDeviceSection(event: unknown, section: unknown): void {
   }
 }
 
-/** Settles a shutdown-time flush ask once the window has flushed (see persist/preferencesFlush.ts). */
 export type PreferencesSendDeps = {
-  preferencesFlushed: (payload: { requestId: string }) => void
+  preferencesFlushed: (payload: PreferencesFlushPayload) => void
 }
 
 export function buildPreferencesSendRegistry(deps: PreferencesSendDeps) {

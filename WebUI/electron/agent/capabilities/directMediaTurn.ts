@@ -10,6 +10,8 @@ export const DIRECT_MEDIA_TOOL_NAMES: ReadonlySet<string> = new Set(['generateIm
 export type DirectMediaTurn = {
   specs: ReadonlyMap<string, AgentToolSpec>
   gate: EnableGate
+  /** The user's prompt, for a call that names no workflow. */
+  prompt: string
 }
 
 const held = createTurnHold<DirectMediaTurn>()
@@ -18,6 +20,7 @@ export function holdDirectMediaTurn(
   sessionId: string,
   turnId: string,
   toolSpecs: readonly AgentToolSpec[] = [],
+  prompt = '',
 ): void {
   const specs = new Map(
     toolSpecs
@@ -34,6 +37,7 @@ export function holdDirectMediaTurn(
   held.hold(sessionId, turnId, {
     specs,
     gate: createEnableGate(offered, askEnableInRenderer(sessionId)),
+    prompt,
   })
 }
 

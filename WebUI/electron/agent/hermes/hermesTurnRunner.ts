@@ -320,7 +320,7 @@ export async function startHermesTurn(
     )
     const attachments = await storedAttachmentsFolder(config, workspaceDir)
     holdMediaSpecialist(sessionId, turnId, mediaSpecialistSetup(config))
-    holdDirectMediaTurn(sessionId, turnId, config.toolSpecs)
+    holdDirectMediaTurn(sessionId, turnId, config.toolSpecs, prompt)
     const turnTools = await aipgToolsFor(config, workspaceDir, attachments)
     aipgTools = turnTools.tools
     aipgSkills = turnTools.skills

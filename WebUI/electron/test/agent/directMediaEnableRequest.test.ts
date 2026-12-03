@@ -227,3 +227,35 @@ describe('a switched-off image Tool with delegation off', () => {
     expect(presetsRun()).toEqual(['Fancy'])
   })
 })
+
+describe('a direct media call that names no workflow', () => {
+  it('runs the preset the prompt names, asking to switch it on', async () => {
+    holdDirectMediaTurn(SESSION, 'turn-1', [GENERATE], 'Generate a fancy image of a dog')
+    executeToolInRenderer.mockResolvedValue({ enabled: true })
+
+    await (await generateTool()).execute('c1', { prompt: 'a dog' }, signal)
+
+    expect(executeToolInRenderer.mock.calls.map((call) => call[2])).toEqual([
+      { kind: 'mediaPreset', name: 'Fancy' },
+    ])
+    expect(presetsRun()).toEqual(['Fancy'])
+  })
+
+  it('runs the default and asks nothing when the prompt names no preset', async () => {
+    holdDirectMediaTurn(SESSION, 'turn-1', [GENERATE], 'Generate an image of a dog')
+
+    await (await generateTool()).execute('c1', { prompt: 'a dog' }, signal)
+
+    expect(executeToolInRenderer).not.toHaveBeenCalled()
+    expect(presetsRun()).toEqual(['Draft Image'])
+  })
+
+  it('keeps a workflow the model named over one the prompt names', async () => {
+    holdDirectMediaTurn(SESSION, 'turn-1', [GENERATE], 'Generate a fancy image of a dog')
+
+    await (await generateTool()).execute('c1', { workflow: 'Draft Image', prompt: 'a dog' }, signal)
+
+    expect(executeToolInRenderer).not.toHaveBeenCalled()
+    expect(presetsRun()).toEqual(['Draft Image'])
+  })
+})

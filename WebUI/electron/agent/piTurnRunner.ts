@@ -637,7 +637,7 @@ export async function startAgentTurn(
     const current = await ensureSession(config)
     turn.live = current
     holdMediaSpecialist(sessionId, turnId, mediaSpecialistSetup(config))
-    holdDirectMediaTurn(sessionId, turnId, config.toolSpecs)
+    holdDirectMediaTurn(sessionId, turnId, config.toolSpecs, prompt)
     abortController.signal.throwIfAborted()
     // Per turn, not per session: a resumed session keeps its trace context but
     // its game may have been named since, and the preset can differ.

@@ -28,11 +28,11 @@ import {
 } from '../install/uvBasedBackends/uv.ts'
 import {
   COMFYUI_DEPS_MARKER_FILENAME,
-  expectedComfyUiRef,
   normalizeComfyUiRef,
   useLockedComfyUiDeps,
   type ComfyUiDepsMarker,
 } from './comfyUiRevision.ts'
+import { expectedBackendVersion } from './devBackendVersion.ts'
 import { ProcessError } from '../install/osProcessHelper.ts'
 import { killStaleProcesses, spawnBackend } from '../install/processLifecycle.ts'
 import { getMediaDir } from '../../persist/userDataPaths.ts'
@@ -686,7 +686,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
     if (app.isPackaged) return null
     if (this.currentStatus === 'running' || this.currentStatus === 'starting') return null
     if (!(await this.isOwnGitRepo())) return null
-    const expected = expectedComfyUiRef({
+    const expected = expectedBackendVersion({
       requested: this.requestedRevision,
       override: this.settings.versionOverrides[this.name]?.version,
       bundled: getBundledComfyUiGitRefSync(),

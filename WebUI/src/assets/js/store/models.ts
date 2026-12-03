@@ -287,7 +287,7 @@ export const useModels = defineStore(
       // Map ComfyUI model types
       if (backend === 'comfyui') {
         // ComfyUI types map directly to ModelPaths keys (checkpoints, vae, lora, etc.)
-        return pathsToUse[type] || pathsToUse['checkpoints'] || ''
+        return pathsToUse[type === 'checkpoint' ? 'checkpoints' : type] || ''
       }
 
       // Map LLM backends
@@ -544,6 +544,7 @@ export const useModels = defineStore(
       const parsedResponse = (await response.json()) as ApiResponse & {
         data: CheckModelAlreadyLoadedResult[]
       }
+      if (parsedResponse.code !== 0) throw new Error(parsedResponse.message)
 
       // Backend doesn't return model_path in response, so we need to add it back
       return parsedResponse.data.map((result, index) => ({

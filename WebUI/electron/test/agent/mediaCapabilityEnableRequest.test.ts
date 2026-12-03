@@ -285,7 +285,9 @@ describe('Case A: an image request with Media generation switched off', () => {
     await session.prompt('Hello')
 
     expect(requests[0].tools).toEqual(['capabilities'])
-    expect(requests[0].system).toMatch(/<switched_off>[^]*id=\\"media\\">Media generation</)
+    expect(requests[0].system).toMatch(
+      /<switched_off>[^]*id=\\"media\\">Media generation: Generate and transform/,
+    )
     expect(requests[0].system).not.toMatch(/id=\\"media\\">Media generation —/)
   }, 30000)
 

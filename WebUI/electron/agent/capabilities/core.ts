@@ -152,12 +152,14 @@ export function capabilitiesPromptSection(
         'Switched off in this Session. When the user’s request needs one, call the',
         '`capabilities` tool with {"action":"activate","id":"<id>"}: the user is asked to switch',
         'it on, and on a yes its tools are callable straight away. Do not substitute other tools.',
+        'Before telling the user you cannot do something, check this list: if one of these',
+        'would do it, activate it instead of refusing.',
         '<switched_off>',
         ...switchedOff.map((item) =>
           capabilityLine(
             item.capability,
             requestable(item, tools)
-              ? item.capability.label
+              ? `${item.capability.label}: ${item.capability.summary}`
               : `${item.capability.label} — only the user can switch it on, in Session Settings`,
           ),
         ),

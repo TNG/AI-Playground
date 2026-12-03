@@ -595,6 +595,35 @@ describe('resolveCapabilities', () => {
   })
 })
 
+describe('the switched-off section of the instructions', () => {
+  const switchedOff = (id: string, label: string, summary: string, tools: string[]) => ({
+    capability: { id, label, summary },
+    tools: tools.map((name) => ({ name })),
+    state: 'switched-off' as const,
+  })
+
+  it('says what a requestable Capability does, so a request can be matched to it', () => {
+    const section = capabilitiesPromptSection([
+      switchedOff('web-screenshot', 'Website screenshots', 'Open a web page and save a picture.', [
+        'web_screenshot',
+      ]),
+    ] as never)
+
+    expect(section).toContain(
+      '<capability id="web-screenshot">Website screenshots: Open a web page and save a picture.</capability>',
+    )
+    expect(section).toContain('Before telling the user you cannot do something')
+  })
+
+  it('names only the label of one the user alone can switch on', () => {
+    const section = capabilitiesPromptSection([
+      switchedOff('files', 'Files and shell', 'Read and write files.', []),
+    ] as never)
+
+    expect(section).not.toContain('Read and write files.')
+  })
+})
+
 describe('the capabilities meta-tool', () => {
   const resolvedEntry = (id: string, toolNames: string[]) => ({
     capability: { id, label: id, summary: `${id} summary` },

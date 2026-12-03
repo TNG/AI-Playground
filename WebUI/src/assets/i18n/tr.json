@@ -28,6 +28,8 @@
   "COM_SESSIONS": "Oturumlar",
   "COM_APP_SETTINGS": "Uygulama Ayarları",
   "SETTINGS_TAB_COMPONENT_MANAGER": "Bileşen Yöneticisi",
+  "SETTINGS_TAB_CHANNELS": "Kanallar",
+  "SETTINGS_CHANNELS_NOT_INSTALLED": "Kanallar yüklü değil. Telegram, Slack veya LAN sohbetini bağlamak için Bileşen Yöneticisi'nde Kanalları etkinleştirip yükleyin.",
   "SETTINGS_TAB_MODEL_LIBRARY": "Model Kitaplığı",
   "COMPONENT_MANAGER_HEALTH": "{running} çalışıyor · {updates} güncelleme var · {attention} dikkat gerektiriyor",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "Değiştir",

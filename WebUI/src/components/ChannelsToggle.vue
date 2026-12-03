@@ -102,6 +102,6 @@ const masterTitle = computed(() => {
 })
 
 function openSetup() {
-  ui.openComponentManagerChannels()
+  ui.openChannelsSettings()
 }
 </script>

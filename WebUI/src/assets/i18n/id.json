@@ -28,6 +28,8 @@
   "COM_SESSIONS": "Sesi",
   "COM_APP_SETTINGS": "Pengaturan Aplikasi",
   "SETTINGS_TAB_COMPONENT_MANAGER": "Pengelola Komponen",
+  "SETTINGS_TAB_CHANNELS": "Channel",
+  "SETTINGS_CHANNELS_NOT_INSTALLED": "Channel belum terpasang. Aktifkan dan pasang Channel di Pengelola Komponen untuk menghubungkan Telegram, Slack, atau obrolan LAN.",
   "SETTINGS_TAB_MODEL_LIBRARY": "Pustaka Model",
   "COMPONENT_MANAGER_HEALTH": "{running} berjalan · {updates} dengan pembaruan · {attention} perlu perhatian",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "Ubah",

@@ -1,6 +1,6 @@
 import { type Locator, type Page, expect } from '@playwright/test'
 
-export type AppSettingsTab = 'App Settings' | 'Component Manager' | 'Model Library'
+export type AppSettingsTab = 'App Settings' | 'Component Manager' | 'Channels' | 'Model Library'
 
 /**
  * Page object for the running app shell (header / settings), used to assert the

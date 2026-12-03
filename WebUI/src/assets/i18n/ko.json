@@ -28,6 +28,8 @@
   "COM_SESSIONS": "세션",
   "COM_APP_SETTINGS": "앱 설정",
   "SETTINGS_TAB_COMPONENT_MANAGER": "구성 요소 관리자",
+  "SETTINGS_TAB_CHANNELS": "채널",
+  "SETTINGS_CHANNELS_NOT_INSTALLED": "채널이 설치되어 있지 않습니다. Telegram, Slack 또는 LAN 채팅에 연결하려면 구성 요소 관리자에서 채널을 활성화하고 설치하세요.",
   "SETTINGS_TAB_MODEL_LIBRARY": "모델 라이브러리",
   "COMPONENT_MANAGER_HEALTH": "{running} 실행 중 · {updates} 업데이트 있음 · {attention} 주의 필요",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "변경",

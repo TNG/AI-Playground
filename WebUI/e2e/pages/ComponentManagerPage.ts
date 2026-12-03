@@ -93,7 +93,7 @@ export class ComponentManagerPage {
     )
   }
 
-  /** The row's existing options menu (reinstall, version change, settings, Channels setup). */
+  /** The row's existing options menu (reinstall, version change, settings, Channels tab). */
   optionsButton(name: BackendDisplayName): Locator {
     return this.row(name).getByRole('button', { name: `${name} options`, exact: true })
   }
@@ -114,11 +114,6 @@ export class ComponentManagerPage {
     await this.page.keyboard.press('Escape')
   }
 
-  /** The Channels setup sub-view, shown in place of the list. */
-  get channelsView(): Locator {
-    return this.tabPanel.getByRole('heading', { name: 'Channel Setup', exact: true })
-  }
-
   /** The Hybrid Cloud provider setup sub-view. */
   get cloudView(): Locator {
     return this.tabPanel.getByRole('heading', { name: 'Hybrid Cloud Setup', exact: true })
@@ -129,24 +124,11 @@ export class ComponentManagerPage {
     return this.tabPanel.getByRole('button', { name: '← Back', exact: true })
   }
 
-  /** The title-bar Channels gear, the same entry point as the Permissions link. */
-  get channelsGear(): Locator {
-    return this.page.getByRole('button', { name: 'Revisit Channel setup', exact: true })
-  }
-
   /** A Component's options menu, opened by its gear. */
   async openOptions(name: BackendDisplayName): Promise<void> {
     await this.row(name)
       .getByRole('button', { name: `Configure ${name} providers`, exact: true })
       .click()
-  }
-
-  /** Open the Channels setup from the title-bar gear. */
-  async openChannelsFromGear(): Promise<void> {
-    await this.close()
-    await this.channelsGear.click()
-    await expect(this.tabPanel).toBeVisible()
-    await expect(this.channelsView).toBeVisible()
   }
 
   /** Open the Hybrid Cloud provider setup from its row's options menu. */

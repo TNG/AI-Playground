@@ -126,6 +126,18 @@
             >
               <ComponentManager />
             </TabsContent>
+            <TabsContent
+              value="channels"
+              class="flex-1 min-h-0 overflow-y-auto px-6 py-4 text-sm outline-none"
+            >
+              <ChannelsSetupPage v-if="channelsInstalled" embedded />
+              <div v-else class="flex flex-col items-start gap-3">
+                <p class="text-muted-foreground">{{ languages.SETTINGS_CHANNELS_NOT_INSTALLED }}</p>
+                <Button variant="outline" size="sm" @click="ui.openComponentManager()">
+                  {{ languages.SETTINGS_TAB_COMPONENT_MANAGER }}
+                </Button>
+              </div>
+            </TabsContent>
             <TabsContent value="models" class="flex flex-1 min-h-0 flex-col outline-none">
               <ModelLibrary />
             </TabsContent>
@@ -148,6 +160,7 @@ import {
   TabsTrigger,
 } from 'reka-ui'
 import {
+  ChatBubbleLeftRightIcon,
   ChevronDownIcon,
   CircleStackIcon,
   Cog6ToothIcon,
@@ -155,6 +168,7 @@ import {
   XMarkIcon,
 } from '@heroicons/vue/24/outline'
 import { useAgentMode } from '@/assets/js/store/agentMode'
+import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useDemoMode } from '@/assets/js/store/demoMode'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useModelLibrary } from '@/assets/js/store/modelLibrary'
@@ -175,6 +189,7 @@ import DemoModeSettings from '@/components/DemoModeSettings.vue'
 import SettingsHeading from '@/components/SettingsHeading.vue'
 import ModelLibrary from '@/components/models/ModelLibrary.vue'
 import ComponentManager from '@/components/ComponentManager.vue'
+import ChannelsSetupPage from '@/components/ChannelsSetupPage.vue'
 import { Spinner } from '@/components/ui/spinner'
 import { Button } from '@/components/ui/button'
 import {
@@ -209,10 +224,15 @@ const emit = defineEmits<{
 }>()
 
 const agentMode = useAgentMode()
+const backendServices = useBackendServices()
 const demoMode = useDemoMode()
 const languages = useI18N().state
 const library = useModelLibrary()
 const ui = useUIStore()
+
+const channelsInstalled = computed(
+  () => backendServices.info.find((s) => s.serviceName === 'home-agent-backend')?.isSetUp === true,
+)
 
 const sections = computed(() =>
   appSettingsSections({
@@ -251,13 +271,19 @@ const tabs = computed(() => [
     label: languages.SETTINGS_TAB_COMPONENT_MANAGER,
     icon: PuzzlePieceIcon,
   },
+  {
+    id: 'channels' as const,
+    label: languages.SETTINGS_TAB_CHANNELS,
+    icon: ChatBubbleLeftRightIcon,
+  },
   { id: 'models' as const, label: languages.SETTINGS_TAB_MODEL_LIBRARY, icon: CircleStackIcon },
 ])
 // The flex order that puts the jump list between the App and Components triggers.
 const tabOrders: Record<AppSettingsTab, string> = {
   app: 'order-1',
   components: 'order-3',
-  models: 'order-4',
+  channels: 'order-4',
+  models: 'order-5',
 }
 const activeLabel = computed(() => tabs.value.find((tab) => tab.id === ui.appSettingsTab)?.label)
 

@@ -54,7 +54,7 @@ test.describe('App shell', () => {
       await shell.ensureSettingsClosed()
     })
 
-    await test.step('App Settings is a dialog with three vertical tabs', async () => {
+    await test.step('App Settings is a dialog with four vertical tabs', async () => {
       const shell = app.shell
       await shell.openAppSettings()
       const tablist = shell.settingsDialog.getByRole('tablist')
@@ -62,6 +62,7 @@ test.describe('App shell', () => {
       await expect(tablist.getByRole('tab')).toHaveText([
         'App Settings',
         'Component Manager',
+        'Channels',
         'Model Library',
       ])
       await expect(shell.settingsTab('App Settings')).toHaveAttribute('aria-selected', 'true')

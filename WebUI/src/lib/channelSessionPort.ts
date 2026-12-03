@@ -36,6 +36,25 @@ export type ChannelSessionLabels = {
   trialRun: (harnessSessionId: string) => string
 }
 
+/**
+ * The timeline of one Session as a channel transcript. Hidden messages stay in
+ * the Session file (Unhide brings them back), so every display surface — the
+ * desktop timeline and the channel history alike — filters them out itself.
+ */
+export function channelTranscriptOf(
+  timeline: readonly unknown[],
+  hiddenIds: readonly string[],
+): ChannelTranscriptMessage[] {
+  const hidden = new Set(hiddenIds)
+  return timeline.flatMap((item) => {
+    const message = item as { id?: unknown; role?: unknown; parts?: unknown }
+    if (typeof message.id === 'string' && hidden.has(message.id)) return []
+    if (message.role !== 'user' && message.role !== 'assistant') return []
+    if (!Array.isArray(message.parts)) return []
+    return [{ role: message.role, parts: message.parts as RawPart[] }]
+  })
+}
+
 /** Lets the channels reach Sessions, over Agent Mode's send-to-session path. */
 export function registerChannelSessionPort(
   labels: ChannelSessionLabels,
@@ -253,12 +272,7 @@ export function registerChannelSessionPort(
   async function transcript(sessionRef: string): Promise<ChannelTranscriptMessage[]> {
     const result = await window.electronAPI.sessions.open(sessionRef)
     if (!result.success) throw new Error(result.error)
-    return result.session.timeline.flatMap((item) => {
-      const message = item as { role?: unknown; parts?: unknown }
-      if (message.role !== 'user' && message.role !== 'assistant') return []
-      if (!Array.isArray(message.parts)) return []
-      return [{ role: message.role, parts: message.parts as RawPart[] }]
-    })
+    return channelTranscriptOf(result.session.timeline, result.session.hiddenMessageIds)
   }
 
   const port = {

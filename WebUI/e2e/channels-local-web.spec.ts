@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { MainPage } from './pages/MainPage'
 import { ChannelsPage } from './pages/ChannelsPage'
 import { AgentLibraryPage } from './pages/AgentLibraryPage'
-import { sessionTabPanel } from './pages/uiControls'
+import { sessionTabPanel, setRekaToggle } from './pages/uiControls'
 import { skipIfTooHeavy } from './hardware'
 import {
   agentMessages,
@@ -207,6 +207,47 @@ test.describe('Channels — local web chat', () => {
       })
 
       await test.step('The LAN page repaints the exchange with no /load', async () => {
+        await expect(userMessages(page, 'SUNBEAM')).toHaveCount(1, { timeout: 60_000 })
+        await expect(settledBotBubbles(page).filter({ hasText: 'SUNBEAM' })).toHaveCount(1, {
+          timeout: 60_000,
+        })
+      })
+
+      await test.step('Hiding the turn on the desktop removes it from the LAN page', async () => {
+        // Hiding is off by default, so the timeline offers no Hide button until the
+        // App Settings switch is on. The Hide action sits on the last turn's footer.
+        await app.shell.openAppSettings()
+        const hideSection = app.shell
+          .settingsPanel('App Settings')
+          .getByRole('region', { name: 'Hide messages', exact: true })
+        await setRekaToggle(
+          hideSection.getByRole('switch', { name: 'Enable message hiding', exact: true }),
+          true,
+        )
+        await app.shell.ensureSettingsClosed()
+
+        await sessionTabPanel(window, 'Viewport')
+          .getByRole('button', { name: 'Hide', exact: true })
+          .click()
+        // The hide is behind a confirmation: it warns that hidden messages stay in
+        // the Session, in what the model sees, and in the Overview Summary.
+        const warning = window.getByRole('dialog', { name: 'Warning' })
+        await warning.getByRole('button', { name: 'Ok', exact: true }).click()
+
+        await expect(userMessages(page, 'SUNBEAM')).toHaveCount(0, { timeout: 60_000 })
+        await expect(settledBotBubbles(page).filter({ hasText: 'SUNBEAM' })).toHaveCount(0, {
+          timeout: 60_000,
+        })
+      })
+
+      await test.step('Unhide all restores the exchange on the LAN page', async () => {
+        await app.shell.openAppSettings()
+        const hideSection = app.shell
+          .settingsPanel('App Settings')
+          .getByRole('region', { name: 'Hide messages', exact: true })
+        await hideSection.getByRole('button', { name: 'Unhide all', exact: true }).click()
+        await app.shell.ensureSettingsClosed()
+
         await expect(userMessages(page, 'SUNBEAM')).toHaveCount(1, { timeout: 60_000 })
         await expect(settledBotBubbles(page).filter({ hasText: 'SUNBEAM' })).toHaveCount(1, {
           timeout: 60_000,

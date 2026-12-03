@@ -522,9 +522,16 @@ export class AppDriver {
    * open Session's own folder, so there is no folder to pick. Returns false when the
    * preset, or the asked-for backend, isn't offered in this product mode.
    */
+  /**
+   * Select Assistant on its defaults, then pick the backend, lower the context and narrow the
+   * media workflows to `mediaWorkflows` — none unless the test asks, since every preset in the
+   * catalog costs prompt; `'defaults'` leaves the selection the reset restored, for a test that
+   * measures it.
+   */
   async prepareAgentPreset(
     backend?: string,
     contextSize = AppDriver.AGENT_CONTEXT,
+    mediaWorkflows: readonly string[] | 'defaults' = [],
   ): Promise<boolean> {
     const selected = await test.step(`Select agent preset "${HARNESS_CHAT_PRESET}"`, () =>
       this.main.selectPreset('Assistant', HARNESS_CHAT_PRESET))
@@ -544,6 +551,10 @@ export class AppDriver {
       // A no-op on OpenVINO GPU, which has no such setting to get wrong.
       await test.step(`Lower the context size to ${contextSize}`, () =>
         this.settings.setContextSize(contextSize))
+      if (mediaWorkflows !== 'defaults') {
+        await test.step(`Keep only these media workflows: ${mediaWorkflows.join(', ') || 'none'}`, () =>
+          this.tools.useOnlyWorkflows(mediaWorkflows))
+      }
       await this.settings.close()
       return true
     })
@@ -561,8 +572,9 @@ export class AppDriver {
     prompt: string
     imagePrompt: string
     backend?: string
+    mediaWorkflows: readonly string[]
   }): Promise<boolean> {
-    if (!(await this.prepareAgentPreset(opts.backend))) return false
+    if (!(await this.prepareAgentPreset(opts.backend, undefined, opts.mediaWorkflows))) return false
 
     let imagesBefore = 0
 

@@ -19,11 +19,13 @@ const CHAT_BACKENDS = [
   { label: 'OpenVINO', name: 'OpenVINO', optional: true },
 ] as const
 
+const IMAGE_PRESET = 'Draft Image'
+
 const PROMPTS = {
   haiku: 'Write a haiku about a friendly, goofy surfer-dude lizard.',
   // Pin the "Draft Image" preset (fast SD1.5, 512x512) so this cheap gate uses the
   // quickest image path rather than whatever preset the agent would otherwise pick.
-  toImage: 'Now turn that haiku into an image using the "Draft Image" preset.',
+  toImage: `Now turn that haiku into an image using the "${IMAGE_PRESET}" preset.`,
 }
 
 test.describe('Agentic smoke', () => {
@@ -44,6 +46,8 @@ test.describe('Agentic smoke', () => {
             prompt: PROMPTS.haiku,
             imagePrompt: PROMPTS.toImage,
             backend: backend.label,
+            // Only what the turn asks for: the full catalog is agentic-preset-choice's to measure.
+            mediaWorkflows: [IMAGE_PRESET],
           })
           expect(ran || backend.optional, `the ${backend.name} backend is not offered`).toBe(true)
           test.skip(!ran, `${backend.name} chat backend is not available in this product mode`)

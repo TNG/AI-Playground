@@ -1,4 +1,4 @@
-import { type Locator, type Page } from '@playwright/test'
+import { type Locator, type Page, expect } from '@playwright/test'
 import { sessionTabPanel, setRekaToggle, showSessionTab } from './uiControls'
 
 /** Built-in tool rows, by accessible name (SettingsBuiltinTools.vue `allBuiltinTools`). */
@@ -102,6 +102,33 @@ export class ToolSettingsPage {
     for (let i = 0; i < count; i++) {
       await setRekaToggle(switches.nth(i), true)
     }
+  }
+
+  /**
+   * Leave exactly `keep` on among the media workflows, every other one off, so a test's
+   * media catalog holds only the presets it needs. A tool left with none drops out.
+   * Fails when a kept preset is not listed. Returns false when no tool selection is shown.
+   */
+  async useOnlyWorkflows(keep: readonly string[]): Promise<boolean> {
+    if (!(await this.isAvailable())) return false
+    const listed: string[] = []
+    for (const toolName of WORKFLOW_TOOLS) {
+      const group = this.workflowGroup(toolName)
+      await this.expand(
+        this.region.getByRole('button', { name: `${toolName} workflows`, exact: true }),
+        group,
+      )
+      for (const toggle of await group.getByRole('switch').all()) {
+        const name = (await toggle.getAttribute('aria-label')) ?? ''
+        listed.push(name)
+        await setRekaToggle(toggle, keep.includes(name))
+      }
+    }
+    expect(
+      keep.filter((name) => !listed.includes(name)),
+      'every kept workflow should be listed',
+    ).toEqual([])
+    return true
   }
 
   /**

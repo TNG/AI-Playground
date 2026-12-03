@@ -10,6 +10,7 @@ import {
 } from '@/assets/js/store/agentTasks'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useSessions } from '@/assets/js/store/sessions'
+import { isNewSessionScheduleKey } from '@/types/agentTaskIpc'
 import AgentRowAction from '@/components/AgentRowAction.vue'
 import TaskScheduleDialog from '@/components/TaskScheduleDialog.vue'
 import { Button } from '@/components/ui/button'
@@ -65,6 +66,7 @@ const editing = ref<string | undefined>()
 const adding = ref(false)
 
 function sessionTitle(sessionRef: string): string {
+  if (isNewSessionScheduleKey(sessionRef)) return i18n.AGENT_LIBRARY_SCHEDULE_NEW_EVERY_RUN
   return sessionsStore.sessions[sessionRef]?.title || i18n.SESSIONS_UNTITLED
 }
 
@@ -130,12 +132,20 @@ function add(): void {
         </li>
       </ul>
       <p v-else class="text-sm text-muted-foreground">{{ i18n.AGENT_LIBRARY_SCHEDULES_NONE }}</p>
-      <div v-if="addable.length > 0 || rows.length === 0" class="flex items-center gap-3">
-        <Button variant="secondary" size="sm" :disabled="addable.length === 0" @click="add">
+      <div
+        v-if="addable.length > 0 || rows.length === 0 || !sessionRef"
+        class="flex items-center gap-3"
+      >
+        <Button
+          variant="secondary"
+          size="sm"
+          :disabled="addable.length === 0 && !!sessionRef"
+          @click="add"
+        >
           <PlusIcon class="size-4" />
           {{ i18n.AGENT_LIBRARY_SCHEDULE_ADD }}
         </Button>
-        <span v-if="addable.length === 0" class="text-xs text-muted-foreground">
+        <span v-if="addable.length === 0 && !!sessionRef" class="text-xs text-muted-foreground">
           {{ i18n.AGENT_LIBRARY_SCHEDULE_NO_SESSION }}
         </span>
       </div>
@@ -144,6 +154,7 @@ function add(): void {
         :task-id="agent.id"
         :session-ref="editing"
         :sessions="adding ? addable : undefined"
+        :allow-new-session="adding && !sessionRef"
       />
     </TooltipProvider>
   </div>

@@ -25,7 +25,6 @@
           <select
             id="task-schedule-session"
             v-model="pickedSession"
-            required
             class="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
           >
             <option value="" disabled>{{ i18n.AGENT_LIBRARY_SCHEDULE_PICK_SESSION }}</option>
@@ -33,6 +32,29 @@
               {{ session.title || i18n.SESSIONS_UNTITLED }}
             </option>
           </select>
+          <fieldset v-if="canChooseNewSession" class="mt-2 flex flex-col gap-1.5">
+            <legend class="text-sm font-medium text-foreground mb-1.5">
+              {{ i18n.AGENT_LIBRARY_SCHEDULE_OR_NEW }}
+            </legend>
+            <RadioGroup
+              v-model="newSessionChoice"
+              :aria-label="i18n.AGENT_LIBRARY_SCHEDULE_OR_NEW"
+              class="flex flex-col gap-1.5"
+            >
+              <div class="flex items-center gap-2">
+                <RadioGroupItem id="task-schedule-new-dedicated" value="dedicated" />
+                <Label for="task-schedule-new-dedicated" class="cursor-pointer font-normal">
+                  {{ i18n.AGENT_LIBRARY_SCHEDULE_NEW_DEDICATED }}
+                </Label>
+              </div>
+              <div class="flex items-center gap-2">
+                <RadioGroupItem id="task-schedule-new-every-run" value="every-run" />
+                <Label for="task-schedule-new-every-run" class="cursor-pointer font-normal">
+                  {{ i18n.AGENT_LIBRARY_SCHEDULE_NEW_EVERY_RUN }}
+                </Label>
+              </div>
+            </RadioGroup>
+          </fieldset>
         </div>
         <div class="flex items-center gap-3">
           <Switch id="task-schedule-active" v-model="active" />
@@ -146,6 +168,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
 import TaskModelWarnings from '@/components/TaskModelWarnings.vue'
 import { useTaskModelWarnings } from '@/assets/js/taskModelWarnings'
@@ -164,6 +187,8 @@ const props = defineProps<{
   sessions?: SessionSummary[]
   /** When given, the user picks the Agent to schedule in  from these. */
   agents?: Pick<AgentTask, 'id' | 'name'>[]
+  /** Whether the picker also offers the new-Session choices; never in a Session's own tab. */
+  allowNewSession?: boolean
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -212,7 +237,15 @@ const start = ref('')
 const startTouched = ref(false)
 const busy = ref(false)
 const pickedSession = ref('')
-const missingSession = computed(() => !!props.sessions && !pickedSession.value)
+/** Which new-Session choice the pick-a-Session mode makes instead of picking one. */
+const newSessionChoice = ref<'' | 'dedicated' | 'every-run'>('')
+const canChooseNewSession = computed(() => !!props.sessions && props.allowNewSession === true)
+const missingSession = computed(
+  () =>
+    !!props.sessions &&
+    !pickedSession.value &&
+    !(canChooseNewSession.value && !!newSessionChoice.value),
+)
 const missingAgent = computed(() => !!props.agents && !pickedAgent.value)
 
 watch(open, (isOpen) => {
@@ -225,6 +258,7 @@ function reset(): void {
       ? agentTasks.taskSchedule(props.taskId, props.sessionRef).schedule
       : undefined
   pickedSession.value = props.sessions?.length === 1 ? props.sessions[0].id : ''
+  newSessionChoice.value = ''
   pickedAgent.value = props.agents?.length === 1 ? props.agents[0].id : ''
   active.value = existing?.enabled ?? true
   every.value = existing?.every ?? 1
@@ -236,6 +270,14 @@ function reset(): void {
 
 watch([every, unit], () => {
   if (!startTouched.value) start.value = defaultStart()
+})
+
+// Picking a Session and picking a new-Session mode are mutually exclusive.
+watch(pickedSession, (session) => {
+  if (session) newSessionChoice.value = ''
+})
+watch(newSessionChoice, (choice) => {
+  if (choice) pickedSession.value = ''
 })
 
 function defaultStart(): string {
@@ -291,7 +333,11 @@ async function save(): Promise<void> {
   busy.value = true
   try {
     const result = props.sessions
-      ? await agentTasks.addSchedule(id, pickedSession.value, schedule.value)
+      ? newSessionChoice.value === 'every-run'
+        ? await agentTasks.addNewSessionSchedule(id, schedule.value)
+        : newSessionChoice.value === 'dedicated'
+          ? await agentTasks.addScheduleToNewSession(id, schedule.value)
+          : await agentTasks.addSchedule(id, pickedSession.value, schedule.value)
       : props.agents && props.sessionRef
         ? await agentTasks.addSchedule(id, props.sessionRef, schedule.value)
         : props.sessionRef

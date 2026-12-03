@@ -375,12 +375,17 @@ export const useSessions = defineStore('sessions', () => {
     return result.session.id
   }
 
-  /** A new Reachable Session for a Channel, never opened here; throws with main's reason. */
-  async function createReachable(defaultCapabilities: string[]): Promise<string> {
+  /** A new Session that exists in the store, never opened here; throws with main's reason. */
+  async function createUnopened(defaultCapabilities: string[]): Promise<string> {
     const created = await window.electronAPI.sessions.create(undefined, { defaultCapabilities })
     if (!created.success) throw new Error(created.error)
     remember(created.session)
     return created.session.id
+  }
+
+  /** A new Reachable Session for a Channel, never opened here; throws with main's reason. */
+  async function createReachable(defaultCapabilities: string[]): Promise<string> {
+    return createUnopened(defaultCapabilities)
   }
 
   /** Opens a Session; resolves with the preset and variant of its last turn. */
@@ -846,6 +851,7 @@ export const useSessions = defineStore('sessions', () => {
     hydrate,
     create,
     createReachable,
+    createUnopened,
     provideDefaultCapabilities,
     open,
     rename,

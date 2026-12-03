@@ -811,6 +811,159 @@ describe('one Agent scheduled in two Sessions', () => {
   })
 })
 
+/** A Task whose "new Session every run" Schedule next fires ten minutes from NOW. */
+const newSessionScheduled = (id: string, overrides: Partial<AgentTask> = {}): AgentTask =>
+  task(id, {
+    schedules: [
+      {
+        sessionRef: 'schedule-new-a',
+        ...every10Minutes(),
+        nextRunAt: NOW + 10 * MINUTE,
+        newSessionEachRun: true,
+      },
+    ],
+    ...overrides,
+  })
+
+describe('a Schedule that creates its own Session', () => {
+  const sessionCreated = {
+    title: '',
+    renamed: false,
+    pinned: false,
+    createdAt: 1,
+    updatedAt: 1,
+    presetsUsed: [] as string[],
+    reachable: false,
+    includedInOverviews: true,
+    hiddenMessageIds: [] as string[],
+  }
+
+  /** Lets each `sessions.create` mint a distinct Session; the open one takes the first. */
+  function createFreshSessions(): void {
+    let created = 0
+    vi.mocked(window.electronAPI.sessions.create).mockImplementation(async () => {
+      created += 1
+      return {
+        success: true as const,
+        session: {
+          ...sessionCreated,
+          id: `session-created-${created}`,
+        },
+      }
+    })
+  }
+
+  it('creates a Session of its own and runs there, a fresh one per fire', async () => {
+    createFreshSessions()
+    const { tasks } = await readyStores(newSessionScheduled('t1'))
+
+    await runClockTo(NOW + 10 * MINUTE)
+
+    await turnIdOf(0)
+    expect(window.electronAPI.sessions.create).toHaveBeenCalledWith(undefined, {
+      defaultCapabilities: ['files'],
+    })
+    expect(window.electronAPI.sessions.taskRunHarness).toHaveBeenCalledWith('session-created-2')
+    // The new Session is not reachable, so its result turn can only no-op in the notifier
+    // (agentAutoNotify.test.ts: "a Session that is not reachable").
+    expect(sentConfig(0)).toMatchObject({
+      sessionRef: 'session-created-2',
+      taskRun: { taskName: 'Task t1', notifiesResult: true },
+    })
+    expect(tasks.taskState('t1', 'session-created-2')).toMatchObject({
+      running: { taskId: 't1', sessionRef: 'session-created-2' },
+    })
+    expect(savedSchedule('t1', 'schedule-new-a')?.nextRunAt).toBe(NOW + 20 * MINUTE)
+
+    await finishTurn(0)
+    await vi.waitFor(() =>
+      expect(tasks.taskState('t1', 'session-created-2')).toHaveProperty('idle'),
+    )
+
+    await runClockTo(NOW + 20 * MINUTE)
+
+    await turnIdOf(1)
+    expect(sentConfig(1).sessionRef).toBe('session-created-3')
+    expect(sentConfig(1).sessionId).not.toBe(sentConfig(0).sessionId)
+  })
+
+  it('skips a slot while a run of the Agent is in flight elsewhere', async () => {
+    createFreshSessions()
+    const { tasks } = await readyStores(
+      newSessionScheduled('t1', { steps: [{ id: 's', prompt: 'x' }] }),
+    )
+    await tasks.runTask('t1')
+    await turnIdOf(0)
+    const createdBefore = vi.mocked(window.electronAPI.sessions.create).mock.calls.length
+
+    await runClockTo(NOW + 10 * MINUTE)
+    await settleMicrotasks()
+
+    expect(startTurn).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(window.electronAPI.sessions.create).mock.calls.length).toBe(createdBefore)
+    expect(savedSchedule('t1', 'schedule-new-a')?.nextRunAt).toBe(NOW + 20 * MINUTE)
+  })
+
+  it('fires once when two of the Agent’s new-Session slots fall together', async () => {
+    createFreshSessions()
+    await readyStores(
+      task('t1', {
+        schedules: [
+          {
+            sessionRef: 'schedule-new-a',
+            ...every10Minutes(),
+            nextRunAt: NOW + 10 * MINUTE,
+            newSessionEachRun: true,
+          },
+          {
+            sessionRef: 'schedule-new-b',
+            ...every10Minutes(),
+            nextRunAt: NOW + 10 * MINUTE,
+            newSessionEachRun: true,
+          },
+        ],
+      }),
+    )
+
+    await runClockTo(NOW + 10 * MINUTE)
+
+    await turnIdOf(0)
+    await settleMicrotasks()
+    expect(startTurn).toHaveBeenCalledTimes(1)
+    expect(savedSchedule('t1', 'schedule-new-a')?.nextRunAt).toBe(NOW + 20 * MINUTE)
+    expect(savedSchedule('t1', 'schedule-new-b')?.nextRunAt).toBe(NOW + 20 * MINUTE)
+  })
+
+  it('records a failed outcome when its Session cannot be created, and keeps the Schedule', async () => {
+    const create = vi.mocked(window.electronAPI.sessions.create)
+    create.mockImplementation(async () => {
+      // The open Session takes the first create; the slot's own create fails.
+      return create.mock.calls.length === 1
+        ? {
+            success: true as const,
+            session: { ...sessionCreated, id: SESSION },
+          }
+        : { success: false as const, error: 'no space' }
+    })
+    const { agentMode, tasks } = await readyStores(newSessionScheduled('t1'))
+    const sessionsBefore = Object.keys(agentMode.sessions)
+
+    await runClockTo(NOW + 10 * MINUTE)
+
+    await vi.waitFor(() =>
+      expect(tasks.taskState('t1')).toEqual({
+        idle: expect.objectContaining({ kind: 'failed', reason: 'not-started' }),
+      }),
+    )
+    expect(lastSavedTask('t1')?.lastOutcome?.message).toContain('no space')
+    expect(lastSavedTask('t1')?.lastOutcome).not.toHaveProperty('sessionId')
+    expect(startTurn).not.toHaveBeenCalled()
+    expect(Object.keys(agentMode.sessions)).toEqual(sessionsBefore)
+    expect(reportedCodes()).toEqual(['agent-tasks/scheduled-run-not-started'])
+    expect(savedSchedule('t1', 'schedule-new-a')?.nextRunAt).toBe(NOW + 20 * MINUTE)
+  })
+})
+
 describe('a thin client', () => {
   function asThinClient(): void {
     Object.assign(window.electronAPI, {

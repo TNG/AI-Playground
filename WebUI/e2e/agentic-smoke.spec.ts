@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
 import { skipOpenVinoOnNvidia } from './hardware'
+import { LLAMACPP, OPENVINO } from './chatBackend'
 
 // Quick agentic smoke — the reference flow for `npm run e2e:fast`. Installs backends,
 // selects the "Assistant" preset (which runs on the Pi agent harness), then runs two
@@ -13,10 +14,9 @@ import { skipOpenVinoOnNvidia } from './hardware'
 // issues). llama.cpp is the universal default; OpenVINO is only offered in Intel/
 // OpenVINO product modes, so its variant skips when the picker doesn't list it.
 
-// Backend picker labels (see SpecificSettingsPage.availableBackends).
 const CHAT_BACKENDS = [
-  { label: 'llamaCPP - GGUF', name: 'llama.cpp', optional: false },
-  { label: 'OpenVINO', name: 'OpenVINO', optional: true },
+  { ...LLAMACPP, optional: false },
+  { ...OPENVINO, optional: true },
 ] as const
 
 const IMAGE_PRESET = 'Draft Image'
@@ -45,7 +45,7 @@ test.describe('Agentic smoke', () => {
           const ran = await app.runAgentPreset({
             prompt: PROMPTS.haiku,
             imagePrompt: PROMPTS.toImage,
-            backend: backend.label,
+            backend,
             // Only what the turn asks for: the full catalog is agentic-preset-choice's to measure.
             mediaWorkflows: [IMAGE_PRESET],
           })

@@ -104,7 +104,7 @@ test.describe('Remote kernel — workstation and thin client', () => {
       await test.step('A turn sent on the client runs on the workstation', async () => {
         // The client starts no backends of its own, so a reply can only come from the workstation.
         const clientApp = new AppDriver(client.window)
-        expect(await clientApp.prepareAgentPreset('llamaCPP - GGUF')).toBe(true)
+        expect(await clientApp.prepareAgentPreset()).not.toBeNull()
         await clientApp.runAgentTurn(PROMPT, MainPage.TEXT_TIMEOUT)
       })
 

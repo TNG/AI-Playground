@@ -112,18 +112,16 @@ backends, so runs take minutes. Separate from Vitest: `.spec.ts` files, config
 runs the whole suite — the full agentic reference flow (`assistant-media-flow.spec.ts`, image →
 edit → video) plus one smoke test per chat/image/video preset in `preset-*.spec.ts` — and
 excludes the quick smoke (`--grep-invert "Agentic smoke"`) so backends aren't installed twice.
-It is split the same way as the Hermes suite below, into four suites that share no test:
-`e2e:llama` (every test not tagged `@openvino` or `@heavy` — llama.cpp is the default chat
-backend, so an untagged test lands here), `e2e:openvino` (`@openvino`, skipped on NVIDIA),
-and `e2e:llama:heavy` / `e2e:openvino:heavy` (that side's `@heavy` tests, skipped below
-16 GB of GPU memory, which the first two exclude; the OpenVINO one is empty today and passes with
-no tests). Tag a new test gated by `skipOpenVinoOnNvidia` / `skipIfTooHeavy` the same way. The
-Hermes harness suite (`e2e/hermes/`, tagged `@hermes`) is kept out of `e2e:full` and split into
-four suites that share no test: `e2e:hermes:llama` / `e2e:hermes:openvino` (one backend each, by the `@llamacpp` /
-`@openvino` tag `forEachHermesBackend` gives), and `e2e:hermes:llama:heavy` /
-`e2e:hermes:openvino:heavy` (that backend's `@heavy` tests, which the first two exclude).
-`e2e:hermes:full` runs all four; unsupported tests skip themselves. A Hermes test outside
-`forEachHermesBackend` must carry one backend tag itself, or no split suite runs it.
+Every chat test takes its backend from `chooseChatBackend` (`e2e/chatBackend.ts`): the
+backend scripts pin it with `E2E_BACKEND` — `e2e:llama` / `e2e:openvino`, plus `:heavy` for
+the `@heavy` tests (skipped below 16 GB of GPU memory), which the first two exclude — and a
+test whose pinned backend is not offered skips. `e2e:full` pins nothing: each test picks one
+backend at random, llama.cpp alone on NVIDIA. `@openvino` marks a test that needs OpenVINO
+(gated by `skipOpenVinoOnNvidia`), kept out of the llama.cpp scripts; `@llamacpp` one that
+needs no backend and runs once, in the llama.cpp scripts only. A test that needs no backend and
+carries neither runs in both. The Hermes harness suite (`e2e/hermes/`, tagged `@hermes`) is
+kept out of `e2e:full` and split the same way: `e2e:hermes:llama` / `e2e:hermes:openvino`,
+their `:heavy` twins, and `e2e:hermes:full`, one random backend per test.
 
 **"Smoke test" means `npm run e2e:fast`.** When a change asks to be smoke-tested — a
 dependency bump, a backend change, anything whose breakage a unit test wouldn't catch —

@@ -1433,6 +1433,10 @@ export const useAgentMode = defineStore(
     const trialRunInView = computed(() =>
       libraryShowing.value?.library === 'agent' ? libraryShowing.value.trialRunSessionId : null,
     )
+    /** The open Session, unless App Settings or a library covers it; main's `sessionOnScreen`. */
+    const sessionInView = computed(() =>
+      settingsShowing.value || libraryShowing.value ? null : sessionsStore.openSessionId,
+    )
     function inView(sessionId: string): boolean {
       if (settingsShowing.value) return false
       const showing = libraryShowing.value
@@ -1468,6 +1472,7 @@ export const useAgentMode = defineStore(
       },
       answerOrigin: (sessionId) => turnContexts[sessionId]?.answer,
       reachesChannels: (sessionId) => turnReachesChannels(sessionId),
+      onScreen: (sessionId) => document.visibilityState === 'visible' && inView(sessionId),
     })
 
     function turnReachesChannels(sessionId: string): boolean {
@@ -2989,6 +2994,7 @@ export const useAgentMode = defineStore(
       setLibraryHidden,
       setSettingsShowing,
       trialRunInView,
+      sessionInView,
       registerPauseNotice,
       liveTurnsIn,
       streamingMessagesOf,

@@ -113,9 +113,9 @@ runs the whole suite — the full agentic reference flow (`assistant-media-flow.
 edit → video) plus one smoke test per chat/image/video preset in `preset-*.spec.ts` — and
 excludes the quick smoke (`--grep-invert "Agentic smoke"`) so backends aren't installed twice.
 It is split the same way as the Hermes suite below, into four suites that share no test:
-`e2e:full:llama` (every test not tagged `@openvino` or `@heavy` — llama.cpp is the default chat
-backend, so an untagged test lands here), `e2e:full:openvino` (`@openvino`, skipped on NVIDIA),
-and `e2e:full:llama:heavy` / `e2e:full:openvino:heavy` (that side's `@heavy` tests, skipped below
+`e2e:llama` (every test not tagged `@openvino` or `@heavy` — llama.cpp is the default chat
+backend, so an untagged test lands here), `e2e:openvino` (`@openvino`, skipped on NVIDIA),
+and `e2e:llama:heavy` / `e2e:openvino:heavy` (that side's `@heavy` tests, skipped below
 16 GB of GPU memory, which the first two exclude; the OpenVINO one is empty today and passes with
 no tests). Tag a new test gated by `skipOpenVinoOnNvidia` / `skipIfTooHeavy` the same way. The
 Hermes harness suite (`e2e/hermes/`, tagged `@hermes`) is kept out of `e2e:full` and split into

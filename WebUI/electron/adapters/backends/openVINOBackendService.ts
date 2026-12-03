@@ -43,6 +43,7 @@ import {
   resolveOvmsMtpLaunch,
   type OvmsMtpLaunch,
 } from '../../../src/lib/ovmsMtp.ts'
+import { modelDirOrDefault } from '../../kernel/pathsManager.ts'
 
 const execAsync = promisify(exec)
 
@@ -2116,7 +2117,7 @@ export class OpenVINOBackendService implements ApiService {
    */
   private async resolveMtpLaunch(modelRepoId: string, deviceId: string): Promise<OvmsMtpLaunch> {
     const modelDir = path.join(
-      path.resolve(path.join(this.baseDir, 'models', 'LLM', 'openvino')),
+      modelDirOrDefault('openvinoLLM', path.join(this.baseDir, 'models', 'LLM', 'openvino')),
       modelRepoId.split('/').join('---'),
     )
     let enableMtp = false
@@ -2174,7 +2175,7 @@ export class OpenVINOBackendService implements ApiService {
         '--source_model',
         modelRepoId.split('/').join('---'),
         '--model_repository_path',
-        path.resolve(path.join(this.baseDir, 'models', 'LLM', 'openvino')),
+        modelDirOrDefault('openvinoLLM', path.join(this.baseDir, 'models', 'LLM', 'openvino')),
         '--target_device',
         selectedDevice,
         '--task',
@@ -2376,7 +2377,10 @@ export class OpenVINOBackendService implements ApiService {
         '--source_model',
         modelRepoId.split('/').join('---'),
         '--model_repository_path',
-        path.resolve(path.join(this.baseDir, 'models', 'LLM', 'embedding', 'openVINO')),
+        path.join(
+          modelDirOrDefault('embedding', path.join(this.baseDir, 'models', 'LLM', 'embedding')),
+          'openVINO',
+        ),
         '--target_device',
         selectedDevice,
         '--task',
@@ -2481,7 +2485,7 @@ export class OpenVINOBackendService implements ApiService {
         '--source_model',
         modelName,
         '--model_repository_path',
-        path.resolve(path.join(this.baseDir, 'models', 'STT')),
+        modelDirOrDefault('STT', path.join(this.baseDir, 'models', 'STT')),
         '--model_name',
         modelName,
         '--target_device',
@@ -2594,7 +2598,7 @@ export class OpenVINOBackendService implements ApiService {
         '--source_model',
         modelName,
         '--model_repository_path',
-        path.resolve(path.join(this.baseDir, 'models', 'TTS')),
+        modelDirOrDefault('TTS', path.join(this.baseDir, 'models', 'TTS')),
         '--model_name',
         modelName,
         '--target_device',
@@ -2702,7 +2706,7 @@ export class OpenVINOBackendService implements ApiService {
         '--source_model',
         modelRepoId.split('/').join('---'),
         '--model_repository_path',
-        path.resolve(path.join(this.baseDir, 'models', 'openvino-image')),
+        modelDirOrDefault('openvino-image', path.join(this.baseDir, 'models', 'openvino-image')),
         '--target_device',
         selectedDevice,
         '--task',
@@ -2797,10 +2801,13 @@ export class OpenVINOBackendService implements ApiService {
 
   private resolveEmbeddingModelPath(modelRepoId: string): string {
     // Use the same logic as the Python backend
-    const modelBasePath = 'models/LLM/embedding/openVINO'
+    const modelBasePath = path.join(
+      modelDirOrDefault('embedding', path.join(this.baseDir, 'models', 'LLM', 'embedding')),
+      'openVINO',
+    )
     const [namespace, repo, ...model] = modelRepoId.split('/')
     const modelDir = path.resolve(
-      path.join(this.baseDir, modelBasePath, `${namespace}---${repo}`, model.join('/')),
+      path.join(modelBasePath, `${namespace}---${repo}`, model.join('/')),
     )
 
     if (!filesystem.existsSync(modelDir)) {
@@ -2812,10 +2819,10 @@ export class OpenVINOBackendService implements ApiService {
 
   private resolveTranscriptionModelPath(modelRepoId: string): string {
     // Use the same logic as LLM models - transcription models are stored in the same location
-    const modelBasePath = 'models/STT'
+    const modelBasePath = modelDirOrDefault('STT', path.join(this.baseDir, 'models', 'STT'))
     const [namespace, repo, ...model] = modelRepoId.split('/')
     const modelDir = path.resolve(
-      path.join(this.baseDir, modelBasePath, `${namespace}---${repo}`, model.join('/')),
+      path.join(modelBasePath, `${namespace}---${repo}`, model.join('/')),
     )
 
     if (!filesystem.existsSync(modelDir)) {
@@ -2827,10 +2834,10 @@ export class OpenVINOBackendService implements ApiService {
 
   private resolveSpeechModelPath(modelRepoId: string): string {
     // Mirror transcription resolution - speech models live under models/TTS
-    const modelBasePath = 'models/TTS'
+    const modelBasePath = modelDirOrDefault('TTS', path.join(this.baseDir, 'models', 'TTS'))
     const [namespace, repo, ...model] = modelRepoId.split('/')
     const modelDir = path.resolve(
-      path.join(this.baseDir, modelBasePath, `${namespace}---${repo}`, model.join('/')),
+      path.join(modelBasePath, `${namespace}---${repo}`, model.join('/')),
     )
 
     if (!filesystem.existsSync(modelDir)) {

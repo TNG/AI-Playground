@@ -1,11 +1,6 @@
 import { asSchema } from 'ai'
 import { z } from 'zod'
-import {
-  comfyUIFor,
-  getAvailableWorkflows,
-  resolveDefaultImageWorkflow,
-  type WorkflowSettings,
-} from './comfyUi'
+import { comfyUIFor, getAvailableWorkflows, resolveDefaultImageWorkflow } from './comfyUi'
 import {
   comfyUiImageEditFor,
   createEditToolRepairData,
@@ -19,6 +14,7 @@ import { useTextInference } from '../store/textInference'
 import type { AgentToolSpec } from '@/types/agentIpc'
 import type { ToolsForTurn } from '@/lib/storedSessionInference'
 import {
+  everyPresetListed,
   storeMediaToolSettings,
   turnMediaToolSettings,
   type MediaToolSettings,
@@ -213,18 +209,6 @@ export function agentToolSpecsFor(
     ...screenshotToolSpecs(settings.isToolEnabled),
   ]
   return offerSwitchedOff ? specs : specs.filter((spec) => !spec.switchedOffTool)
-}
-
-/** Lists every Media Preset while defaults still resolve among the switched-on ones. */
-function everyPresetListed(settings: MediaToolSettings): WorkflowSettings {
-  return {
-    isWorkflowEnabled: () => true,
-    defaultWorkflow: (slot, available) =>
-      settings.defaultWorkflow(
-        slot,
-        available.filter((name) => settings.isWorkflowEnabled(name)),
-      ),
-  }
 }
 
 function presetSwitches(

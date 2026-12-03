@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import os from 'node:os'
 import type { AgentToolSpec } from '@/types/agentIpc'
 import type { ComfyUiPreset } from '@/lib/presetSchemas'
-import { ENABLE_REQUEST_TOOL } from '@/types/agentCapabilities'
+import {
+  ENABLE_REQUEST_TOOL,
+  SWITCHED_OFF_MEDIA_PRESET_NOTE as SWITCHED_OFF_NOTE,
+} from '@/types/agentCapabilities'
 import type { ArtifactRunResult } from '../../artifact/runner'
 
 // An Enable Request for a switched-off Media Preset with delegation off: the direct
@@ -43,7 +46,6 @@ const { holdDirectMediaTurn, releaseDirectMediaTurn } =
   await import('../../agent/capabilities/directMediaTurn.ts')
 
 const SESSION = 'aipg-agent-s1-Assistant'
-const SWITCHED_OFF_NOTE = 'switched off — use only when the request names it'
 
 function preset(name: string): ComfyUiPreset {
   return {

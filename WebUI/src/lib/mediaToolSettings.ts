@@ -58,6 +58,20 @@ type MediaToolStore = {
   speakReplies: boolean
 }
 
+/** Lists every Media Preset while defaults still resolve among the switched-on ones. */
+export function everyPresetListed(
+  settings: Pick<MediaToolSettings, 'isWorkflowEnabled' | 'defaultWorkflow'>,
+): Pick<MediaToolSettings, 'isWorkflowEnabled' | 'defaultWorkflow'> {
+  return {
+    isWorkflowEnabled: () => true,
+    defaultWorkflow: (slot, available) =>
+      settings.defaultWorkflow(
+        slot,
+        available.filter((name) => settings.isWorkflowEnabled(name)),
+      ),
+  }
+}
+
 /** Reads and writes the chat store's live values: the active preset's, or the Open Session's. */
 export function storeMediaToolSettings(store: MediaToolStore): MediaToolSettings {
   return {

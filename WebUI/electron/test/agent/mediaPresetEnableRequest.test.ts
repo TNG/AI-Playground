@@ -4,7 +4,10 @@ import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import type { ComfyUiPreset } from '@/lib/presetSchemas'
 import type { MediaAgentCatalog } from '@/types/chatIpc'
-import { ENABLE_REQUEST_TOOL } from '@/types/agentCapabilities'
+import {
+  ENABLE_REQUEST_TOOL,
+  SWITCHED_OFF_MEDIA_PRESET_NOTE as SWITCHED_OFF_NOTE,
+} from '@/types/agentCapabilities'
 import type { ArtifactRunResult } from '../../artifact/runner'
 
 // An Enable Request for a switched-off Media Preset, asked by the Media Specialist's run when it
@@ -55,7 +58,6 @@ const { holdMediaSpecialist, releaseMediaSpecialist, mediaSpecialistOf } =
   await import('../../agent/capabilities/mediaSpecialistCatalog')
 
 const SESSION = 'aipg-agent-s1-Assistant'
-const SWITCHED_OFF_NOTE = 'switched off — use only when the request names it'
 
 function preset(name: string): ComfyUiPreset {
   return {
@@ -304,5 +306,30 @@ describe('Enable Request for a named Media Preset', () => {
 
     expect(executeToolInRenderer).not.toHaveBeenCalled()
     expect(presetsRun()).toEqual(['Draft Image'])
+  })
+})
+
+describe('Enable Request for a named Media Preset of a switched-off Tool', () => {
+  beforeEach(() => {
+    const catalog = structuredClone(CATALOG)
+    catalog.repairData!.comfyUI!.toolSwitchedOff = true
+    holdMediaSpecialist(SESSION, 'turn-1', {
+      catalog,
+      chatModel: { backend: 'llamaCPP', modelId: 'm', baseUrl: 'http://127.0.0.1:39101' },
+      keepModelsLoaded: false,
+    })
+  })
+
+  it('asks for the Tool, then for the preset, and makes the media with that preset', async () => {
+    scriptedSpecialist(['Fancy'])
+    executeToolInRenderer.mockResolvedValue({ enabled: true })
+
+    await (await mediaTool()).execute('m1', { request: 'a castle with Fancy' }, signal)
+
+    expect(executeToolInRenderer.mock.calls.map((call) => call[2])).toEqual([
+      { kind: 'tool', name: 'comfyUI' },
+      { kind: 'mediaPreset', name: 'Fancy' },
+    ])
+    expect(presetsRun()).toEqual(['Fancy'])
   })
 })

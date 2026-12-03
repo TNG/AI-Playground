@@ -236,6 +236,17 @@ describe('a stored turn with delegation on', () => {
     })
   })
 
+  it('describes the switched-off Media Presets to the Media Specialist, defaulting to a switched-on one', () => {
+    const tools = stored({ builtinToolPresetEnablement: { 'Draft Image': false } })
+    const inner = serializeMediaAgentInner(turnMediaToolSettings(tools), {
+      offerSwitchedOff: true,
+    })
+    const generate = inner?.toolSpecs.find((spec) => spec.name === 'comfyUI')
+
+    expect(generate?.description).toContain('Draft Image')
+    expect(inner?.repairData.comfyUI?.defaultWorkflow).not.toBe('Draft Image')
+  })
+
   it('keeps a switched-off media Tool in the catalog, marked, for the Media Specialist to ask for', () => {
     const tools = stored({ builtinToolEnablement: { comfyUI: false } })
     const inner = serializeMediaAgentInner(turnMediaToolSettings(tools), {

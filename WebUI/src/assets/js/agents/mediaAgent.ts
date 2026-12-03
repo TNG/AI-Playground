@@ -10,7 +10,11 @@ import {
 import { useTextInference } from '../store/textInference'
 import { serializeToolSet } from '@/lib/chatToolRegistry'
 import type { ChatToolSpec, WorkflowRepairData } from '@/types/chatIpc'
-import type { MediaToolSettings } from '@/lib/mediaToolSettings'
+import {
+  everyPresetListed,
+  storeMediaToolSettings,
+  type MediaToolSettings,
+} from '@/lib/mediaToolSettings'
 
 // ── Media agent ───────────────────────────────────────────────────────────────
 //
@@ -59,7 +63,8 @@ const MEDIA_AGENT_SYSTEM = [
   '  convert that image with comfyUiImageEdit.',
   '- If the request names a specific workflow, use that exact workflow — never substitute',
   '  the default or a cheaper one. If the named workflow is not available, stop and report',
-  '  that instead of picking another.',
+  '  that instead of picking another. A workflow listed as switched off is available: call it',
+  '  and the user is asked to switch it on.',
   '- Expand terse prompts into detailed, high-quality generation prompts (subject, composition,',
   '  style, lighting, mood, quality tags).',
   '- Pass any concrete settings the request mentions (steps, resolution, seed, negative prompt,',
@@ -91,16 +96,20 @@ const MEDIA_AGENT_SYSTEM = [
 function buildMediaAgentTools(
   settings?: MediaToolSettings,
   isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled,
+  describeEveryPreset = false,
 ): ToolSet {
+  const described = describeEveryPreset
+    ? everyPresetListed(settings ?? storeMediaToolSettings(useTextInference()))
+    : settings
   const tools: ToolSet = {}
   if (isToolEnabled('comfyUI') && getAvailableWorkflows(settings?.isWorkflowEnabled).length > 0) {
-    tools.comfyUI = settings ? comfyUIFor(settings) : comfyUI
+    tools.comfyUI = described ? comfyUIFor(described) : comfyUI
   }
   if (
     isToolEnabled('comfyUiImageEdit') &&
     getAvailableEditWorkflows(settings?.isWorkflowEnabled).length > 0
   ) {
-    tools.comfyUiImageEdit = settings ? comfyUiImageEditFor(settings) : comfyUiImageEdit
+    tools.comfyUiImageEdit = described ? comfyUiImageEditFor(described) : comfyUiImageEdit
   }
   return tools
 }
@@ -139,7 +148,7 @@ export function serializeMediaAgentInner(
 ): MediaAgentInnerTools | undefined {
   const isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled
   const offer = options.offerSwitchedOff === true
-  const tools = buildMediaAgentTools(settings, offer ? () => true : isToolEnabled)
+  const tools = buildMediaAgentTools(settings, offer ? () => true : isToolEnabled, offer)
   if (Object.keys(tools).length === 0) return undefined
   const create = createToolRepairData(settings)
   const edit = createEditToolRepairData(settings)

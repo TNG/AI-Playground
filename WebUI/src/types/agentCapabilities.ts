@@ -83,7 +83,8 @@ export type EnableTarget =
 export type EnableAnswer = { enabled: boolean }
 
 /** How a model's tool catalog marks a Media Preset switched off in the Session. */
-export const SWITCHED_OFF_MEDIA_PRESET_NOTE = 'switched off — use only when the request names it'
+export const SWITCHED_OFF_MEDIA_PRESET_NOTE =
+  'switched off — use it when the request names it or asks for what only it does; otherwise use a switched-on one'
 
 /** The catalog section naming switched-off Media Presets; `caller` is who asks by calling. */
 export function switchedOffMediaPresetsSection(presets: readonly string[], caller: string): string {

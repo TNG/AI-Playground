@@ -621,6 +621,22 @@ describe('the switched-off section of the instructions', () => {
     expect(notify?.summary).toMatch(/sent to them on a Channel/)
   })
 
+  it('says what a switched-off Tool does', () => {
+    const section = capabilitiesPromptSection([], [], [
+      {
+        name: 'generateImage',
+        label: 'Generate media',
+        state: 'switched-off',
+        capabilityId: 'media',
+        summary: 'creates a new image or video from a text prompt',
+      },
+    ] as never)
+
+    expect(section).toContain(
+      '<tool id="generateImage">Generate media: creates a new image or video from a text prompt</tool>',
+    )
+  })
+
   it('names only the label of one the user alone can switch on', () => {
     const section = capabilitiesPromptSection([
       switchedOff('files', 'Files and shell', 'Read and write files.', []),

@@ -163,7 +163,9 @@ export function capabilitiesPromptSection(
               : `${item.capability.label} — only the user can switch it on, in Session Settings`,
           ),
         ),
-        ...switchedOffTools.map((tool) => toolLine(tool, tool.label)),
+        ...switchedOffTools.map((tool) =>
+          toolLine(tool, tool.summary ? `${tool.label}: ${tool.summary}` : tool.label),
+        ),
         '</switched_off>',
       ].join('\n'),
     )

@@ -78,14 +78,32 @@ const directBody = (folder: MediaFolder) => [
   '',
 ]
 
-function mediaGenerationSkill(delegated: boolean, folder: MediaFolder): SkillSource {
+// The skill names these tools, so it must say when one is hidden, or the model uses the other.
+function switchedOffNote(switchedOff: readonly string[]): string {
+  if (switchedOff.length === 0) return ''
+  const names = switchedOff.map((name) => `\`${name}\``).join(' and ')
+  return (
+    ` ${names} ${switchedOff.length > 1 ? 'are' : 'is'} switched off in this Session: before ` +
+    'using one, call `capabilities` with {"action":"activate","id":"<its name>"}, which asks ' +
+    'the user to switch it on.' +
+    (switchedOff.includes('generateImage') ? ' Never use `editImage` to create a new image.' : '')
+  )
+}
+
+function mediaGenerationSkill(
+  delegated: boolean,
+  folder: MediaFolder,
+  switchedOff: readonly string[] = [],
+): SkillSource {
   const tools = delegated ? 'the `media` tool' : '`generateImage` / `editImage`'
+  const note = switchedOffNote(switchedOff)
   return {
     name: 'media-generation',
     description:
       `Create or transform images, videos and 3D models with ${tools}; results are ` +
-      'saved into the workspace.',
+      `saved into the workspace.${note}`,
     body: [
+      ...(note ? [note.trim(), ''] : []),
       ...(delegated ? delegatedBody(folder) : directBody(folder)),
       ...pathsAreReported(folder),
     ].join('\n'),
@@ -137,6 +155,14 @@ const PARENT_TOOL_SETTINGS_NAMES: Record<string, string> = {
   editImage: 'comfyUiImageEdit',
 }
 
+const PARENT_TOOL_SUMMARIES: Record<string, string> = {
+  generateImage: 'creates a new image or video from a text prompt',
+  editImage: 'changes an existing image, animates it or turns it into a 3D model',
+  synthesizeTextToSpeech: 'speaks text aloud into an audio file',
+  transcribeAudio: 'turns an audio file into text',
+  [SCREENSHOT_TOOL_NAME]: 'captures the one application window the user chose in Settings',
+}
+
 const NO_VISION = 'This model cannot see images; choose a model with vision in Session Settings.'
 
 function unavailableReasonOf(host: CapabilityHost, spec: AgentToolSpec): string | undefined {
@@ -158,8 +184,15 @@ function parentToolStates(host: CapabilityHost): ToolState[] {
     if (reason) return [{ name: spec.name, label, state: 'unavailable', reason }]
     if (!spec.switchedOffTool) return [{ name: spec.name, label, state: 'active' }]
     const settingsName = spec.switchedOffTool !== spec.name ? spec.switchedOffTool : undefined
+    const summary = PARENT_TOOL_SUMMARIES[spec.name]
     return [
-      { name: spec.name, label, state: 'switched-off', ...(settingsName && { settingsName }) },
+      {
+        name: spec.name,
+        label,
+        state: 'switched-off',
+        ...(settingsName && { settingsName }),
+        ...(summary && { summary }),
+      },
     ]
   })
 }
@@ -197,6 +230,9 @@ export const mediaCapability: AgentCapability = {
             mediaGenerationSkill(
               generation.includes(DELEGATION_TOOL_NAME),
               host.sessionMedia?.workspace === 'files' ? SESSION_FOLDER : GENERATED_FOLDER,
+              host.toolSpecs
+                .filter((spec) => DIRECT_MEDIA_TOOL_NAMES.has(spec.name) && spec.switchedOffTool)
+                .map((spec) => spec.name),
             ),
           ]
         : []),

@@ -172,6 +172,8 @@ export type ToolState = {
   reason?: string
   /** The Tool's name in Session Settings, which its Enable Request switches on, when not `name`. */
   settingsName?: string
+  /** What it does, so a request can be matched to it while it is switched off. */
+  summary?: string
 }
 
 /** Where such a Tool stands in one session; a switched-off one carries its hidden definition. */

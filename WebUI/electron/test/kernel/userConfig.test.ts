@@ -13,7 +13,7 @@ vi.mock('../../kernel/aipgRoot.ts', () => ({
   writableConfigRoot: () => configRoot,
 }))
 
-import { writableConfigFile } from '../../kernel/userConfig.ts'
+import { localConfigFile, writableConfigFile } from '../../kernel/userConfig.ts'
 
 let tmpBase = ''
 let counter = 0
@@ -66,5 +66,40 @@ describe('writableConfigFile', () => {
 
     expect(result).toBe(path.join(configRoot, 'model_config.json'))
     expect(fs.existsSync(result)).toBe(false)
+  })
+})
+
+describe('localConfigFile', () => {
+  it('seeds a missing file from the first seed that exists', () => {
+    const target = path.join(tmpBase, 'model_config.local.json')
+    const legacy = path.join(tmpBase, 'model_config.dev.json')
+    const template = path.join(tmpBase, 'model_config.dev.defaults.json')
+    fs.writeFileSync(template, '{"template":true}', 'utf-8')
+
+    expect(localConfigFile(target, [legacy, template])).toBe(target)
+    expect(fs.readFileSync(target, 'utf-8')).toBe('{"template":true}')
+  })
+
+  it('carries over the old local file before falling back to the template', () => {
+    const target = path.join(tmpBase, 'model_config.local.json')
+    const legacy = path.join(tmpBase, 'model_config.dev.json')
+    const template = path.join(tmpBase, 'model_config.dev.defaults.json')
+    fs.writeFileSync(legacy, '{"edited":true}', 'utf-8')
+    fs.writeFileSync(template, '{"template":true}', 'utf-8')
+
+    localConfigFile(target, [legacy, template])
+
+    expect(fs.readFileSync(target, 'utf-8')).toBe('{"edited":true}')
+  })
+
+  it('never overwrites an existing file', () => {
+    const target = path.join(tmpBase, 'model_config.local.json')
+    const template = path.join(tmpBase, 'model_config.dev.defaults.json')
+    fs.writeFileSync(target, '{"mine":true}', 'utf-8')
+    fs.writeFileSync(template, '{"template":true}', 'utf-8')
+
+    localConfigFile(target, [template])
+
+    expect(fs.readFileSync(target, 'utf-8')).toBe('{"mine":true}')
   })
 })

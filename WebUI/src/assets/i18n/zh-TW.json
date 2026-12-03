@@ -476,7 +476,7 @@
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_ON": "開啟以啟用共用模式",
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_OFF": "關閉以停用共用模式",
   "SETUP_WIZARD_DEMO_MODE_OPTIONS": "共用模式選項",
-  "DEMO_MODE_SETUP_TITLE": "展示模式設定",
+  "DEMO_MODE_SETUP_TITLE": "管理控制",
   "DEMO_MODE_SETUP_INTRO": "選擇一個範本，然後調整這台電腦的使用者可以做什麼。只有展示密碼可以離開共用模式；一段時間無人使用時，應用程式可以自動重設。",
   "DEMO_MODE_SETUP_STORED_USER": "儲存在您自己的設定中：僅對您生效。",
   "DEMO_MODE_SETUP_STORED_MACHINE": "儲存到這台電腦：對所有使用者生效。儲存時需要系統管理員核准。",

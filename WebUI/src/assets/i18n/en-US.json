@@ -476,7 +476,7 @@
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_ON": "Toggle on to enable Shared Use Mode",
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_OFF": "Toggle off to disable Shared Use Mode",
   "SETUP_WIZARD_DEMO_MODE_OPTIONS": "Shared Use Mode options",
-  "DEMO_MODE_SETUP_TITLE": "Demo Mode Setup",
+  "DEMO_MODE_SETUP_TITLE": "Administrative Control",
   "DEMO_MODE_SETUP_INTRO": "Choose a template, then adjust what users of this computer can do. Only the Demo Passcode leaves Shared Use Mode, and the app can reset itself when nobody has used it for a while.",
   "DEMO_MODE_SETUP_STORED_USER": "Saved in your own settings: applies only to you.",
   "DEMO_MODE_SETUP_STORED_MACHINE": "Saved for this computer: applies to all users. Saving asks for administrator approval.",

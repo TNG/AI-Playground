@@ -476,7 +476,7 @@
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_ON": "Włącz, aby aktywować tryb współdzielonego użytku",
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_OFF": "Wyłącz, aby dezaktywować tryb współdzielonego użytku",
   "SETUP_WIZARD_DEMO_MODE_OPTIONS": "Opcje trybu współdzielonego użytku",
-  "DEMO_MODE_SETUP_TITLE": "Konfiguracja trybu demo",
+  "DEMO_MODE_SETUP_TITLE": "Kontrola administracyjna",
   "DEMO_MODE_SETUP_INTRO": "Wybierz szablon, a następnie dostosuj, co mogą robić użytkownicy tego komputera. Tryb współdzielonego użytku można opuścić tylko kodem demo, a aplikacja może się zresetować, gdy nikt jej przez chwilę nie używa.",
   "DEMO_MODE_SETUP_STORED_USER": "Zapisano w Twoich własnych ustawieniach: dotyczy tylko Ciebie.",
   "DEMO_MODE_SETUP_STORED_MACHINE": "Zapisano dla tego komputera: dotyczy wszystkich użytkowników. Zapisanie wymaga zgody administratora.",

@@ -476,7 +476,7 @@
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_ON": "Attiva per abilitare la modalità uso condiviso",
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_OFF": "Disattiva per disabilitare la modalità uso condiviso",
   "SETUP_WIZARD_DEMO_MODE_OPTIONS": "Opzioni della modalità uso condiviso",
-  "DEMO_MODE_SETUP_TITLE": "Configurazione della modalità demo",
+  "DEMO_MODE_SETUP_TITLE": "Controllo amministrativo",
   "DEMO_MODE_SETUP_INTRO": "Scegli un modello, poi regola cosa possono fare gli utenti di questo computer. Solo il codice demo permette di uscire dalla modalità uso condiviso, e l'app può ripristinarsi quando nessuno la usa per un po'.",
   "DEMO_MODE_SETUP_STORED_USER": "Salvato nelle tue impostazioni: vale solo per te.",
   "DEMO_MODE_SETUP_STORED_MACHINE": "Salvato per questo computer: vale per tutti gli utenti. Il salvataggio richiede l'approvazione di un amministratore.",

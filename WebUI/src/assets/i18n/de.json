@@ -476,7 +476,7 @@
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_ON": "Einschalten, um den Modus für gemeinsame Nutzung zu aktivieren",
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_OFF": "Ausschalten, um den Modus für gemeinsame Nutzung zu deaktivieren",
   "SETUP_WIZARD_DEMO_MODE_OPTIONS": "Optionen für den Modus für gemeinsame Nutzung",
-  "DEMO_MODE_SETUP_TITLE": "Demo-Modus einrichten",
+  "DEMO_MODE_SETUP_TITLE": "Administratorsteuerung",
   "DEMO_MODE_SETUP_INTRO": "Wähle eine Vorlage und passe dann an, was Benutzer dieses Computers tun können. Nur der Demo-Passcode beendet den Modus für gemeinsame Nutzung, und die App kann sich zurücksetzen, wenn sie eine Weile nicht benutzt wurde.",
   "DEMO_MODE_SETUP_STORED_USER": "In Ihren eigenen Einstellungen gespeichert: gilt nur für Sie.",
   "DEMO_MODE_SETUP_STORED_MACHINE": "Für diesen Computer gespeichert: gilt für alle Benutzer. Zum Speichern ist eine Administratorfreigabe nötig.",

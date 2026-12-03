@@ -476,7 +476,7 @@
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_ON": "Activa para habilitar el modo de uso compartido",
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_OFF": "Desactiva para deshabilitar el modo de uso compartido",
   "SETUP_WIZARD_DEMO_MODE_OPTIONS": "Opciones del modo de uso compartido",
-  "DEMO_MODE_SETUP_TITLE": "Configuración del modo demo",
+  "DEMO_MODE_SETUP_TITLE": "Control administrativo",
   "DEMO_MODE_SETUP_INTRO": "Elige una plantilla y ajusta lo que pueden hacer los usuarios de este equipo. Solo el código de demo permite salir del modo de uso compartido, y la aplicación puede restablecerse cuando nadie la ha usado durante un tiempo.",
   "DEMO_MODE_SETUP_STORED_USER": "Guardado en tu propia configuración: solo se aplica a ti.",
   "DEMO_MODE_SETUP_STORED_MACHINE": "Guardado para este equipo: se aplica a todos los usuarios. Para guardar se pide la aprobación de un administrador.",

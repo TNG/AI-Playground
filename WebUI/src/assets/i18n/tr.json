@@ -476,7 +476,7 @@
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_ON": "Ortak Kullanım Modunu etkinleştirmek için açın",
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_OFF": "Ortak Kullanım Modunu devre dışı bırakmak için kapatın",
   "SETUP_WIZARD_DEMO_MODE_OPTIONS": "Ortak Kullanım Modu seçenekleri",
-  "DEMO_MODE_SETUP_TITLE": "Demo Modu Kurulumu",
+  "DEMO_MODE_SETUP_TITLE": "Yönetici Denetimi",
   "DEMO_MODE_SETUP_INTRO": "Bir şablon seçin, ardından bu bilgisayarın kullanıcılarının neler yapabileceğini ayarlayın. Ortak Kullanım Modundan yalnızca Demo Parolası ile çıkılabilir ve uygulama bir süre kullanılmadığında kendini sıfırlayabilir.",
   "DEMO_MODE_SETUP_STORED_USER": "Kendi ayarlarınıza kaydedilir: yalnızca sizin için geçerlidir.",
   "DEMO_MODE_SETUP_STORED_MACHINE": "Bu bilgisayar için kaydedilir: tüm kullanıcılar için geçerlidir. Kaydetmek için yönetici onayı gerekir.",

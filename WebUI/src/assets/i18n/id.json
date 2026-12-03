@@ -476,7 +476,7 @@
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_ON": "Aktifkan untuk menyalakan Mode Penggunaan Bersama",
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_OFF": "Nonaktifkan untuk mematikan Mode Penggunaan Bersama",
   "SETUP_WIZARD_DEMO_MODE_OPTIONS": "Opsi Mode Penggunaan Bersama",
-  "DEMO_MODE_SETUP_TITLE": "Penyiapan Mode Demo",
+  "DEMO_MODE_SETUP_TITLE": "Kontrol Administratif",
   "DEMO_MODE_SETUP_INTRO": "Pilih templat, lalu sesuaikan apa yang dapat dilakukan pengguna komputer ini. Hanya Kode Sandi Demo yang dapat keluar dari Mode Penggunaan Bersama, dan aplikasi dapat mereset dirinya sendiri jika tidak digunakan selama beberapa waktu.",
   "DEMO_MODE_SETUP_STORED_USER": "Disimpan di pengaturan Anda sendiri: hanya berlaku untuk Anda.",
   "DEMO_MODE_SETUP_STORED_MACHINE": "Disimpan untuk komputer ini: berlaku untuk semua pengguna. Menyimpan memerlukan persetujuan administrator.",

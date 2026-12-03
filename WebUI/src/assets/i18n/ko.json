@@ -476,7 +476,7 @@
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_ON": "켜서 공유 사용 모드 사용",
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_OFF": "꺼서 공유 사용 모드 사용 안 함",
   "SETUP_WIZARD_DEMO_MODE_OPTIONS": "공유 사용 모드 옵션",
-  "DEMO_MODE_SETUP_TITLE": "데모 모드 설정",
+  "DEMO_MODE_SETUP_TITLE": "관리자 제어",
   "DEMO_MODE_SETUP_INTRO": "템플릿을 선택한 다음 이 컴퓨터의 사용자가 할 수 있는 작업을 조정하세요. 공유 사용 모드는 데모 암호로만 종료할 수 있으며, 한동안 사용하지 않으면 앱이 스스로 재설정될 수 있습니다.",
   "DEMO_MODE_SETUP_STORED_USER": "내 설정에 저장됨: 나에게만 적용됩니다.",
   "DEMO_MODE_SETUP_STORED_MACHINE": "이 컴퓨터에 저장됨: 모든 사용자에게 적용됩니다. 저장하려면 관리자 승인이 필요합니다.",

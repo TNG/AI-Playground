@@ -476,7 +476,7 @@
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_ON": "オンにすると共有利用モードが有効になります",
   "SETUP_WIZARD_DEMO_MODE_TOGGLE_OFF": "オフにすると共有利用モードが無効になります",
   "SETUP_WIZARD_DEMO_MODE_OPTIONS": "共有利用モードのオプション",
-  "DEMO_MODE_SETUP_TITLE": "デモモードの設定",
+  "DEMO_MODE_SETUP_TITLE": "管理者コントロール",
   "DEMO_MODE_SETUP_INTRO": "テンプレートを選び、このコンピューターのユーザーができることを調整します。共有利用モードを終了できるのはデモパスコードだけで、しばらく使われないとアプリは自動的にリセットできます。",
   "DEMO_MODE_SETUP_STORED_USER": "ご自身の設定に保存されます: あなたにのみ適用されます。",
   "DEMO_MODE_SETUP_STORED_MACHINE": "このコンピューターに保存されます: すべてのユーザーに適用されます。保存には管理者の承認が必要です。",

@@ -1,5 +1,10 @@
 import { isDevicePreferenceSection } from '@/types/ipcRouting'
-import type { PreferencesInvokeName, InvokeHandlerMap } from '../ipcRegistries'
+import type {
+  PreferencesInvokeName,
+  PreferencesSendName,
+  InvokeHandlerMap,
+  SendHandlerMap,
+} from '../ipcRegistries'
 import { remoteCallerOf } from '../remoteKernel/dispatch'
 import { ipcFail } from '../typedIpc'
 import type {
@@ -7,6 +12,7 @@ import type {
   readAllPreferences,
   writePreferenceSection,
 } from '../../persist/preferencesFile'
+import type { PreferencesFlushPayload } from '@/types/preferencesIpc'
 
 /** The kernel-owned preferences-file seams the three preferences handlers close over. */
 export type PreferencesDeps = {
@@ -20,6 +26,18 @@ function refuseDeviceSection(event: unknown, section: unknown): void {
   if (remoteCallerOf(event) && isDevicePreferenceSection(section)) {
     throw new Error(`The '${String(section)}' preferences belong to each device`)
   }
+}
+
+export type PreferencesSendDeps = {
+  preferencesFlushed: (payload: PreferencesFlushPayload) => void
+}
+
+export function buildPreferencesSendRegistry(deps: PreferencesSendDeps) {
+  return {
+    'preferences:flushDone': (_event, payload) => {
+      deps.preferencesFlushed(payload)
+    },
+  } satisfies SendHandlerMap<PreferencesSendName>
 }
 
 export function buildPreferencesRegistry(deps: PreferencesDeps) {

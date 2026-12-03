@@ -63,6 +63,8 @@ export const useSessions = defineStore('sessions', () => {
   const groups = ref<SessionGroup[]>([])
   const showMore = ref<ShowMore>({ pinned: false, older: false })
   const openSessionId = ref<string | null>(null)
+  /** The open Session's last-turn preset; null for a Session created rather than opened. */
+  const lastOpenedPreset = ref<SessionLastPreset | null>(null)
   const openTimeline = ref<unknown[]>([])
   /** The open Session's Overview Summary text and picture; the panel rows carry only its state. */
   const openOverviewSummary = ref<OverviewSummary | undefined>()
@@ -364,6 +366,7 @@ export const useSessions = defineStore('sessions', () => {
     if (!result) return null
     remember(result.session)
     openSessionId.value = result.session.id
+    lastOpenedPreset.value = null
     openTimeline.value = []
     openOverviewSummary.value = undefined
     openHiddenIds.value = []
@@ -398,6 +401,7 @@ export const useSessions = defineStore('sessions', () => {
     openOverviewUpdates.value = []
     void loadOverviewUpdates(id)
     if (reveal) revealInGroup(summary)
+    lastOpenedPreset.value = result.lastPreset
     return result.lastPreset
   }
 
@@ -791,6 +795,7 @@ export const useSessions = defineStore('sessions', () => {
     sessions.value = rest
     if (openSessionId.value !== id) return
     openSessionId.value = null
+    lastOpenedPreset.value = null
     forgottenTimelineIds.clear()
     openTimeline.value = []
     openOverviewSummary.value = undefined
@@ -805,6 +810,7 @@ export const useSessions = defineStore('sessions', () => {
     groups,
     showMore,
     openSessionId,
+    lastOpenedPreset,
     openTimeline,
     openOverviewSummary,
     openOverviewUpdates,

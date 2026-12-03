@@ -387,6 +387,7 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
       return
     }
     reloadActivePreset()
+    agentMode.reloadOpenSessionSettings()
   }
 
   watch(

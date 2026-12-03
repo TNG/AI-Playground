@@ -332,28 +332,30 @@ export const useAgentMode = defineStore(
 
     function bindSessionSettingsPort(port: AgentSettingsPort | null): void {
       settingsPort.value = port
-      if (!port || !heldBySession()) return
+      if (!port || !sessionOwnsSettings()) return
       void port.whenLoaded().then(() => {
-        if (heldBySession()) applyOpenSessionSettings(port.read(agentPresetName.value)?.settings)
+        if (sessionOwnsSettings())
+          applyOpenSessionSettings(port.read(agentPresetName.value)?.settings)
       })
     }
 
     /** Main changed the open Session's stored settings: take them into the live controls. */
     function reloadOpenSessionSettings(): void {
       const port = settingsPort.value
-      if (port && heldBySession())
+      if (port && sessionOwnsSettings())
         applyOpenSessionSettings(port.read(agentPresetName.value)?.settings)
     }
 
-    /** The open Harness Session's settings live in its Session, not on its own record. */
-    function heldBySession(): boolean {
+    /**
+     * The open Session stores the Agent preset's settings: its Harness Session is linked to it,
+     * or none is linked yet (ADR-0004: from first use).
+     */
+    function sessionOwnsSettings(): boolean {
+      if (!settingsPort.value || !sessionScoped.value || !sessionsStore.openSessionId) return false
       const id = openSessionId.value
-      const sessionRef = sessions.value[id]?.sessionRef ?? harnessSessionRefs[id]
+      const record = sessions.value[id]
       return (
-        !!settingsPort.value &&
-        sessionScoped.value &&
-        !!sessionRef &&
-        sessionRef === sessionsStore.openSessionId
+        !record || (record.sessionRef ?? harnessSessionRefs[id]) === sessionsStore.openSessionId
       )
     }
 
@@ -364,7 +366,8 @@ export const useAgentMode = defineStore(
 
     /** The open Harness Session has been sent: its stored settings are its own and are checked. */
     const sessionSent = computed(() => {
-      if (heldBySession()) return settingsPort.value?.read(agentPresetName.value)?.sent === true
+      if (sessionOwnsSettings())
+        return settingsPort.value?.read(agentPresetName.value)?.sent === true
       return sessionScoped.value && (sessions.value[openSessionId.value]?.messages.length ?? 0) > 0
     })
 
@@ -473,7 +476,7 @@ export const useAgentMode = defineStore(
           editedSinceLoad = kept.edited
           openSettings.value = kept.settings
         }
-        if (heldBySession()) writeSessionSettings(sessionSent.value)
+        if (sessionOwnsSettings()) writeSessionSettings(sessionSent.value)
       },
       pinned: () => sessionSent.value,
       loaded: (bag, embeddingBackend) => {
@@ -505,7 +508,7 @@ export const useAgentMode = defineStore(
     function resetToDefault(): void {
       if (!sessionScoped.value) return
       const keptHarness = sessionSent.value ? openSettings.value?.harness : undefined
-      if (heldBySession()) {
+      if (sessionOwnsSettings()) {
         settingsPort.value?.drop(agentPresetName.value)
         openSettings.value = null
         textInference.loadSettingsForActivePreset()
@@ -532,7 +535,7 @@ export const useAgentMode = defineStore(
       embeddingBackend: 'llamaCPP' | 'openVINO',
     ): void {
       const record = sessions.value[openSessionId.value]
-      const inSession = heldBySession()
+      const inSession = sessionOwnsSettings()
       if (inSession ? !sessionSent.value : !record || record.messages.length === 0) return
       if (!sessionsHydrated.value) return
       const fromDefaults: AgentSessionSettings = {
@@ -643,7 +646,7 @@ export const useAgentMode = defineStore(
     /** Change the open Harness Session's own settings and keep its record (if any) in step. */
     function updateOpenSettings(change: AgentSessionSettings): void {
       openSettings.value = { ...openSettings.value, ...change }
-      if (heldBySession()) {
+      if (sessionOwnsSettings()) {
         writeSessionSettings(sessionSent.value)
         return
       }
@@ -1716,7 +1719,7 @@ export const useAgentMode = defineStore(
         runtime.chat.messages = settleStreamingParts((record?.messages ?? []) as UIMessage[])
       }
       applyOpenSessionSettings(
-        heldBySession()
+        sessionOwnsSettings()
           ? settingsPort.value?.read(agentPresetName.value)?.settings
           : settingsOfRecord(record),
       )
@@ -2249,7 +2252,7 @@ export const useAgentMode = defineStore(
       const runtime = turns.runtimeFor(sessionId)
       turnContexts[sessionId] = context
       // Sending makes the Session's copy its own: from now on it is checked, never re-defaulted.
-      if (!context.stored && sessionId === openSessionId.value && heldBySession()) {
+      if (!context.stored && sessionId === openSessionId.value && sessionOwnsSettings()) {
         openSettings.value = { ...openSessionSettings.value }
         writeSessionSettings(true)
       }

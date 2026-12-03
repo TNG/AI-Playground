@@ -23,6 +23,8 @@ const preferencesApi = vi.hoisted(() => ({
       _value: unknown,
     ): Promise<{ success: true } | { success: false; error: string }> => ({ success: true }),
   ),
+  onFlushAsk: vi.fn(),
+  flushDone: vi.fn(),
 }))
 
 const storage = vi.hoisted(() => ({ data: new Map<string, string>() }))
@@ -45,17 +47,18 @@ vi.mock('@/assets/js/store/errors', () => ({
   useErrors: () => ({ report: errorsReport }),
 }))
 
-const { makeFileBackedPreference } = await import('@/lib/fileBackedPreferences')
+const { flushPendingPreferences, makeFileBackedPreference, startPreferencesFlushBridge } =
+  await import('@/lib/fileBackedPreferences')
 const { resetThinClientForTest } = await import('@/lib/thinClient')
 
 let windowListeners: Record<string, Array<() => void>>
 
-function makeHarness(legacyKey?: string) {
+function makeHarness(legacyKey?: string, section = 'theme') {
   const selected = ref<string | null>(null)
   const enabled = ref(false)
   const config = ref({ enabled: false, apiKey: '' })
   const prefs = makeFileBackedPreference({
-    section: 'theme',
+    section,
     refs: { selected, enabled, config },
     legacyKey,
   })
@@ -267,7 +270,7 @@ describe('file-backed preferences', () => {
     expect(storage.data.has('theme')).toBe(false)
   })
 
-  it('flushes immediately on beforeunload so a quit does not drop the debounce window', async () => {
+  it('flushes immediately on beforeunload so a reload does not drop the debounce window', async () => {
     const { prefs, selected } = makeHarness()
     await prefs.init()
     selected.value = 'dark'
@@ -275,6 +278,87 @@ describe('file-backed preferences', () => {
     for (const handler of windowListeners.beforeunload ?? []) handler()
     await vi.advanceTimersByTimeAsync(0)
     expect(preferencesApi.write).toHaveBeenCalledTimes(1)
+  })
+
+  it('flushes a trailing change behind an in-flight write instead of re-arming a timer', async () => {
+    const { prefs, selected } = makeHarness()
+    await prefs.init()
+    let resolveFirst: ((value: { success: true }) => void) | undefined
+    preferencesApi.write.mockImplementationOnce(
+      () =>
+        new Promise<{ success: true }>((resolve) => {
+          resolveFirst = resolve
+        }),
+    )
+    selected.value = 'dark'
+    await advanceFlush()
+    expect(preferencesApi.write).toHaveBeenCalledTimes(1)
+    selected.value = 'bmg'
+    // beforeunload runs while write #1 is still pending: the trailing change
+    // must chain behind it, not schedule a timer that dies at unload.
+    for (const handler of windowListeners.beforeunload ?? []) handler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(preferencesApi.write).toHaveBeenCalledTimes(1)
+    resolveFirst?.({ success: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(preferencesApi.write).toHaveBeenCalledTimes(2)
+    expect(preferencesApi.write.mock.calls[1][1]).toMatchObject({ selected: 'bmg' })
+  })
+
+  it('flushPendingPreferences writes every live section without waiting for the debounce', async () => {
+    // Other tests leave live instances behind with pending retries; assert
+    // on this test's own sections, not the global call count.
+    const writesTo = (section: string) =>
+      preferencesApi.write.mock.calls.filter(([name]) => name === section)
+    const first = makeHarness(undefined, 'flush-a')
+    const second = makeHarness(undefined, 'flush-b')
+    await first.prefs.init()
+    await second.prefs.init()
+    first.selected.value = 'dark'
+    second.selected.value = 'bmg'
+    await flushPendingPreferences()
+    expect(writesTo('flush-a')).toHaveLength(1)
+    expect(writesTo('flush-a')[0][1]).toMatchObject({ selected: 'dark' })
+    expect(writesTo('flush-b')).toHaveLength(1)
+    expect(writesTo('flush-b')[0][1]).toMatchObject({ selected: 'bmg' })
+    // A disposed section is no longer live.
+    second.prefs.dispose()
+    first.selected.value = 'system'
+    await flushPendingPreferences()
+    expect(writesTo('flush-a')).toHaveLength(2)
+    expect(writesTo('flush-a')[1][1]).toMatchObject({ selected: 'system' })
+    expect(writesTo('flush-b')).toHaveLength(1)
+  })
+
+  it('the shutdown flush ask flushes every section and always acks', async () => {
+    const writesTo = (section: string) =>
+      preferencesApi.write.mock.calls.filter(([name]) => name === section)
+    const { prefs, selected } = makeHarness(undefined, 'flush-bridge')
+    await prefs.init()
+    selected.value = 'dark'
+    expect(preferencesApi.onFlushAsk).not.toHaveBeenCalled()
+
+    startPreferencesFlushBridge()
+    startPreferencesFlushBridge()
+    expect(preferencesApi.onFlushAsk).toHaveBeenCalledTimes(1)
+    const onAsk = preferencesApi.onFlushAsk.mock.calls[0][0] as (payload: {
+      requestId: string
+    }) => void
+
+    const acked = onAsk({ requestId: 'flush-1' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(writesTo('flush-bridge')).toHaveLength(1)
+    expect(preferencesApi.flushDone).toHaveBeenCalledWith({ requestId: 'flush-1' })
+    await acked
+
+    // A write that throws must still ack, so teardown never stalls.
+    preferencesApi.write.mockImplementationOnce(async () => {
+      throw new Error('no handler')
+    })
+    selected.value = 'bmg'
+    await onAsk({ requestId: 'flush-2' })
+    expect(errorsReport).toHaveBeenCalled()
+    expect(preferencesApi.flushDone).toHaveBeenCalledWith({ requestId: 'flush-2' })
   })
 
   it('stops watching after dispose', async () => {

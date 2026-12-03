@@ -57,7 +57,11 @@ import type {
   RemoteKernelPairRequest,
   RemoteKernelStatus,
 } from './remoteKernelIpc'
-import type { BackendLaunchSettings, BackendVersionWire } from './preferencesIpc'
+import type {
+  BackendLaunchSettings,
+  BackendVersionWire,
+  PreferencesFlushPayload,
+} from './preferencesIpc'
 import type {
   ArtifactMediaType,
   AssistantCapabilityDefaults,
@@ -696,6 +700,18 @@ export const CHANNELS = {
     owner: 'main',
     args: [] as unknown as readonly [string, unknown],
     result: null as unknown as IpcMutationResult,
+  },
+  /** Quit asks the window to write its debounced preferences: the teardown never runs `beforeunload`. */
+  'preferences:flushAsk': {
+    kind: 'push',
+    owner: 'main',
+    payload: null as unknown as PreferencesFlushPayload,
+  },
+  /** The window's flush ack, keyed by requestId; sent even when flushing failed. */
+  'preferences:flushDone': {
+    kind: 'send',
+    owner: 'main',
+    args: [] as unknown as readonly [PreferencesFlushPayload],
   },
   /** The indexed RAG document list; `section: null` means never-migrated, not failed. */
   'ragDocuments:read': {

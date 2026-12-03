@@ -30,6 +30,7 @@ import type { AgentDraft, AgentTask, TrialRunRecord } from '@/types/agentTaskIpc
 import type { PresetSessionSettings, SelectedPreset } from '@/types/sessionSettings'
 import type { ArtifactRunRequest } from '@/types/artifactIpc'
 import type { ChatTurnRequest } from '@/types/chatIpc'
+import type { PreferencesFlushPayload } from '@/types/preferencesIpc'
 import type { ChatAnswerPayload, ChatAskPayload } from '@/types/chatRequests'
 import type { ComfyUICustomNodeRepoId } from '@/types/comfyuiIpc'
 import type { ComputeSnapshot } from '@/types/computeMetrics'
@@ -412,6 +413,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       invoke('preferences:migrate', section, cloneForIpc(payload)),
     write: (section: string, value: unknown) =>
       invoke('preferences:write', section, cloneForIpc(value)),
+    onFlushAsk: (callback: (payload: PreferencesFlushPayload) => void) =>
+      onPush('preferences:flushAsk', callback),
+    flushDone: (payload: PreferencesFlushPayload) => send('preferences:flushDone', payload),
   },
   ragDocuments: {
     read: () => invoke('ragDocuments:read'),

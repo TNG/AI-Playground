@@ -867,4 +867,116 @@ describe('Agent Session Settings', () => {
       expect(store.settingsProblems).toEqual([])
     })
   })
+
+  describe("the Session's bag before a harness session is linked", () => {
+    const fakePort = (initial: { settings: AgentSessionSettings; sent: boolean } | null = null) => {
+      const writes: { preset: string; settings: AgentSessionSettings; sent: boolean }[] = []
+      let dropped = 0
+      // Reactive so the store's `sessionSent` computed re-reads after a write or drop.
+      const stored = ref<{ settings: AgentSessionSettings; sent: boolean } | null>(initial)
+      const copy = (value: AgentSessionSettings) => JSON.parse(JSON.stringify(value))
+      const port = {
+        read: (_preset: string) =>
+          stored.value
+            ? { settings: copy(stored.value.settings), sent: stored.value.sent }
+            : undefined,
+        write: (preset: string, settings: AgentSessionSettings, sent: boolean) => {
+          writes.push({ preset, settings: copy(settings), sent })
+          stored.value = { settings: copy(settings), sent }
+        },
+        drop: (_preset: string) => {
+          dropped++
+          stored.value = null
+        },
+        readStored: async () => null,
+        whenLoaded: async () => {},
+      }
+      return { port, writes, drops: () => dropped }
+    }
+
+    /** A desktop Session is open, but no harness session is linked to it yet (a fresh boot). */
+    async function unlinkedStore() {
+      const store = await startedStore()
+      useSessions().openSessionId = 's1'
+      return store
+    }
+
+    it("writes an edit into the Session's bag, unsent, before any turn", async () => {
+      const store = await unlinkedStore()
+      const { port, writes } = fakePort()
+      store.bindSessionSettingsPort(port)
+
+      chat.edit({ model: 'Picked-27B' })
+
+      expect(writes).toHaveLength(1)
+      expect(writes[0]).toMatchObject({ preset: 'Assistant', sent: false })
+      expect(writes[0].settings).toMatchObject({ backend: 'llamaCPP', model: 'Picked-27B' })
+      expect(saveSession).not.toHaveBeenCalled()
+    })
+
+    it("applies the Session's bag to the live controls without a harness session", async () => {
+      const store = await unlinkedStore()
+      const { port, writes } = fakePort({
+        settings: {
+          backend: 'llamaCPP',
+          model: 'Kept-27B',
+          capabilities: ['web'],
+          planningThinkingOnly: true,
+        },
+        sent: true,
+      })
+      store.bindSessionSettingsPort(port)
+
+      store.reloadOpenSessionSettings()
+
+      expect(live()).toEqual({ backend: 'llamaCPP', model: 'Kept-27B' })
+      expect(store.isCapabilityEnabled('web')).toBe(true)
+
+      chat.edit({ model: 'Picked-27B' })
+      expect(writes.at(-1)).toMatchObject({ sent: true })
+      expect(writes.at(-1)?.settings).toMatchObject({ model: 'Picked-27B' })
+    })
+
+    it('keeps a draft harness session on its record instead of the Session bag', async () => {
+      bootstrap = {
+        status: 'ok',
+        activeSessionId: 'aipg-agent-draft',
+        sessions: [oldRecord('aipg-agent-draft')],
+      }
+      const store = useAgentMode()
+      await store.init()
+      useSessions().openSessionId = 's1'
+      const { port, writes } = fakePort()
+      store.bindSessionSettingsPort(port)
+
+      chat.edit({ model: 'Picked-27B' })
+      store.setCapabilityEnabled('mcp:blender', true)
+
+      expect(writes).toHaveLength(0)
+      const saved = saveSession.mock.calls.at(-1)?.[0]
+      expect(saved).toMatchObject({ id: 'aipg-agent-draft' })
+      expect(saved?.settings?.capabilities).toContain('mcp:blender')
+    })
+
+    it('resets to the defaults through the bag', async () => {
+      const store = await unlinkedStore()
+      const { port, writes, drops } = fakePort({
+        settings: {
+          backend: 'llamaCPP',
+          model: 'Kept-27B',
+          capabilities: ['web'],
+          planningThinkingOnly: true,
+        },
+        sent: true,
+      })
+      store.bindSessionSettingsPort(port)
+      store.reloadOpenSessionSettings()
+
+      store.resetToDefault()
+
+      expect(drops()).toBe(1)
+      expect(live()).toEqual({ backend: 'llamaCPP', model: 'Default-9B' })
+      expect(writes.at(-1)).toMatchObject({ sent: false })
+    })
+  })
 })

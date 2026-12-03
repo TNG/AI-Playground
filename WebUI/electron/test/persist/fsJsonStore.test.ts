@@ -38,4 +38,35 @@ describe('makeWriteChains', () => {
     ).rejects.toThrow('nope')
     expect(chains.pendingCountForTest()).toBe(0)
   })
+
+  it('drains every chain with pending work, in order, and settles only after it', async () => {
+    const chains = makeWriteChains()
+    const order: string[] = []
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    void chains.serialize('a', async () => {
+      await held
+      order.push('a1')
+    })
+    void chains.serialize('b', async () => {
+      order.push('b1')
+    })
+    void chains.serialize('a', async () => {
+      order.push('a2')
+    })
+
+    let drained = false
+    const draining = chains.drainAll().then(() => {
+      drained = true
+    })
+    expect(drained).toBe(false)
+
+    release()
+    await draining
+    expect(order).toEqual(['b1', 'a1', 'a2'])
+    expect(drained).toBe(true)
+    expect(chains.pendingCountForTest()).toBe(0)
+  })
 })

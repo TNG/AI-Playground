@@ -133,11 +133,12 @@ describe('createMainChatModel', () => {
   })
 
   // A cloud turn asked to think gets the parameter its provider reads — the
-  // same dialect an agent turn of the same model sends (lib/cloudReasoning) —
-  // and a turn not asked gets none at all.
+  // same dialect an agent turn of the same model sends (lib/cloudReasoning). A
+  // toggled-off capable model gets the explicit disable instead of silence, and
+  // a model the gate never let through gets nothing at all.
   it('asks a cloud model to think in its dialect, only when told', async () => {
     wireDeps()
-    // A fresh Response per call: a body can only be read once, and this turn asks three times.
+    // A fresh Response per call: a body can only be read once, and this turn asks four times.
     vi.mocked(net.fetch).mockImplementation(async () => jsonResponse(completionBody('hi')))
     const cloud = {
       providerId: 'openai',
@@ -158,7 +159,12 @@ describe('createMainChatModel', () => {
     await generate(
       createMainChatModel(cloudConfig('zai-org/GLM-5.3-Flash', { cloudReasoning: true }) as never),
     )
-    // Not asked: no reasoning parameter reaches the body.
+    // Capable but toggled off: the explicit disable, not silence — the hybrid
+    // model behind this dialect thinks by default.
+    await generate(
+      createMainChatModel(cloudConfig('zai-org/GLM-5.3-Flash', { cloudReasoning: false }) as never),
+    )
+    // Not a reasoning model (field absent): nothing reasoning-related at all.
     await generate(createMainChatModel(cloudConfig('o4-mini') as never))
 
     const bodies = vi
@@ -168,8 +174,331 @@ describe('createMainChatModel', () => {
       )
     expect(bodies[0].reasoning_effort).toBe('medium')
     expect(bodies[1].thinking).toEqual({ type: 'enabled', clear_thinking: false })
+    expect(bodies[2].thinking).toEqual({ type: 'disabled' })
+    expect(bodies[3].reasoning_effort).toBeUndefined()
+    expect(bodies[3].thinking).toBeUndefined()
+  })
+
+  // The Edit-Capabilities mechanism override: a custom gateway reads none of
+  // the auto dialects, so the user's word decides which parameter carries the
+  // disable — same seam as the agent turn (lib/cloudReasoning).
+  it('switches a toggled-off cloud model off in the user-chosen mechanism', async () => {
+    wireDeps()
+    vi.mocked(net.fetch).mockImplementation(async () => jsonResponse(completionBody('hi')))
+    const cloud = {
+      providerId: 'gateway',
+      upstreamBaseUrl: 'https://gateway.example.com',
+      authStyle: 'bearer',
+    }
+    await generate(
+      createMainChatModel(
+        localConfig({
+          backend: 'cloud',
+          modelId: 'Qwen3.6-35B-A3B-FP8',
+          readiness: undefined,
+          cloud,
+          cloudReasoning: false,
+          cloudThinkingOff: { kind: 'mechanism', mechanism: 'template' },
+        }) as never,
+      ),
+    )
+    const body = JSON.parse((vi.mocked(net.fetch).mock.calls[0][1] as RequestInit).body as string)
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false })
+  })
+
+  // A self-hosted upstream speaks the template-kwarg switch, not the
+  // commercial parameters — automatically, with no Edit-Capabilities word
+  // needed. Both directions, since its hybrid models think by default.
+  it('switches a self-hosted model through the template kwarg automatically', async () => {
+    wireDeps()
+    vi.mocked(net.fetch).mockImplementation(async () => jsonResponse(completionBody('hi')))
+    const lanConfig = (extra: Record<string, unknown> = {}) =>
+      localConfig({
+        backend: 'cloud',
+        modelId: 'glm-5.2',
+        readiness: undefined,
+        cloud: {
+          providerId: 'lan',
+          upstreamBaseUrl: 'http://192.168.1.10:8080',
+          authStyle: 'bearer',
+        },
+        ...extra,
+      })
+
+    await generate(createMainChatModel(lanConfig({ cloudReasoning: false }) as never))
+    await generate(createMainChatModel(lanConfig({ cloudReasoning: true }) as never))
+
+    const bodies = vi
+      .mocked(net.fetch)
+      .mock.calls.map(
+        (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>,
+      )
+    expect(bodies[0].chat_template_kwargs).toEqual({ enable_thinking: false })
+    expect(bodies[1].chat_template_kwargs).toEqual({ enable_thinking: true })
+  })
+
+  // The safety net around the auto-detected parameters: a server that answers
+  // them with a 400 must not lose the chat turn — retry once without exactly
+  // those parameters, and never guess at that provider again this run.
+  it('retries without the auto-detected thinking parameters when the server rejects them', async () => {
+    wireDeps()
+    vi.mocked(net.fetch)
+      .mockResolvedValueOnce(
+        jsonResponse({ error: 'Unknown parameter: chat_template_kwargs' }, 400),
+      )
+      .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
+      .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
+    const lanConfig = () =>
+      localConfig({
+        backend: 'cloud',
+        modelId: 'glm-5.2',
+        readiness: undefined,
+        cloud: {
+          providerId: 'lan',
+          upstreamBaseUrl: 'http://192.168.1.10:8080',
+          authStyle: 'bearer',
+        },
+        cloudReasoning: false,
+      })
+
+    await generate(createMainChatModel(lanConfig() as never))
+    await generate(createMainChatModel(lanConfig() as never))
+
+    const bodies = vi
+      .mocked(net.fetch)
+      .mock.calls.map(
+        (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>,
+      )
+    expect(bodies[0].chat_template_kwargs).toEqual({ enable_thinking: false })
+    expect(bodies[1].chat_template_kwargs).toBeUndefined()
+    // The provider is remembered: the next turn does not guess again.
+    expect(bodies[2].chat_template_kwargs).toBeUndefined()
+    expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(3)
+  })
+
+  // The rejection memory is per model, not per provider: a broker runs many
+  // models behind one address, and one model's rejected parameter must not
+  // strip its siblings' working one.
+  it('remembers a rejected parameter per model, not per provider', async () => {
+    wireDeps()
+    vi.mocked(net.fetch)
+      .mockResolvedValueOnce(jsonResponse({ error: 'Unknown parameter: thinking' }, 400))
+      .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
+      .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
+    const brokerConfig = (modelId: string) =>
+      localConfig({
+        backend: 'cloud',
+        modelId,
+        readiness: undefined,
+        cloud: {
+          providerId: 'broker',
+          upstreamBaseUrl: 'https://api.trustedtokens.eu/v1',
+          authStyle: 'bearer',
+        },
+        cloudReasoning: false,
+      })
+
+    // The GLM's auto z.ai shape is rejected; the turn survives stripped.
+    await generate(createMainChatModel(brokerConfig('zai-org/GLM-5.3-Flash') as never))
+    // The sibling DeepSeek on the same broker keeps its working parameter.
+    await generate(
+      createMainChatModel(brokerConfig('deepseek-ai/DeepSeek-V4.1-Flash-1017') as never),
+    )
+
+    const bodies = vi
+      .mocked(net.fetch)
+      .mock.calls.map(
+        (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>,
+      )
+    expect(bodies[0].thinking).toEqual({ type: 'disabled' })
+    expect(bodies[1].thinking).toBeUndefined()
+    expect(bodies[2].thinking).toEqual({ type: 'disabled' })
+    expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(3)
+  })
+
+  // The staged retry: the bundle's hazardous keys (reasoning_effort /
+  // thinking_budget) are the likeliest to be validated even by a tolerant
+  // gateway, so they are dropped first and the four unambiguous disables keep
+  // flowing — only a second failure drops everything.
+  it('retries a rejected bundle in stages, dropping the hazardous keys first', async () => {
+    wireDeps()
+    vi.mocked(net.fetch)
+      .mockResolvedValueOnce(jsonResponse({ error: 'reasoning_effort is not supported' }, 400))
+      .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
+      .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
+    const bundleConfig = () =>
+      localConfig({
+        backend: 'cloud',
+        modelId: 'Qwen3.6-35B-A3B-FP8',
+        readiness: undefined,
+        cloud: {
+          providerId: 'gateway',
+          upstreamBaseUrl: 'https://gateway.example.com',
+          authStyle: 'bearer',
+        },
+        cloudReasoning: false,
+        // The provider's default: every shape on.
+        cloudThinkingOff: { kind: 'toggles', toggles: {} },
+      })
+
+    await generate(createMainChatModel(bundleConfig() as never))
+    await generate(createMainChatModel(bundleConfig() as never))
+
+    const bodies = vi
+      .mocked(net.fetch)
+      .mock.calls.map(
+        (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>,
+      )
+    // The first try carries the whole bundle...
+    expect(bodies[0].reasoning_effort).toBe('none')
+    expect(bodies[0].thinking_budget).toBe(0)
+    expect(bodies[0].thinking).toEqual({ type: 'disabled' })
+    // ...the retry keeps every unambiguous disable and drops only the hazards.
+    expect(bodies[1].reasoning_effort).toBeUndefined()
+    expect(bodies[1].thinking_budget).toBeUndefined()
+    expect(bodies[1].thinking).toEqual({ type: 'disabled' })
+    expect(bodies[1].chat_template_kwargs).toEqual({ enable_thinking: false })
+    // The level is remembered: the next turn is pre-trimmed to it.
     expect(bodies[2].reasoning_effort).toBeUndefined()
+    expect(bodies[2].thinking).toEqual({ type: 'disabled' })
+    expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(3)
+  })
+
+  // The levels only ever climb: a hazards-level memory is not downgraded by a
+  // later all-level rejection, and vice versa the strongest lesson sticks.
+  it('drops the whole bundle only after the hazardous retry fails too', async () => {
+    wireDeps()
+    vi.mocked(net.fetch)
+      .mockResolvedValueOnce(jsonResponse({ error: 'reasoning_effort is not supported' }, 400))
+      .mockResolvedValueOnce(jsonResponse({ error: 'thinking is not supported' }, 400))
+      .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
+      .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
+    const bundleConfig = () =>
+      localConfig({
+        backend: 'cloud',
+        modelId: 'Qwen3.6-35B-A3B-FP8',
+        readiness: undefined,
+        cloud: {
+          providerId: 'gateway',
+          upstreamBaseUrl: 'https://gateway.example.com',
+          authStyle: 'bearer',
+        },
+        cloudReasoning: false,
+        cloudThinkingOff: { kind: 'toggles', toggles: {} },
+      })
+
+    await generate(createMainChatModel(bundleConfig() as never))
+    await generate(createMainChatModel(bundleConfig() as never))
+
+    const bodies = vi
+      .mocked(net.fetch)
+      .mock.calls.map(
+        (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>,
+      )
+    expect(bodies[1].thinking).toEqual({ type: 'disabled' })
+    // The second strip removed everything; the next turn is sent bare.
     expect(bodies[2].thinking).toBeUndefined()
+    expect(bodies[2].chat_template_kwargs).toBeUndefined()
+    expect(bodies[2].enable_thinking).toBeUndefined()
+    expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(4)
+  })
+
+  // A rejection learned from a guess never silences the user's own word: the
+  // Edit-Capabilities mechanism goes out untrimmed and fails visibly, which is
+  // the point of a word.
+  it('does not trim the user-chosen mechanism by a remembered rejection', async () => {
+    wireDeps()
+    vi.mocked(net.fetch)
+      .mockResolvedValueOnce(jsonResponse({ error: 'Unknown parameter: thinking' }, 400))
+      .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
+      .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
+    const config = (thinkingOff: Record<string, unknown> | undefined) =>
+      localConfig({
+        backend: 'cloud',
+        modelId: 'glm-5.2',
+        readiness: undefined,
+        cloud: {
+          providerId: 'gateway',
+          upstreamBaseUrl: 'https://gateway.example.com',
+          authStyle: 'bearer',
+        },
+        cloudReasoning: false,
+        ...(thinkingOff ? { cloudThinkingOff: thinkingOff } : {}),
+      })
+
+    // A guessed turn is rejected, retried bare, and remembered as level 'all'.
+    await generate(createMainChatModel(config(undefined) as never))
+    // The same model with the user's word still sends that word in full.
+    await generate(
+      createMainChatModel(config({ kind: 'mechanism', mechanism: 'template' }) as never),
+    )
+
+    const bodies = vi
+      .mocked(net.fetch)
+      .mock.calls.map(
+        (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>,
+      )
+    expect(bodies[0].thinking).toEqual({ type: 'disabled' })
+    expect(bodies[1].thinking).toBeUndefined()
+    expect(bodies[2].thinking).toBeUndefined()
+    expect(bodies[2].chat_template_kwargs).toEqual({ enable_thinking: false })
+    expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(3)
+  })
+
+  // The user's explicit off-param is their own word, not our guess: it still
+  // goes out and still fails visibly if the server disagrees with it.
+  it('lets an explicit off-param fail visibly instead of silently retrying', async () => {
+    wireDeps()
+    vi.mocked(net.fetch).mockResolvedValue(
+      jsonResponse({ error: 'Unknown parameter: chat_template_kwargs' }, 400),
+    )
+    const model = createMainChatModel(
+      localConfig({
+        backend: 'cloud',
+        modelId: 'Qwen3.6-35B-A3B-FP8',
+        readiness: undefined,
+        cloud: {
+          providerId: 'gateway',
+          upstreamBaseUrl: 'https://gateway.example.com',
+          authStyle: 'bearer',
+        },
+        cloudReasoning: false,
+        cloudThinkingOff: { kind: 'mechanism', mechanism: 'template' },
+      }) as never,
+    )
+    await expect(generate(model)).rejects.toThrow()
+    expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(1)
+  })
+
+  // A DeepSeek resale reads its own `thinking` parameter, picked from the
+  // model id — the z.ai/GLM id rule's twin, so "Automatic" needs no
+  // Edit-Capabilities word here either.
+  it('switches a gateway DeepSeek off automatically in its native parameter', async () => {
+    wireDeps()
+    vi.mocked(net.fetch).mockImplementation(async () => jsonResponse(completionBody('hi')))
+    const brokerConfig = (extra: Record<string, unknown> = {}) =>
+      localConfig({
+        backend: 'cloud',
+        modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+        readiness: undefined,
+        cloud: {
+          providerId: 'broker',
+          upstreamBaseUrl: 'https://api.trustedtokens.eu/v1',
+          authStyle: 'bearer',
+        },
+        ...extra,
+      })
+
+    await generate(createMainChatModel(brokerConfig({ cloudReasoning: false }) as never))
+    await generate(createMainChatModel(brokerConfig({ cloudReasoning: true }) as never))
+
+    const bodies = vi
+      .mocked(net.fetch)
+      .mock.calls.map(
+        (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>,
+      )
+    expect(bodies[0].thinking).toEqual({ type: 'disabled' })
+    expect(bodies[1].thinking).toEqual({ type: 'enabled' })
   })
 
   it('sends a local turn straight to the backend, even from a stale Home Agent config', async () => {

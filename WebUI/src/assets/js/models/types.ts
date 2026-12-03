@@ -7,6 +7,7 @@
 //
 // Imported by the Electron main process too (`electron/kernel/pathsManager.ts` uses
 // MODEL_SCAN_TARGETS), so this file must stay free of Vue/Pinia imports.
+import type { CloudThinkingOffMechanism } from '@/lib/cloudReasoning'
 import type { InferenceDefaults } from '@/types/shared'
 
 /** What the model is for. Drives the use-case filter in the management view. */
@@ -74,6 +75,13 @@ export type ModelCapabilityValues = {
    * Hiding it everywhere else is `requiresPhison`, not this flag.
    */
   largeMoe?: boolean
+  /**
+   * Cloud models only: which request parameter switches this model's thinking
+   * off when the auto-detected dialect (lib/cloudReasoning) doesn't reach the
+   * server it actually runs on — a custom gateway the known URLs don't match.
+   * Absent means auto.
+   */
+  thinkingOffParam?: CloudThinkingOffMechanism
 }
 
 /**
@@ -92,6 +100,7 @@ export const CAPABILITY_KEYS = [
   'supportsCoding',
   'supportsAgentic',
   'largeMoe',
+  'thinkingOffParam',
 ] as const satisfies readonly (keyof ModelCapabilityValues)[]
 
 /** Capability keys the edit dialog exposes as checkboxes, in display order. */

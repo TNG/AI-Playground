@@ -3,6 +3,7 @@ import { safeStorage } from 'electron'
 import type { CloudProviderInvokeName, InvokeHandlerMap } from '../ipcRegistries'
 import { ipcFail } from '../typedIpc'
 import { fetchCloudUpstream } from '../../adapters/cloudUpstream'
+import { appLoggerInstance } from '../../observability/logger'
 
 /**
  * The provider-key file helpers the cloudProvider handlers close over.
@@ -78,6 +79,20 @@ export function buildCloudProviderRegistry(deps: CloudProviderDeps) {
         const data = (parsed as { data?: unknown }).data
         if (!Array.isArray(data)) {
           return { success: false as const, error: 'invalid json', body }
+        }
+        // One line per model, raw as the provider declares it: the catalog is
+        // the one place a server says which request parameters it reads
+        // (supported_parameters, reasoning, …), so a thinking switch that
+        // ignores the toggle can be diagnosed straight from the app log.
+        for (const entry of data) {
+          let text: string
+          try {
+            text = JSON.stringify(entry)
+          } catch {
+            text = String(entry)
+          }
+          if (text.length > 500) text = `${text.slice(0, 500)}…`
+          appLoggerInstance.info(`model entry: ${text}`, 'cloud-upstream')
         }
         return { success: true as const, data: data as Record<string, unknown>[] }
       } catch (e) {

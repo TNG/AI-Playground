@@ -66,7 +66,11 @@ import {
   type ToolEnablement,
 } from '@/lib/builtinToolEnablement'
 import { isWorkflowEnabled, resolveDefaultWorkflow } from '@/lib/mediaToolSettings'
-import { cloudReasoningCapable as isCloudReasoningCapable } from '@/lib/cloudReasoning'
+import {
+  cloudReasoningCapable as isCloudReasoningCapable,
+  resolveThinkingOffSelection,
+  type CloudThinkingOffSelection,
+} from '@/lib/cloudReasoning'
 import {
   createPhisonKmRag,
   PHISON_KM_CONTEXT_FLOOR,
@@ -120,6 +124,13 @@ export type LlmModel = {
    * is a local-template kwarg remote providers may reject.
    */
   cloudReasoningCapable?: boolean
+  /**
+   * Cloud rows only: the resolved off-selection (lib/cloudReasoning) — the
+   * model's own Edit-Capabilities word, or the provider's checkbox bundle
+   * (absent shape = on). Absent on the row means a turn falls back to the
+   * auto dialect's single shape.
+   */
+  cloudThinkingOff?: CloudThinkingOffSelection
   maxContextSize?: number
   inferenceDefaults?: InferenceDefaults
   llamaCppArgs?: string
@@ -374,6 +385,13 @@ export const useTextInference = defineStore(
             supportsAgentic: overrides?.supportsAgentic,
             supportsThinkingToggle: false,
             cloudReasoningCapable,
+            // Model word first, else the provider's checkbox bundle — the
+            // default of which is every shape at once, so one tolerant server
+            // reads whichever switch it knows (resolveThinkingOffSelection).
+            cloudThinkingOff: resolveThinkingOffSelection(
+              overrides?.thinkingOffParam,
+              cloudMode.selectedProvider?.thinkingOffToggles,
+            ),
             // From the provider's `context_length`; undefined when it stays
             // silent, in which case consumers fall back to their own defaults.
             maxContextSize: overrides?.maxContextSize ?? caps.contextLength,
@@ -827,6 +845,12 @@ export const useTextInference = defineStore(
     // provider's own dialect (lib/cloudReasoning), not a chat-template kwarg.
     const cloudReasoningActive = computed(
       () => modelSupportsCloudReasoning.value && thinkingEnabled.value,
+    )
+
+    // The resolved off-selection for a cloud turn — only meaningful on a cloud
+    // row with the strict gate's word that there is something to switch off.
+    const cloudThinkingOff = computed<CloudThinkingOffSelection | undefined>(() =>
+      backend.value === 'cloud' ? activeLlmModel.value?.cloudThinkingOff : undefined,
     )
 
     const recommendedSampling = computed(() =>
@@ -2040,6 +2064,16 @@ export const useTextInference = defineStore(
               overrideReasoning:
                 modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
                   ?.supportsReasoning === true,
+              // Same resolution for the off-selection: a Channel turn run on
+              // stored settings must switch thinking off the same way an
+              // interactive one does (storedSessionInference). Each provider
+              // contributes its own bundle — stored settings pin their
+              // provider, which need not be the selected one.
+              thinkingOff: resolveThinkingOffSelection(
+                modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
+                  ?.thinkingOffParam,
+                provider.thinkingOffToggles,
+              ),
             }),
           })),
           selectedCloudProviderId: cloudMode.selectedProviderId,
@@ -2317,6 +2351,7 @@ export const useTextInference = defineStore(
       // Cloud reasoning (strict capability gate + the thinking toggle)
       modelSupportsCloudReasoning,
       cloudReasoningActive,
+      cloudThinkingOff,
 
       // MTP draft length (OpenVINO speculative decoding)
       numAssistantTokens,

@@ -4,7 +4,18 @@ import { appLoggerInstance } from '../observability/logger'
 import { fetchCloudUpstream } from '../adapters/cloudUpstream'
 import { llmServerMtpArmed } from '../adapters/llmServerSnapshot'
 import { openAiApiBase } from '@/lib/inferenceApiBase'
-import { cloudReasoningRequestBody } from '@/lib/cloudReasoning'
+import {
+  CLOUD_THINKING_OFF_HAZARDOUS_BODY_KEYS,
+  cloudReasoningRequestBody,
+} from '@/lib/cloudReasoning'
+import {
+  applyCloudRejectionLevel,
+  cloudRejectionKey,
+  cloudRejectionOf,
+  rememberCloudRejection,
+  resetCloudRejectionMemoryForTest,
+  type CloudRejectionLevel,
+} from './cloudRejectionMemory'
 import type { ChatModelConfig } from '@/types/chatIpc'
 
 // ── Main-side chat model factory (docs/architecture-target.md §7, step 6) ────
@@ -42,11 +53,34 @@ export function setChatModelDeps(deps: ChatModelDeps): void {
 export function resetChatModelDepsForTest(): void {
   chatModelDeps = null
   activeInferenceStreams = 0
+  resetCloudRejectionMemoryForTest()
 }
 
 // ── In-flight inference stream tracking ────────────────────────────────────────
 
 let activeInferenceStreams = 0
+
+/**
+ * The request body as JSON minus the given top-level keys, or undefined when
+ * the body is not JSON or none of the keys were in it.
+ */
+function requestBodyWithoutKeys(
+  body: BodyInit | null | undefined,
+  keys: string[],
+): string | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(String(body))
+  } catch {
+    return undefined
+  }
+  if (typeof parsed !== 'object' || parsed === null) return undefined
+  const record = { ...(parsed as Record<string, unknown>) }
+  const before = Object.keys(record).length
+  for (const key of keys) delete record[key]
+  if (Object.keys(record).length === before) return undefined
+  return JSON.stringify(record)
+}
 
 export function chatInferenceStreamsActive(): number {
   return activeInferenceStreams
@@ -69,6 +103,11 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
   if (!chatModelDeps) throw new Error('Chat model deps not wired')
   const deps = chatModelDeps
   const isLocal = config.backend === 'llamaCPP' || config.backend === 'openVINO'
+
+  // Set per request by `transformRequestBody`: the thinking parameters it added
+  // on its own guess (as opposed to the user's explicit off-param), so the
+  // fetch below can strip exactly those if the server rejects them.
+  let autoReasoningParams: Record<string, unknown> | undefined
 
   function resolveApiBase(): string | undefined {
     if (config.backend !== 'cloud') {
@@ -96,17 +135,54 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
       if (config.samplingRequestBody) {
         body = { ...body, ...config.samplingRequestBody }
       }
-      if (config.backend === 'cloud' && config.cloudReasoning) {
-        // The provider's own parameter shape, from its base URL (or, for a
-        // resold GLM, its model id) — see lib/cloudReasoning, which keeps this
-        // in step with what an agent turn of the same model sends.
+      if (config.backend === 'cloud' && config.cloudReasoning !== undefined) {
+        // The off-selection — the model's own word or the provider's bundle —
+        // from lib/cloudReasoning, which keeps this in step with what an agent
+        // turn of the same model sends. The field is set only for gate-passing
+        // models: `false` is a toggled-off one, and carries the explicit
+        // disable its hybrid models need or they keep thinking by default.
+        const rawReasoningBody = cloudReasoningRequestBody({
+          model: config.modelId,
+          upstreamBaseUrl: config.cloud?.upstreamBaseUrl ?? config.baseUrl ?? '',
+          enabled: config.cloudReasoning,
+          thinkingOff: config.cloudThinkingOff,
+        })
+        // A turn's parameters are our guess unless they carry the user's own
+        // word: an on-turn is always auto (no manual ask exists), an off-turn
+        // only without the Edit-Capabilities mechanism. The provider's checkbox
+        // bundle is a guess too — its default is ours, not the user's — so it
+        // passes through the 400-retry below and is trimmed to whatever level
+        // this server already accepted. A word never does: it goes out and
+        // fails visibly if the server disagrees.
+        const guessed =
+          config.cloudReasoning === true || config.cloudThinkingOff?.kind !== 'mechanism'
+        const rejectionKey =
+          config.cloud?.providerId !== undefined
+            ? cloudRejectionKey(config.cloud.providerId, config.modelId)
+            : undefined
+        const level = rejectionKey !== undefined ? cloudRejectionOf(rejectionKey) : undefined
+        // What the server already accepted is pre-applied — to guesses only:
+        // a remembered rejection must not stop the user's own word from going
+        // out (it fails visibly when the server disagrees, which is the point
+        // of a word).
+        const reasoningBody = guessed
+          ? applyCloudRejectionLevel(rawReasoningBody, level)
+          : rawReasoningBody
+        autoReasoningParams =
+          guessed && Object.keys(reasoningBody).length > 0 ? reasoningBody : undefined
+        // The one line that says what actually went on the wire — the first
+        // thing to read when a toggle does not seem to bite.
+        appLogger.info(
+          `[chatModel] cloud reasoning ${config.cloudReasoning ? 'on' : 'off'} for ` +
+            `${config.modelId} (off ${JSON.stringify(config.cloudThinkingOff) ?? 'auto'}): ` +
+            (Object.keys(reasoningBody).length > 0
+              ? JSON.stringify(reasoningBody)
+              : 'no parameters sent'),
+          'electron-backend',
+        )
         body = {
           ...body,
-          ...cloudReasoningRequestBody({
-            model: config.modelId,
-            upstreamBaseUrl: config.cloud?.upstreamBaseUrl ?? config.baseUrl ?? '',
-            enabled: true,
-          }),
+          ...reasoningBody,
         }
       }
       if (
@@ -127,7 +203,7 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
       return body
     },
     fetch: async (url, init) => {
-      const doFetch = async (): Promise<Response> => {
+      const doFetch = async (initOverride?: RequestInit): Promise<Response> => {
         const requestUrl = new URL(url as string)
         // Re-root onto the latest API base each call (port AND /vN path).
         const latestApiBase = resolveApiBase()
@@ -141,17 +217,18 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
           requestUrl.port = apiBase.port
           requestUrl.pathname = `${basePath}/${endpoint}`
         }
+        const effectiveInit = initOverride ?? init
         if (config.backend === 'cloud' && config.cloud) {
           return await fetchCloudUpstream({
             providerId: config.cloud.providerId,
             baseUrl: config.cloud.upstreamBaseUrl ?? '',
             authStyle: config.cloud.authStyle,
             url: requestUrl.toString(),
-            init,
+            init: effectiveInit,
             getKey: deps.readCloudProviderKey,
           })
         }
-        return await globalThis.fetch(requestUrl.toString(), init)
+        return await globalThis.fetch(requestUrl.toString(), effectiveInit)
       }
 
       // A local inference server briefly answers with a transient error right
@@ -195,6 +272,53 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
         let response: Response
         try {
           response = await doFetchWithRouteRetry()
+          // A server that answers the auto-detected thinking parameters with a
+          // 400 must not lose the whole chat turn to that guess. The strips are
+          // staged: first only the hazardous keys (a tolerant gateway that
+          // validates one field it knows — `reasoning_effort` /
+          // `thinking_budget` most likely — is recovered while the four
+          // unambiguous disables, one of which is usually the switch this
+          // server actually reads, keep flowing), and only a second failure
+          // drops them all. What worked is remembered per provider+model
+          // (cloudRejectionMemory) so later turns trim to that level up front.
+          // An explicit off-mechanism never passes through here.
+          if (response.status === 400 && autoReasoningParams && init?.body) {
+            const autoParams = autoReasoningParams
+            const retryStripped = async (keys: string[]): Promise<Response | undefined> => {
+              const stripped = requestBodyWithoutKeys(init.body, keys)
+              if (stripped === undefined) return undefined
+              const retried = await doFetch({ ...init, body: stripped })
+              return retried.ok ? retried : undefined
+            }
+            const hazardous = CLOUD_THINKING_OFF_HAZARDOUS_BODY_KEYS.filter(
+              (key) => key in autoParams,
+            )
+            let level: CloudRejectionLevel | undefined
+            let retried: Response | undefined
+            if (hazardous.length > 0) {
+              retried = await retryStripped(hazardous)
+              if (retried) level = 'hazards'
+            }
+            if (!retried) {
+              retried = await retryStripped(Object.keys(autoParams))
+              if (retried) level = 'all'
+            }
+            if (retried && level) {
+              if (config.cloud?.providerId) {
+                rememberCloudRejection(
+                  cloudRejectionKey(config.cloud.providerId, config.modelId),
+                  level,
+                )
+              }
+              appLogger.warn(
+                '[chatModel] upstream rejected the auto-detected thinking parameters ' +
+                  `(HTTP 400); retried without ${level === 'hazards' ? 'the hazardous ones' : 'them'}` +
+                  ` and trimming them for ${config.modelId}`,
+                'electron-backend',
+              )
+              response = retried
+            }
+          }
         } catch (error) {
           endInferenceStream()
           throw error

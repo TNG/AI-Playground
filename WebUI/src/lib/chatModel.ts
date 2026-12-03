@@ -144,10 +144,18 @@ export function buildChatModelConfig(): ChatModelConfig {
     supportsVision: textInference.modelSupportsVision,
     extractReasoning: backend === 'cloud',
     // Remote reasoning is a request parameter in the provider's dialect, not a
-    // chat-template kwarg. Only asked when the model passes the strict
-    // capability gate and the user's thinking toggle is on; main merges
-    // lib/cloudReasoning's body into the request.
-    ...(backend === 'cloud' && textInference.cloudReasoningActive ? { cloudReasoning: true } : {}),
+    // chat-template kwarg. Present exactly when the model passes the strict
+    // capability gate: `true` asks it to think, `false` is a capable model the
+    // user toggled off — which main turns into the dialect's explicit disable,
+    // since a hybrid model left untold thinks by default.
+    ...(backend === 'cloud' && textInference.modelSupportsCloudReasoning
+      ? {
+          cloudReasoning: textInference.cloudReasoningActive,
+          ...(textInference.cloudThinkingOff
+            ? { cloudThinkingOff: textInference.cloudThinkingOff }
+            : {}),
+        }
+      : {}),
     trace: chatTraceContext(),
     timingsPerToken: true,
   }

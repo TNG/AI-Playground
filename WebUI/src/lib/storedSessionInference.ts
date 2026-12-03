@@ -5,7 +5,11 @@ import {
   resolveSampling,
   toRequestBody,
 } from '@/lib/samplingDefaults'
-import { cloudReasoningCapable } from '@/lib/cloudReasoning'
+import {
+  cloudReasoningCapable,
+  type CloudThinkingOffSelection,
+  type CloudThinkingOffToggles,
+} from '@/lib/cloudReasoning'
 import { ovmsMtpRequestFields } from '@/lib/ovmsMtp'
 import { boundMaxOutputTokens } from '@/lib/maxOutputTokens'
 import {
@@ -33,6 +37,8 @@ export type InferenceForTurn = {
   modelSupportsCloudReasoning: boolean
   /** Whether a cloud turn asks the model to think: the gate and the toggle. */
   cloudReasoningActive: boolean
+  /** Cloud rows: the resolved off-selection (model word → provider bundle). */
+  cloudThinkingOff?: CloudThinkingOffSelection
   effectiveReasoningEffort?: string
   backend: string
   activeModel?: string | null
@@ -97,6 +103,8 @@ export type StoredCloudProvider = {
   id: string
   baseUrl: string
   authStyle?: string
+  /** The provider's checkbox bundle (absent shape = on); a model word wins. */
+  thinkingOffToggles?: CloudThinkingOffToggles
   models: readonly string[]
   capabilitiesFor: (name: string) => {
     supportsVision: boolean
@@ -104,6 +112,8 @@ export type StoredCloudProvider = {
     contextLength?: number
     /** The user's Edit-Capabilities override: ask this model to think anyway. */
     overrideReasoning?: boolean
+    /** The resolved off-selection: the model's word, or the provider bundle. */
+    thinkingOff?: CloudThinkingOffSelection
   }
 }
 
@@ -224,6 +234,7 @@ export function storedSessionInference(
       overrideReasoning: cloudCaps?.overrideReasoning,
     })
   const cloudReasoningActive = modelSupportsCloudReasoning && thinkingEnabled
+  const cloudThinkingOff = cloudCaps?.thinkingOff
   const sampling = resolveSampling(model?.inferenceDefaults, thinkingActive)
 
   let temperature = numberOr(bag.temperature, catalog.presetTemperature) ?? DEFAULT_TEMPERATURE
@@ -271,6 +282,7 @@ export function storedSessionInference(
     thinkingActive,
     modelSupportsCloudReasoning,
     cloudReasoningActive,
+    cloudThinkingOff,
     effectiveReasoningEffort: modelEffort !== undefined ? (effort ?? modelEffort) : undefined,
     backend,
     activeModel: backend === 'cloud' ? cloudModel : model?.name,

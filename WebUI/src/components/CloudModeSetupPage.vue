@@ -107,6 +107,25 @@
             />
           </div>
           <div class="flex flex-col gap-1.5">
+            <Label>{{ languages.CLOUD_PROVIDER_THINKING_OFF }}</Label>
+            <div class="grid grid-cols-2 gap-x-4 gap-y-1.5">
+              <label
+                v-for="shape in CLOUD_THINKING_OFF_SHAPES"
+                :key="shape"
+                class="flex cursor-pointer items-center gap-2 text-sm"
+              >
+                <Checkbox
+                  :model-value="form.thinkingOffToggles[shape] !== false"
+                  @update:model-value="setThinkingOffToggle(shape, $event)"
+                />
+                <span>{{ languages[CLOUD_THINKING_OFF_LABEL_KEYS[shape]] }}</span>
+              </label>
+            </div>
+            <span class="text-xs text-muted-foreground">
+              {{ languages.CLOUD_PROVIDER_THINKING_OFF_HINT }}
+            </span>
+          </div>
+          <div class="flex flex-col gap-1.5">
             <Label>API Key</Label>
             <Input
               v-model="form.apiKey"
@@ -161,6 +180,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch, onMounted } from 'vue'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import SetupSidebarTile from '@/components/SetupSidebarTile.vue'
@@ -173,6 +193,11 @@ import {
   CLOUD_PROVIDER_PRESETS,
   type CloudAuthStyle,
 } from '@/assets/js/store/cloudMode'
+import {
+  CLOUD_THINKING_OFF_LABEL_KEYS,
+  CLOUD_THINKING_OFF_SHAPES,
+  type CloudThinkingOffShape,
+} from '@/lib/cloudReasoning'
 import { useErrors } from '@/assets/js/store/errors'
 import * as toast from '@/assets/js/toast'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
@@ -200,6 +225,9 @@ const form = reactive({
   baseUrl: '',
   apiKey: '',
   authStyle: 'bearer' as CloudAuthStyle,
+  // Only the OFFs are stored: an absent key means ON, so an untouched form (or
+  // a provider saved before this existed) sends every shape — the default.
+  thinkingOffToggles: {} as Partial<Record<CloudThinkingOffShape, boolean>>,
   models: [] as string[],
 })
 
@@ -237,12 +265,20 @@ function setAuthStyle(style: string) {
   form.authStyle = style as CloudAuthStyle
 }
 
+// Checking a shape back on removes its entry entirely — default-on leaves no
+// trace in storage, so an all-on provider stores nothing at all.
+function setThinkingOffToggle(shape: CloudThinkingOffShape, on: boolean | string): void {
+  if (on === true) delete form.thinkingOffToggles[shape]
+  else form.thinkingOffToggles[shape] = false
+}
+
 function loadForm(id: string) {
   const provider = cloudMode.providers.find((p) => p.id === id)
   if (!provider) return
   form.name = provider.name
   form.baseUrl = provider.baseUrl
   form.authStyle = provider.authStyle ?? 'bearer'
+  form.thinkingOffToggles = { ...(provider.thinkingOffToggles ?? {}) }
   form.apiKey = ''
   form.models = [...provider.models]
   hasStoredKey.value = !!cloudMode.activeProviderApiKey
@@ -295,6 +331,10 @@ function applyFormToStore() {
     name: form.name.trim() || 'Custom',
     baseUrl: form.baseUrl.trim(),
     authStyle: form.authStyle,
+    // Always sent, even as undefined: the patch merge keeps absent keys, so an
+    // all-on form must explicitly clear a provider's previous OFFs.
+    thinkingOffToggles:
+      Object.keys(form.thinkingOffToggles).length > 0 ? { ...form.thinkingOffToggles } : undefined,
   })
   const provider = cloudMode.providers.find((p) => p.id === selectedId.value)
   if (provider) form.models = [...provider.models]

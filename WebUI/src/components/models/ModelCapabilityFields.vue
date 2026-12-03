@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/aipgInput'
 import { Label } from '@/components/ui/label'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useI18N } from '@/assets/js/store/i18n'
+import { CLOUD_THINKING_OFF_LABEL_KEYS, CLOUD_THINKING_OFF_MECHANISMS } from '@/lib/cloudReasoning'
 import { ovmsToolParsers } from '@/types/shared'
 import type { ModelCapabilityValues, ModelServiceBackend } from '@/assets/js/models/types'
 import DropDownNew from '@/components/DropDownNew.vue'
@@ -49,6 +50,7 @@ function setVision(value: boolean) {
 
 const isOpenVino = computed(() => props.serviceBackend === 'openvino')
 const isLlamaCpp = computed(() => props.serviceBackend === 'llama_cpp')
+const isCloud = computed(() => props.serviceBackend === 'cloud')
 
 const mmproj = computed({
   get: () => props.modelValue.mmproj ?? '',
@@ -87,6 +89,19 @@ const contextSize = computed({
 const toolParserItems = computed(() => [
   { label: i18nState.MODEL_MANAGER_CAP_TOOL_PARSER_DEFAULT, value: '', active: true },
   ...ovmsToolParsers.map((parser) => ({ label: parser, value: parser, active: true })),
+])
+
+// Same shape as the tool parser: '' (auto) is how the override is cleared. Built
+// from the shared label map so this list and the cloud provider form's cannot
+// drift apart. "Automatic" follows the provider's setup-form default when one
+// is set — the hint below says so.
+const thinkingOffItems = computed(() => [
+  { label: i18nState.MODEL_MANAGER_CAP_THINKING_OFF_AUTO, value: '', active: true },
+  ...CLOUD_THINKING_OFF_MECHANISMS.map((value) => ({
+    label: i18nState[CLOUD_THINKING_OFF_LABEL_KEYS[value]],
+    value,
+    active: true,
+  })),
 ])
 </script>
 
@@ -209,6 +224,32 @@ const toolParserItems = computed(() => [
         {{ languages.MODEL_MANAGER_CAP_MAX_CONTEXT }}
       </Label>
       <Input :id="`${prefix}-context`" type="number" min="1" v-model="contextSize" />
+    </div>
+
+    <!-- Cloud models: which request parameter switches the model's thinking off.
+         The auto dialect covers the known providers (z.ai, OpenRouter, ...); a
+         custom gateway reads none of them, and this is the user's word about
+         what their server actually accepts. -->
+    <div v-if="isCloud" class="flex flex-col gap-2">
+      <Label :id="`${prefix}-thinking-off-label`" class="text-sm font-medium">
+        {{ languages.MODEL_MANAGER_CAP_THINKING_OFF }}
+      </Label>
+      <div role="group" :aria-labelledby="`${prefix}-thinking-off-label`">
+        <DropDownNew
+          :items="thinkingOffItems"
+          :value="modelValue.thinkingOffParam ?? ''"
+          @change="
+            (value: string) =>
+              set(
+                'thinkingOffParam',
+                (value || undefined) as ModelCapabilityValues['thinkingOffParam'],
+              )
+          "
+        />
+      </div>
+      <p class="text-xs text-muted-foreground">
+        {{ languages.MODEL_MANAGER_CAP_THINKING_OFF_HINT }}
+      </p>
     </div>
 
     <!-- OVMS picks 'hermes3' when unset. A wrong parser silently breaks tool

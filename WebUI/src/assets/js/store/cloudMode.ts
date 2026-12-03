@@ -2,6 +2,7 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 import { demoAwareStorage } from '../demoAwareStorage'
 import { createAppError } from '../errors/appError'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
+import type { CloudThinkingOffToggles } from '@/lib/cloudReasoning'
 
 /**
  * A remote OpenAI-compatible provider (e.g. a self-hosted or cloud LLM
@@ -146,6 +147,14 @@ export type CloudProvider = {
   // How the API key is attached upstream. Absent = 'bearer' (the default and
   // the scheme every shipped preset uses).
   authStyle?: CloudAuthStyle
+  /**
+   * The checkbox bundle every model of this provider is switched off with:
+   * one flag per off-shape, an absent key meaning ON — nothing stored is the
+   * default "send every shape" (lib/cloudReasoning). A model's own
+   * Edit-Capabilities word always wins over the bundle. Only consulted for the
+   * disable, never the ask.
+   */
+  thinkingOffToggles?: CloudThinkingOffToggles
   // Per-model capabilities parsed from the provider's /v1/models response. A
   // model missing from this map is assumed fully capable (ASSUME_ALL_CAPABILITIES).
   modelCapabilities?: Record<string, CloudModelCapabilities>

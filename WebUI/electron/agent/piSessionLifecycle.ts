@@ -36,7 +36,7 @@ import {
   clearAgentTraceContext,
   setAgentTraceContext,
 } from '../observability/laminarAttributes.ts'
-import type { AgentModeTurnConfig } from '@/types/agentIpc'
+import type { AgentModeModelConfig, AgentModeTurnConfig } from '@/types/agentIpc'
 import { chatModelFromAgentConfig } from './chatModelFromAgent.ts'
 import { setMediaSpecialistTurn } from './capabilities/mediaDelegation.ts'
 import {
@@ -64,6 +64,12 @@ import {
   registerModel,
   traceContext,
 } from './piModelRuntime.ts'
+import { asksForReasoning, cloudReasoningBody } from './piCloudReasoning.ts'
+import {
+  applyCloudRejectionLevel,
+  cloudRejectionKey,
+  cloudRejectionOf,
+} from '../chat/cloudRejectionMemory.ts'
 import { briefly, LOG_SOURCE } from './piAgentLog.ts'
 import {
   active,
@@ -115,6 +121,49 @@ function modelKeyOf(config: AgentModeModelConfig): unknown {
   if (config.source !== 'local') return config
   const { baseUrl: _endpoint, ...rest } = config
   return rest
+}
+
+/**
+ * The sampling a cloud turn rides on every request: the user's temperature,
+ * plus the thinking parameters of `cloudReasoningBody` — for a known commercial
+ * dialect the explicit disable of a toggled-off model (registration alone is
+ * not an off: `reasoning: false` only stops the ask, and a hybrid model left
+ * untold thinks by default), and for a self-hosted upstream the whole switch,
+ * on and off, since those servers are not asked through registration at all.
+ * The result travels in the sampling bag (piSampling merges it into each
+ * request body). Nothing when both are empty.
+ */
+function cloudSamplingOf(
+  config: Extract<AgentModeModelConfig, { source: 'cloud' }>,
+): Record<string, unknown> | undefined {
+  // The chat path's rejection memory is the agent's share of the 400-retry
+  // safety net: Pi has no fetch-retry hook, so a server that already refused
+  // our guessed thinking parameters (recovered in chat by the staged retry)
+  // must not be sent them from an agent turn either. The user's own mechanism
+  // word is never trimmed — it goes out and fails visibly, as in chat: an ask
+  // is always our guess, only a disable can carry the word.
+  const word = !asksForReasoning(config) && config.thinkingOff?.kind === 'mechanism'
+  const level = word
+    ? undefined
+    : cloudRejectionOf(cloudRejectionKey(config.providerId, config.model))
+  const reasoningBody = word
+    ? cloudReasoningBody(config)
+    : applyCloudRejectionLevel(cloudReasoningBody(config), level)
+  // The one line that says what rides every request of the session — the
+  // first thing to read when a toggle does not seem to bite.
+  if (Object.keys(reasoningBody).length > 0) {
+    const state =
+      config.reasoningEnabled === undefined ? 'auto' : config.reasoningEnabled ? 'on' : 'off'
+    logger.info(
+      `cloud reasoning ${state}: ${config.model} sampling carries ${briefly(reasoningBody)}`,
+      LOG_SOURCE,
+    )
+  }
+  if (config.temperature === undefined && Object.keys(reasoningBody).length === 0) return undefined
+  return {
+    ...(config.temperature !== undefined ? { temperature: config.temperature } : {}),
+    ...reasoningBody,
+  }
 }
 
 export async function endActiveSession(): Promise<void> {
@@ -244,9 +293,7 @@ async function createSession(
   const samplingParams =
     config.modelConfig.source === 'local'
       ? copySamplingParams(config.modelConfig.samplingParams, config.modelConfig.backend)
-      : config.modelConfig.temperature !== undefined
-        ? { temperature: config.modelConfig.temperature }
-        : undefined
+      : cloudSamplingOf(config.modelConfig)
   const sessionTraceContext = traceContext(config.modelConfig, () => samplingParams)
   setAgentTraceContext(sessionTraceContext)
   // The model still carries it as well, since that is where pi-ai's own request

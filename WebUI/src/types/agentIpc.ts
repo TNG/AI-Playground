@@ -1,6 +1,10 @@
 import z from 'zod'
 import { ChannelKindSchema } from '@/assets/js/store/channels/types'
-import { ChatModelConfigSchema, MediaAgentCatalogSchema } from './chatIpc'
+import {
+  ChatModelConfigSchema,
+  CloudThinkingOffSelectionSchema,
+  MediaAgentCatalogSchema,
+} from './chatIpc'
 import {
   AgentFolderOverridesSchema,
   AgentFollowUpTagSchema,
@@ -88,6 +92,21 @@ const CloudModelConfigSchema = z.object({
    * was advertised (a manual capability override), `false` never asks.
    */
   reasoningEnabled: z.boolean().optional(),
+  /**
+   * The renderer's strict gate: the provider advertised reasoning, the id is a
+   * GLM's, or the user overrode the capability. A toggled-off model that passes
+   * this gate has something to disable — the turn then sends the dialect's
+   * explicit off parameter, since a hybrid model left untold thinks by default
+   * (see piCloudReasoning's off body).
+   */
+  reasoningCapable: z.boolean().optional(),
+  /**
+   * How a toggled-off turn switches this model's thinking off: the model's own
+   * Edit-Capabilities word as one mechanism, or the provider's checkbox bundle
+   * where an absent shape means ON (all on by default). Only consulted for a
+   * toggled-off turn (piCloudReasoning's off body). See lib/cloudReasoning.
+   */
+  thinkingOff: CloudThinkingOffSelectionSchema.optional(),
   temperature: z.number().optional(),
   maxOutputTokens: z.number().int().positive().optional(),
 })

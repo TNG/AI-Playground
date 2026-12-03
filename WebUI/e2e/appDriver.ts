@@ -2,6 +2,7 @@ import { type Page, test, expect } from '@playwright/test'
 import path from 'path'
 import { SetupWizardPage } from './pages/SetupWizardPage'
 import { onNvidiaMachine } from './hardware'
+import { chooseChatBackend, LLAMACPP, type ChatBackend } from './chatBackend'
 import { AppShellPage } from './pages/AppShellPage'
 import { SessionsPanelPage } from './pages/SessionsPanelPage'
 import { MainPage, type PromptBarMode } from './pages/MainPage'
@@ -240,7 +241,14 @@ export class AppDriver {
       this.selectModeAndPreset('Assistant', opts.preset))
     test.skip(!available, `Preset "${opts.preset}" is not available in this product mode`)
 
-    await this.pickRandomBackend()
+    await this.pickChatBackend()
+
+    // With "Files and shell" on, an agent preset just reads the small attachment, which answers
+    // correctly but shows no Source Docs; only `rag` does. A chat preset has no capabilities.
+    if (opts.attach === 'document') {
+      await test.step('Leave document search as the only capability', () =>
+        this.assistant.enforceCapabilities(['Document search']))
+    }
 
     await this.settings.close()
 
@@ -323,23 +331,18 @@ export class AppDriver {
   }
 
   /**
-   * Randomly run the active preset on llama.cpp or OpenVINO when it offers both,
-   * so neither backend silently stops being exercised. OpenVINO is only offered in
-   * Intel/OpenVINO product modes — in NVIDIA mode the app filters it out
-   * (SettingsChatInferencing.vue / agentBackendItems.ts), so this is a clean no-op there and the
-   * default backend (llama.cpp) is used. Must be called with the Inferencing tab
-   * shown; leaves it shown. Returns the label it settled on, which is also
-   * recorded as a test annotation so a failed run says which backend it ran on.
+   * Put the active preset on the run's chat backend ({@link chooseChatBackend}): the one the
+   * script pins, else a random one — llama.cpp alone on NVIDIA, whose mode has no OpenVINO.
+   * Must be called with the Inferencing tab shown; leaves it shown.
    */
-  private async pickRandomBackend(): Promise<string> {
-    let chosen = 'default'
+  private async pickChatBackend(): Promise<ChatBackend> {
     const offered = await test.step('Read the offered backends', () =>
       this.settings.availableBackends())
-    if (offered.includes('OpenVINO')) {
-      chosen = Math.random() < 0.5 ? 'OpenVINO' : 'llamaCPP - GGUF'
-      await test.step(`Switch backend to ${chosen}`, () => this.settings.selectBackend(chosen))
+    const chosen = chooseChatBackend(offered)
+    if (offered.length > 0) {
+      await test.step(`Switch backend to ${chosen.name}`, () =>
+        this.settings.selectBackend(chosen.label))
     }
-    test.info().annotations.push({ type: 'backend', description: chosen })
     return chosen
   }
 
@@ -424,13 +427,12 @@ export class AppDriver {
     // Reset before the pins below, never after: a reset would undo them.
     await this.resetPresetDefaults()
 
-    await test.step('Start a fresh game on a randomly chosen backend', async () => {
-      const backend = await this.pickRandomBackend()
+    await test.step("Start a fresh game on the run's chat backend", async () => {
+      const backend = await this.pickChatBackend()
       // After the backend, never before: the model list is per-backend, so a model
-      // picked first would be replaced when the backend changes under it. 'default'
-      // means the picker wasn't offered, which only happens on the lone llama.cpp.
+      // picked first would be replaced when the backend changes under it.
       const model =
-        AppDriver.AGENT_GAME_MODEL[backend] ?? AppDriver.AGENT_GAME_MODEL['llamaCPP - GGUF']
+        AppDriver.AGENT_GAME_MODEL[backend.label] ?? AppDriver.AGENT_GAME_MODEL[LLAMACPP.label]
       await test.step(`Pin the small agent model: ${model}`, () => this.settings.selectModel(model))
       // The preset asks for 128k, the size its big preferred model is tuned for. The
       // pinned model on a laptop GPU cannot allocate a KV cache that size, and llama.cpp then
@@ -522,30 +524,43 @@ export class AppDriver {
    * open Session's own folder, so there is no folder to pick. Returns false when the
    * preset, or the asked-for backend, isn't offered in this product mode.
    */
+  /**
+   * Select Assistant on its defaults, then put it on `backend` (else the run's chat backend),
+   * lower the context and narrow the media workflows to `mediaWorkflows` — none unless the test
+   * asks, since every preset in the catalog costs prompt; `'defaults'` leaves the selection the
+   * reset restored, for a test that measures it. Returns the backend, or null when Assistant or
+   * a given `backend` is not offered.
+   */
   async prepareAgentPreset(
-    backend?: string,
+    backend?: ChatBackend,
     contextSize = AppDriver.AGENT_CONTEXT,
-  ): Promise<boolean> {
+    mediaWorkflows: readonly string[] | 'defaults' = [],
+  ): Promise<ChatBackend | null> {
     const selected = await test.step(`Select agent preset "${HARNESS_CHAT_PRESET}"`, () =>
       this.main.selectPreset('Assistant', HARNESS_CHAT_PRESET))
-    if (!selected) return false
+    if (!selected) return null
 
     // Reset before the context size below, never after — a reset would undo it.
     await this.resetPresetDefaults()
 
-    return test.step(`Run the agent on ${backend ?? 'a random backend'}`, async () => {
-      if (backend) {
+    return test.step(`Run the agent on ${backend?.name ?? "the run's chat backend"}`, async () => {
+      let chosen = backend
+      if (chosen) {
         const offered = await this.settings.availableBackends()
-        if (offered.length > 0 && !offered.includes(backend)) return false
-        if (offered.length > 0) await this.settings.selectBackend(backend)
+        if (offered.length > 0 && !offered.includes(chosen.label)) return null
+        if (offered.length > 0) await this.settings.selectBackend(chosen.label)
       } else {
-        await this.pickRandomBackend()
+        chosen = await this.pickChatBackend()
       }
       // A no-op on OpenVINO GPU, which has no such setting to get wrong.
       await test.step(`Lower the context size to ${contextSize}`, () =>
         this.settings.setContextSize(contextSize))
+      if (mediaWorkflows !== 'defaults') {
+        await test.step(`Keep only these media workflows: ${mediaWorkflows.join(', ') || 'none'}`, () =>
+          this.tools.useOnlyWorkflows(mediaWorkflows))
+      }
       await this.settings.close()
-      return true
+      return chosen
     })
   }
 
@@ -560,9 +575,10 @@ export class AppDriver {
   async runAgentPreset(opts: {
     prompt: string
     imagePrompt: string
-    backend?: string
+    backend?: ChatBackend
+    mediaWorkflows: readonly string[]
   }): Promise<boolean> {
-    if (!(await this.prepareAgentPreset(opts.backend))) return false
+    if (!(await this.prepareAgentPreset(opts.backend, undefined, opts.mediaWorkflows))) return false
 
     let imagesBefore = 0
 

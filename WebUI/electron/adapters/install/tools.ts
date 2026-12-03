@@ -46,14 +46,30 @@ export async function restoreTreeWritePermissions(target: string): Promise<void>
   }
 }
 
+/**
+ * A PSModulePath inherited from PowerShell 7 makes Windows PowerShell load 7's Archive module,
+ * whose Expand-Archive fails there without failing the command; drop it so 5.1 uses its own.
+ */
+export function windowsPowerShellEnv(
+  env: Record<string, string | undefined> = process.env,
+): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(env).filter(([key]) => key.toLowerCase() !== 'psmodulepath'),
+  ) as NodeJS.ProcessEnv
+}
+
 // Use execFile (no shell) so paths containing spaces are passed correctly on all platforms.
 const winExtract = (zipPath: string, extractTo: string) =>
-  execFileAsync('powershell.exe', [
-    '-NoProfile',
-    '-NonInteractive',
-    '-Command',
-    `Expand-Archive -Path '${zipPath}' -DestinationPath '${extractTo}' -Force`,
-  ])
+  execFileAsync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `$ErrorActionPreference = 'Stop'; Expand-Archive -Path '${zipPath}' -DestinationPath '${extractTo}' -Force`,
+    ],
+    { env: windowsPowerShellEnv() },
+  )
 const unixExtract = (zipPath: string, extractTo: string) =>
   execFileAsync('tar', ['-xf', zipPath, '-C', extractTo])
 export const extract = process.platform === 'win32' ? winExtract : unixExtract

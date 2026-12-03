@@ -4,7 +4,8 @@ import { BACKEND_DISPLAY_NAMES } from './backends'
 import { MainPage } from './pages/MainPage'
 import { HarnessSettingsPage } from './pages/HarnessSettingsPage'
 import { type AssistantCapability } from './pages/AssistantSettingsPage'
-import { onLargeGpu, onSmallGpu, skipOpenVinoOnNvidia } from './hardware'
+import { onLargeGpu, onSmallGpu } from './hardware'
+import { chooseChatBackend, type ChatBackend } from './chatBackend'
 import { hermesStreamDrops } from './mainProcessLog'
 import type { SessionSummary } from '@/types/sessionIpc'
 
@@ -41,35 +42,6 @@ async function failOnRunawayModel<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-/** A chat backend a Hermes turn can run on, by its Inferencing picker label. */
-export type HermesBackend = {
-  label: 'llamaCPP - GGUF' | 'OpenVINO'
-  name: 'llama.cpp' | 'OpenVINO'
-}
-
-export const HERMES_BACKENDS: readonly HermesBackend[] = [
-  { label: 'llamaCPP - GGUF', name: 'llama.cpp' },
-  { label: 'OpenVINO', name: 'OpenVINO' },
-]
-
-/** The tag that puts a Hermes test in one backend's suite (`e2e:hermes:llama` / `:openvino`). */
-export const HERMES_LLAMACPP_TAG = '@llamacpp'
-
-/**
- * One describe per chat backend, tagged `@llamacpp` or `@openvino` so each backend's scripts
- * select its tests and no other's. The OpenVINO one skips on NVIDIA, where it is not offered.
- */
-export function forEachHermesBackend(body: (backend: HermesBackend) => void): void {
-  for (const backend of HERMES_BACKENDS) {
-    const openVino = backend.name === 'OpenVINO'
-    const tag = openVino ? '@openvino' : HERMES_LLAMACPP_TAG
-    test.describe(`on ${backend.name}`, { tag }, () => {
-      if (openVino) skipOpenVinoOnNvidia(`Hermes on ${backend.name}`)
-      body(backend)
-    })
-  }
-}
-
 /**
  * Drives the Hermes Agent harness: its opt-in install, choosing it for an Assistant
  * Session, and asserting on the tool calls a Hermes turn made. Composed over {@link AppDriver}.
@@ -79,19 +51,19 @@ export class HermesDriver {
   static readonly TURN_TIMEOUT = 15 * 60_000
 
   /** Hermes asks for a 64k window, beside which only the 4B fits a GPU under 16 GB. */
-  private static readonly SMALL_GPU_MODEL: Record<HermesBackend['label'], string> = {
+  private static readonly SMALL_GPU_MODEL: Record<ChatBackend['label'], string> = {
     'llamaCPP - GGUF': 'Qwen3.5-4B-Q4_K_M.gguf',
     OpenVINO: 'Qwen3.5-4B-int4-ov',
   }
 
   /** The default 9B loops on Hermes' long multi-step runs (int4 on OVMS above all); 3B active keeps this fast. */
-  private static readonly LARGE_GPU_MODEL: Record<HermesBackend['label'], string> = {
+  private static readonly LARGE_GPU_MODEL: Record<ChatBackend['label'], string> = {
     'llamaCPP - GGUF': 'Qwen3.6-35B-A3B-UD-Q3_K_XL.gguf',
     OpenVINO: 'Qwen3.6-35B-A3B-int4-ov',
   }
 
   /** The model the suite pins on this GPU, or null to keep the preset's default. */
-  private static pinnedModel(backend: HermesBackend['label']): string | null {
+  private static pinnedModel(backend: ChatBackend['label']): string | null {
     if (onSmallGpu()) return HermesDriver.SMALL_GPU_MODEL[backend]
     if (onLargeGpu()) return HermesDriver.LARGE_GPU_MODEL[backend]
     return null
@@ -135,19 +107,19 @@ export class HermesDriver {
   }
 
   /**
-   * Assistant on `backend` with exactly `capabilities` (Assistant's defaults when omitted),
-   * optionally one MCP server, and the Hermes harness chosen. False when Assistant or the
-   * backend is not offered here.
+   * Assistant on the run's chat backend with exactly `capabilities` (Assistant's defaults when
+   * omitted), optionally one MCP server, and the Hermes harness chosen. False when Assistant or
+   * the MCP server is not offered here.
    */
   async prepareAssistant(opts: {
-    backend: HermesBackend
     capabilities?: readonly AssistantCapability[]
     mcpServer?: string
     /** Runs with the Attributes tab shown, after the capabilities are set. */
     configure?: () => Promise<void>
   }): Promise<boolean> {
-    if (!(await this.app.prepareAgentPreset(opts.backend.label))) return false
-    const model = HermesDriver.pinnedModel(opts.backend.label)
+    const backend = await this.app.prepareAgentPreset()
+    if (!backend) return false
+    const model = HermesDriver.pinnedModel(backend.label)
     if (model) {
       await test.step(`Pin ${model} for this GPU at Hermes' context`, async () => {
         await this.app.settings.open('Inferencing')
@@ -224,29 +196,22 @@ export class HermesDriver {
 
   /**
    * Open (or create) the saved Agent `name` with one Step, run its Settings Template on Hermes
-   * with `backend`, and save it. False when the backend is not offered here.
+   * with the run's chat backend, and save it.
    */
-  async prepareLibraryAgent(opts: {
-    name: string
-    step: string
-    backend: HermesBackend
-  }): Promise<boolean> {
+  async prepareLibraryAgent(opts: { name: string; step: string }): Promise<void> {
     const library = this.app.library
     await library.openOrCreateAgent(opts.name, opts.step)
-    const ready =
-      await test.step(`Run "${opts.name}" on Hermes with ${opts.backend.name}`, async () => {
-        await library.showTab('Inferencing')
-        const panel = library.tabPanel('Inferencing')
-        const offered = await this.app.settings.availableBackends(panel)
-        if (offered.length > 0 && !offered.includes(opts.backend.label)) return false
-        if (offered.length > 0) await this.app.settings.selectBackend(opts.backend.label, panel)
-        const model = HermesDriver.pinnedModel(opts.backend.label)
-        if (model) await this.app.settings.selectModel(model, panel)
-        await library.harness.select('Hermes Agent')
-        return true
-      })
+    await test.step(`Run "${opts.name}" on Hermes`, async () => {
+      await library.showTab('Inferencing')
+      const panel = library.tabPanel('Inferencing')
+      const offered = await this.app.settings.availableBackends(panel)
+      const backend = chooseChatBackend(offered)
+      if (offered.length > 0) await this.app.settings.selectBackend(backend.label, panel)
+      const model = HermesDriver.pinnedModel(backend.label)
+      if (model) await this.app.settings.selectModel(model, panel)
+      await library.harness.select('Hermes Agent')
+    })
     await library.save()
-    return ready
   }
 
   /** Wait for the selected Agent's Trial Run to finish, clearing download prompts on the way. */

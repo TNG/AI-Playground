@@ -14,6 +14,8 @@ import {
 } from './service.ts'
 import { withApplicationControlHint } from './applicationControl.ts'
 import { dropComfyUiParameters } from './comfyUiLaunchArgs.ts'
+import { comfyUiExtraModelPathsYaml } from './comfyUiModelPaths.ts'
+import { getSharedModelPaths } from '../../kernel/pathsManager.ts'
 import {
   aipgBaseDir,
   checkBackend,
@@ -26,6 +28,7 @@ import {
 } from '../install/uvBasedBackends/uv.ts'
 import {
   COMFYUI_DEPS_MARKER_FILENAME,
+  expectedComfyUiRef,
   normalizeComfyUiRef,
   useLockedComfyUiDeps,
   type ComfyUiDepsMarker,
@@ -227,6 +230,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
 
   private readonly remoteUrl = 'https://github.com/comfyanonymous/ComfyUI.git'
   private revision = getBundledComfyUiGitRefSync()
+  private requestedRevision: string | null = null
   private environmentMismatchError: ErrorDetails | null = null
 
   private comfyUiParametersString: string = COMFYUI_DEFAULT_PARAMETERS
@@ -546,6 +550,8 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       return false
     }
 
+    if (await this.removeStaleDevCheckout()) return false
+
     const installedVersion = await this.getCurrentVersion()
     if (installedVersion) {
       this.appLogger.info(`comfyUI version ${installedVersion} detected`, this.name)
@@ -655,6 +661,28 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   isSetUp = false
 
   /**
+   * Unpackaged runs (dev, e2e) delete a checkout that is not at the expected ref, so they
+   * reinstall at the pin instead of silently adopting whatever an earlier branch left behind.
+   */
+  private async removeStaleDevCheckout(): Promise<boolean> {
+    if (app.isPackaged) return false
+    if (this.currentStatus === 'running' || this.currentStatus === 'starting') return false
+    if (!(await this.isOwnGitRepo())) return false
+    const expected = expectedComfyUiRef({
+      requested: this.requestedRevision,
+      override: this.settings.versionOverrides[this.name]?.version,
+      bundled: getBundledComfyUiGitRefSync(),
+    })
+    if (await this.checkoutMatchesRevision(expected)) return false
+    this.appLogger.warn(
+      `ComfyUI checkout is at ${await this.getCurrentVersion()}, not ${expected}; removing it so it is reinstalled`,
+      this.name,
+    )
+    await this.removeServiceDirWithRetries('reinstall')
+    return true
+  }
+
+  /**
    * Launch flags a preset requires (e.g. `--use-quad-cross-attention`) and
    * default flags it cannot run with (e.g. `--lowvram`, which on XPU pins the
    * text encoder to the CPU). A running backend is stopped so the next start
@@ -679,6 +707,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   async updateSettings(settings: ServiceSettings): Promise<void> {
     if (settings.version) {
       this.revision = settings.version
+      this.requestedRevision = settings.version
       this.appLogger.info(`applied new comfyUI version ${this.revision}`, this.name)
     }
     if (typeof settings.comfyUiParameters === 'string') {
@@ -1229,53 +1258,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
           }
         }
 
-        this.appLogger.info('Configuring extra model paths for comfyUI', this.name)
-        const extraModelPathsYaml = path.join(this.serviceDir, 'extra_model_paths.yaml')
-        const comfyUIModelsPath = path.join('..', 'models/ComfyUI')
-        const extraModelsYaml = `aipg:
-  base_path: ${comfyUIModelsPath}
-  checkpoints: checkpoints
-  loras: |
-    loras
-    lora
-  vae: vae
-  text_encoders: |
-    text_encoders
-    clip
-  clip_vision: clip_vision
-  geometry_estimation: geometry_estimation
-  background_removal: background_removal
-  style_models: style_models
-  embeddings: embeddings
-  diffusers: diffusers
-  vae_approx: vae_approx
-  controlnet: |
-    controlnet
-    t2i_adapter
-  gligen: gligen
-  upscale_models: |
-    upscale_models
-    latent_upscale_models
-  hypernetworks: hypernetworks
-  photomaker: photomaker
-  classifiers: classifiers
-  model_patches: model_patches
-  audio_encoders: audio_encoders
-  diffusion_models: |
-    diffusion_models
-    unet
-  insightface: insightface
-  facerestore_models: facerestore_models
-  nsfw_detector: nsfw_detector
-  inpaint: inpaint`
-        fs.promises.writeFile(extraModelPathsYaml, extraModelsYaml, {
-          encoding: 'utf-8',
-          flag: 'w',
-        })
-        this.appLogger.info(
-          `Configured extra model paths for comfyUI at ${extraModelPathsYaml} as ${extraModelsYaml} `,
-          this.name,
-        )
+        await this.writeExtraModelPaths()
       } catch (configError) {
         this.appLogger.error(
           `Failed to configure extra model paths for comfyUI: ${configError}`,
@@ -1897,6 +1880,21 @@ except Exception as e:
     }
   }
 
+  /** Points ComfyUI at the model directories model_config.json sets, where downloads land. */
+  private async writeExtraModelPaths(): Promise<void> {
+    const yamlPath = path.join(this.serviceDir, 'extra_model_paths.yaml')
+    const yaml = comfyUiExtraModelPathsYaml(
+      getSharedModelPaths(),
+      path.join(this.baseDir, 'models', 'ComfyUI'),
+    )
+    await fs.promises.writeFile(yamlPath, yaml, 'utf-8')
+    this.appLogger.info(
+      `Configured extra model paths for comfyUI at ${yamlPath}:
+${yaml}`,
+      this.name,
+    )
+  }
+
   async spawnAPIProcess(): Promise<{
     process: ChildProcess
     didProcessExitEarlyTracker: Promise<boolean>
@@ -1922,6 +1920,13 @@ except Exception as e:
       await configureComfyUiManagerSecurityLevel(this.serviceDir, 'strong')
     } catch (error) {
       this.appLogger.warn(`Failed to enforce ComfyUI-Manager security_level: ${error}`, this.name)
+    }
+
+    // model_config.json can change between launches, not only between installs.
+    try {
+      await this.writeExtraModelPaths()
+    } catch (error) {
+      this.appLogger.warn(`Failed to write ComfyUI extra model paths: ${error}`, this.name)
     }
 
     // Regenerate the per-launch loopback auth token so the env block of any

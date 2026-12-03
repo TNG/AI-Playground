@@ -185,6 +185,10 @@ class HFPlaygroundDownloader:
         self.download_stop = False
         self.completed = False
         self.error = None
+        if not model_path:
+            raise ValueError(
+                f"No model directory configured for {backend} type {model_type}"
+            )
         self.save_path = path.abspath(model_path)
         logging.info(f"save_path: {self.save_path}")
         self.save_path_tmp = path.abspath(
@@ -566,18 +570,12 @@ class HFPlaygroundDownloader:
         if self.hf_token is not None:
             headers["Authorization"] = f"Bearer {self.hf_token}"
 
-        self.file_queue = queue.Queue()
         self.repo_id = repo_id
-        self.save_path = path.join(utils.get_model_path(model_type, backend))
-        self.save_path_tmp = path.abspath(
-            path.join(self.save_path, getTmpPath(repo_id))
-        )
 
         try:
             file_list = list()
             self.populate_file_list(file_list, repo_id, model_type)
-            self.build_queue(file_list)
-            file = self.file_queue.get_nowait()
+            file = file_list[0]
         except Exception as ex:
             print(f"Error checking access for {repo_id}: {ex}")
             return False

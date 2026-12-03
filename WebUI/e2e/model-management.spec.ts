@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
 import { onNvidiaMachine } from './hardware'
+import { chooseChatBackend, LLAMACPP } from './chatBackend'
 
 // Model management, exercised against the real app as ONE test: launching the app,
 // installing the backends and verifying their versions costs minutes, so everything
@@ -58,28 +59,20 @@ test('the model library lists, filters and round-trips a model through download,
   await app.installAllBackends()
 
   // Which backend the library is exercised for decides which model is downloaded, so
-  // it is settled first. As in the preset specs: llama.cpp on NVIDIA (where the
-  // app filters OpenVINO out and the picker may not even be shown), and a random one
-  // of the two on Intel/OpenVINO modes.
+  // it is settled first, the same way as every other test (chooseChatBackend).
   const presetActive = await app.main.selectPreset('Assistant', 'Assistant')
   test.skip(!presetActive, 'The "Assistant" preset is not available in this product mode')
 
   let offered: string[] = []
-  let backend: BackendLabel = 'llamaCPP - GGUF'
-  await test.step('Pin the chat backend for this run', async () => {
+  let backend: BackendLabel = LLAMACPP.label
+  await test.step("Pin the run's chat backend", async () => {
     await app.settings.open()
     offered = await app.settings.availableBackends()
-    backend =
-      offered.includes('OpenVINO') && !onNvidiaMachine()
-        ? Math.random() < 0.5
-          ? 'OpenVINO'
-          : 'llamaCPP - GGUF'
-        : 'llamaCPP - GGUF'
+    backend = chooseChatBackend(offered).label
     if (offered.includes(backend)) {
       await app.settings.selectBackend(backend)
     }
     await app.settings.close()
-    test.info().annotations.push({ type: 'chat-backend', description: backend })
   })
 
   const target = TARGETS[backend]

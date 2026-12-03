@@ -82,7 +82,7 @@
         </div>
         <DemoSamplePrompts v-if="demoMode.promptLocked" inline class="mb-2" />
         <div class="relative w-full">
-          <template v-if="demoMode.enabled && isFirstPrompt && !demoMode.promptLocked">
+          <template v-if="demoMode.showSamplePrompts && isFirstPrompt && !demoMode.promptLocked">
             <Popover :open="isTextareaFocused">
               <PopoverAnchor as-child>
                 <div
@@ -1003,7 +1003,7 @@ const isFirstPrompt = computed(() => {
   const isFirstImageEditPrompt =
     mode === 'imageEdit' &&
     !imageGeneration.processing &&
-    (!imageGeneration.selectedEditedImageId || (demoMode.enabled && !hasCompletedImageEditOutput))
+    (!imageGeneration.selectedEditedImageId || (demoMode.guidance && !hasCompletedImageEditOutput))
 
   return isFirstChatPrompt || isFirstImageGenPrompt || isFirstImageEditPrompt
 })
@@ -1414,7 +1414,7 @@ function handlePlusIconClick(event: MouseEvent) {
     event.preventDefault()
     return
   }
-  if (demoMode.enabled) {
+  if (!demoMode.allowAttachments) {
     event.preventDefault()
     toast.show('Clicking this feature is disabled during demo.')
     return
@@ -1536,7 +1536,14 @@ async function addDocumentsToRagList(files: File[]) {
 
 // Handle drag and drop
 async function onDrop(files: File[] | null) {
-  if (!files || files.length === 0 || downloadGroup.value || demoMode.promptLocked) return
+  if (
+    !files ||
+    files.length === 0 ||
+    downloadGroup.value ||
+    demoMode.promptLocked ||
+    !demoMode.allowAttachments
+  )
+    return
 
   if (promptStore.getCurrentMode() === 'agent') {
     await agentMode.attachFiles(files)
@@ -1631,7 +1638,7 @@ const { isOverDropZone } = useDropZone(textareaRef, {
 // Handle clipboard paste for images
 function handlePaste(event: ClipboardEvent) {
   // Block image paste when vision is not supported
-  if (!canAttachImages.value || demoMode.promptLocked) return
+  if (!canAttachImages.value || demoMode.promptLocked || !demoMode.allowAttachments) return
 
   const items = event.clipboardData?.items
   if (!items) return

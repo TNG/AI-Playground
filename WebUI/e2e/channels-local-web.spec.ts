@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { MainPage } from './pages/MainPage'
 import { ChannelsPage } from './pages/ChannelsPage'
 import { AgentLibraryPage } from './pages/AgentLibraryPage'
-import { sessionTabPanel } from './pages/uiControls'
+import { sessionTabPanel, setRekaToggle } from './pages/uiControls'
 import { skipIfTooHeavy } from './hardware'
 import {
   agentMessages,
@@ -80,6 +80,9 @@ const START_PROMPT = 'kiwi'
 // Two replies at once, each asked for a word of its own.
 const MANGO = 'Reply with the single word MANGO.'
 const PAPAYA = 'Reply with the single word PAPAYA.'
+
+// A desktop-sent prompt whose word the reply echoes, so the repaint is identifiable.
+const DESKTOP_PROMPT = 'Reply with the single word SUNBEAM and nothing else.'
 
 /**
  * Install backends, ensure the channels backend is present (skipping when it isn't
@@ -169,6 +172,86 @@ test.describe('Channels — local web chat', () => {
         await sendMessage(page, '/load 1')
         await expect(polo).toHaveCount(1, { timeout: 60_000 })
         await expect(userMessages(page, 'And one word for it?')).toHaveCount(1)
+      })
+    } finally {
+      await page.close()
+    }
+  })
+
+  test('a desktop message in the loaded Session appears on the LAN page by itself', async ({
+    app,
+    window,
+    electronApp,
+  }) => {
+    test.setTimeout(30 * 60_000)
+    await bringUpLanChat(app, window)
+
+    // The reported bug: a turn sent from the desktop in the Session the LAN page
+    // has loaded was invisible there until /load re-ran. Now the Session's writes
+    // repaint the page, no command needed.
+    const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)
+    try {
+      await test.step('A reachable desktop Session, loaded on the LAN page', async () => {
+        await app.shell.ensureSettingsClosed()
+        await app.shell.startNewSession()
+        await app.shell.makeOpenSessionReachable()
+        const ready = await app.prepareAgentPreset()
+        test.skip(!ready, 'Preset "Assistant" is not available in this product mode')
+        // The auto-confirm handler taps the newest Session, the one the desktop holds open.
+        await sendAndAwaitText(page, '/sessions', 'Now in', 60_000)
+        await expect(userMessages(page)).toHaveCount(0)
+      })
+
+      await test.step('Send a message from the desktop in that Session', async () => {
+        await app.runAgentTurn(DESKTOP_PROMPT, MainPage.TEXT_TIMEOUT)
+      })
+
+      await test.step('The LAN page repaints the exchange with no /load', async () => {
+        await expect(userMessages(page, 'SUNBEAM')).toHaveCount(1, { timeout: 60_000 })
+        await expect(settledBotBubbles(page).filter({ hasText: 'SUNBEAM' })).toHaveCount(1, {
+          timeout: 60_000,
+        })
+      })
+
+      await test.step('Hiding the turn on the desktop removes it from the LAN page', async () => {
+        // Hiding is off by default, so the timeline offers no Hide button until the
+        // App Settings switch is on. The Hide action sits on the last turn's footer.
+        await app.shell.openAppSettings()
+        const hideSection = app.shell
+          .settingsPanel('App Settings')
+          .getByRole('region', { name: 'Hide messages', exact: true })
+        await setRekaToggle(
+          hideSection.getByRole('switch', { name: 'Enable message hiding', exact: true }),
+          true,
+        )
+        await app.shell.ensureSettingsClosed()
+
+        await sessionTabPanel(window, 'Viewport')
+          .getByRole('button', { name: 'Hide', exact: true })
+          .click()
+        // The hide is behind a confirmation: it warns that hidden messages stay in
+        // the Session, in what the model sees, and in the Overview Summary.
+        const warning = window.getByRole('dialog', { name: 'Warning' })
+        await warning.getByRole('button', { name: 'Ok', exact: true }).click()
+
+        await expect(userMessages(page, 'SUNBEAM')).toHaveCount(0, { timeout: 60_000 })
+        await expect(settledBotBubbles(page).filter({ hasText: 'SUNBEAM' })).toHaveCount(0, {
+          timeout: 60_000,
+        })
+      })
+
+      await test.step('Unhide all restores the exchange on the LAN page', async () => {
+        await app.shell.openAppSettings()
+        const hideSection = app.shell
+          .settingsPanel('App Settings')
+          .getByRole('region', { name: 'Hide messages', exact: true })
+        await hideSection.getByRole('button', { name: 'Unhide all', exact: true }).click()
+        await app.shell.ensureSettingsClosed()
+
+        await expect(userMessages(page, 'SUNBEAM')).toHaveCount(1, { timeout: 60_000 })
+        await expect(settledBotBubbles(page).filter({ hasText: 'SUNBEAM' })).toHaveCount(1, {
+          timeout: 60_000,
+        })
       })
     } finally {
       await page.close()

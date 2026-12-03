@@ -1521,6 +1521,37 @@ describe('Channel commands', () => {
     expect(ch.replies).toEqual(['📂 Now in "Refactor". Your messages go there.'])
   })
 
+  it('repaints a history-less Channel from repaintLoaded, as a desktop change does', async () => {
+    const { router } = channelSetup({ 'session-code': code })
+    const ch = fakeChannel('local-web')
+    await router.repaintLoaded(ch.adapter, 'session-code')
+    expect(ch.repaints).toEqual([
+      [
+        { role: 'user', text: 'split the module' },
+        { role: 'assistant', text: 'Done, two files now.' },
+      ],
+    ])
+  })
+
+  it('repaints nothing for a Channel that keeps its own history', async () => {
+    const { router } = channelSetup({ 'session-code': code })
+    const ch = fakeChannel('telegram')
+    await router.repaintLoaded(ch.adapter, 'session-code')
+    expect(ch.replies).toEqual([])
+  })
+
+  it('repaints nothing before the window mirrors its Sessions', async () => {
+    const router = createAnswerRouter({
+      sessions: () => null,
+      questions: createChannelQuestionRegistry({ newId: () => 'q1', log: () => {} }),
+      pointers: memoryPointers().pointers,
+      log: () => {},
+    })
+    const ch = fakeChannel('local-web')
+    await router.repaintLoaded(ch.adapter, 'session-code')
+    expect(ch.repaints).toEqual([])
+  })
+
   it('starts a new Reachable Session with /new and points the Channel at it', async () => {
     const { router, created, pointers, plain } = channelSetup(
       { 'session-trip': trip },

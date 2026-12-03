@@ -48,7 +48,7 @@ export function startNotificationConfigPush(): void {
     const text = i18n.state
     return {
       channels: [...channelStore.notificationChannels],
-      sessionOnScreen: sessions.openSessionId,
+      sessionOnScreen: agentMode.sessionInView,
       trialRunInView: agentMode.trialRunInView,
       realShellSessions: Object.values(agentMode.sessions)
         .filter((session) => agentMode.isUnsandboxed(session.workspaceDir))

@@ -17,6 +17,8 @@ export type SessionPromptPort = {
   answerOrigin: (conversationKey: string) => AgentAnswerOrigin | undefined
   /** That session's turn may ask on Channels: a Channel caused it, or its Session is reachable. */
   reachesChannels: (conversationKey: string) => boolean
+  /** The window is shown and that session is in view, uncovered. */
+  onScreen: (conversationKey: string) => boolean
 }
 
 let registered: SessionPromptPort | null = null
@@ -46,6 +48,10 @@ export function sessionAnswerOrigin(conversationKey: string): AgentAnswerOrigin 
 
 export function sessionTurnReachesChannels(conversationKey: string): boolean {
   return !!registered?.reachesChannels(conversationKey)
+}
+
+export function sessionOnScreen(conversationKey: string): boolean {
+  return !!registered?.onScreen(conversationKey)
 }
 
 /** Names a session or Task run the way Notifications do. */

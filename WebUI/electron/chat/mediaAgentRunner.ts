@@ -307,6 +307,11 @@ async function runMediaAgentBracket(
       !request.repairData?.[spec.name]?.toolSwitchedOff,
   )
   const tools = innerComfyTools(toolSpecs, repairData, async (spec, input, exec) => {
+    appLogger.info(
+      `specialist calls ${spec.name} with workflow ${JSON.stringify(workflowOf(input))}`,
+      'mediaAgent',
+      true,
+    )
     if (!isMediaSpecialistTool(spec.name)) {
       throw new Error(`${spec.name} is not a media specialist tool`)
     }
@@ -362,6 +367,18 @@ async function runMediaAgentBracket(
   return { text: result.text, steps: captured.length > 0 ? captured : result.steps }
 }
 
+function workflowOf(input: unknown): unknown {
+  return (input as { workflow?: unknown } | null)?.workflow ?? '(none)'
+}
+
+function safeParse(json: string): unknown {
+  try {
+    return JSON.parse(json)
+  } catch {
+    return null
+  }
+}
+
 function buildRepair(
   request: MediaAgentRunRequest,
 ): NonNullable<ToolAgentRunOptions['repairToolCall']> {
@@ -375,6 +392,13 @@ function buildRepair(
           : undefined
     if (!data) return null
     const repaired = repairWorkflowToolInput(toolCall.input, data)
+    appLogger.info(
+      `specialist ${toolCall.toolName} input failed validation, workflow ` +
+        `${JSON.stringify(workflowOf(safeParse(toolCall.input)))} → ` +
+        (repaired === null ? 'not repaired' : JSON.stringify(workflowOf(JSON.parse(repaired)))),
+      'mediaAgent',
+      true,
+    )
     if (repaired === null) return null
     return { ...toolCall, input: repaired }
   }

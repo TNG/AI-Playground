@@ -21,40 +21,53 @@
           </select>
         </div>
         <div v-if="sessions" class="flex flex-col gap-1.5">
-          <Label for="task-schedule-session">{{ i18n.AGENT_LIBRARY_SCHEDULE_SESSION }}</Label>
-          <select
-            id="task-schedule-session"
-            v-model="pickedSession"
-            class="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
-          >
-            <option value="" disabled>{{ i18n.AGENT_LIBRARY_SCHEDULE_PICK_SESSION }}</option>
-            <option v-for="session in sessions" :key="session.id" :value="session.id">
-              {{ session.title || i18n.SESSIONS_UNTITLED }}
-            </option>
-          </select>
-          <fieldset v-if="canChooseNewSession" class="mt-2 flex flex-col gap-1.5">
+          <fieldset v-if="canChooseWhere" class="flex flex-col gap-1.5">
             <legend class="text-sm font-medium text-foreground mb-1.5">
-              {{ i18n.AGENT_LIBRARY_SCHEDULE_OR_NEW }}
+              {{ i18n.AGENT_LIBRARY_SCHEDULE_WHERE }}
             </legend>
             <RadioGroup
-              v-model="newSessionChoice"
-              :aria-label="i18n.AGENT_LIBRARY_SCHEDULE_OR_NEW"
+              v-model="where"
+              :aria-label="i18n.AGENT_LIBRARY_SCHEDULE_WHERE"
               class="flex flex-col gap-1.5"
             >
               <div class="flex items-center gap-2">
-                <RadioGroupItem id="task-schedule-new-dedicated" value="dedicated" />
-                <Label for="task-schedule-new-dedicated" class="cursor-pointer font-normal">
-                  {{ i18n.AGENT_LIBRARY_SCHEDULE_NEW_DEDICATED }}
+                <RadioGroupItem
+                  id="task-schedule-where-existing"
+                  value="existing"
+                  :disabled="sessions.length === 0"
+                />
+                <Label for="task-schedule-where-existing" class="cursor-pointer font-normal">
+                  {{ i18n.AGENT_LIBRARY_SCHEDULE_WHERE_EXISTING }}
                 </Label>
               </div>
               <div class="flex items-center gap-2">
-                <RadioGroupItem id="task-schedule-new-every-run" value="every-run" />
-                <Label for="task-schedule-new-every-run" class="cursor-pointer font-normal">
+                <RadioGroupItem id="task-schedule-where-first-run" value="first-run" />
+                <Label for="task-schedule-where-first-run" class="cursor-pointer font-normal">
+                  {{ i18n.AGENT_LIBRARY_SCHEDULE_NEW_ON_FIRST_RUN }}
+                </Label>
+              </div>
+              <div class="flex items-center gap-2">
+                <RadioGroupItem id="task-schedule-where-every-run" value="every-run" />
+                <Label for="task-schedule-where-every-run" class="cursor-pointer font-normal">
                   {{ i18n.AGENT_LIBRARY_SCHEDULE_NEW_EVERY_RUN }}
                 </Label>
               </div>
             </RadioGroup>
           </fieldset>
+          <template v-if="showsSessionPicker">
+            <Label for="task-schedule-session">{{ i18n.AGENT_LIBRARY_SCHEDULE_SESSION }}</Label>
+            <select
+              id="task-schedule-session"
+              v-model="pickedSession"
+              class="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <option value="" disabled>{{ i18n.AGENT_LIBRARY_SCHEDULE_PICK_SESSION }}</option>
+              <option v-for="session in sessions" :key="session.id" :value="session.id">
+                {{ session.title || i18n.SESSIONS_UNTITLED }}
+              </option>
+            </select>
+          </template>
+          <p v-if="hint" class="text-xs text-muted-foreground">{{ hint }}</p>
         </div>
         <div class="flex items-center gap-3">
           <Switch id="task-schedule-active" v-model="active" />
@@ -237,15 +250,23 @@ const start = ref('')
 const startTouched = ref(false)
 const busy = ref(false)
 const pickedSession = ref('')
-/** Which new-Session choice the pick-a-Session mode makes instead of picking one. */
-const newSessionChoice = ref<'' | 'dedicated' | 'every-run'>('')
-const canChooseNewSession = computed(() => !!props.sessions && props.allowNewSession === true)
+/** Where the Schedule runs: an existing Session, a new one on first run, or one every run. */
+const where = ref<'existing' | 'first-run' | 'every-run'>('existing')
+const canChooseWhere = computed(() => !!props.sessions && props.allowNewSession === true)
+const showsSessionPicker = computed(() => !canChooseWhere.value || where.value === 'existing')
 const missingSession = computed(
-  () =>
-    !!props.sessions &&
-    !pickedSession.value &&
-    !(canChooseNewSession.value && !!newSessionChoice.value),
+  () => !!props.sessions && showsSessionPicker.value && !pickedSession.value,
 )
+const hint = computed(() => {
+  if (!props.sessions) return ''
+  if (canChooseWhere.value && where.value === 'first-run') {
+    return i18n.AGENT_LIBRARY_SCHEDULE_HINT_FIRST_RUN
+  }
+  if (canChooseWhere.value && where.value === 'every-run') {
+    return i18n.AGENT_LIBRARY_SCHEDULE_HINT_EVERY_RUN
+  }
+  return missingSession.value ? i18n.AGENT_LIBRARY_SCHEDULE_HINT_PICK_SESSION : ''
+})
 const missingAgent = computed(() => !!props.agents && !pickedAgent.value)
 
 watch(open, (isOpen) => {
@@ -258,7 +279,7 @@ function reset(): void {
       ? agentTasks.taskSchedule(props.taskId, props.sessionRef).schedule
       : undefined
   pickedSession.value = props.sessions?.length === 1 ? props.sessions[0].id : ''
-  newSessionChoice.value = ''
+  where.value = canChooseWhere.value && props.sessions?.length === 0 ? 'first-run' : 'existing'
   pickedAgent.value = props.agents?.length === 1 ? props.agents[0].id : ''
   active.value = existing?.enabled ?? true
   every.value = existing?.every ?? 1
@@ -270,14 +291,6 @@ function reset(): void {
 
 watch([every, unit], () => {
   if (!startTouched.value) start.value = defaultStart()
-})
-
-// Picking a Session and picking a new-Session mode are mutually exclusive.
-watch(pickedSession, (session) => {
-  if (session) newSessionChoice.value = ''
-})
-watch(newSessionChoice, (choice) => {
-  if (choice) pickedSession.value = ''
 })
 
 function defaultStart(): string {
@@ -329,10 +342,10 @@ const preview = computed(() => {
 
 function saveSchedule(id: string): Promise<AddScheduleResult | undefined> {
   if (props.sessions) {
-    if (newSessionChoice.value === 'every-run') {
+    if (canChooseWhere.value && where.value === 'every-run') {
       return agentTasks.addNewSessionSchedule(id, schedule.value)
     }
-    if (newSessionChoice.value === 'dedicated') {
+    if (canChooseWhere.value && where.value === 'first-run') {
       return agentTasks.addScheduleToNewSession(id, schedule.value)
     }
     return agentTasks.addSchedule(id, pickedSession.value, schedule.value)

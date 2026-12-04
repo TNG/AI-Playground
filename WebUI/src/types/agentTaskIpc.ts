@@ -52,11 +52,6 @@ export type AgentTaskSchedule = z.infer<typeof AgentTaskScheduleSchema>
 /** A synthetic Schedule key is not a Session id: `schedule-new-` + random hex, never a real one. */
 export const NEW_SESSION_SCHEDULE_PREFIX = 'schedule-new-'
 
-/** Whether a Schedule's key is a synthetic one, so it fires in a Session it creates itself. */
-export function isNewSessionScheduleKey(sessionRef: string): boolean {
-  return sessionRef.startsWith(NEW_SESSION_SCHEDULE_PREFIX)
-}
-
 /** One Agent's Schedule in one Session; the Next Run is present only while it is enabled. */
 export const AgentSessionScheduleSchema = AgentTaskScheduleSchema.extend({
   sessionRef: z.string().min(1),

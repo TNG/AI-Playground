@@ -2,7 +2,12 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AgentDraft, AgentTask } from '@/types/agentTaskIpc'
+import {
+  AGENT_TASKS_SCHEMA_VERSION,
+  type AgentDraft,
+  type AgentSessionSchedule,
+  type AgentTask,
+} from '@/types/agentTaskIpc'
 
 // The kernel-owned Tasks file, driven against a real file in a temp dir: the
 // read/upsert/delete round trip, rejection of a corrupt file or an invalid
@@ -100,7 +105,67 @@ describe('the kernel Tasks file', () => {
     await saveAgentTask(task('b'))
 
     expect(await readAgentTasks()).toEqual([task('a'), task('b')])
-    expect((await readRaw(files.real))?.schemaVersion).toBe(4)
+    expect((await readRaw(files.real))?.schemaVersion).toBe(AGENT_TASKS_SCHEMA_VERSION)
+  })
+
+  it('reads a file from before the new-Session Schedules', async () => {
+    const schedule: AgentSessionSchedule = {
+      sessionRef: 'session-1',
+      every: 1,
+      unit: 'days',
+      startAt: 5,
+      enabled: true,
+    }
+    await fs.writeFile(
+      files.real,
+      JSON.stringify({ schemaVersion: 4, tasks: [task('a', { schedules: [schedule] })] }),
+      'utf8',
+    )
+
+    expect(await readAgentTasks()).toEqual([task('a', { schedules: [schedule] })])
+  })
+
+  it('round-trips a "new Session every run" Schedule, synthetic key and all', async () => {
+    const perRun: AgentSessionSchedule = {
+      sessionRef: 'schedule-new-1',
+      every: 2,
+      unit: 'hours',
+      startAt: 50,
+      enabled: true,
+      nextRunAt: 80,
+      newSessionEachRun: true,
+    }
+    await fs.writeFile(
+      files.real,
+      JSON.stringify({ schemaVersion: 5, tasks: [task('a', { schedules: [perRun] })] }),
+      'utf8',
+    )
+
+    expect(await readAgentTasks()).toEqual([task('a', { schedules: [perRun] })])
+
+    await saveAgentTask(task('a', { schedules: [perRun] }))
+    expect((await readRaw(files.real))?.schemaVersion).toBe(AGENT_TASKS_SCHEMA_VERSION)
+    expect((await readAgentTasks())[0].schedules).toEqual([perRun])
+  })
+
+  it('round-trips a "new Session on first run" Schedule with the Session it created', async () => {
+    const firstRun: AgentSessionSchedule = {
+      sessionRef: 'schedule-new-2',
+      every: 2,
+      unit: 'hours',
+      startAt: 50,
+      enabled: true,
+      nextRunAt: 80,
+      newSessionOnFirstRun: true,
+      createdSessionRef: 'session-9',
+    }
+    await fs.writeFile(
+      files.real,
+      JSON.stringify({ schemaVersion: 5, tasks: [task('a', { schedules: [firstRun] })] }),
+      'utf8',
+    )
+
+    expect(await readAgentTasks()).toEqual([task('a', { schedules: [firstRun] })])
   })
 
   it('replaces a Task with the same id in place', async () => {
@@ -274,6 +339,34 @@ describe('the kernel Tasks file', () => {
       task('b', { sessionRef: 'session-2', schedules: [there] }),
       legacy,
     ])
+  })
+
+  it('keeps a new-Session Schedule when the Session beside it is deleted', async () => {
+    const daily = { every: 1, unit: 'days' as const, startAt: 100, enabled: true, nextRunAt: 200 }
+    const perRun = { sessionRef: 'schedule-new-1', ...daily, newSessionEachRun: true }
+    const here = { sessionRef: 'session-1', ...daily }
+    await saveAgentTask(task('a', { schedules: [perRun, here] }))
+
+    await forgetSessionInAgentTasks('session-1')
+
+    expect((await readAgentTasks())[0].schedules).toEqual([perRun])
+  })
+
+  it('drops a first-run Schedule once the Session it created is deleted', async () => {
+    const daily = { every: 1, unit: 'days' as const, startAt: 100, enabled: true, nextRunAt: 200 }
+    const pending = { sessionRef: 'schedule-new-pending', ...daily, newSessionOnFirstRun: true }
+    const created = {
+      sessionRef: 'schedule-new-created',
+      ...daily,
+      newSessionOnFirstRun: true,
+      createdSessionRef: 'session-1',
+    }
+    const here = { sessionRef: 'session-1', ...daily }
+    await saveAgentTask(task('a', { schedules: [pending, created, here] }))
+
+    await forgetSessionInAgentTasks('session-1')
+
+    expect((await readAgentTasks())[0].schedules).toEqual([pending])
   })
 
   it('deletes one Task and keeps the others', async () => {
@@ -515,7 +608,7 @@ describe('the upgrade that adds Website screenshots to Agents', () => {
       'files',
       'web-screenshot',
     ])
-    expect((await readRaw(files.real))?.schemaVersion).toBe(4)
+    expect((await readRaw(files.real))?.schemaVersion).toBe(AGENT_TASKS_SCHEMA_VERSION)
   })
 
   it('leaves an Agent the user took it off afterwards without it', async () => {

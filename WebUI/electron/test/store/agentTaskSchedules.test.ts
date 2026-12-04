@@ -73,7 +73,8 @@ vi.mock('@/assets/js/store/developerSettings', () => ({
 
 vi.mock('@/assets/js/store/demoMode', () => ({ useDemoMode: () => ({ enabled: false }) }))
 
-vi.mock('@/assets/js/store/errors', () => ({ useErrors: () => ({ report: vi.fn() }) }))
+const errorsReport = vi.hoisted(() => vi.fn())
+vi.mock('@/assets/js/store/errors', () => ({ useErrors: () => ({ report: errorsReport }) }))
 
 vi.mock('@/assets/js/store/i18n', () => ({
   useI18N: () => ({ langName: 'en-US', state: {} }),
@@ -160,6 +161,28 @@ beforeEach(() => {
           lastPreset: null,
         })),
         delete: vi.fn(async () => ({ success: true })),
+        create: vi.fn(async () => ({
+          success: true,
+          session: {
+            id: 'session-created-1',
+            title: '',
+            renamed: false,
+            createdAt: 1,
+            updatedAt: 1,
+            presetsUsed: [],
+          },
+        })),
+        rename: vi.fn(async (id: string, title: string) => ({
+          success: true,
+          session: {
+            id,
+            title,
+            renamed: false,
+            createdAt: 1,
+            updatedAt: 1,
+            presetsUsed: [],
+          },
+        })),
         taskRunHarness: vi.fn(async () => ({
           success: true,
           harness: {
@@ -696,6 +719,131 @@ describe('scheduling an Agent from the Agent Library', () => {
       hasDraft: true,
       steps: [{ prompt: 'draft only' }],
     })
+  })
+})
+
+describe('scheduling an Agent into a new Session', () => {
+  const perRun = (
+    sessionRef: string,
+    at?: number,
+    fields: AgentTaskSchedule = schedule(),
+  ): AgentSessionSchedule => ({
+    sessionRef,
+    ...fields,
+    ...(at !== undefined ? { nextRunAt: at } : {}),
+    newSessionEachRun: true,
+  })
+
+  const onFirstRun = (
+    sessionRef: string,
+    at?: number,
+    fields: AgentTaskSchedule = schedule(),
+  ): AgentSessionSchedule => ({
+    sessionRef,
+    ...fields,
+    ...(at !== undefined ? { nextRunAt: at } : {}),
+    newSessionOnFirstRun: true,
+  })
+
+  it('adds a per-run Schedule that needs no Session, keyed by a synthetic id', async () => {
+    vi.setSystemTime(NOW)
+    const { tasks } = await readyStores(task('t1'))
+
+    expect(await tasks.addNewSessionSchedule('t1', schedule())).toMatchObject({ ok: true })
+
+    expect(lastSavedTask('t1')?.schedules).toEqual([
+      {
+        ...schedule(),
+        sessionRef: expect.stringMatching(/^schedule-new-/),
+        nextRunAt: NOW + 30 * MINUTE,
+        newSessionEachRun: true,
+      },
+    ])
+    expect(window.electronAPI.sessions.create).not.toHaveBeenCalled()
+    expect(tasks.sessionSchedules(SESSION)).toEqual([])
+  })
+
+  it('allows several per-run Schedules at once, each with its own key', async () => {
+    vi.setSystemTime(NOW)
+    const { tasks } = await readyStores(task('t1'))
+
+    expect(await tasks.addNewSessionSchedule('t1', schedule())).toMatchObject({ ok: true })
+    expect(await tasks.addNewSessionSchedule('t1', schedule({ every: 3 }))).toMatchObject({
+      ok: true,
+    })
+
+    const keys = (lastSavedTask('t1')?.schedules ?? []).map((entry) => entry.sessionRef)
+    expect(keys).toHaveLength(2)
+    expect(new Set(keys).size).toBe(2)
+  })
+
+  it('keeps a per-run Schedule through a Session deletion that ends another', async () => {
+    vi.setSystemTime(NOW)
+    const { tasks } = await readyStores(
+      task('t1', {
+        schedules: [perRun('schedule-new-keep', NOW + HOUR), saved(schedule(), NOW + HOUR)],
+      }),
+    )
+
+    await useSessions().remove(SESSION)
+
+    await vi.waitFor(() => expect(tasks.taskSchedule('t1', SESSION)).toEqual({}))
+    expect(tasks.agentSchedules('t1').map((entry) => entry.sessionRef)).toEqual([
+      'schedule-new-keep',
+    ])
+  })
+
+  it('adds a first-run Schedule without creating a Session', async () => {
+    vi.setSystemTime(NOW)
+    const { tasks } = await readyStores(task('t1'))
+
+    expect(await tasks.addScheduleToNewSession('t1', schedule())).toMatchObject({ ok: true })
+
+    expect(window.electronAPI.sessions.create).not.toHaveBeenCalled()
+    expect(window.electronAPI.sessions.rename).not.toHaveBeenCalled()
+    expect(lastSavedTask('t1')?.schedules).toEqual([
+      {
+        ...schedule(),
+        sessionRef: expect.stringMatching(/^schedule-new-/),
+        nextRunAt: NOW + 30 * MINUTE,
+        newSessionOnFirstRun: true,
+      },
+    ])
+    expect(tasks.agentSchedules('t1')[0]).toMatchObject({ newSessionOnFirstRun: true })
+    expect(tasks.agentSchedules('t1')[0].createdSessionRef).toBeUndefined()
+  })
+
+  it('keeps a per-run Schedule per-run when it is edited', async () => {
+    vi.setSystemTime(NOW)
+    const { tasks } = await readyStores(
+      task('t1', { schedules: [perRun('schedule-new-a', NOW + HOUR)] }),
+    )
+
+    await tasks.setSchedule('t1', schedule({ every: 3 }), 'schedule-new-a')
+
+    expect(lastSavedTask('t1')?.schedules).toEqual([
+      perRun('schedule-new-a', NOW + 30 * MINUTE, schedule({ every: 3 })),
+    ])
+  })
+
+  it('keeps a first-run Schedule (and the Session it created) when it is edited', async () => {
+    vi.setSystemTime(NOW)
+    const { tasks } = await readyStores(
+      task('t1', {
+        schedules: [
+          { ...onFirstRun('schedule-new-a', NOW + HOUR), createdSessionRef: 'session-9' },
+        ],
+      }),
+    )
+
+    await tasks.setSchedule('t1', schedule({ every: 3 }), 'schedule-new-a')
+
+    expect(lastSavedTask('t1')?.schedules).toEqual([
+      {
+        ...onFirstRun('schedule-new-a', NOW + 30 * MINUTE, schedule({ every: 3 })),
+        createdSessionRef: 'session-9',
+      },
+    ])
   })
 })
 

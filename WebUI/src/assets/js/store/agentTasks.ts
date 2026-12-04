@@ -296,6 +296,12 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     ...followUpsInFlight.value,
   ])
 
+  /** Whether a run of the Agent is starting or minting its Harness Session, in any Session. */
+  function slotClaimedBy(taskId: string): boolean {
+    const slotPrefix = `${taskId}\n`
+    return [...starting, ...minting].some((slot) => slot.startsWith(slotPrefix))
+  }
+
   // Main reads Task Run markers from the tasks file; this covers what it cannot see yet.
   const inFlightWork = computed((): InFlightWorkItem[] => [
     ...agentRunsInFlight.value.flatMap((run) => {
@@ -309,10 +315,8 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     }),
     // A new-Session fire before its Harness mint: no `runSlot` names it yet.
     ...[...newSessionFiring].flatMap((taskId) => {
-      const slotPrefix = `${taskId}\n`
-      const covered = [...starting, ...minting].some((slot) => slot.startsWith(slotPrefix))
       const task = savedAgent(taskId)
-      return task && !covered ? [taskRunWorkItem(task)] : []
+      return task && !slotClaimedBy(taskId) ? [taskRunWorkItem(task)] : []
     }),
     ...contributedWork.value.flatMap((work) => work()),
   ])
@@ -350,10 +354,9 @@ export const useAgentTasks = defineStore('agentTasks', () => {
    * fire excludes its own claim with `ignoreFiring`.
    */
   function agentRunInFlight(taskId: string, ignoreFiring = false): boolean {
-    const slotPrefix = `${taskId}\n`
     return (
       agentRunsInFlight.value.some((run) => run.taskId === taskId) ||
-      [...starting, ...minting].some((slot) => slot.startsWith(slotPrefix)) ||
+      slotClaimedBy(taskId) ||
       (!ignoreFiring && newSessionFiring.has(taskId))
     )
   }
@@ -1207,7 +1210,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     if (problem) return { ok: false, reason: 'invalid', problem }
     let sessionRef: string
     try {
-      sessionRef = await sessionsStore.createUnopened(sessionCapabilities(task))
+      sessionRef = await sessionsStore.createReachable(sessionCapabilities(task))
     } catch (error) {
       errors.report(
         createAppError({
@@ -1372,7 +1375,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       }
       let sessionRef: string
       try {
-        sessionRef = await sessionsStore.createUnopened(sessionCapabilities(current))
+        sessionRef = await sessionsStore.createReachable(sessionCapabilities(current))
       } catch (error) {
         if (!deleting.has(task.id)) await recordNotStarted(current, extractMessage(error), true)
         return

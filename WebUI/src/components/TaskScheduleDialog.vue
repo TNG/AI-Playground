@@ -154,7 +154,7 @@ import {
   type AgentTaskSchedule,
   type AgentTaskScheduleUnit,
 } from '@/types/agentTaskIpc'
-import { useAgentTasks } from '@/assets/js/store/agentTasks'
+import { useAgentTasks, type AddScheduleResult } from '@/assets/js/store/agentTasks'
 import { useI18N } from '@/assets/js/store/i18n'
 import type { SessionSummary } from '@/types/sessionIpc'
 import {
@@ -327,22 +327,29 @@ const preview = computed(() => {
   return i18n.AGENT_TASKS_NEXT_RUN.replace('{time}', label)
 })
 
+function saveSchedule(id: string): Promise<AddScheduleResult | undefined> {
+  if (props.sessions) {
+    if (newSessionChoice.value === 'every-run') {
+      return agentTasks.addNewSessionSchedule(id, schedule.value)
+    }
+    if (newSessionChoice.value === 'dedicated') {
+      return agentTasks.addScheduleToNewSession(id, schedule.value)
+    }
+    return agentTasks.addSchedule(id, pickedSession.value, schedule.value)
+  }
+  if (props.agents && props.sessionRef) {
+    return agentTasks.addSchedule(id, props.sessionRef, schedule.value)
+  }
+  if (props.sessionRef) return agentTasks.setSchedule(id, schedule.value, props.sessionRef)
+  return Promise.resolve(undefined)
+}
+
 async function save(): Promise<void> {
   const id = taskId.value
   if (!id || problem.value || busy.value || missingSession.value) return
   busy.value = true
   try {
-    const result = props.sessions
-      ? newSessionChoice.value === 'every-run'
-        ? await agentTasks.addNewSessionSchedule(id, schedule.value)
-        : newSessionChoice.value === 'dedicated'
-          ? await agentTasks.addScheduleToNewSession(id, schedule.value)
-          : await agentTasks.addSchedule(id, pickedSession.value, schedule.value)
-      : props.agents && props.sessionRef
-        ? await agentTasks.addSchedule(id, props.sessionRef, schedule.value)
-        : props.sessionRef
-          ? await agentTasks.setSchedule(id, schedule.value, props.sessionRef)
-          : undefined
+    const result = await saveSchedule(id)
     if (result?.ok) open.value = false
   } finally {
     busy.value = false

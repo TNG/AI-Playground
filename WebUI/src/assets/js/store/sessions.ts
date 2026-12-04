@@ -375,8 +375,11 @@ export const useSessions = defineStore('sessions', () => {
     return result.session.id
   }
 
-  /** A new Session that exists in the store, never opened here; throws with main's reason. */
-  async function createUnopened(defaultCapabilities: string[]): Promise<string> {
+  /**
+   * A new Reachable Session that exists in the store, never opened here, for a Channel
+   * or a scheduled run; throws with main's reason.
+   */
+  async function createReachable(defaultCapabilities: string[]): Promise<string> {
     // The contextBridge cannot clone a reactive array, so cross it with a plain copy.
     const created = await window.electronAPI.sessions.create(undefined, {
       defaultCapabilities: [...defaultCapabilities],
@@ -384,11 +387,6 @@ export const useSessions = defineStore('sessions', () => {
     if (!created.success) throw new Error(created.error)
     remember(created.session)
     return created.session.id
-  }
-
-  /** A new Reachable Session for a Channel, never opened here; throws with main's reason. */
-  async function createReachable(defaultCapabilities: string[]): Promise<string> {
-    return createUnopened(defaultCapabilities)
   }
 
   /** Opens a Session; resolves with the preset and variant of its last turn. */
@@ -854,7 +852,6 @@ export const useSessions = defineStore('sessions', () => {
     hydrate,
     create,
     createReachable,
-    createUnopened,
     provideDefaultCapabilities,
     open,
     rename,

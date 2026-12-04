@@ -1,4 +1,4 @@
-import { ChildProcess, spawn } from 'node:child_process'
+import { ChildProcess, execFileSync, spawn } from 'node:child_process'
 import path from 'node:path'
 import * as filesystem from 'fs-extra'
 import { app, BrowserWindow, dialog } from 'electron'
@@ -11,6 +11,7 @@ import { fetchFirstInstallArtifact } from '../install/fetchInstallArtifact.ts'
 import {
   buildOvmsCandidates,
   ovmsBuildId,
+  parseOvmsServerVersion,
   parseUbuntuMajor,
   ubuntuDistroTargets,
 } from './ovmsDownloadUrls.ts'
@@ -131,6 +132,8 @@ export class OpenVINOBackendService implements ApiService {
 
   // Cached extra LD_LIBRARY_PATH directories resolved from ldconfig (Linux only)
   private cachedOvmsExtraLibPaths: string[] | null = null
+  /** `undefined` until probed, `null` when the binary could not report one. */
+  private probedBinaryVersion: string | null | undefined = undefined
 
   // Linux only: PYTHONHOME pointing at a managed CPython that matches the OVMS
   // build's libpython soname (e.g. 3.12). Set during resolveOvmsExtraLibPaths().
@@ -232,16 +235,42 @@ export class OpenVINOBackendService implements ApiService {
     if (this.currentStatus === 'running' || this.currentStatus === 'starting') return null
     const override = this.settings.versionOverrides[this.name]
     const bundled = getBundledBackendVersionSync('openvino-backend')
-    // The release tag is part of the identity: weekly 2026.4.0.e5e9afa2 is a 2026.3 binary.
+    // The release tag is part of the identity: a weekly build is not the release of its version.
     const expected = expectedBackendVersion({
       requested: this.requestedVersion && ovmsBuildId(this.requestedVersion, this.releaseTag),
       override: override && ovmsBuildId(override.version, override.releaseTag),
       bundled: bundled && ovmsBuildId(bundled.version, bundled.releaseTag),
     })
-    if (!expected) return null
+    const expectedVersion = this.requestedVersion ?? override?.version ?? bundled?.version
+    if (!expected || !expectedVersion) return null
     const current = this.readVersionMarkerSync()
-    if (current === expected) return null
-    return { current: current ?? 'from before installed-version.json', expected }
+    if (current !== expected) {
+      return { current: current ?? 'from before installed-version.json', expected }
+    }
+    // The marker has been seen naming a newer build than the binary beside it, so ask the binary.
+    const binary = this.binaryVersionSync()
+    if (binary && binary !== expectedVersion) {
+      return { current: `a ${binary} binary`, expected }
+    }
+    return null
+  }
+
+  /** `ovms --version`'s release, probed once per install; undefined when it cannot run. */
+  private binaryVersionSync(): string | undefined {
+    if (this.probedBinaryVersion === undefined) {
+      try {
+        const output = execFileSync(this.ovmsExePath, ['--version'], {
+          env: this.buildOvmsEnv(this.cachedOvmsExtraLibPaths ?? []),
+          encoding: 'utf-8',
+          timeout: 10_000,
+          windowsHide: true,
+        })
+        this.probedBinaryVersion = parseOvmsServerVersion(output) ?? null
+      } catch {
+        this.probedBinaryVersion = null
+      }
+    }
+    return this.probedBinaryVersion ?? undefined
   }
 
   private readVersionMarkerSync(): string | undefined {
@@ -1520,6 +1549,7 @@ export class OpenVINOBackendService implements ApiService {
       }
 
       await this.extractOvms()
+      this.probedBinaryVersion = undefined
 
       yield {
         serviceName: this.name,

@@ -319,7 +319,9 @@ const harnessOptions = computed(() => [
 ])
 
 async function openHermesDashboard() {
-  const result = await window.electronAPI.hermes.openDashboard()
+  const result = await window.electronAPI.hermes.openDashboard(
+    agentMode.sessionScoped ? agentMode.openSessionId : undefined,
+  )
   if (!result.success) {
     errors.report(
       createAppError({

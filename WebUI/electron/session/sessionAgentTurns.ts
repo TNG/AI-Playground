@@ -45,6 +45,8 @@ export type AgentTurnInSession = {
   summariser?: Summariser
   /** The turn ran on a cloud model: the summary waits for the next local turn. */
   cloudTurn?: boolean
+  /** Media the turn saved before it was tracked: a Hermes dashboard turn is recorded afterwards. */
+  mediaFiles?: string[]
 }
 
 /** An Agent Run is recorded as what was run, not as the run prompt holding every Step. */
@@ -79,7 +81,7 @@ export function trackAgentTurnInSession(turn: AgentTurnInSession): {
   settle: (end: AgentTurnEnd) => Promise<void>
 } {
   const workspace = path.resolve(turn.workspaceDir)
-  const files: string[] = []
+  const files: string[] = (turn.mediaFiles ?? []).map((file) => path.resolve(file))
   const prompt = recordedPrompt(turn)
   const stop = onGeneratedMedia((workspaceDir, relativePaths, sessionCopies) => {
     if (path.resolve(workspaceDir) !== workspace) return

@@ -10,9 +10,11 @@ import { outputBudgetFor } from '../piOutputBudget.ts'
 // server as it stands, the same thing piLocalEndpoint.ts does for Pi.
 
 export type HermesProxyTarget = {
+  /** The id Hermes knows this model by (`hermesModelId`); its own requests name any id. */
+  id?: string
   /** The live OpenAI-compatible root, read per request. */
   baseUrl: () => string | undefined
-  /** The model id the server actually loaded; Hermes always asks for `HERMES_PROXY_MODEL`. */
+  /** The model id the server actually loaded; every body is rewritten to it. */
   model: string
   /** Sent upstream in place of Hermes' own bearer, which only ever authenticates to this proxy. */
   headers?: Record<string, string>
@@ -31,10 +33,23 @@ export type CompletionUsage = {
   prompt_tokens_details?: { cached_tokens?: number }
 }
 
+/** What serves requests no AIPG turn made (the dashboard's own chat); it loads before each. */
+export type HermesIdleTarget = HermesProxyTarget & {
+  /** Waits for the GPU and loads the model; the returned release runs when the reply ends. */
+  prepare?: (signal: AbortSignal) => Promise<() => void>
+}
+
+export type HermesLlmProxyOptions = {
+  /** Every model the dashboard's picker may offer, as Hermes ids. */
+  listModels?: () => Promise<string[]>
+}
+
 export type HermesLlmProxy = {
   url: string
   key: string
+  /** A running AIPG turn's model; null once the turn ends. */
   setTarget(target: HermesProxyTarget | null): void
+  setIdleTarget(target: HermesIdleTarget | null): void
   close(): Promise<void>
 }
 
@@ -133,10 +148,35 @@ function usageWatcher(streaming: boolean, report: (usage: CompletionUsage) => vo
   }
 }
 
-export async function startHermesLlmProxy(key: string): Promise<HermesLlmProxy> {
-  let target: HermesProxyTarget | null = null
+async function modelList(
+  current: HermesProxyTarget | null,
+  listModels: HermesLlmProxyOptions['listModels'],
+): Promise<Record<string, unknown>[]> {
+  const currentId = current?.id ?? HERMES_PROXY_MODEL
+  const others = await (listModels?.() ?? Promise.resolve([])).catch(() => [] as string[])
+  const ids = [...new Set([currentId, ...others])]
+  return ids.map((id) => ({
+    id,
+    object: 'model',
+    owned_by: 'aipg',
+    ...(id === currentId && current?.contextWindow
+      ? { context_length: current.contextWindow }
+      : {}),
+  }))
+}
+
+export async function startHermesLlmProxy(
+  key: string,
+  options: HermesLlmProxyOptions = {},
+): Promise<HermesLlmProxy> {
+  let turnTarget: HermesProxyTarget | null = null
+  let idleTarget: HermesIdleTarget | null = null
+  // Serves the dashboard when no Session told the proxy what to load, as before idle targets.
+  let lastTurnTarget: HermesProxyTarget | null = null
+  const current = (): HermesIdleTarget | null => turnTarget ?? idleTarget ?? lastTurnTarget
 
   const server = http.createServer(async (req, res) => {
+    let release: (() => void) | undefined
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
       if (!url.pathname.startsWith('/v1/')) return sendJson(res, 404, { error: 'not found' })
@@ -148,15 +188,14 @@ export async function startHermesLlmProxy(key: string): Promise<HermesLlmProxy> 
       if (url.pathname === '/v1/models') {
         return sendJson(res, 200, {
           object: 'list',
-          data: [
-            {
-              id: HERMES_PROXY_MODEL,
-              object: 'model',
-              owned_by: 'aipg',
-              ...(target?.contextWindow ? { context_length: target.contextWindow } : {}),
-            },
-          ],
+          data: await modelList(current(), options.listModels),
         })
+      }
+      const target = current()
+      const abort = new AbortController()
+      res.on('close', () => abort.abort())
+      if (target && target !== turnTarget && target.prepare) {
+        release = await target.prepare(abort.signal)
       }
       const live = target?.baseUrl()
       if (!target || !live) {
@@ -178,8 +217,6 @@ export async function startHermesLlmProxy(key: string): Promise<HermesLlmProxy> 
       }
       Object.assign(headers, target.headers)
       const upstreamPath = url.pathname.replace(/^\/v1/, '') + url.search
-      const abort = new AbortController()
-      res.on('close', () => abort.abort())
       const upstream = await fetch(`${openAiApiBase(live)}${upstreamPath}`, {
         method: req.method,
         headers,
@@ -215,6 +252,8 @@ export async function startHermesLlmProxy(key: string): Promise<HermesLlmProxy> 
     } catch (error) {
       if (res.headersSent) return res.destroy()
       sendJson(res, 502, { error: { message: `AI Playground proxy: ${String(error)}` } })
+    } finally {
+      release?.()
     }
   })
 
@@ -228,7 +267,11 @@ export async function startHermesLlmProxy(key: string): Promise<HermesLlmProxy> 
     url: `http://127.0.0.1:${port}`,
     key,
     setTarget(next) {
-      target = next
+      turnTarget = next
+      if (next) lastTurnTarget = next
+    },
+    setIdleTarget(next) {
+      idleTarget = next
     },
     close: () =>
       new Promise<void>((resolve) => {

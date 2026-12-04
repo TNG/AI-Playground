@@ -7,6 +7,7 @@ import type {
   ArcadeCatalogEntry,
   AttachmentTarget,
   GameLibraryEntry,
+  HermesIdleTargetRequest,
   SessionFileAction,
   SessionFileBytesResult,
   SessionFileReadResult,
@@ -2081,12 +2082,25 @@ export const CHANNELS = {
     args: [] as const,
     result: null as unknown as IpcMutationResult,
   },
-  /** Open the Hermes Agent dashboard in the OS browser, starting it on first use. */
+  /**
+   * Open the Hermes Agent dashboard in the OS browser, starting it on first use; on the given
+   * Harness Session's chat when Hermes has it.
+   */
   'hermes:openDashboard': {
     kind: 'invoke',
     owner: 'main',
-    args: [] as const,
+    args: [] as unknown as readonly [harnessSessionId?: string],
     result: null as unknown as IpcMutationResult,
+  },
+  /**
+   * The open Hermes Session's model, which serves the dashboard's own chats between AIPG turns
+   * and is what the dashboard shows; null when no Hermes Session is open.
+   */
+  'hermes:setIdleTarget': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [HermesIdleTargetRequest | null],
+    result: null as unknown as IpcOk,
   },
   /** Capturable desktop windows with thumbnails, for the settings window picker. */
   'screenshot:listWindows': {

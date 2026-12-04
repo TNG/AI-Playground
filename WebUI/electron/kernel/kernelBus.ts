@@ -17,6 +17,7 @@ import type {
   KernelEvent,
   KernelEventPayload,
   KernelEventScope,
+  KernelHermesModelPickedEvent,
   KernelInferenceProfile,
   KernelMediaAgentEvent,
   KernelQueueEvent,
@@ -510,6 +511,10 @@ export function emitChannelsState(state: ChannelsState): void {
 export function emitChannelQueues(queues: ChannelQueuesState): void {
   channelQueues = queues
   emit({ type: 'channel-queues', queues }, { kind: 'global' })
+}
+
+export function emitHermesModelPicked(pick: Omit<KernelHermesModelPickedEvent, 'type'>): void {
+  emit({ type: 'hermes-model-picked', ...pick }, { kind: 'global' })
 }
 
 export function setInferenceProfileSnapshot(profile: KernelInferenceProfile | null): void {

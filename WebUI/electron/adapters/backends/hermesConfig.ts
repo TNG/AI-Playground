@@ -1,9 +1,16 @@
+import { parse as parseYaml } from 'yaml'
 import { HERMES_MIN_CONTEXT } from '@/lib/agentHarness'
 
 export { HERMES_MIN_CONTEXT }
 
-/** The model id Hermes sends; the LLM proxy replaces it with the model AIPG has loaded. */
+/** The model id Hermes is given before any turn has chosen one; the proxy rewrites every id. */
 export const HERMES_PROXY_MODEL = 'aipg-local'
+
+/**
+ * The `providers:` key the LLM proxy is declared under. Hermes' model picker refuses to switch on
+ * a bare `provider: custom`; a named entry is what it resolves. `aipg` is a built-in Hermes provider.
+ */
+export const HERMES_PROXY_PROVIDER = 'ai-playground'
 
 /** Name of the AIPG MCP server inside Hermes' config, and so the prefix of its tools there. */
 export const HERMES_AIPG_MCP_SERVER = 'aipg'
@@ -14,6 +21,8 @@ export type HermesConfigInput = {
   llm: HermesEndpoint
   mcp?: HermesEndpoint
   contextLength: number
+  /** The id the dashboard shows and its picker selects; the proxy routes by it, not Hermes. */
+  model?: string
   workspaceDir?: string
   /** Absent means on, which is what Pi gives a preset that does not own its prompt. */
   fileTools?: boolean
@@ -41,13 +50,22 @@ const HERMES_TOOLSETS_WITHOUT_FILES = [
  * writer is needed.
  */
 export function buildHermesConfig(input: HermesConfigInput): Record<string, unknown> {
+  const baseUrl = `${input.llm.url}/v1`
   const config: Record<string, unknown> = {
     model: {
-      default: HERMES_PROXY_MODEL,
-      provider: 'custom',
-      base_url: `${input.llm.url}/v1`,
+      default: input.model ?? HERMES_PROXY_MODEL,
+      provider: `custom:${HERMES_PROXY_PROVIDER}`,
+      base_url: baseUrl,
       api_key: input.llm.key,
       context_length: Math.max(input.contextLength, HERMES_MIN_CONTEXT),
+    },
+    providers: {
+      [HERMES_PROXY_PROVIDER]: {
+        name: 'AI Playground',
+        base_url: baseUrl,
+        api_key: input.llm.key,
+        transport: 'openai_chat',
+      },
     },
     platform_toolsets: {
       api_server: [
@@ -67,6 +85,22 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
     }
   }
   return config
+}
+
+/**
+ * `model.default` of a `config.yaml`: AIPG writes JSON, and Hermes' picker saves it back through
+ * its round-trip editor, which keeps the flow style but adds unquoted keys, so only YAML reads both.
+ */
+export function configModelDefault(text: string): string | undefined {
+  let model: unknown
+  try {
+    model = (parseYaml(text) as { model?: unknown } | null)?.model
+  } catch {
+    return undefined
+  }
+  if (typeof model === 'string') return model || undefined
+  const value = (model as { default?: unknown } | undefined)?.default
+  return typeof value === 'string' && value ? value : undefined
 }
 
 /** Hermes' `.env`: the API server is the only platform AIPG turns on. */

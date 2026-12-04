@@ -235,6 +235,7 @@ export const INVOKE_ROUTES = {
   'comfyui:listInstalledCustomNodes': 'remote',
   'comfyui:openInBrowser': 'remote',
   'hermes:openDashboard': 'remote',
+  'hermes:setIdleTarget': 'remote',
   'screenshot:listWindows': 'local',
   'screenshot:captureWindow': 'local',
   'screenshot:getPermissionStatus': 'local',

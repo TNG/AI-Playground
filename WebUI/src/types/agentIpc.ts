@@ -206,6 +206,9 @@ export const AgentModeTurnConfigSchema = z.object({
   userMessageId: z.string().min(1).optional(),
 })
 
+/** The turn the open Hermes Session would run: its model and tools serve the dashboard's chats. */
+export type HermesIdleTargetRequest = AgentModeTurnConfig
+
 export type AgentModeModelConfig = z.infer<typeof AgentModeModelConfigSchema>
 export type AgentToolSpec = z.infer<typeof AgentToolSpecSchema>
 

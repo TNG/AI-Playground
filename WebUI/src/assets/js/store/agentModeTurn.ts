@@ -113,8 +113,9 @@ function warnUnverifiedAgentic(options: {
   textInference: InferenceForTurn
   notifyUnverifiedAgentic?: (model: string) => void
 }) {
-  // Task Runs are unattended: an advisory about the model would only be noise.
-  if (options.taskRun) return
+  // Task Runs are unattended: an advisory about the model would only be noise. Without a sink
+  // the config is built for something other than a turn, which must not use up the warning.
+  if (options.taskRun || !options.notifyUnverifiedAgentic) return
   const model = options.textInference.activeModel
   if (!model || options.textInference.activeLlmModel?.supportsAgentic !== undefined) return
   const key = `${options.sessionId}:${options.textInference.backend}:${model}`

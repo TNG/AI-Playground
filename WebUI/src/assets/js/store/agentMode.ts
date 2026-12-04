@@ -91,7 +91,12 @@ import {
   type EnableAnswer,
   type EnableTarget,
 } from '@/types/agentCapabilities'
-import { harnessTurnRefusal, type AgentAnswerOrigin, type GameLibraryEntry } from '@/types/agentIpc'
+import {
+  harnessTurnRefusal,
+  type AgentAnswerOrigin,
+  type GameLibraryEntry,
+  type HermesIdleTargetRequest,
+} from '@/types/agentIpc'
 import type { AgentTurnState, PauseReason } from '@/types/kernelEvents'
 import type { HarnessTurnRef, LiveAgentTurn } from '@/lib/turnTypes'
 import type { ChannelKind } from './channels/types'
@@ -1133,7 +1138,7 @@ export const useAgentMode = defineStore(
       return { synthesize: synthesizeToolAvailable(), transcribe: transcriptionAvailable() }
     }
 
-    function liveTurnConfig(sessionId: string) {
+    function liveTurnConfig(sessionId: string, options: { quiet?: boolean } = {}) {
       return buildTurnConfig({
         sessionId,
         sessionRef: sessionRefOf(sessionId),
@@ -1156,10 +1161,22 @@ export const useAgentMode = defineStore(
         cloudMode,
         responseLocale: sessionResponseLocale(sessionId),
         overviewChrome: sessionOverviewChrome(sessionId),
-        notifyUnverifiedAgentic,
+        ...(options.quiet ? {} : { notifyUnverifiedAgentic }),
         speech: speechReadiness(),
         answer: turnContexts[sessionId]?.answer,
       })
+    }
+
+    /** What the open Hermes Session would run a turn on, for the chats typed in Hermes' dashboard. */
+    async function hermesIdleTarget(): Promise<HermesIdleTargetRequest | null> {
+      if (!sessionScoped.value || harness.value !== 'hermes') return null
+      const sessionId = openSessionId.value
+      try {
+        return await liveTurnConfig(sessionId, { quiet: true })
+      } catch {
+        // No backend is up yet; the dashboard keeps the model the last turn ran.
+        return null
+      }
     }
 
     function followedRunOf(record: AgentSessionRecord | undefined) {
@@ -2906,6 +2923,7 @@ export const useAgentMode = defineStore(
       harness,
       harnessLocked,
       setHarness,
+      hermesIdleTarget,
       openSessionSettings,
       bindSessionSettingsPort,
       reloadOpenSessionSettings,

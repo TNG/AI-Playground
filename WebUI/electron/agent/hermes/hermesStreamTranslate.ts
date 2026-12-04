@@ -51,6 +51,18 @@ export function aipgToolNameOf(hermesName: string, known: readonly string[]): st
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 
+/** With tool search on, a deferred tool runs through `tool_call`, which names it in its arguments. */
+function wrappedToolName(preview: string): string | undefined {
+  try {
+    const calls = (JSON.parse(preview) as { calls?: unknown }).calls
+    const name =
+      Array.isArray(calls) && calls.length === 1 ? (calls[0] as { name?: unknown }).name : undefined
+    return typeof name === 'string' ? name : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function createHermesStreamTranslator(
   options: HermesStreamTranslatorOptions,
 ): HermesStreamTranslator {
@@ -124,7 +136,8 @@ export function createHermesStreamTranslator(
       case 'tool.started': {
         closeMessage()
         const hermesName = str(event.tool) || 'tool'
-        const toolName = aipgToolNameOf(hermesName, known()) ?? hermesName
+        const wrapped = hermesName === 'tool_call' ? wrappedToolName(str(event.preview)) : undefined
+        const toolName = aipgToolNameOf(wrapped ?? hermesName, known()) ?? hermesName
         const toolCallId = str(event.tool_call_id) || `hermes-tool-${(toolCount += 1)}`
         toolNames.set(toolCallId, toolName)
         send({

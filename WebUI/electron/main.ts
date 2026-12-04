@@ -116,7 +116,13 @@ import {
   submitAgentToolResult,
 } from './agent/piAgentManager'
 import { startAgentTurnOnHarness } from './agent/agentHarness'
-import { hermesService, wireHermesService } from './agent/hermes/hermesIntegration'
+import {
+  hermesDashboardUrl,
+  hermesService,
+  setHermesIdleTarget,
+  setHermesModelSource,
+  wireHermesService,
+} from './agent/hermes/hermesIntegration'
 import { HermesBackendService } from './adapters/backends/hermesBackendService'
 import {
   getKernelEventWindow,
@@ -1954,6 +1960,10 @@ function initEventHandle() {
       ? path.join(packagedResourcesRoot(), 'model_config.json')
       : path.join(externalRes, 'model_config.dev.defaults.json'),
   )
+  setHermesModelSource(() => ({
+    llamaCPP: pathsManager.scanGGUFLLMModels(),
+    openVINO: pathsManager.scanOpenVINOModels(),
+  }))
 
   const coreDeps: CoreDeps = {
     getWin: () => win ?? undefined,
@@ -2280,7 +2290,13 @@ function initEventHandle() {
       comfyuiTools,
     }),
   )
-  registerInvokeHandlers(buildHermesRegistry({ hermesService }))
+  registerInvokeHandlers(
+    buildHermesRegistry({
+      hermesService,
+      setIdleTarget: setHermesIdleTarget,
+      dashboardUrl: hermesDashboardUrl,
+    }),
+  )
 
   // Auto-detect MCP servers (e.g., Acer MCP service installed via WindowsApps).
   // Runs on every startup so newly installed services are picked up and stale

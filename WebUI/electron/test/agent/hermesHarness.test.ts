@@ -115,6 +115,31 @@ describe('Hermes turns in the timeline', () => {
     expect(start?.messageMetadata).toMatchObject({ harness: 'hermes', harnessTurnId: 't1' })
   })
 
+  it('shows an AIPG tool Hermes reached through tool search as that tool, with its full result', () => {
+    const chunks: StreamChunk[] = []
+    const full = { content: [{ type: 'text', text: 'Saved a.png' }], details: { items: [] } }
+    const translator = createHermesStreamTranslator({
+      emit: (chunk) => chunks.push(chunk),
+      turnId: 't1',
+      aipgToolNames: ['media'],
+      takeAipgResult: (name) => (name === 'media' ? full : undefined),
+    })
+    translator.handle({
+      event: 'tool.started',
+      tool: 'tool_call',
+      tool_call_id: 'c1',
+      preview: JSON.stringify({ calls: [{ name: 'mcp__aipg__media', arguments: {} }] }),
+    })
+    translator.handle({ event: 'tool.completed', tool: 'tool_call', tool_call_id: 'c1' })
+    translator.finish()
+    expect(chunks).toContainEqual(
+      expect.objectContaining({ type: 'tool-input-available', toolName: 'media' }),
+    )
+    expect(chunks).toContainEqual(
+      expect.objectContaining({ type: 'tool-output-available', output: full }),
+    )
+  })
+
   it('offers no Regenerate or Delete for a Hermes answer', () => {
     const answer = {
       id: 'a',

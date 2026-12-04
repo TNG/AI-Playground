@@ -340,6 +340,41 @@ export async function removeAgentSessionMessagesOfTurn(id: string, turnId: strin
   })
 }
 
+/**
+ * Appends messages another surface produced (a Hermes dashboard turn); ids the record already
+ * holds are skipped. Returns whether anything was written; a record that is absent stays absent.
+ */
+export async function appendAgentSessionMessages(
+  id: string,
+  messages: unknown[],
+): Promise<boolean> {
+  assertSafeFileId(id, 'agent session')
+  const written = await serialize(id, async () => {
+    const doc = parseSessionDoc(await readJson(sessionFile(id), LOG_SCOPE))
+    if (!doc) return null
+    const idOf = (message: unknown) => (message as { id?: unknown } | null)?.id
+    const known = new Set(doc.messages.map(idOf))
+    const added = messages.filter((message) => !known.has(idOf(message)))
+    if (added.length === 0) return null
+    const updatedAt = Math.max(Date.now(), doc.updatedAt)
+    const next: AgentSessionFile = {
+      ...doc,
+      messages: sanitizeMessages([...doc.messages, ...added]),
+      updatedAt,
+    }
+    await atomicWriteJson(sessionFile(id), next)
+    await serialize(INDEX_CHAIN, async () => {
+      const index = await currentIndex()
+      index.sessions = [...index.sessions.filter((entry) => entry.id !== id), { id, updatedAt }]
+      await writeIndex(index)
+    })
+    return updatedAt
+  })
+  if (written === null) return false
+  emitStored('session', id)
+  return true
+}
+
 export async function deleteAgentSessionRecord(
   id: string,
 ): Promise<{ success: true } | { success: false; error: string }> {

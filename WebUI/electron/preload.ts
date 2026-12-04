@@ -12,6 +12,7 @@ import type {
   AgentToolSpec,
   AttachmentTarget,
   DeleteAgentTurnsRequest,
+  HermesIdleTargetRequest,
   SessionFileAction,
 } from '@/types/agentIpc'
 import type { AgentMediaFileAction, AgentMediaFileRef } from '@/types/agentMediaDetails'
@@ -462,7 +463,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     openInBrowser: () => invoke('comfyui:openInBrowser'),
   },
   hermes: {
-    openDashboard: () => invoke('hermes:openDashboard'),
+    openDashboard: (harnessSessionId?: string) => invoke('hermes:openDashboard', harnessSessionId),
+    setIdleTarget: (request: HermesIdleTargetRequest | null) =>
+      invoke('hermes:setIdleTarget', request ? cloneForIpc(request) : null),
   },
   mcp: {
     listServers: () => invoke('mcp:listServers'),

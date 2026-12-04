@@ -16,7 +16,9 @@ import { getBundledBackendVersionSync } from '../remoteUpdates.ts'
 import {
   buildHermesConfig,
   buildHermesEnv,
+  configModelDefault,
   HERMES_MIN_CONTEXT,
+  HERMES_PROXY_MODEL,
   staleGatewayReason,
   type HermesEndpoint,
 } from './hermesConfig.ts'
@@ -24,13 +26,24 @@ import {
 const HERMES_REMOTE = 'https://github.com/NousResearch/hermes-agent.git'
 const HERMES_PYTHON = '3.14'
 const DASHBOARD_READY_TIMEOUT_MS = 5 * 60_000
+const CONFIG_WATCH_DEBOUNCE_MS = 300
 
 /** Where AIPG's own endpoints are, for Hermes to call back into. Set by the integration wiring. */
 export type HermesIntegrationEndpoints = { llm: HermesEndpoint; mcp?: HermesEndpoint }
 
+export type HermesApiAccess = { baseUrl: string; headers: Record<string, string> }
+
+/** What the integration layer hears about the dashboard, which AIPG does not drive. */
+export type HermesDashboardHooks = {
+  /** The dashboard's model picker wrote another `model.default`. */
+  onModelPicked?: (id: string) => void
+  onDashboardRunning?: (running: boolean) => void
+}
+
 export type HermesRunSettings = {
   workspaceDir?: string
   contextLength?: number
+  model?: string
   /** Hermes' own file and terminal toolsets, which run outside any sandbox. */
   fileTools?: boolean
   /** Hermes reads it only at startup, like `terminal.cwd`. */
@@ -50,6 +63,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   healthEndpointUrl = `${this.baseUrl}/health`
 
   private apiKey = randomBytes(32).toString('hex')
+  private readonly dashboardToken = randomBytes(32).toString('hex')
   private endpoints: HermesIntegrationEndpoints | null = null
   private endpointProvider: (() => Promise<HermesIntegrationEndpoints>) | null = null
   private dashboard: { process: ChildProcess; url: string } | null = null
@@ -59,6 +73,10 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private gatewayWorkspaceDir: string | undefined = undefined
   private gatewayToolSearch: boolean | undefined = undefined
   private runSettings: HermesRunSettings = {}
+  private writtenModel: string | undefined = undefined
+  private configWatcher: fs.FSWatcher | null = null
+  private configWatchTimer: ReturnType<typeof setTimeout> | null = null
+  private dashboardHooks: HermesDashboardHooks = {}
 
   constructor(name: BackendServiceName, port: number, win: BrowserWindow, settings: LocalSettings) {
     super(name, port, win, settings)
@@ -85,6 +103,36 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.endpointProvider = provider
   }
 
+  setDashboardHooks(hooks: HermesDashboardHooks): void {
+    this.dashboardHooks = hooks
+  }
+
+  dashboardIsRunning(): boolean {
+    return this.dashboard !== null && this.dashboard.process.exitCode === null
+  }
+
+  /** The gateway's API server while it runs; undefined otherwise. */
+  gatewayAccess(): HermesApiAccess | undefined {
+    return this.currentStatus === 'running'
+      ? { baseUrl: this.baseUrl, headers: { authorization: `Bearer ${this.apiKey}` } }
+      : undefined
+  }
+
+  /** The dashboard's REST API while it runs, authenticated with the token AIPG started it with. */
+  dashboardAccess(): HermesApiAccess | undefined {
+    return this.dashboardIsRunning() && this.dashboard
+      ? { baseUrl: this.dashboard.url, headers: { 'X-Hermes-Session-Token': this.dashboardToken } }
+      : undefined
+  }
+
+  /** The model the dashboard shows between runs; a running dashboard is told at once. */
+  async showModel(model: string): Promise<void> {
+    this.runSettings = { ...this.runSettings, model }
+    if (this.writtenModel === model || !this.dashboardIsRunning()) return
+    await this.resolveEndpoints()
+    if (this.endpoints) this.writeRuntimeConfig(this.runSettings)
+  }
+
   private async resolveEndpoints(): Promise<void> {
     if (!this.endpoints && this.endpointProvider) this.endpoints = await this.endpointProvider()
   }
@@ -93,6 +141,8 @@ export class HermesBackendService extends LongLivedPythonApiService {
     return [
       [this.hermesBin, 'gateway'],
       [this.hermesBin, 'dashboard'],
+      // The one a dashboard launches itself, detached, when it finds no gateway running.
+      [this.pythonEnvDir, 'hermes_cli.main', 'gateway'],
     ]
   }
 
@@ -188,9 +238,9 @@ export class HermesBackendService extends LongLivedPythonApiService {
 
   /** Writes the next run's `config.yaml`, also used when the gateway has to start for it. */
   async prepareRun(run: HermesRunSettings): Promise<void> {
-    this.runSettings = run
+    this.runSettings = { ...run, model: run.model ?? this.runSettings.model }
     await this.resolveEndpoints()
-    this.writeRuntimeConfig(run)
+    this.writeRuntimeConfig(this.runSettings)
   }
 
   /** Rewrites `config.yaml`; its `terminal.cwd` only reaches a gateway started after this. */
@@ -201,11 +251,51 @@ export class HermesBackendService extends LongLivedPythonApiService {
       llm: this.endpoints.llm,
       mcp: this.endpoints.mcp,
       contextLength: run.contextLength ?? HERMES_MIN_CONTEXT * 2,
+      model: run.model,
       workspaceDir: run.workspaceDir,
       fileTools: run.fileTools,
       toolSearch: run.toolSearch,
     })
+    this.writtenModel = run.model ?? HERMES_PROXY_MODEL
     fs.writeFileSync(path.join(this.hermesHome, 'config.yaml'), JSON.stringify(config, null, 2))
+  }
+
+  /** Hermes' picker rewrites `config.yaml`, often by rename, so the folder is watched, not the file. */
+  private watchConfig(): void {
+    if (this.configWatcher) return
+    try {
+      this.configWatcher = fs.watch(this.hermesHome, (_event, filename) => {
+        if (filename !== null && String(filename) !== 'config.yaml') return
+        if (this.configWatchTimer) clearTimeout(this.configWatchTimer)
+        this.configWatchTimer = setTimeout(() => {
+          this.configWatchTimer = null
+          this.readPickedModel()
+        }, CONFIG_WATCH_DEBOUNCE_MS)
+      })
+    } catch (error) {
+      this.appLogger.warn(`cannot watch the Hermes config: ${error}`, this.name)
+    }
+  }
+
+  private unwatchConfig(): void {
+    if (this.configWatchTimer) clearTimeout(this.configWatchTimer)
+    this.configWatchTimer = null
+    this.configWatcher?.close()
+    this.configWatcher = null
+  }
+
+  private readPickedModel(): void {
+    let text: string
+    try {
+      text = fs.readFileSync(path.join(this.hermesHome, 'config.yaml'), 'utf-8')
+    } catch {
+      return
+    }
+    const picked = configModelDefault(text)
+    if (!picked || picked === this.writtenModel || picked === HERMES_PROXY_MODEL) return
+    this.writtenModel = picked
+    this.runSettings = { ...this.runSettings, model: picked }
+    this.dashboardHooks.onModelPicked?.(picked)
   }
 
   private childEnv(): NodeJS.ProcessEnv {
@@ -268,6 +358,11 @@ export class HermesBackendService extends LongLivedPythonApiService {
 
   private async startDashboard(): Promise<string> {
     if (!(await this.serviceIsSetUp())) throw new Error('Hermes Agent is not installed')
+    // A dashboard that finds no gateway launches its own, detached and outside AIPG's control,
+    // which keeps the endpoints of the app run it started in and serves stale tools forever.
+    if (this.currentStatus !== 'running' && (await this.start()) !== 'running') {
+      throw new Error('Hermes gateway did not start')
+    }
     await this.resolveEndpoints()
     this.writeRuntimeConfig(this.runSettings)
     const port = await getPort({ port: portNumbers(19100, 19199) })
@@ -275,7 +370,10 @@ export class HermesBackendService extends LongLivedPythonApiService {
     const child = spawnBackend(
       this.hermesBin,
       ['dashboard', '--no-open', '--host', '127.0.0.1', '--port', String(port)],
-      { cwd: this.hermesHome, env: this.childEnv() },
+      {
+        cwd: this.hermesHome,
+        env: { ...this.childEnv(), HERMES_DASHBOARD_SESSION_TOKEN: this.dashboardToken },
+      },
     )
     child.stdout?.on('data', (data: Buffer) =>
       this.appLogger.info(`dashboard: ${data.toString().trim()}`, this.name),
@@ -284,11 +382,21 @@ export class HermesBackendService extends LongLivedPythonApiService {
       this.appLogger.warn(`dashboard: ${data.toString().trim()}`, this.name),
     )
     this.dashboard = { process: child, url }
+    child.once('exit', () => {
+      if (this.dashboard?.process !== child) return
+      this.dashboard = null
+      this.unwatchConfig()
+      this.dashboardHooks.onDashboardRunning?.(false)
+    })
     const deadline = Date.now() + DASHBOARD_READY_TIMEOUT_MS
     while (Date.now() < deadline) {
       if (child.exitCode !== null) throw new Error('Hermes dashboard exited during startup')
       try {
-        if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) return url
+        if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) {
+          this.watchConfig()
+          this.dashboardHooks.onDashboardRunning?.(true)
+          return url
+        }
       } catch {
         // not listening yet
       }
@@ -301,7 +409,9 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private async stopDashboard(): Promise<void> {
     const dashboard = this.dashboard
     this.dashboard = null
+    this.unwatchConfig()
     if (dashboard) {
+      this.dashboardHooks.onDashboardRunning?.(false)
       await terminateProcessTree(dashboard.process, { name: this.name, appLogger: this.appLogger })
     }
   }

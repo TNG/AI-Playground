@@ -15,16 +15,9 @@ import {
   type TurnPause,
 } from '../../kernel/orchestrator.ts'
 import { ensureChatBackendReady, setTurnChatBackendLoad } from '../../chat/chatReadiness.ts'
-import { llmServerBaseUrl } from '../../adapters/llmServerSnapshot.ts'
-import { cloudAuthHeaders, copySamplingParams, modelContextWindow } from '../piModelRuntime.ts'
 import { isDeveloperMode } from '../../kernel/developerMode.ts'
 import { agentTurns, type AgentTurn } from '../piAgentState.ts'
-import { sessionMediaOf, storedAttachmentsFolder } from '../piSessionLifecycle.ts'
-import { SANDBOX_ATTACHMENTS_DIR, type AttachmentsFolder } from '../workspaceAttachments.ts'
-import { piAgentDir } from '../piSessionStore.ts'
-import { outputTokenBudget } from '../piCompaction.ts'
-import { resolveCapabilities } from '../capabilities/index.ts'
-import type { CapabilityHost } from '../capabilities/types.ts'
+import { storedAttachmentsFolder } from '../piSessionLifecycle.ts'
 import type { SkillSource } from '../piCustomTools.ts'
 import { downloadedMissingReadinessModels } from '../agentModelConsent.ts'
 import { reportAgentTurnEnd, type AgentTurnEnd } from '../agentTurnOutcome.ts'
@@ -44,13 +37,19 @@ import {
 } from '../../session/sessionTurns.ts'
 import { HERMES_MIN_CONTEXT } from '../../adapters/backends/hermesConfig.ts'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
-import { enabledCapabilityIds } from '@/types/agentCapabilities'
-import { hermesFileTools, hermesSupportsCapability } from '@/lib/agentHarness'
-import { turnModelToolUse } from '@/lib/modelToolUse'
+import { hermesFileTools } from '@/lib/agentHarness'
 import type { IpcMutationResult } from '@/types/ipcChannels'
-import { hermesIntegration, hermesService, type HermesIntegration } from './hermesIntegration.ts'
+import {
+  hermesCloudProviderLabel,
+  hermesIntegration,
+  hermesService,
+  type HermesIntegration,
+} from './hermesIntegration.ts'
 import { hermesRunInput } from './hermesRunInput.ts'
+import { aipgToolsFor } from './hermesAipgTools.ts'
 import type { CompletionUsage } from './hermesLlmProxy.ts'
+import { hermesContextWindow, hermesProxyTarget } from './hermesProxyTarget.ts'
+import { markHermesSessionMirrored } from './hermesSessionMirror.ts'
 import {
   createHermesStreamTranslator,
   readSseEvents,
@@ -62,60 +61,8 @@ const logger = appLoggerInstance
 
 const HERMES_TOOLS_NOTE =
   "AI Playground's own tools are available as MCP tools of the `aipg` server. Media they " +
-  'create is saved into the working directory and shown to the user; mention the saved paths ' +
-  'in your reply.'
-
-type AipgTurnTools = {
-  tools: ToolDefinition[]
-  skills: SkillSource[]
-  catalog: string
-  documentSearch: boolean
-}
-
-/** The enabled capabilities Hermes can carry, built as the Pi definitions an agent session would get. */
-async function aipgToolsFor(
-  config: AgentModeTurnConfig,
-  workspaceDir: string,
-  attachments: AttachmentsFolder,
-): Promise<AipgTurnTools> {
-  const local = config.modelConfig.source === 'local' ? config.modelConfig : {}
-  const host: CapabilityHost = {
-    sessionId: config.sessionId,
-    modelToolUse: turnModelToolUse(local),
-    workspaceDir,
-    ...(attachments.reference === SANDBOX_ATTACHMENTS_DIR
-      ? { attachmentsDir: attachments.dir }
-      : {}),
-    toolSpecs: config.toolSpecs ?? [],
-    agentDir: piAgentDir(),
-    contextWindow: config.modelConfig.contextWindow,
-    supportsVision: config.modelConfig.supportsVision === true,
-    keepModelsLoaded: config.keepModelsLoaded ?? false,
-    sessionMedia: sessionMediaOf(config.sessionRef, workspaceDir),
-    ...(config.embeddingModel
-      ? {
-          embeddingModel: config.embeddingModel,
-          embeddingBackend: config.embeddingBackend ?? 'llamaCPP',
-        }
-      : {}),
-  }
-  const ids = enabledCapabilityIds(config).filter(hermesSupportsCapability)
-  const { resolved } = await resolveCapabilities(host, ids)
-  const carried = resolved.filter(({ capability }) => hermesSupportsCapability(capability.id))
-  const tools = carried.flatMap((entry) => entry.tools)
-  const skills = carried.flatMap((entry) => entry.skills)
-  const catalog = JSON.stringify(
-    tools
-      .map((tool) => [tool.name, tool.description, tool.parameters] as const)
-      .sort(([a], [b]) => a.localeCompare(b)),
-  )
-  logger.info(
-    `hermes capabilities: ${carried.map(({ capability }) => capability.id).join(', ') || 'none'}`,
-    LOG_SOURCE,
-  )
-  const documentSearch = carried.some(({ capability }) => capability.id === 'rag')
-  return { tools, skills, catalog, documentSearch }
-}
+  'create is saved into the working directory and shown to the user; give the user the links ' +
+  'their results list for the saved files.'
 
 /** Hermes has no Pi skill loader, so a capability's workflow notes ride in the instructions. */
 function skillsSection(skills: SkillSource[]): string {
@@ -278,10 +225,7 @@ export async function startHermesTurn(
     started = true
 
     const workspaceDir = fs.realpathSync(path.resolve(config.workspaceDir))
-    const contextWindow =
-      modelConfig.source === 'cloud'
-        ? modelContextWindow(modelConfig)
-        : (modelConfig.contextWindow ?? HERMES_MIN_CONTEXT)
+    const contextWindow = hermesContextWindow(modelConfig)
     if (contextWindow < HERMES_MIN_CONTEXT) {
       translator.notice(
         `This model runs with a ${contextWindow}-token context; Hermes expects at least ` +
@@ -297,27 +241,14 @@ export async function startHermesTurn(
         },
         contextWindow,
       )
-    proxy.setTarget(
-      modelConfig.source === 'cloud'
-        ? {
-            baseUrl: () => modelConfig.upstreamBaseUrl,
-            model: modelConfig.model,
-            headers: cloudAuthHeaders(modelConfig),
-            ...(modelConfig.temperature !== undefined
-              ? { samplingParams: { temperature: modelConfig.temperature } }
-              : {}),
-            contextWindow,
-            onUsage,
-          }
-        : {
-            baseUrl: () => llmServerBaseUrl(modelConfig.backend!) ?? modelConfig.baseUrl,
-            model: modelConfig.model,
-            samplingParams: copySamplingParams(modelConfig.samplingParams, undefined),
-            contextWindow,
-            maxOutputTokens: outputTokenBudget(contextWindow, 'local'),
-            onUsage,
-          },
+    const target = hermesProxyTarget(
+      modelConfig,
+      config.readiness?.llmModelName,
+      { onUsage },
+      await hermesCloudProviderLabel(modelConfig),
     )
+    const hermesId = target.id
+    proxy.setTarget(target)
     const attachments = await storedAttachmentsFolder(config, workspaceDir)
     holdMediaSpecialist(sessionId, turnId, mediaSpecialistSetup(config))
     holdDirectMediaTurn(sessionId, turnId, config.toolSpecs, prompt)
@@ -326,6 +257,7 @@ export async function startHermesTurn(
     aipgSkills = turnTools.skills
     mcp.setTurn({
       tools: aipgTools,
+      workspaceDir,
       signal: abortController.signal,
       onResult: (toolName, result) =>
         aipgResults.set(toolName, [...(aipgResults.get(toolName) ?? []), result]),
@@ -334,6 +266,7 @@ export async function startHermesTurn(
     await service.prepareRun({
       workspaceDir,
       contextLength: contextWindow,
+      ...(hermesId ? { model: hermesId } : {}),
       fileTools: hermesFileTools(config),
       toolSearch: modelConfig.source === 'cloud',
     })
@@ -410,8 +343,12 @@ export async function startHermesTurn(
     return { success: false, error: message }
   } finally {
     integration?.mcp.setTurn(null)
+    integration?.proxy.setTarget(null)
     if (turnQueueHolder() === turnId) setTurnChatBackendLoad(null)
     finishTextRequest(turnId)
+    // Ahead of releasing the session, or the dashboard mirror would copy this turn back in.
+    const gatewayAccess = started ? service.gatewayAccess() : undefined
+    if (gatewayAccess) await markHermesSessionMirrored(sessionId, gatewayAccess)
     if (agentTurns.get(sessionId) === turn) agentTurns.delete(sessionId)
     releaseMediaSpecialist(sessionId, turnId)
     releaseDirectMediaTurn(sessionId, turnId)

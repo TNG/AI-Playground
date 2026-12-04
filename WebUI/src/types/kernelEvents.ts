@@ -316,6 +316,15 @@ export type KernelChannelQueuesEvent = {
   queues: ChannelQueuesState
 }
 
+/** The user picked another model in the Hermes dashboard; the open Hermes Session follows it. */
+export type KernelHermesModelPickedEvent = {
+  type: 'hermes-model-picked'
+  backend: 'llamaCPP' | 'openVINO' | 'cloud'
+  model: string
+  /** Only for a cloud model. */
+  providerId?: string
+}
+
 /** Last successful local chat load — kernel memory, not the settings dropdown. */
 export type KernelInferenceProfile = {
   serviceName: string
@@ -351,6 +360,7 @@ export type KernelEventPayload =
   | KernelComponentHoldsEvent
   | KernelChannelsStateEvent
   | KernelChannelQueuesEvent
+  | KernelHermesModelPickedEvent
 
 export type KernelEvent = KernelEventPayload & KernelEventEnvelope
 

@@ -1,6 +1,6 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   rewriteCompletionBody,
   startHermesLlmProxy,
@@ -54,8 +54,8 @@ afterEach(async () => {
   while (cleanup.length) await cleanup.pop()!()
 })
 
-async function proxy(): Promise<HermesLlmProxy> {
-  const started = await startHermesLlmProxy(KEY)
+async function proxy(options?: Parameters<typeof startHermesLlmProxy>[1]): Promise<HermesLlmProxy> {
+  const started = await startHermesLlmProxy(KEY, options)
   cleanup.push(started.close)
   return started
 }
@@ -79,12 +79,62 @@ describe('Hermes LLM proxy', () => {
     expect((await complete(p)).status).toBe(503)
   })
 
-  it('lists the synthetic model with the turn context window', async () => {
+  const listed = async (p: HermesLlmProxy) => {
+    const res = await fetch(`${p.url}/v1/models`, { headers: { authorization: `Bearer ${KEY}` } })
+    return ((await res.json()) as { data: { id: string; context_length?: number }[] }).data
+  }
+
+  it('lists the alias until a model is chosen', async () => {
     const p = await proxy()
     p.setTarget({ baseUrl: () => undefined, model: 'real.gguf', contextWindow: 131072 })
-    const res = await fetch(`${p.url}/v1/models`, { headers: { authorization: `Bearer ${KEY}` } })
-    const body = (await res.json()) as { data: { id: string; context_length?: number }[] }
-    expect(body.data[0]).toMatchObject({ id: 'aipg-local', context_length: 131072 })
+    expect((await listed(p))[0]).toMatchObject({ id: 'aipg-local', context_length: 131072 })
+  })
+
+  it('lists the current model first, then every model the picker may switch to', async () => {
+    const p = await proxy({ listModels: async () => ['llamaCPP/a.gguf', 'llamaCPP/b.gguf'] })
+    p.setTarget({
+      id: 'llamaCPP/b.gguf',
+      baseUrl: () => undefined,
+      model: 'b.gguf',
+      contextWindow: 65536,
+    })
+    expect(await listed(p)).toEqual([
+      { id: 'llamaCPP/b.gguf', object: 'model', owned_by: 'aipg', context_length: 65536 },
+      { id: 'llamaCPP/a.gguf', object: 'model', owned_by: 'aipg' },
+    ])
+  })
+
+  it("serves the dashboard's own chats with the idle model, loaded and released per request", async () => {
+    const upstream = await fakeServer('idle')
+    cleanup.push(upstream.close)
+    const p = await proxy()
+    const steps: string[] = []
+    p.setIdleTarget({
+      baseUrl: () => upstream.url,
+      model: 'idle.gguf',
+      prepare: async () => {
+        steps.push('admitted')
+        return () => steps.push('released')
+      },
+    })
+    expect((await (await complete(p)).json()) as { reply: string }).toMatchObject({ reply: 'idle' })
+    expect(upstream.bodies[0].model).toBe('idle.gguf')
+    expect(steps).toEqual(['admitted', 'released'])
+  })
+
+  it('lets a running turn win over the idle model, and hands back once it ends', async () => {
+    const turn = await fakeServer('turn')
+    const idle = await fakeServer('idle')
+    cleanup.push(turn.close, idle.close)
+    const p = await proxy()
+    const prepare = vi.fn(async () => () => undefined)
+    p.setIdleTarget({ baseUrl: () => idle.url, model: 'idle.gguf', prepare })
+    p.setTarget({ baseUrl: () => turn.url, model: 'turn.gguf' })
+    expect(((await (await complete(p)).json()) as { reply: string }).reply).toBe('turn')
+    expect(prepare).not.toHaveBeenCalled()
+    p.setTarget(null)
+    expect(((await (await complete(p)).json()) as { reply: string }).reply).toBe('idle')
+    expect(prepare).toHaveBeenCalledOnce()
   })
 
   it('sends a cloud provider its own key instead of the proxy key', async () => {

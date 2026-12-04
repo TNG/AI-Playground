@@ -152,6 +152,9 @@ export const getRagDocumentsDemoFile = () =>
  */
 export const getAgentWorkspaceFile = () => path.join(aipgUserDataRoot(), 'agent-workspace.json')
 
+/** How far each Hermes harness session's transcript is already in its AIPG Session. */
+export const getHermesMirrorFile = () => path.join(aipgUserDataRoot(), 'hermes-mirror.json')
+
 /** Demo-mode agent workspace state, wiped on exit like demo conversations (§6.1). */
 export const getAgentWorkspaceDemoFile = () =>
   getAgentWorkspaceFile().replace(/\.json$/, '-demo.json')

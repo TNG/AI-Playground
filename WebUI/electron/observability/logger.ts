@@ -46,7 +46,7 @@ class Logger {
   // In a shared all-users install this is the per-user config root, so each
   // user's logs stay private; otherwise it equals the resources root (unchanged).
   readonly pathToLogFiles: string = path.resolve(
-    app.isPackaged ? writableConfigRoot() : path.join(__dirname, '../../external/'),
+    app?.isPackaged === true ? writableConfigRoot() : path.join(__dirname, '../../external/'),
   )
   private startupMessageCache: {
     message: string

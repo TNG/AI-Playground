@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildOvmsCandidates,
+  ovmsBuildId,
   parseUbuntuMajor,
   ubuntuDistroTargets,
 } from '../../../adapters/backends/ovmsDownloadUrls'
@@ -103,5 +104,15 @@ describe('ubuntuDistroTargets', () => {
 
   it('falls back to ubuntu24 when the host version is unknown', () => {
     expect(ubuntuDistroTargets(undefined)).toEqual(['ubuntu24'])
+  })
+})
+
+describe('ovmsBuildId', () => {
+  it('tells a weekly build apart from the release of the same version', () => {
+    expect(ovmsBuildId('2026.4.0', 'e5e9afa2')).not.toBe(ovmsBuildId('2026.4.0'))
+  })
+
+  it('is the bare version for a release', () => {
+    expect(ovmsBuildId('2026.4.0')).toBe('2026.4.0')
   })
 })

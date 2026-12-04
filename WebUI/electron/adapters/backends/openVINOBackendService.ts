@@ -8,7 +8,12 @@ import { packagedResourcesRoot } from '../../kernel/aipgRoot.ts'
 import { ApiService, createEnhancedErrorDetails, ErrorDetails } from './service.ts'
 import { emitServiceUpdate, getKernelEventWindow } from '../../kernel/kernelBus.ts'
 import { fetchFirstInstallArtifact } from '../install/fetchInstallArtifact.ts'
-import { buildOvmsCandidates, parseUbuntuMajor, ubuntuDistroTargets } from './ovmsDownloadUrls.ts'
+import {
+  buildOvmsCandidates,
+  ovmsBuildId,
+  parseUbuntuMajor,
+  ubuntuDistroTargets,
+} from './ovmsDownloadUrls.ts'
 import { promisify } from 'util'
 import { exec } from 'child_process'
 import type { LocalSettings } from '../../kernel/localSettings.ts'
@@ -225,10 +230,13 @@ export class OpenVINOBackendService implements ApiService {
   private staleDevInstall(): { current: string; expected: string } | null {
     if (app.isPackaged) return null
     if (this.currentStatus === 'running' || this.currentStatus === 'starting') return null
+    const override = this.settings.versionOverrides[this.name]
+    const bundled = getBundledBackendVersionSync('openvino-backend')
+    // The release tag is part of the identity: weekly 2026.4.0.e5e9afa2 is a 2026.3 binary.
     const expected = expectedBackendVersion({
-      requested: this.requestedVersion,
-      override: this.settings.versionOverrides[this.name]?.version,
-      bundled: getBundledBackendVersionSync('openvino-backend')?.version,
+      requested: this.requestedVersion && ovmsBuildId(this.requestedVersion, this.releaseTag),
+      override: override && ovmsBuildId(override.version, override.releaseTag),
+      bundled: bundled && ovmsBuildId(bundled.version, bundled.releaseTag),
     })
     if (!expected) return null
     const current = this.readVersionMarkerSync()
@@ -240,8 +248,13 @@ export class OpenVINOBackendService implements ApiService {
     try {
       const marker = JSON.parse(filesystem.readFileSync(this.versionMarkerPath, 'utf-8')) as {
         version?: unknown
+        releaseTag?: unknown
       }
-      return typeof marker.version === 'string' ? marker.version : undefined
+      if (typeof marker.version !== 'string') return undefined
+      return ovmsBuildId(
+        marker.version,
+        typeof marker.releaseTag === 'string' ? marker.releaseTag : undefined,
+      )
     } catch {
       return undefined
     }

@@ -42,6 +42,11 @@ export function buildOvmsCandidates({
   })
 }
 
+/** One OVMS build: a weekly `releaseTag` is a different binary from the release of that version. */
+export function ovmsBuildId(version: string, releaseTag?: string): string {
+  return releaseTag ? `${version}.${releaseTag}` : version
+}
+
 /** Major Ubuntu version from /etc/os-release contents, when it states one. */
 export function parseUbuntuMajor(osRelease: string | undefined): number | undefined {
   const versionId = osRelease?.match(/^VERSION_ID="?(\d+)(?:\.\d+)?"?/m)?.[1]

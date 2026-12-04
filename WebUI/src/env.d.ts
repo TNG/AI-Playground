@@ -446,6 +446,8 @@ type ApiServiceInformation = {
 // src/types/shared.ts, which is what the main process parses models.json with.
 type Model = {
   name: string
+  displayName?: string
+  quant?: string
   mmproj?: string
   type: 'undefined' | 'embedding' | 'openVINO' | 'llamaCPP' | 'cloud'
   default?: boolean

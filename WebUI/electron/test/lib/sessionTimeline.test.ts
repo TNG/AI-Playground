@@ -920,7 +920,7 @@ describe('the hint on every Turn', () => {
     ])
 
     expect(turn).toMatchObject({
-      hint: { kind: 'chat', icon: 'chat', preset: 'Reasoning', detail: 'Qwen3-8B-Q4_K_M.gguf' },
+      hint: { kind: 'chat', icon: 'chat', preset: 'Reasoning', detail: 'Qwen3-8B · Q4_K_M' },
     })
   })
 
@@ -934,7 +934,7 @@ describe('the hint on every Turn', () => {
       }),
     ])
 
-    expect(turn).toMatchObject({ hint: { detail: 'Qwen3.5-9B-Q4_K_M.gguf' } })
+    expect(turn).toMatchObject({ hint: { detail: 'Qwen3.5-9B · Q4_K_M' } })
   })
 
   it('names a chat Turn saved before presets were recorded by its model', () => {

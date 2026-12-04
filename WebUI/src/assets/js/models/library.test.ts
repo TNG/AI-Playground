@@ -65,8 +65,8 @@ describe('modelEntryId', () => {
 })
 
 describe('modelLabel / readableModelName', () => {
-  it('labels a model with its last path segment', () => {
-    expect(modelLabel('org/repo/model-Q4.gguf')).toBe('model-Q4.gguf')
+  it('labels a model with the family and quant of its file name', () => {
+    expect(modelLabel('org/repo/model-Q4.gguf')).toBe('model · Q4')
     expect(modelLabel('single')).toBe('single')
   })
 
@@ -180,7 +180,7 @@ describe('buildEntries', () => {
     expect(entries).toHaveLength(1)
     expect(entries[0]).toMatchObject({
       name: 'org/repo/model.gguf',
-      label: 'model.gguf',
+      label: 'model',
       useCase: 'llm',
       pathKey: 'ggufLLM',
       source: 'catalog',

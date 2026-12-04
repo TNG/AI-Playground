@@ -28,6 +28,8 @@ export type Model = ModelCapabilityValues & {
   downloaded: boolean
   type: ModelType
   backend?: LlmBackend
+  displayName?: string // Overrides the family name derived from the file name
+  quant?: string // Overrides the quant derived from the file name
   inferenceDefaults?: InferenceDefaults // Sampling/reasoning settings the publisher recommends
   llamaCppArgs?: string // Extra llama-server flags this model wants (llama.cpp only)
   reasoningParser?: string // OVMS `--reasoning_parser`; qwen3 when omitted
@@ -162,6 +164,8 @@ export const useModels = defineStore(
             backend,
             supportsVision:
               capabilities.supportsVision ?? ((capabilities.mmproj ?? mmproj) ? true : undefined),
+            displayName: predefinedModel?.displayName,
+            quant: predefinedModel?.quant,
             // These sit outside `ModelCapabilityValues`: publisher recommendations
             // the catalog owns, so Model Management shows them read-only.
             inferenceDefaults:

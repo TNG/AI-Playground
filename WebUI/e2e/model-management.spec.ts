@@ -27,22 +27,24 @@ import { chooseChatBackend, LLAMACPP } from './chatBackend'
  */
 const TARGETS = {
   'llamaCPP - GGUF': {
-    label: 'Qwen3.5-4B-Q4_K_M.gguf',
+    label: 'Qwen3.5-4B · Q4_K_M',
+    file: 'Qwen3.5-4B-Q4_K_M.gguf',
     repo: 'unsloth/Qwen3.5-4B-GGUF',
     /** The "Assistant" preset's `preferredModels` entries for this backend. */
-    presetDefaults: ['Qwen3.5-9B-Q4_K_M.gguf'],
+    presetDefaults: ['Qwen3.5-9B · Q4_K_M'],
   },
   OpenVINO: {
-    label: 'Qwen3.5-4B-int4-ov',
+    label: 'Qwen3.5-4B · int4',
+    file: 'Qwen3.5-4B-int4-ov',
     repo: 'OpenVINO',
     /**
      * The picker offers exactly one of these, decided by the inference device:
      * ModelSelector hides `npuSupport` models on GPU and everything else on NPU.
-     * Qwen3.5-9B is the GPU OpenVINO model; `Qwen3-8B-int4-cw-ov` is the NPU build
+     * Qwen3.5-9B is the GPU OpenVINO model; `Qwen3-8B · int4-cw` is the NPU build
      * Assistant switches to on the NPU. The unload step above may have switched devices,
      * so the restore takes whichever of the two this device is listing.
      */
-    presetDefaults: ['Qwen3.5-9B-int4-ov', 'Qwen3-8B-int4-cw-ov'],
+    presetDefaults: ['Qwen3.5-9B · int4', 'Qwen3-8B · int4-cw'],
   },
 } as const
 
@@ -216,8 +218,8 @@ test('the model library lists, filters and round-trips a model through download,
   await test.step(`Download ${target.label} from the library`, async () => {
     await app.models.downloadSelectedButton.click()
     const listed = await app.downloads.listedModels()
-    // The dialog keys rows on the full repo id, of which the label is the tail.
-    expect(listed.some((id) => id.includes(target.label))).toBe(true)
+    // The dialog keys rows on the full repo id, of which the file name is the tail.
+    expect(listed.some((id) => id.includes(target.file))).toBe(true)
     expect(listed.some((id) => id.startsWith(target.repo))).toBe(true)
 
     const outcome = await app.downloads.resolve()

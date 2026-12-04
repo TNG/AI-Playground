@@ -71,7 +71,7 @@ describe('promptBarModel header chips', () => {
       },
       {
         kind: 'model',
-        name: 'Qwen3.5-9B-Q4_K_M',
+        name: 'Qwen3.5-9B · Q4_K_M',
         id: 'unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf',
         source: 'chat',
       },
@@ -148,7 +148,7 @@ describe('promptBarModel header chips', () => {
     const model = promptBarModel(input({ activePreset: ltx })).headerChips.find(
       (c) => c.kind === 'model',
     )
-    expect(model).toMatchObject({ name: 'ltx-2.3-22b-distilled-Q4_K_S', source: 'comfy' })
+    expect(model).toMatchObject({ name: 'ltx-2.3-22b-distilled · Q4_K_S', source: 'comfy' })
   })
 
   it('shows no local device on the cloud backend', () => {

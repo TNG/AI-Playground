@@ -52,14 +52,14 @@ export class HermesDriver {
 
   /** Hermes asks for a 64k window, beside which only the 4B fits a GPU under 16 GB. */
   private static readonly SMALL_GPU_MODEL: Record<ChatBackend['label'], string> = {
-    'llamaCPP - GGUF': 'Qwen3.5-4B-Q4_K_M.gguf',
-    OpenVINO: 'Qwen3.5-4B-int4-ov',
+    'llamaCPP - GGUF': 'Qwen3.5-4B · Q4_K_M',
+    OpenVINO: 'Qwen3.5-4B · int4',
   }
 
   /** The default 9B loops on Hermes' long multi-step runs (int4 on OVMS above all); 3B active keeps this fast. */
   private static readonly LARGE_GPU_MODEL: Record<ChatBackend['label'], string> = {
-    'llamaCPP - GGUF': 'Qwen3.6-35B-A3B-UD-Q3_K_XL.gguf',
-    OpenVINO: 'Qwen3.6-35B-A3B-int4-ov',
+    'llamaCPP - GGUF': 'Qwen3.6-35B-A3B · UD-Q3_K_XL',
+    OpenVINO: 'Qwen3.6-35B-A3B · int4',
   }
 
   /** The model the suite pins on this GPU, or null to keep the preset's default. */

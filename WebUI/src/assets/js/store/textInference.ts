@@ -102,6 +102,8 @@ export const backendToAipgBackendName = {
 
 export type LlmModel = {
   name: string
+  displayName?: string
+  quant?: string
   mmproj?: string
   type: LlmBackend
   active: boolean
@@ -290,6 +292,8 @@ export const useTextInference = defineStore(
 
           return {
             name: m.name,
+            displayName: m.displayName,
+            quant: m.quant,
             mmproj: m.mmproj,
             type: m.type as LlmBackend,
             downloaded: m.downloaded ?? false,

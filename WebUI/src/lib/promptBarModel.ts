@@ -6,6 +6,7 @@ import { hasChatAffordances } from '@/lib/chatAffordances'
 import type { PresetGate, PresetGateReason } from '@/lib/presetGate'
 import type { PromptBarStyle } from '@/assets/js/store/promptBarStyle'
 import type { llmBackendTypes } from '@/types/shared'
+import { modelName, type ModelNameOverrides } from '@/lib/modelNames'
 
 type LlmBackend = (typeof llmBackendTypes)[number]
 
@@ -31,6 +32,7 @@ export type HeaderChip =
 export type PromptBarMachine = {
   chatBackend: LlmBackend
   chatModel?: string
+  chatModelName?: ModelNameOverrides
   speechBackend?: SpeechBackend
   /** Selected device of the service running the active preset. */
   device?: InferenceDevice
@@ -270,7 +272,7 @@ function headerChips(
     chips.push(
       { kind: 'backend', backend: machine.chatBackend },
       machine.chatBackend === 'cloud' ? undefined : device,
-      machine.chatModel ? modelChip(machine.chatModel, 'chat') : undefined,
+      machine.chatModel ? modelChip(machine.chatModel, 'chat', machine.chatModelName) : undefined,
     )
   }
   chips.push(
@@ -291,9 +293,12 @@ function headerChips(
   return chips.filter((chip) => !!chip)
 }
 
-function modelChip(id: string, source: 'chat' | 'comfy'): HeaderChip {
-  const name = (id.split('/').at(-1) ?? id).replace(/\.(gguf|bin|safetensors)$/i, '')
-  return { kind: 'model', name, id, source }
+function modelChip(
+  id: string,
+  source: 'chat' | 'comfy',
+  overrides?: ModelNameOverrides,
+): HeaderChip {
+  return { kind: 'model', name: modelName(id, overrides).label, id, source }
 }
 
 // The diffusion model is a unet / diffusion_models entry in split workflows, a checkpoint otherwise.

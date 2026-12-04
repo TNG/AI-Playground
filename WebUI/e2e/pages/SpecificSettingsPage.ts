@@ -117,8 +117,8 @@ export class SpecificSettingsPage {
   }
 
   /**
-   * Model names offered by the chat model picker (its visible labels, i.e. the file
-   * name / last path segment).
+   * Model choices offered by the chat model picker, as `family · quant` labels: one per
+   * quant chip (each chip is named after its label).
    *
    * Opens and closes the dropdown without changing the selection.
    */
@@ -128,22 +128,29 @@ export class SpecificSettingsPage {
     await trigger.click()
     const menu = this.page.getByRole('menu')
     await menu.waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {})
-    const labels = (await menu.getByRole('menuitem').allInnerTexts())
-      .map((l) => l.trim())
-      .filter(Boolean)
+    const chips = menu.getByRole('menuitem').getByRole('button')
+    const labels: string[] = []
+    for (let index = 0; index < (await chips.count()); index++) {
+      labels.push((await chips.nth(index).getAttribute('aria-label')) ?? '')
+    }
     await this.page.keyboard.press('Escape')
     await menu.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
-    return labels
+    return labels.filter(Boolean)
+  }
+
+  /** A quant chip in the open picker, named after its `family · quant` label. */
+  private modelChoice(menu: Locator, label: string): Locator {
+    return menu.getByRole('menuitem').getByRole('button', { name: label, exact: true })
   }
 
   /**
-   * Select a chat model by its visible label (the file name, e.g.
-   * `smollm2-1.7b-instruct-q4_k_m.gguf`) and wait for the trigger to reflect it.
-   * The picker lists the whole catalog for the active backend in a short scrolling
-   * viewport, so the label is typed into the picker's own search box first — that
-   * narrows the list to the wanted row instead of scrolling for it. Must be called
-   * with the Inferencing tab shown, or with `panel` — another Inferencing panel, such as
-   * an Agent's in the Agent Library — on screen.
+   * Select a chat model by its visible `family · quant` label (e.g. `Qwen3.5-9B · Q4_K_M`)
+   * and wait for the trigger to reflect it. The picker lists the whole catalog for the
+   * active backend in a short scrolling viewport, so the label is typed into the picker's
+   * own search box first — that narrows the list to the wanted row instead of scrolling
+   * for it — and then the quant's chip is clicked. Must be called with the Inferencing tab
+   * shown, or with `panel` — another Inferencing panel, such as an Agent's in the Agent
+   * Library — on screen.
    */
   async selectModel(label: string, panel?: Locator): Promise<void> {
     const trigger = this.modelTrigger(panel)
@@ -151,12 +158,12 @@ export class SpecificSettingsPage {
     const menu = this.page.getByRole('menu')
     await menu.waitFor({ state: 'visible', timeout: 5_000 })
     await menu.getByPlaceholder('Search models').fill(label)
-    const match = menu.getByRole('menuitem').filter({ hasText: label })
+    const match = this.modelChoice(menu, label)
     // The list re-renders as the search box is typed into, so wait for it to hold
-    // the wanted row before clicking — otherwise the click can land on whichever
+    // the wanted chip before clicking — otherwise the click can land on whichever
     // model happened to be first while the filter was still catching up.
-    await expect(match.first()).toBeVisible({ timeout: 5_000 })
-    await match.first().click()
+    await expect(match).toBeVisible({ timeout: 5_000 })
+    await match.click()
     await menu.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
     await expect(trigger).toContainText(label, { timeout: 15_000 })
   }
@@ -181,7 +188,7 @@ export class SpecificSettingsPage {
     const search = menu.getByPlaceholder('Search models')
     for (const label of labels) {
       await search.fill(label)
-      const match = menu.getByRole('menuitem').filter({ hasText: label }).first()
+      const match = this.modelChoice(menu, label)
       const offered = await match
         .waitFor({ state: 'visible', timeout: 3_000 })
         .then(() => true)

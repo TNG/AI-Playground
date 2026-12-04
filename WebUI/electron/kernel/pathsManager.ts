@@ -238,6 +238,8 @@ export class PathsManager {
       .readdirSync(dir, { encoding: 'utf-8', recursive: true })
       .filter((pathName) => pathName.endsWith('.gguf'))
       .filter((pathName) => !isTempDownloadPath(pathName))
+      // A split model is named by its first shard; llama.cpp follows the rest from it.
+      .filter((pathName) => !/-(?!00001)\d{5}-of-\d{5}\.gguf$/.test(pathName))
       .map((path) => path.replace('---', '/'))
       // Replace ALL backslashes (Windows): split GGUF models live in a subfolder
       // (e.g. `repo/Q5_K_M/model-00001-of-00002.gguf`) so a single replace would

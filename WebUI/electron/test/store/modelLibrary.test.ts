@@ -101,13 +101,13 @@ describe('model library filters', () => {
     const library = await loadedLibrary()
     library.setFilters({ useCase: 'media' })
     library.setFilters({ backend: 'comfyui', search: 'sdxl', downloadState: 'downloaded' })
-    expect(labels(library)).toEqual(['sdxl.safetensors'])
+    expect(labels(library)).toEqual(['sdxl'])
 
     library.clearFilters()
 
     expect(library.filters.useCase).toBe('media')
     expect(library.filtersActive).toBe(false)
-    expect(labels(library).sort()).toEqual(['flux.safetensors', 'lcm.xml', 'sdxl.safetensors'])
+    expect(labels(library).sort()).toEqual(['flux', 'lcm.xml', 'sdxl'])
   })
 })
 
@@ -125,13 +125,13 @@ describe('model library sort', () => {
     library.setFilters({ useCase: 'media' })
 
     library.setSort({ key: 'size', direction: 'desc' })
-    expect(labels(library)).toEqual(['b.safetensors', 'c.safetensors', 'a.safetensors'])
+    expect(labels(library)).toEqual(['b', 'c', 'a'])
 
     library.setSort({ key: 'modified', direction: 'asc' })
-    expect(labels(library)).toEqual(['b.safetensors', 'c.safetensors', 'a.safetensors'])
+    expect(labels(library)).toEqual(['b', 'c', 'a'])
 
     library.setSort({ key: 'name', direction: 'desc' })
-    expect(labels(library)).toEqual(['c.safetensors', 'b.safetensors', 'a.safetensors'])
+    expect(labels(library)).toEqual(['c', 'b', 'a'])
   })
 
   it('keeps favorites on top whatever the sort', async () => {
@@ -144,6 +144,6 @@ describe('model library sort', () => {
 
     library.setSort({ key: 'size', direction: 'desc' })
 
-    expect(labels(library)[0]).toBe('a.safetensors')
+    expect(labels(library)[0]).toBe('a')
   })
 })

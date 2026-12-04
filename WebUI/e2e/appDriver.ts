@@ -66,8 +66,8 @@ export class AppDriver {
    * `supportsCoding` false, so Game Agent and Quick Coder do not list it.
    */
   private static readonly AGENT_GAME_MODEL: Record<string, string> = {
-    'llamaCPP - GGUF': 'Qwen3.5-9B-Q4_K_M.gguf',
-    OpenVINO: 'Qwen3.5-9B-int4-ov',
+    'llamaCPP - GGUF': 'Qwen3.5-9B · Q4_K_M',
+    OpenVINO: 'Qwen3.5-9B · int4',
   }
 
   /** Context size the pinned small model is run at — see the call site for why. */

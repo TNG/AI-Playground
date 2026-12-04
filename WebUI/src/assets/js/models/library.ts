@@ -5,6 +5,7 @@ import { type CapabilityKey, modelHasCapability } from '../capabilities'
 import { hasCapabilityOverrides, mergeCapabilities } from './overrides'
 import type { InferenceDefaults, SamplingProfile } from '@/types/shared'
 import type { VramFitVerdict } from '@/lib/vram/types'
+import { modelName, type ModelNameOverrides } from '@/lib/modelNames'
 import {
   CLOUD_MODEL_PATH_KEY,
   type ModelCapabilityValues,
@@ -37,9 +38,9 @@ export function modelEntryId(pathKey: string, name: string): string {
   return `${pathKey}:${normalizeModelKey(name)}`
 }
 
-/** What the pickers already display: the last path segment. */
-export function modelLabel(name: string): string {
-  return name.split('/').at(-1) ?? name
+/** What the pickers display: the family and quant read off the file name. */
+export function modelLabel(name: string, overrides?: ModelNameOverrides): string {
+  return modelName(name, overrides).label
 }
 
 /** Human-readable form of an on-disk name (`---` and separators become `/`). */
@@ -86,6 +87,8 @@ export function pathKeyForCatalogModel(
 /** The `models.ts` shape this module consumes, kept structural to avoid a store import. */
 export type CatalogModelInput = ModelCapabilityValues & {
   name: string
+  displayName?: string
+  quant?: string
   type: string
   backend?: string
   downloaded: boolean
@@ -216,6 +219,7 @@ export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
     if (!speechById.has(id)) speechById.set(id, speech)
   }
 
+  const catalogByName = new Map(input.catalogModels.map((model) => [model.name, model]))
   const push = (
     entry: Omit<
       ModelEntry,
@@ -232,7 +236,7 @@ export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
     entries.push({
       ...rest,
       id,
-      label: modelLabel(entry.name),
+      label: modelLabel(entry.name, catalogByName.get(entry.name)),
       capabilities: mergeCapabilities(baseCapabilities, preferences?.capabilities),
       hasCapabilityOverrides: hasCapabilityOverrides(preferences?.capabilities),
       favorite: preferences?.favorite === true,
@@ -381,12 +385,13 @@ export const DEFAULT_FILTERS: ModelLibraryFilters = {
 
 /**
  * Same search semantics as the chat model picker: case-insensitive substring on
- * the visible label, so a user's muscle memory carries over between the two.
+ * the visible label or the file name, so a user's muscle memory carries over between the two.
  */
 export function matchesSearch(entry: ModelEntry, search: string): boolean {
   const needle = search.trim().toLowerCase()
   if (!needle) return true
-  return entry.label.toLowerCase().includes(needle)
+  const file = entry.name.split('/').at(-1) ?? entry.name
+  return `${entry.label} ${file}`.toLowerCase().includes(needle)
 }
 
 export function filterEntries(

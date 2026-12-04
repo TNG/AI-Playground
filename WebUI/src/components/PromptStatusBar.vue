@@ -594,6 +594,11 @@ const bar = usePromptBarModel({
   machine: () => ({
     chatBackend: agentTasks.nextSendInference.backend,
     chatModel: agentTasks.nextSendInference.model ?? undefined,
+    chatModelName: textInference.llmModels.find(
+      (m) =>
+        m.type === agentTasks.nextSendInference.backend &&
+        m.name === agentTasks.nextSendInference.model,
+    ),
     speechBackend: speechBackend.value,
     device: activeService.value ? selectedDevice(activeService.value) : undefined,
   }),

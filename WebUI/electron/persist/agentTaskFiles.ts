@@ -289,7 +289,10 @@ export async function forgetSessionInAgentTasks(sessionRef: string): Promise<voi
     const tasks = await readAgentTasks()
     const touches = (entry: AgentTask) =>
       entry.sessionRef === sessionRef ||
-      (entry.schedules ?? []).some((schedule) => schedule.sessionRef === sessionRef)
+      (entry.schedules ?? []).some(
+        (schedule) =>
+          schedule.sessionRef === sessionRef || schedule.createdSessionRef === sessionRef,
+      )
     if (!tasks.some(touches)) return
     await writeTasks(
       tasks.map((entry) => (touches(entry) ? withoutSession(entry, sessionRef) : entry)),
@@ -299,7 +302,9 @@ export async function forgetSessionInAgentTasks(sessionRef: string): Promise<voi
 
 function withoutSession(task: AgentTask, sessionRef: string): AgentTask {
   const { sessionRef: madeIn, schedules, ...rest } = task
-  const kept = (schedules ?? []).filter((schedule) => schedule.sessionRef !== sessionRef)
+  const kept = (schedules ?? []).filter(
+    (schedule) => schedule.sessionRef !== sessionRef && schedule.createdSessionRef !== sessionRef,
+  )
   return {
     ...rest,
     ...(madeIn !== undefined && madeIn !== sessionRef ? { sessionRef: madeIn } : {}),

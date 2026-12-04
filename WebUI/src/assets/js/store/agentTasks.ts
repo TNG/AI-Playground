@@ -169,6 +169,12 @@ export type AgentScheduleEntry = {
   sessionRef: string
   schedule: AgentTaskSchedule
   nextRunAt?: number
+  /** Set only by a "new Session every run" Schedule (its `sessionRef` is synthetic). */
+  newSessionEachRun?: true
+  /** Set only by a "new Session on first run" Schedule (its `sessionRef` is synthetic). */
+  newSessionOnFirstRun?: true
+  /** The Session a "new Session on first run" Schedule created, once it has run. */
+  createdSessionRef?: string
 }
 
 /** One Schedule in a Session, of any Agent, as the Session's Agent Schedules tab lists it. */
@@ -418,7 +424,19 @@ export const useAgentTasks = defineStore('agentTasks', () => {
         else if (run && pausedTurnOf(run)) countSkippedSlot(run.sessionId)
         continue
       }
-      const run = runIn(taskId, schedule.sessionRef)
+      // Before its first run, a "new Session on first run" Schedule holds the Agent anywhere,
+      // since there is no Session yet to key a run by.
+      if (schedule.newSessionOnFirstRun && !schedule.createdSessionRef) {
+        const run = agentRunsInFlight.value.find((entry) => entry.taskId === taskId)
+        if (!agentRunInFlight(taskId)) void runScheduled(taskId, schedule.sessionRef)
+        else if (run && pausedTurnOf(run)) countSkippedSlot(run.sessionId)
+        continue
+      }
+      const runRef =
+        schedule.newSessionOnFirstRun && schedule.createdSessionRef
+          ? schedule.createdSessionRef
+          : schedule.sessionRef
+      const run = runIn(taskId, runRef)
       if (!run) void runScheduled(taskId, schedule.sessionRef)
       else if (pausedTurnOf(run)) countSkippedSlot(run.sessionId)
     }
@@ -1105,15 +1123,25 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     if (!saved) return { ok: false, reason: 'no-task' }
     if (!sessionRef) return { ok: false, reason: 'no-session' }
     const { every, unit, startAt, enabled } = schedule
-    // Editing a "new Session every run" Schedule keeps it one, whatever Session it names.
-    const perRun = scheduleIn(saved, sessionRef)?.newSessionEachRun === true
+    // Editing a new-Session Schedule keeps its mode (and the Session it created), whatever it names.
+    const existing = scheduleIn(saved, sessionRef)
+    const newSession = existing?.newSessionEachRun
+      ? { newSessionEachRun: true as const }
+      : existing?.newSessionOnFirstRun
+        ? {
+            newSessionOnFirstRun: true as const,
+            ...(existing.createdSessionRef
+              ? { createdSessionRef: existing.createdSessionRef }
+              : {}),
+          }
+        : {}
     return writeSchedule(id, sessionRef, {
       sessionRef,
       every,
       unit,
       startAt,
       enabled,
-      ...(perRun ? { newSessionEachRun: true } : {}),
+      ...newSession,
       ...(enabled ? { nextRunAt: nextSlotAfter(schedule, Date.now()) } : {}),
     })
   }
@@ -1165,12 +1193,14 @@ export const useAgentTasks = defineStore('agentTasks', () => {
   }
 
   /**
-   * A "new Session every run" Schedule: keyed by a synthetic id, so it needs no existing
-   * Session, survives Session deletions, and more than one can exist per Agent.
+   * A Schedule keyed by a synthetic id, so it needs no existing Session and more than one can
+   * exist per Agent. `newSessionOnFirstRun` creates its Session on its first run and reuses it;
+   * `newSessionEachRun` creates a fresh one every run.
    */
-  async function addNewSessionSchedule(
+  async function addSyntheticSchedule(
     id: string,
     schedule: AgentTaskSchedule,
+    mode: 'newSessionEachRun' | 'newSessionOnFirstRun',
   ): Promise<AddScheduleResult> {
     const problem = scheduleProblem(schedule)
     if (problem) return { ok: false, reason: 'invalid', problem }
@@ -1183,9 +1213,19 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       unit,
       startAt,
       enabled,
-      newSessionEachRun: true,
+      ...(mode === 'newSessionEachRun'
+        ? { newSessionEachRun: true as const }
+        : { newSessionOnFirstRun: true as const }),
       ...(enabled ? { nextRunAt: nextSlotAfter(schedule, Date.now()) } : {}),
     })
+  }
+
+  /** A "new Session every run" Schedule: a fresh Session each time it fires. */
+  async function addNewSessionSchedule(
+    id: string,
+    schedule: AgentTaskSchedule,
+  ): Promise<AddScheduleResult> {
+    return addSyntheticSchedule(id, schedule, 'newSessionEachRun')
   }
 
   /**
@@ -1197,46 +1237,36 @@ export const useAgentTasks = defineStore('agentTasks', () => {
   }
 
   /**
-   * A dedicated new Session for the Agent, created now and named for it; never opened.
-   * It starts reachable like every new Session, so its scheduled runs can reach a Channel.
+   * A "new Session on first run" Schedule: nothing exists until it first fires, then the
+   * Session it created is reused for every later run of the same Schedule.
    */
   async function addScheduleToNewSession(
     id: string,
     schedule: AgentTaskSchedule,
   ): Promise<AddScheduleResult> {
-    const task = savedAgent(id)
-    if (!task) return { ok: false, reason: 'no-task' }
-    const problem = scheduleProblem(schedule)
-    if (problem) return { ok: false, reason: 'invalid', problem }
-    let sessionRef: string
-    try {
-      sessionRef = await sessionsStore.createReachable(sessionCapabilities(task))
-    } catch (error) {
-      errors.report(
-        createAppError({
-          category: 'backend',
-          code: 'agent-library/schedule-session-create-failed',
-          surface: 'toast',
-          userMessage:
-            i18n.state.AGENT_LIBRARY_SCHEDULE_SESSION_CREATE_FAILED ??
-            'Could not create the new session.',
-          technicalMessage: extractMessage(error),
-          cause: error,
-        }),
-      )
-      return { ok: false, reason: 'no-session' }
-    }
-    await sessionsStore.rename(sessionRef, task.name)
-    return addSchedule(id, sessionRef, schedule)
+    return addSyntheticSchedule(id, schedule, 'newSessionOnFirstRun')
   }
 
   function agentSchedules(id: string): AgentScheduleEntry[] {
     const task = savedAgent(id)
     return (task?.schedules ?? []).map(
-      ({ sessionRef, every, unit, startAt, enabled, nextRunAt }) => ({
+      ({
+        sessionRef,
+        every,
+        unit,
+        startAt,
+        enabled,
+        nextRunAt,
+        newSessionEachRun,
+        newSessionOnFirstRun,
+        createdSessionRef,
+      }) => ({
         sessionRef,
         schedule: { every, unit, startAt, enabled },
         ...(nextRunAt !== undefined ? { nextRunAt } : {}),
+        ...(newSessionEachRun ? { newSessionEachRun: true } : {}),
+        ...(newSessionOnFirstRun ? { newSessionOnFirstRun: true } : {}),
+        ...(createdSessionRef ? { createdSessionRef } : {}),
       }),
     )
   }
@@ -1338,8 +1368,13 @@ export const useAgentTasks = defineStore('agentTasks', () => {
   async function runScheduled(id: string, sessionRef: string): Promise<void> {
     const slotTask = stillScheduled(id, sessionRef)
     if (!slotTask) return
-    if (scheduleIn(slotTask, sessionRef)?.newSessionEachRun === true) {
+    const entry = scheduleIn(slotTask, sessionRef)
+    if (entry?.newSessionEachRun === true) {
       await runScheduledInNewSession(slotTask, sessionRef)
+      return
+    }
+    if (entry?.newSessionOnFirstRun === true) {
+      await runScheduledInOwnSession(slotTask, sessionRef)
       return
     }
     await agentMode.loadMcpServersFor(slotTask.settingsTemplate.capabilities ?? [])
@@ -1384,6 +1419,66 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     } finally {
       newSessionFiring.delete(task.id)
     }
+  }
+
+  /**
+   * A "new Session on first run" slot: its Session is created here the first time it fires,
+   * remembered on the Schedule, then reused for every later run of that Schedule.
+   */
+  async function runScheduledInOwnSession(task: AgentTask, scheduleRef: string): Promise<void> {
+    const entry = scheduleIn(task, scheduleRef)
+    const created = entry?.createdSessionRef
+    if (created && sessionsStore.sessions[created]) {
+      await agentMode.loadMcpServersFor(task.settingsTemplate.capabilities ?? [])
+      const current = stillScheduled(task.id, scheduleRef)
+      if (!current || runsIn(task.id, created) || starting.has(runSlot(task.id, created))) {
+        return
+      }
+      const refusal = scheduledRefusal(current)
+      if (!refusal) {
+        await startRun(current, created, true, '', undefined, scheduleRef)
+        return
+      }
+      await recordNotStarted(current, refusal, true)
+      return
+    }
+    newSessionFiring.add(task.id)
+    try {
+      await agentMode.loadMcpServersFor(task.settingsTemplate.capabilities ?? [])
+      // A delete, pause or manual Run may have overtaken the wait.
+      const current = stillScheduled(task.id, scheduleRef)
+      if (!current) return
+      if (agentRunInFlight(task.id, true)) return
+      const refusal = scheduledRefusal(current)
+      if (refusal) {
+        await recordNotStarted(current, refusal, true)
+        return
+      }
+      let sessionRef: string
+      try {
+        sessionRef = await sessionsStore.createReachable(sessionCapabilities(current))
+      } catch (error) {
+        if (!deleting.has(task.id)) await recordNotStarted(current, extractMessage(error), true)
+        return
+      }
+      await sessionsStore.rename(sessionRef, current.name)
+      await rememberCreatedSession(current.id, scheduleRef, sessionRef)
+      await startRun(current, sessionRef, true, '', undefined, scheduleRef)
+    } finally {
+      newSessionFiring.delete(task.id)
+    }
+  }
+
+  /** Points a "new Session on first run" Schedule at the Session it created. */
+  async function rememberCreatedSession(
+    taskId: string,
+    scheduleRef: string,
+    createdSessionRef: string,
+  ): Promise<void> {
+    const task = savedAgent(taskId)
+    const entry = task ? scheduleIn(task, scheduleRef) : undefined
+    if (!task || !entry) return
+    await writeSchedule(taskId, scheduleRef, { ...entry, createdSessionRef })
   }
 
   async function recordNotStarted(task: AgentTask, message: string, scheduled: boolean) {

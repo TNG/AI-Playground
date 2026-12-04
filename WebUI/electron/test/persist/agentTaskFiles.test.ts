@@ -148,6 +148,26 @@ describe('the kernel Tasks file', () => {
     expect((await readAgentTasks())[0].schedules).toEqual([perRun])
   })
 
+  it('round-trips a "new Session on first run" Schedule with the Session it created', async () => {
+    const firstRun: AgentSessionSchedule = {
+      sessionRef: 'schedule-new-2',
+      every: 2,
+      unit: 'hours',
+      startAt: 50,
+      enabled: true,
+      nextRunAt: 80,
+      newSessionOnFirstRun: true,
+      createdSessionRef: 'session-9',
+    }
+    await fs.writeFile(
+      files.real,
+      JSON.stringify({ schemaVersion: 5, tasks: [task('a', { schedules: [firstRun] })] }),
+      'utf8',
+    )
+
+    expect(await readAgentTasks()).toEqual([task('a', { schedules: [firstRun] })])
+  })
+
   it('replaces a Task with the same id in place', async () => {
     await saveAgentTask(task('a'))
     await saveAgentTask(task('b'))
@@ -330,6 +350,23 @@ describe('the kernel Tasks file', () => {
     await forgetSessionInAgentTasks('session-1')
 
     expect((await readAgentTasks())[0].schedules).toEqual([perRun])
+  })
+
+  it('drops a first-run Schedule once the Session it created is deleted', async () => {
+    const daily = { every: 1, unit: 'days' as const, startAt: 100, enabled: true, nextRunAt: 200 }
+    const pending = { sessionRef: 'schedule-new-pending', ...daily, newSessionOnFirstRun: true }
+    const created = {
+      sessionRef: 'schedule-new-created',
+      ...daily,
+      newSessionOnFirstRun: true,
+      createdSessionRef: 'session-1',
+    }
+    const here = { sessionRef: 'session-1', ...daily }
+    await saveAgentTask(task('a', { schedules: [pending, created, here] }))
+
+    await forgetSessionInAgentTasks('session-1')
+
+    expect((await readAgentTasks())[0].schedules).toEqual([pending])
   })
 
   it('deletes one Task and keeps the others', async () => {

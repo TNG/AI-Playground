@@ -286,6 +286,21 @@ beforeEach(() => {
             presetsUsed: [],
           },
         })),
+        rename: vi.fn(async (id: string, title: string) => ({
+          success: true,
+          session: {
+            id,
+            title,
+            renamed: true,
+            pinned: false,
+            createdAt: 1,
+            updatedAt: 1,
+            presetsUsed: [],
+            reachable: true,
+            includedInOverviews: false,
+            hiddenMessageIds: [],
+          },
+        })),
       },
       agentMode: {
         sessionDocuments: vi.fn(async () => []),
@@ -966,6 +981,92 @@ describe('a Schedule that creates its own Session', () => {
     expect(Object.keys(agentMode.sessions)).toEqual(sessionsBefore)
     expect(reportedCodes()).toEqual(['agent-tasks/scheduled-run-not-started'])
     expect(savedSchedule('t1', 'schedule-new-a')?.nextRunAt).toBe(NOW + 20 * MINUTE)
+  })
+})
+
+/** A Task whose "new Session on first run" Schedule next fires ten minutes from NOW. */
+const onFirstRunScheduled = (id: string, overrides: Partial<AgentTask> = {}): AgentTask =>
+  task(id, {
+    schedules: [
+      {
+        sessionRef: 'schedule-new-a',
+        ...every10Minutes(),
+        nextRunAt: NOW + 10 * MINUTE,
+        newSessionOnFirstRun: true,
+      },
+    ],
+    ...overrides,
+  })
+
+describe('a Schedule that creates its Session on the first run', () => {
+  const sessionCreated = {
+    title: '',
+    renamed: false,
+    pinned: false,
+    createdAt: 1,
+    updatedAt: 1,
+    presetsUsed: [] as string[],
+    reachable: true,
+    includedInOverviews: true,
+    hiddenMessageIds: [] as string[],
+  }
+
+  /** Lets each `sessions.create` mint a distinct Session; the opened one takes the first. */
+  function createFreshSessions(): void {
+    let created = 0
+    vi.mocked(window.electronAPI.sessions.create).mockImplementation(async () => {
+      created += 1
+      return {
+        success: true as const,
+        session: { ...sessionCreated, id: `session-created-${created}` },
+      }
+    })
+  }
+
+  it('creates and names its Session on the first run, then reuses it', async () => {
+    createFreshSessions()
+    const { tasks } = await readyStores(onFirstRunScheduled('t1'))
+
+    await runClockTo(NOW + 10 * MINUTE)
+
+    await turnIdOf(0)
+    expect(window.electronAPI.sessions.create).toHaveBeenCalledTimes(2)
+    expect(window.electronAPI.sessions.rename).toHaveBeenCalledWith('session-created-2', 'Task t1')
+    expect(sentConfig(0)).toMatchObject({
+      sessionRef: 'session-created-2',
+      taskRun: { taskName: 'Task t1' },
+    })
+    expect(savedSchedule('t1', 'schedule-new-a')).toMatchObject({
+      createdSessionRef: 'session-created-2',
+      nextRunAt: NOW + 20 * MINUTE,
+    })
+
+    await finishTurn(0)
+    await vi.waitFor(() =>
+      expect(tasks.taskState('t1', 'session-created-2')).toHaveProperty('idle'),
+    )
+
+    await runClockTo(NOW + 20 * MINUTE)
+
+    await turnIdOf(1)
+    expect(sentConfig(1).sessionRef).toBe('session-created-2')
+    expect(window.electronAPI.sessions.create).toHaveBeenCalledTimes(2)
+  })
+
+  it("gives it Assistant's defaults when the Template names no capabilities", async () => {
+    createFreshSessions()
+    const { agentMode } = await readyStores(
+      onFirstRunScheduled('t1', {
+        settingsTemplate: { backend: 'llamaCPP', model: 'Template-27B' },
+      }),
+    )
+
+    await runClockTo(NOW + 10 * MINUTE)
+    await turnIdOf(0)
+
+    expect(window.electronAPI.sessions.create).toHaveBeenLastCalledWith(undefined, {
+      defaultCapabilities: agentMode.agentDefaults().capabilities,
+    })
   })
 })
 

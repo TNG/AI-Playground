@@ -49,7 +49,7 @@ export const AgentTaskScheduleSchema = z.object({
 })
 export type AgentTaskSchedule = z.infer<typeof AgentTaskScheduleSchema>
 
-/** A per-run Schedule's key is not a Session id: `schedule-new-` + random hex, never a real one. */
+/** A synthetic Schedule key is not a Session id: `schedule-new-` + random hex, never a real one. */
 export const NEW_SESSION_SCHEDULE_PREFIX = 'schedule-new-'
 
 /** Whether a Schedule's key is a synthetic one, so it fires in a Session it creates itself. */
@@ -63,6 +63,10 @@ export const AgentSessionScheduleSchema = AgentTaskScheduleSchema.extend({
   nextRunAt: z.number().optional(),
   /** Set only by a "new Session every run" Schedule, whose `sessionRef` is a synthetic key. */
   newSessionEachRun: z.literal(true).optional(),
+  /** Set only by a "new Session on first run" Schedule, whose `sessionRef` is a synthetic key. */
+  newSessionOnFirstRun: z.literal(true).optional(),
+  /** The Session a "new Session on first run" Schedule created, once it has run. */
+  createdSessionRef: z.string().min(1).optional(),
 })
 export type AgentSessionSchedule = z.infer<typeof AgentSessionScheduleSchema>
 

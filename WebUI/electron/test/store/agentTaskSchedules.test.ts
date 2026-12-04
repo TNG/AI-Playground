@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { isReactive } from 'vue'
 import type { ChatPreset } from '@/assets/js/store/presets'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 import type { AgentSessionSchedule, AgentTask, AgentTaskSchedule } from '@/types/agentTaskIpc'
@@ -735,6 +734,17 @@ describe('scheduling an Agent into a new Session', () => {
     newSessionEachRun: true,
   })
 
+  const onFirstRun = (
+    sessionRef: string,
+    at?: number,
+    fields: AgentTaskSchedule = schedule(),
+  ): AgentSessionSchedule => ({
+    sessionRef,
+    ...fields,
+    ...(at !== undefined ? { nextRunAt: at } : {}),
+    newSessionOnFirstRun: true,
+  })
+
   it('adds a per-run Schedule that needs no Session, keyed by a synthetic id', async () => {
     vi.setSystemTime(NOW)
     const { tasks } = await readyStores(task('t1'))
@@ -783,38 +793,24 @@ describe('scheduling an Agent into a new Session', () => {
     ])
   })
 
-  it('creates, names and schedules a dedicated new Session', async () => {
+  it('adds a first-run Schedule without creating a Session', async () => {
     vi.setSystemTime(NOW)
     const { tasks } = await readyStores(task('t1'))
 
     expect(await tasks.addScheduleToNewSession('t1', schedule())).toMatchObject({ ok: true })
 
-    expect(window.electronAPI.sessions.create).toHaveBeenCalledWith(undefined, {
-      defaultCapabilities: ['files'],
-    })
-    // The contextBridge cannot clone the reactive array the Template lives in.
-    const sent = vi.mocked(window.electronAPI.sessions.create).mock.calls[0][1]
-    expect(isReactive(sent?.defaultCapabilities)).toBe(false)
-    expect(window.electronAPI.sessions.rename).toHaveBeenCalledWith('session-created-1', 'Task t1')
+    expect(window.electronAPI.sessions.create).not.toHaveBeenCalled()
+    expect(window.electronAPI.sessions.rename).not.toHaveBeenCalled()
     expect(lastSavedTask('t1')?.schedules).toEqual([
-      saved(schedule(), NOW + 30 * MINUTE, 'session-created-1'),
+      {
+        ...schedule(),
+        sessionRef: expect.stringMatching(/^schedule-new-/),
+        nextRunAt: NOW + 30 * MINUTE,
+        newSessionOnFirstRun: true,
+      },
     ])
-    expect(tasks.agentSchedules('t1').map((entry) => entry.sessionRef)).toEqual([
-      'session-created-1',
-    ])
-  })
-
-  it("gives the dedicated Session Assistant's defaults when the Template names no capabilities", async () => {
-    vi.setSystemTime(NOW)
-    const { agentMode, tasks } = await readyStores(
-      task('t1', { settingsTemplate: { backend: 'llamaCPP', model: 'Template-27B' } }),
-    )
-
-    expect(await tasks.addScheduleToNewSession('t1', schedule())).toMatchObject({ ok: true })
-
-    expect(window.electronAPI.sessions.create).toHaveBeenCalledWith(undefined, {
-      defaultCapabilities: agentMode.agentDefaults().capabilities,
-    })
+    expect(tasks.agentSchedules('t1')[0]).toMatchObject({ newSessionOnFirstRun: true })
+    expect(tasks.agentSchedules('t1')[0].createdSessionRef).toBeUndefined()
   })
 
   it('keeps a per-run Schedule per-run when it is edited', async () => {
@@ -830,23 +826,24 @@ describe('scheduling an Agent into a new Session', () => {
     ])
   })
 
-  it('reports and refuses when the dedicated Session cannot be created', async () => {
+  it('keeps a first-run Schedule (and the Session it created) when it is edited', async () => {
     vi.setSystemTime(NOW)
-    vi.mocked(window.electronAPI.sessions.create).mockResolvedValue({
-      success: false,
-      error: 'no space',
-    })
-    const { tasks } = await readyStores(task('t1'))
-
-    expect(await tasks.addScheduleToNewSession('t1', schedule())).toEqual({
-      ok: false,
-      reason: 'no-session',
-    })
-
-    expect(errorsReport).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'agent-library/schedule-session-create-failed' }),
+    const { tasks } = await readyStores(
+      task('t1', {
+        schedules: [
+          { ...onFirstRun('schedule-new-a', NOW + HOUR), createdSessionRef: 'session-9' },
+        ],
+      }),
     )
-    expect(saveTask).not.toHaveBeenCalled()
+
+    await tasks.setSchedule('t1', schedule({ every: 3 }), 'schedule-new-a')
+
+    expect(lastSavedTask('t1')?.schedules).toEqual([
+      {
+        ...onFirstRun('schedule-new-a', NOW + 30 * MINUTE, schedule({ every: 3 })),
+        createdSessionRef: 'session-9',
+      },
+    ])
   })
 })
 

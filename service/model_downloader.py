@@ -464,11 +464,19 @@ class HFPlaygroundDownloader:
         self.completed = True
         if report_thread is not None:
             report_thread.join()
+        # A stopped download did not finish: report nothing, so the request's stream ends
+        # incomplete instead of telling the caller the model is ready. The partial files
+        # stay in save_path_tmp, as after a failure, so the next download resumes them.
+        if self.download_stop:
+            return
+        if self.error is None:
+            try:
+                self.move_to_desired_position()
+            except Exception as ex:
+                self.error = ex
+        # Only after the move: the caller loads the model as soon as it hears "completed".
         if self.on_download_completed is not None:
             self.on_download_completed(self.repo_id, self.error)
-        if not self.download_stop and self.error is None:
-            self.move_to_desired_position()
-        # On failure or user stop, keep save_path_tmp so partial files can resume later.
 
     def move_to_desired_position(self, retriable: bool = True):
         desired_repo_root_dir_name = os.path.join(
@@ -623,6 +631,10 @@ class HFPlaygroundDownloader:
                                             f"thread {Thread.native_id} exit by user stop"
                                         )
                                         break
+                        # A connection the server closed early ends the stream without an
+                        # exception; retrying resumes from what is on disk.
+                        if not self.download_stop and file.disk_file_size < file.size:
+                            raise DownloadException(file.url)
                         break
                     except Exception:
                         traceback.print_exc()

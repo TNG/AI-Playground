@@ -190,6 +190,12 @@ async function downloadPrompt() {
   return prompts.find((p) => p.kind === 'download')!
 }
 
+/** The user accepts and the files arrive, so the window stops reporting them missing. */
+function finishDownload(download: { requestId: string }) {
+  missing = {}
+  promptAdapter.handlePermissionsPromptResponse({ requestId: download.requestId, result: true })
+}
+
 const MODEL_A_FILE = { repo_id: 'org/model-a', type: 'ggufLLM', backend: 'llama_cpp' }
 
 describe('an agent turn whose chat model is not downloaded', () => {
@@ -216,7 +222,7 @@ describe('an agent turn whose chat model is not downloaded', () => {
     expect(await runB).toEqual({ success: true })
     expect(loaded).toEqual(['model-b'])
 
-    promptAdapter.handlePermissionsPromptResponse({ requestId: download.requestId, result: true })
+    finishDownload(download)
     expect(await runA).toEqual({ success: true })
     expect(loaded).toEqual(['model-b', 'model-a'])
     expect(received).toEqual(['model-b', 'model-a'])
@@ -244,7 +250,7 @@ describe('an agent turn whose chat model is not downloaded', () => {
       configFor('aipg-agent-c', 'model-c'),
     )
 
-    promptAdapter.handlePermissionsPromptResponse({ requestId: download.requestId, result: true })
+    finishDownload(download)
     await vi.waitFor(() => expect(stateEvents(turnA).at(-1)).toBe('queued'))
     expect(loaded).toEqual(['model-b'])
     releaseB()
@@ -284,6 +290,20 @@ describe('an agent turn whose chat model is not downloaded', () => {
     expect(loaded).toEqual([])
   }, 30000)
 
+  // A stopped download used to report success with its files still staged, and the
+  // turn then failed in the model server with "Model file not found".
+  it('fails without loading when a download reported success but the files are not there', async () => {
+    missing = { 'model-a': [MODEL_A_FILE] }
+    const turnA = crypto.randomUUID()
+    const runA = manager.startAgentTurn(turnA, 'say hi', configFor('aipg-agent-a', 'model-a'))
+    const download = await downloadPrompt()
+    promptAdapter.handlePermissionsPromptResponse({ requestId: download.requestId, result: true })
+    const result = await runA
+    expect(result.success).toBe(false)
+    expect(errorText(turnA).join()).toContain('did not finish')
+    expect(loaded).toEqual([])
+  }, 30000)
+
   it('ends when stopped while it waits for the answer', async () => {
     missing = { 'model-a': [MODEL_A_FILE] }
     const turnA = crypto.randomUUID()
@@ -293,7 +313,7 @@ describe('an agent turn whose chat model is not downloaded', () => {
     expect((await runA).success).toBe(false)
     expect(manager.isAgentTurnActive()).toBe(false)
     expect(loaded).toEqual([])
-    promptAdapter.handlePermissionsPromptResponse({ requestId: download.requestId, result: true })
+    finishDownload(download)
   }, 30000)
 
   it('asks for the vision projector too when the prompt carries an attached image', async () => {

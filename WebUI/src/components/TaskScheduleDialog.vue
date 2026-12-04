@@ -1,6 +1,6 @@
 <template>
   <Dialog v-model:open="open">
-    <DialogContent class="max-w-md max-h-[90vh] overflow-y-auto">
+    <DialogContent class="max-w-lg max-h-[90vh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{{ title }}</DialogTitle>
         <DialogDescription>{{ i18n.AGENT_TASK_SCHEDULE_DESCRIPTION }}</DialogDescription>
@@ -79,54 +79,60 @@
           <Switch id="task-schedule-active" v-model="active" />
           <Label for="task-schedule-active">{{ i18n.AGENT_TASK_SCHEDULE_ACTIVE }}</Label>
         </div>
-        <fieldset class="flex flex-col gap-1.5">
-          <legend class="text-sm font-medium text-foreground mb-1.5">
-            {{ i18n.AGENT_TASK_SCHEDULE_EVERY }}
-          </legend>
-          <div class="flex gap-2">
+        <div class="grid grid-cols-2 gap-3">
+          <fieldset class="flex min-w-0 flex-col gap-1.5">
+            <legend class="text-sm font-medium leading-none text-foreground mb-1.5">
+              {{ i18n.AGENT_TASK_SCHEDULE_EVERY }}
+            </legend>
+            <div class="flex min-w-0 gap-2">
+              <Input
+                v-model="every"
+                type="number"
+                min="1"
+                step="1"
+                class="w-20"
+                :aria-label="i18n.AGENT_TASK_SCHEDULE_COUNT"
+                :aria-invalid="everyError ? 'true' : undefined"
+                :aria-describedby="everyError ? 'task-schedule-every-error' : undefined"
+              />
+              <select
+                v-model="unit"
+                :aria-label="i18n.AGENT_TASK_SCHEDULE_UNIT"
+                class="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <option v-for="option in unitOptions" :key="option.value" :value="option.value">
+                  {{ option.label }}
+                </option>
+              </select>
+            </div>
+            <p v-if="everyError" id="task-schedule-every-error" class="text-xs text-destructive">
+              {{ everyError }}
+            </p>
+          </fieldset>
+          <fieldset class="flex min-w-0 flex-col gap-1.5">
+            <legend class="text-sm font-medium leading-none text-foreground mb-1.5">
+              {{ i18n.AGENT_TASK_SCHEDULE_STARTING }}
+            </legend>
             <Input
-              v-model="every"
-              type="number"
-              min="1"
-              step="1"
-              class="w-24"
-              :aria-label="i18n.AGENT_TASK_SCHEDULE_COUNT"
-              :aria-invalid="everyError ? 'true' : undefined"
-              :aria-describedby="everyError ? 'task-schedule-every-error' : undefined"
+              id="task-schedule-start"
+              v-model="start"
+              type="datetime-local"
+              class="min-w-0"
+              :aria-label="i18n.AGENT_TASK_SCHEDULE_STARTING"
+              :aria-invalid="problem === 'missing-start' ? 'true' : undefined"
+              :aria-describedby="
+                problem === 'missing-start' ? 'task-schedule-start-error' : undefined
+              "
+              @update:model-value="startTouched = true"
             />
-            <select
-              v-model="unit"
-              :aria-label="i18n.AGENT_TASK_SCHEDULE_UNIT"
-              class="h-9 flex-1 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+            <p
+              v-if="problem === 'missing-start'"
+              id="task-schedule-start-error"
+              class="text-xs text-destructive"
             >
-              <option v-for="option in unitOptions" :key="option.value" :value="option.value">
-                {{ option.label }}
-              </option>
-            </select>
-          </div>
-          <p v-if="everyError" id="task-schedule-every-error" class="text-xs text-destructive">
-            {{ everyError }}
-          </p>
-        </fieldset>
-        <div class="flex flex-col gap-1.5">
-          <Label for="task-schedule-start">{{ i18n.AGENT_TASK_SCHEDULE_STARTING }}</Label>
-          <Input
-            id="task-schedule-start"
-            v-model="start"
-            type="datetime-local"
-            :aria-invalid="problem === 'missing-start' ? 'true' : undefined"
-            :aria-describedby="
-              problem === 'missing-start' ? 'task-schedule-start-error' : undefined
-            "
-            @update:model-value="startTouched = true"
-          />
-          <p
-            v-if="problem === 'missing-start'"
-            id="task-schedule-start-error"
-            class="text-xs text-destructive"
-          >
-            {{ i18n.AGENT_TASK_SCHEDULE_ERROR_START }}
-          </p>
+              {{ i18n.AGENT_TASK_SCHEDULE_ERROR_START }}
+            </p>
+          </fieldset>
         </div>
         <p role="status" class="text-sm text-muted-foreground">{{ preview }}</p>
         <p class="text-sm text-muted-foreground">

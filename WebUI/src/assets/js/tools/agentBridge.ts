@@ -1,15 +1,24 @@
 import { asSchema } from 'ai'
 import { z } from 'zod'
-import { comfyUI, getAvailableWorkflows, resolveDefaultImageWorkflow } from './comfyUi'
-import { comfyUiImageEdit } from './comfyUiImageEdit'
+import { comfyUIFor, getAvailableWorkflows, resolveDefaultImageWorkflow } from './comfyUi'
+import {
+  comfyUiImageEditFor,
+  createEditToolRepairData,
+  getAvailableEditWorkflows,
+} from './comfyUiImageEdit'
 import { synthesizeTextToSpeech } from './synthesizeTextToSpeech'
 import { transcribeAudio } from './transcribeAudio'
+import { captureScreenshot } from './captureScreenshot'
 import { mediaAgentHasTools } from '../agents/mediaAgent'
 import { useTextInference } from '../store/textInference'
 import type { AgentToolSpec } from '@/types/agentIpc'
-import { isToolEnabled } from '@/lib/builtinToolEnablement'
 import type { ToolsForTurn } from '@/lib/storedSessionInference'
-import type { MediaToolSettings } from '@/lib/mediaToolSettings'
+import {
+  everyPresetListed,
+  storeMediaToolSettings,
+  turnMediaToolSettings,
+  type MediaToolSettings,
+} from '@/lib/mediaToolSettings'
 
 // ── Agent Mode tool specs (renderer side) ────────────────────────────────────
 //
@@ -20,20 +29,21 @@ import type { MediaToolSettings } from '@/lib/mediaToolSettings'
 // (offer_game_agent), not this file.
 
 const GENERATED_FILES_NOTE =
-  '\n\nFILES: Generated media is automatically saved into the "generated/" folder of your ' +
-  'workspace. The tool result lists the workspace-relative paths in "savedFiles". The ' +
+  '\n\nFILES: Generated media is automatically saved into your workspace. The tool result' +
+  ' lists the workspace-relative paths in "savedFiles". The ' +
   'generator names those files, so a path exists only once a call has reported it — never ' +
-  'guess one, and never create the image file yourself.'
+  'guess one, and never create the image file yourself. In your reply, name an image, video ' +
+  'or audio result by its path, never by a URL.'
 
 const SOURCE_IMAGE_NOTE =
   '\n\nAGENT MODE: There is no conversation image history here. You MUST pass the image to ' +
   'edit via the required "sourceImagePath" parameter — a workspace-relative path an earlier ' +
   'call reported under "savedFiles", or a file the user attached under "attachments/".'
 
-function editImageInputSchema(): z.ZodTypeAny {
+function editImageInputSchema(editInputSchema: unknown): z.ZodTypeAny {
   // The edit tool's zod schema is preset-dependent (workflow enum), so extend
   // it lazily at spec-build time.
-  const base = comfyUiImageEdit.inputSchema as unknown as z.ZodObject
+  const base = editInputSchema as z.ZodObject
   return base.extend({
     sourceImagePath: z
       .string()
@@ -48,8 +58,13 @@ const MEDIA_SPEC_DESCRIPTION =
   'Create or transform media (images, videos, 3D models) via a media specialist. Describe the ' +
   'desired result in natural language; the specialist picks the workflow and parameters and ' +
   'can chain steps in one call (e.g. "generate an image of a castle and turn it into a 3D ' +
-  'model"). To transform an existing image, pass its workspace-relative path in ' +
-  '"sourceImagePath".' +
+  'model"). If the user names a specific workflow or preset, include its exact name in the ' +
+  'request — it must be used as asked. Forward every concrete setting the user names verbatim: ' +
+  'quality variant, exact resolution or aspect ratio + megapixels, inference steps, seed, ' +
+  'negative prompt, number of images, and any named workflow input (e.g. guidance scale, ' +
+  'sampler, model choice) — the specialist maps them to generation parameters. The inference ' +
+  'device cannot be requested. To transform an existing image, pass its ' +
+  'workspace-relative path in "sourceImagePath".' +
   GENERATED_FILES_NOTE
 
 function mediaSpecInputSchema(): z.ZodTypeAny {
@@ -59,7 +74,13 @@ function mediaSpecInputSchema(): z.ZodTypeAny {
       .describe(
         'The media request in natural language. Include everything relevant: subject, style, ' +
           'aspect ratio or size wishes, quality level, and any follow-up transformation ' +
-          '(edit / animate / convert to 3D).',
+          '(edit / animate / convert to 3D). If the user names a specific workflow or preset, ' +
+          'include its exact name — the specialist must use it as asked. Forward every concrete ' +
+          'setting the user names verbatim — quality variant, exact resolution or aspect ratio + ' +
+          'megapixels, inference steps, seed, negative prompt, number of images, and any named ' +
+          'workflow input (e.g. guidance scale, sampler, model choice) — never drop or normalize ' +
+          'them; the specialist maps them to generation parameters. The inference device cannot ' +
+          'be requested.',
       ),
     sourceImagePath: z
       .string()
@@ -75,7 +96,8 @@ function mediaSpecInputSchema(): z.ZodTypeAny {
 const TTS_FILES_NOTE =
   '\n\nFILES: The clip is written into the "generated/" folder of your workspace; the result ' +
   'gives its workspace-relative path in "savedFilePath". Reference that path in files you write ' +
-  '(e.g. an <audio src="generated/....wav"> on an HTML page).'
+  '(e.g. an <audio src="generated/....wav"> on an HTML page). In your reply, name the clip by ' +
+  'that path, never by a URL.'
 
 const STT_SOURCE_NOTE =
   '\n\nAGENT MODE: There is no conversation audio history here. Name the file to transcribe with ' +
@@ -92,57 +114,129 @@ function transcribeInputSchema(): z.ZodTypeAny {
   })
 }
 
+/** Whether the app's speech engines are set up, which no Session switch can change. */
+export type SpeechReadiness = { synthesize: boolean; transcribe: boolean }
+
+const NO_TTS_ENGINE =
+  'No Text To Speech engine is set up; the user can set one up in the app’s speech settings.'
+const NO_STT_ENGINE =
+  'No Speech To Text engine is set up; the user can set one up in the app’s speech settings.'
+
+/** A Tool the assistant calls directly, shipped even when switched off so main can register it hidden. */
+function parentToolSpec(
+  spec: AgentToolSpec,
+  on: boolean,
+  unavailableReason: string | undefined,
+): AgentToolSpec {
+  return {
+    ...spec,
+    ...(on ? {} : { switchedOffTool: spec.name }),
+    ...(unavailableReason ? { unavailableReason } : {}),
+  }
+}
+
 /** The speech tools, per the same per-preset toggles Chat reads. */
-function speechToolSpecs(enabled: (name: string) => boolean): AgentToolSpec[] {
-  const specs: AgentToolSpec[] = []
-  if (enabled('synthesizeTextToSpeech')) {
-    specs.push({
-      name: 'synthesizeTextToSpeech',
-      description: (synthesizeTextToSpeech.description ?? '') + TTS_FILES_NOTE,
-      inputSchema: asSchema(synthesizeTextToSpeech.inputSchema).jsonSchema as Record<
-        string,
-        unknown
-      >,
-    })
-  }
-  if (enabled('transcribeAudio')) {
-    specs.push({
-      name: 'transcribeAudio',
-      description: (transcribeAudio.description ?? '') + STT_SOURCE_NOTE,
-      inputSchema: asSchema(transcribeInputSchema()).jsonSchema as Record<string, unknown>,
-    })
-  }
-  return specs
-}
-
-/** `tools` are the toggles stored on a session; the live ones are read when absent. */
-export function getAgentToolSpecs(tools?: ToolsForTurn): AgentToolSpec[] {
-  const textInference = useTextInference()
-  const enabled = tools
-    ? (name: string) => isToolEnabled(tools.builtinToolEnablement, name)
-    : textInference.isBuiltinToolEnabled
+function speechToolSpecs(
+  enabled: (name: string) => boolean,
+  readiness: SpeechReadiness | undefined,
+): AgentToolSpec[] {
   return [
-    ...mediaToolSpecs(tools?.toolDelegationEnabled ?? textInference.toolDelegationEnabled),
-    ...speechToolSpecs(enabled),
+    parentToolSpec(
+      {
+        name: 'synthesizeTextToSpeech',
+        description: (synthesizeTextToSpeech.description ?? '') + TTS_FILES_NOTE,
+        inputSchema: asSchema(synthesizeTextToSpeech.inputSchema).jsonSchema as Record<
+          string,
+          unknown
+        >,
+      },
+      enabled('synthesizeTextToSpeech'),
+      readiness && !readiness.synthesize ? NO_TTS_ENGINE : undefined,
+    ),
+    parentToolSpec(
+      {
+        name: 'transcribeAudio',
+        description: (transcribeAudio.description ?? '') + STT_SOURCE_NOTE,
+        inputSchema: asSchema(transcribeInputSchema()).jsonSchema as Record<string, unknown>,
+      },
+      enabled('transcribeAudio'),
+      readiness && !readiness.transcribe ? NO_STT_ENGINE : undefined,
+    ),
   ]
 }
 
-/** The tool specs a set of media tool settings yields, e.g. a draft Settings Template's. */
-export function agentToolSpecsFor(settings: MediaToolSettings): AgentToolSpec[] {
+/** Opt-in like Chat's; main names it unavailable for a model without vision. */
+function screenshotToolSpecs(enabled: (name: string) => boolean): AgentToolSpec[] {
   return [
-    ...mediaToolSpecs(settings.delegationEnabled(), settings),
-    ...speechToolSpecs(settings.isToolEnabled),
+    parentToolSpec(
+      {
+        name: 'captureScreenshot',
+        description:
+          typeof captureScreenshot.description === 'string' ? captureScreenshot.description : '',
+        inputSchema: asSchema(captureScreenshot.inputSchema).jsonSchema as Record<string, unknown>,
+      },
+      enabled('captureScreenshot'),
+      undefined,
+    ),
   ]
 }
 
-// `media` defaults to the chat store's live workflow toggles and default workflows.
-function mediaToolSpecs(delegationEnabled: boolean, media?: MediaToolSettings): AgentToolSpec[] {
+/** Whether switched-off Tools and Media Presets ship too, for main to offer Enable Requests. */
+export type SwitchedOffOffer = { offerSwitchedOff: boolean }
+
+/** `tools` are the settings stored on a session, the live ones when absent. */
+export function getAgentToolSpecs(
+  tools: ToolsForTurn | undefined,
+  speech: SpeechReadiness | undefined,
+  offer: SwitchedOffOffer,
+): AgentToolSpec[] {
+  return agentToolSpecsFor(
+    tools ? turnMediaToolSettings(tools) : storeMediaToolSettings(useTextInference()),
+    speech,
+    offer,
+  )
+}
+
+/** The tool specs a set of media tool settings yields: a turn's, or a draft Settings Template's. */
+export function agentToolSpecsFor(
+  settings: MediaToolSettings,
+  speech: SpeechReadiness | undefined,
+  { offerSwitchedOff }: SwitchedOffOffer,
+): AgentToolSpec[] {
+  const specs = [
+    ...mediaToolSpecs(settings, offerSwitchedOff),
+    ...speechToolSpecs(settings.isToolEnabled, speech),
+    ...screenshotToolSpecs(settings.isToolEnabled),
+  ]
+  return offerSwitchedOff ? specs : specs.filter((spec) => !spec.switchedOffTool)
+}
+
+function presetSwitches(
+  workflows: Array<{ name: string }>,
+  settings: MediaToolSettings,
+): Pick<AgentToolSpec, 'allowedWorkflows' | 'switchedOffWorkflows'> {
+  const names = workflows.map((w) => w.name)
+  const off = names.filter((name) => !settings.isWorkflowEnabled(name))
+  return {
+    allowedWorkflows: names.filter((name) => settings.isWorkflowEnabled(name)),
+    ...(off.length > 0 ? { switchedOffWorkflows: off } : {}),
+  }
+}
+
+function toolSwitch(
+  toolName: string,
+  settings: MediaToolSettings,
+): Pick<AgentToolSpec, 'switchedOffTool'> {
+  return settings.isToolEnabled(toolName) ? {} : { switchedOffTool: toolName }
+}
+
+function mediaToolSpecs(settings: MediaToolSettings, offerSwitchedOff: boolean): AgentToolSpec[] {
   // With tool delegation on (the default), the agent sees a single thin
   // `media` tool backed by the nested media agent (agents/mediaAgent.ts).
   // NOTE: the tool set is part of the Pi session's configKey, so flipping the
   // toggle starts a new Pi session on the next turn.
-  if (delegationEnabled) {
-    if (!mediaAgentHasTools(media)) return []
+  if (settings.delegationEnabled()) {
+    if (!mediaAgentHasTools(settings, { offerSwitchedOff })) return []
     return [
       {
         name: 'media',
@@ -152,23 +246,41 @@ function mediaToolSpecs(delegationEnabled: boolean, media?: MediaToolSettings): 
       },
     ]
   }
-  const imageWorkflowNames = getAvailableWorkflows(media?.isWorkflowEnabled)
-    .filter((w) => w.mediaType !== 'video')
-    .map((w) => w.name)
-  return [
-    {
+  // Every Media Preset and both Tools are listed whatever their switches, so a yes to an Enable
+  // Request changes only `allowedWorkflows` / `switchedOffWorkflows` / `switchedOffTool`.
+  const listed = offerSwitchedOff ? everyPresetListed(settings) : settings
+  const specs: AgentToolSpec[] = []
+  const workflows = getAvailableWorkflows(listed.isWorkflowEnabled)
+  const enabled = workflows.filter((w) => settings.isWorkflowEnabled(w.name))
+  if (enabled.length > 0) {
+    const imageNames = enabled.filter((w) => w.mediaType !== 'video').map((w) => w.name)
+    const generate = comfyUIFor(listed)
+    specs.push({
       name: 'generateImage',
-      description: comfyUI.description + GENERATED_FILES_NOTE,
-      inputSchema: asSchema(comfyUI.inputSchema).jsonSchema as Record<string, unknown>,
+      description: generate.description + GENERATED_FILES_NOTE,
+      inputSchema: asSchema(generate.inputSchema).jsonSchema as Record<string, unknown>,
       // Main executes this in-process and can't see the enabled-workflow list;
       // the default is what the description already tells the model to use.
-      defaultWorkflow: resolveDefaultImageWorkflow(imageWorkflowNames, media),
-    },
-    {
+      defaultWorkflow: resolveDefaultImageWorkflow(imageNames, settings),
+      ...presetSwitches(workflows, settings),
+      ...toolSwitch('comfyUI', settings),
+    })
+  }
+  const editWorkflows = getAvailableEditWorkflows(listed.isWorkflowEnabled)
+  if (editWorkflows.some((w) => settings.isWorkflowEnabled(w.name))) {
+    const edit = comfyUiImageEditFor(listed)
+    specs.push({
       name: 'editImage',
-      description: (comfyUiImageEdit.description ?? '') + SOURCE_IMAGE_NOTE + GENERATED_FILES_NOTE,
-      inputSchema: asSchema(editImageInputSchema()).jsonSchema as Record<string, unknown>,
+      description: (edit.description ?? '') + SOURCE_IMAGE_NOTE + GENERATED_FILES_NOTE,
+      inputSchema: asSchema(editImageInputSchema(edit.inputSchema)).jsonSchema as Record<
+        string,
+        unknown
+      >,
       workspacePathInputs: ['sourceImagePath'],
-    },
-  ]
+      defaultWorkflow: createEditToolRepairData(settings)?.defaultWorkflow,
+      ...presetSwitches(editWorkflows, settings),
+      ...toolSwitch('comfyUiImageEdit', settings),
+    })
+  }
+  return specs
 }

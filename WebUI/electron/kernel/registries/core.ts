@@ -16,8 +16,11 @@ import {
 import z from 'zod'
 import { LocalSettingsSchema } from '../localSettings'
 import { ipcErrorText, ipcFail, typedSend } from '../typedIpc'
+import { remoteCallerOf } from '../remoteKernel/dispatch'
+import { refusedRemoteSettingKeys, withoutRemoteSecrets } from '../remoteKernel/remoteSettings'
 import { hintFromError } from '../../adapters/backends/applicationControl.ts'
-import { revealFileInFolder, startFileDrag } from '../../adapters/osFileActions.ts'
+import { revealFileInFolder, saveFileCopy, startFileDrag } from '../../adapters/osFileActions.ts'
+import { isFolder } from '../../agent/hostPathContainment.ts'
 import type {
   CoreInvokeName,
   CoreSendName,
@@ -51,6 +54,7 @@ import type { DemoProfile, loadDemoProfile } from '../../persist/demoProfile'
 import type { getAudioDir } from '../../persist/userDataPaths'
 import type { saveGeneratedAudioFile } from '../../persist/audioFiles'
 import type { handleChatTelemetryEvent, laminarConfig } from '../../observability/laminar'
+import type { ComponentChanges } from '../componentChanges'
 import {
   collectComputeSnapshot,
   computeMetricsProbeReport,
@@ -88,10 +92,25 @@ import {
   startEmbeddingServer,
 } from '../../rag/embeddingServer'
 import { ingestDocument, retrieveChunks } from '../../rag/langchainCalls'
-import type { IpcMutationResult, IpcOk, IpcOkWith } from '@/types/ipcChannels'
+import type {
+  IpcMutationResult,
+  IpcOk,
+  IpcOkWith,
+  ComponentChangeResult,
+} from '@/types/ipcChannels'
 import type { SpeechSynthesisRequest } from '@/types/speechIpc'
 
 const execAsync = promisify(exec)
+
+/** A Component change refused because work holds it: a code and the kind of work. */
+function refusedChange(component: string, decision: ReturnType<ComponentChanges['change']>) {
+  if (decision.allowed) return null
+  return {
+    success: false as const,
+    error: `Cannot change ${component} while a ${decision.work} is in flight.`,
+    refusal: { code: decision.code, work: decision.work },
+  }
+}
 
 /**
  * Everything in main.ts the 76 flat-channel handlers close over — the wiring
@@ -116,6 +135,8 @@ export type CoreDeps = {
   modesDir: string
   AUDIO_ATTACHMENT_EXTENSIONS: Record<string, string>
   getLocalPathFromAipgMediaUrl: (url: string) => string | null
+  /** On a thin client, a local copy of a workstation media URL; null on a workstation. */
+  thinClientMediaCopy?: (url: string) => Promise<string> | null
   getModeDemoDir: (s: LocalSettings) => string
   getPresetLoadConfig: (s: LocalSettings) => PresetLoadConfig
   loadProductModeConfigs: () => Array<{
@@ -175,6 +196,8 @@ export type CoreDeps = {
   HomeAgentBackendService: typeof HomeAgentBackendService
   Qwen3TtsBackendService: typeof Qwen3TtsBackendService
   WhisperBackendService: typeof WhisperBackendService
+  /** The in-use guard: install/repair/update/uninstall are refused while work holds a Component. */
+  componentChanges: ComponentChanges
 }
 
 export function buildCoreInvokeRegistry(deps: CoreDeps) {
@@ -186,11 +209,21 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       }
     },
 
-    getLocalSettings: () => {
-      return LocalSettingsSchema.parse(deps.settings)
+    getLocalSettings: (event) => {
+      const parsed = LocalSettingsSchema.parse(deps.settings)
+      return remoteCallerOf(event) ? withoutRemoteSecrets(parsed) : parsed
     },
 
-    updateLocalSettings: (_event, updates: Partial<LocalSettings>): IpcMutationResult => {
+    updateLocalSettings: (event, updates: Partial<LocalSettings>): IpcMutationResult => {
+      const peerId = remoteCallerOf(event)
+      const refused = peerId ? refusedRemoteSettingKeys(updates, deps.settings) : []
+      if (refused.length > 0) {
+        deps.appLogger.warn(
+          `Refused a settings change from paired device ${peerId}: ${refused.join(', ')}`,
+          'remote-kernel',
+        )
+        return { success: false, error: `Only the workstation can change: ${refused.join(', ')}` }
+      }
       // The demoMode:* rows own these keys: they know about the Demo Policy and Demo Mode's lock.
       if (deps.demoModeConfig.touchesDemoModeKeys(updates)) {
         deps.appLogger.warn(
@@ -244,7 +277,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
     // only-when-default: settings.json may already hold a value a previous
     // partial migration wrote, and a null flag is a valid user choice that
     // must not be mistaken for "never set".
-    migrateBackendLaunchSettings: (_event, payload: unknown) => {
+    migrateBackendLaunchSettings: (event, payload: unknown) => {
       const parsed = z
         .object({
           versionOverrides: z
@@ -279,7 +312,11 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       ) {
         deps.settings.llamaCppBuildVariant = incoming.llamaCppBuildVariant
       }
-      if (incoming.llamaCppOffloadDrive != null && deps.settings.llamaCppOffloadDrive === null) {
+      if (
+        incoming.llamaCppOffloadDrive != null &&
+        deps.settings.llamaCppOffloadDrive === null &&
+        !remoteCallerOf(event)
+      ) {
         deps.settings.llamaCppOffloadDrive = incoming.llamaCppOffloadDrive
       }
       if (incoming.openvinoKvCacheU4 === true && deps.settings.openvinoKvCacheU4 === false) {
@@ -493,35 +530,6 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       }
     },
 
-    // Persist an inbound Home Agent document (base64) to disk so the langchain
-    // RAG loaders (which require a real filepath) can index it, and so the
-    // persisted ragList entry keeps a stable path. Returns the absolute path.
-    saveHomeAgentDocument: async (
-      _event,
-      filename: string,
-      base64: string,
-    ): Promise<IpcOkWith<{ filepath: string }>> => {
-      const supportedExtensions = ['txt', 'md', 'doc', 'docx', 'pdf']
-      try {
-        if (typeof filename !== 'string' || typeof base64 !== 'string') {
-          return { success: false, error: 'invalid arguments' }
-        }
-        const safeName = path.basename(filename).replace(/[^\w.\-]+/g, '_')
-        const ext = safeName.includes('.') ? safeName.split('.').pop()!.toLowerCase() : ''
-        if (!supportedExtensions.includes(ext)) {
-          return { success: false, error: `unsupported document type (.${ext})` }
-        }
-        const ragDocumentsDir = path.join(deps.mediaDir, 'rag-documents')
-        await fs.promises.mkdir(ragDocumentsDir, { recursive: true })
-        const uniqueName = `${randomUUID()}-${safeName}`
-        const filePath = path.join(ragDocumentsDir, uniqueName)
-        await fs.promises.writeFile(filePath, Buffer.from(base64, 'base64'))
-        return { success: true, filepath: filePath }
-      } catch (e) {
-        return ipcFail(e)
-      }
-    },
-
     readAipgMediaAsBase64: async (
       _event,
       url: string,
@@ -574,6 +582,8 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       }
       return fs.existsSync(path)
     },
+
+    isFolderPath: (_event, folderPath: string) => isFolder(folderPath),
 
     getInitSetting: (event) => {
       const win = BrowserWindow.fromWebContents(event.sender)
@@ -703,6 +713,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
     },
 
     getPlatform: () => process.platform,
+    getHomePath: () => app.getPath('home'),
 
     addDocumentToRAGList: (
       _event,
@@ -763,11 +774,26 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       return ''
     },
 
-    uninstall: (_event: IpcMainInvokeEvent, serviceName: string) => {
+    componentChangeAdmission: (
+      _event: IpcMainInvokeEvent,
+      serviceName: BackendServiceName,
+    ): ComponentChangeResult => {
+      const refusal = refusedChange(serviceName, deps.componentChanges.change(serviceName))
+      if (refusal) {
+        deps.appLogger.warn(`Refused to change ${serviceName}: it is in use`, 'electron-backend')
+        return refusal
+      }
+      return { success: true }
+    },
+
+    uninstall: async (
+      _event: IpcMainInvokeEvent,
+      serviceName: string,
+    ): Promise<ComponentChangeResult> => {
       const serviceRegistry = deps.getServiceRegistry()
       if (!serviceRegistry) {
         deps.appLogger.warn('received uninstall too early during aipg startup', 'electron-backend')
-        return
+        return { success: true }
       }
       const service = serviceRegistry.getService(serviceName)
       if (!service) {
@@ -775,9 +801,29 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
           `Tried to uninstall service ${serviceName} which is not known`,
           'electron-backend',
         )
-        return
+        return { success: true }
       }
-      return service.uninstall()
+      const admission = deps.componentChanges.uninstall(
+        serviceName as BackendServiceName,
+        service.isRequired,
+      )
+      if (!admission.allowed) {
+        deps.appLogger.warn(
+          `Refused to uninstall required service ${serviceName}`,
+          'electron-backend',
+        )
+        return { success: false, error: admission.error }
+      }
+      const refusal = refusedChange(
+        serviceName,
+        deps.componentChanges.change(serviceName as BackendServiceName),
+      )
+      if (refusal) {
+        deps.appLogger.warn(`Refused to uninstall ${serviceName}: it is in use`, 'electron-backend')
+        return refusal
+      }
+      await service.uninstall()
+      return { success: true }
     },
 
     updateServiceSettings: (_event: IpcMainInvokeEvent, settings) => {
@@ -971,7 +1017,10 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       return service.stop()
     },
 
-    setUpService: async (_event: IpcMainInvokeEvent, serviceName: BackendServiceName) => {
+    setUpService: async (
+      _event: IpcMainInvokeEvent,
+      serviceName: BackendServiceName,
+    ): Promise<ComponentChangeResult> => {
       const serviceRegistry = deps.getServiceRegistry()
       const win = deps.getWin()
       if (!serviceRegistry || !win) {
@@ -979,7 +1028,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
           'received setup signal too early during aipg startup',
           'electron-backend',
         )
-        return
+        return { success: false, error: 'Service registry not ready' }
       }
       const service = serviceRegistry.getService(serviceName)
       if (!service) {
@@ -987,7 +1036,13 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
           `Tried to set up service ${serviceName} which is not known`,
           'electron-backend',
         )
-        return
+        return { success: false, error: `Service ${serviceName} is not known` }
+      }
+
+      const refusal = refusedChange(serviceName, deps.componentChanges.change(serviceName))
+      if (refusal) {
+        deps.appLogger.warn(`Refused to set up ${serviceName}: it is in use`, 'electron-backend')
+        return refusal
       }
 
       // Never run two installs for the same service concurrently: they would run
@@ -1000,7 +1055,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
           `Ignoring set up request for ${serviceName}: an installation is already in progress`,
           'electron-backend',
         )
-        return
+        return { success: true }
       }
       service.setUpInProgress = true
 
@@ -1043,6 +1098,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       } finally {
         service.setUpInProgress = false
       }
+      return { success: true }
     },
 
     ensureBackendReadiness: async (
@@ -1551,6 +1607,17 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       }
     },
 
+    saveMediaCopy: async (event, url) => {
+      try {
+        const filePath = (await deps.thinClientMediaCopy?.(url)) ?? getAssetPathFromUrl(url, deps)
+        if (!filePath) throw new Error(`Not a media file: ${url}`)
+        await saveFileCopy(event.sender, filePath)
+        return { success: true }
+      } catch (error) {
+        return ipcFail(error)
+      }
+    },
+
     showSaveDialog: async (_event, options) => {
       return dialog.showSaveDialog(options).catch((error) => {
         deps.appLogger.error(
@@ -1571,7 +1638,12 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
  */
 export type CoreSendDeps = Pick<
   CoreDeps,
-  'getWin' | 'getServiceRegistry' | 'appLogger' | 'mediaDir' | 'getLocalPathFromAipgMediaUrl'
+  | 'getWin'
+  | 'getServiceRegistry'
+  | 'appLogger'
+  | 'mediaDir'
+  | 'getLocalPathFromAipgMediaUrl'
+  | 'thinClientMediaCopy'
 > & {
   externalRes: string
   handleChatTelemetryEvent: typeof handleChatTelemetryEvent
@@ -1579,12 +1651,27 @@ export type CoreSendDeps = Pick<
 }
 
 export function buildCoreSendRegistry(deps: CoreSendDeps) {
+  // The workstation's file is out of reach on a thin client: act on a local copy instead.
+  const withMediaFile = (url: string, act: (filePath: string) => unknown): void => {
+    const copy = deps.thinClientMediaCopy?.(url)
+    if (!copy) {
+      const filePath = getAssetPathFromUrl(url, deps)
+      if (filePath) act(filePath)
+      return
+    }
+    copy.then(act, (error) =>
+      deps.appLogger.warn(
+        `Could not copy ${url} from the workstation: ${error}`,
+        'electron-backend',
+      ),
+    )
+  }
   return {
     // Start an OS drag of a generated file (history rows, image results).
-    ondragstart: async (event, filePath) => {
-      const imagePath = getAssetPathFromUrl(filePath, deps)
-      if (!imagePath) return
-      await startFileDrag(event.sender, imagePath, path.join(deps.externalRes, 'cam.png'))
+    ondragstart: (event, url) => {
+      withMediaFile(url, (filePath) =>
+        startFileDrag(event.sender, filePath, path.join(deps.externalRes, 'cam.png')),
+      )
     },
 
     // Detach the main window's DevTools window.
@@ -1683,16 +1770,12 @@ export function buildCoreSendRegistry(deps: CoreSendDeps) {
 
     // Open a media URL's file with the OS default image viewer.
     openImageWithSystem: (_event, url) => {
-      const imagePath = getAssetPathFromUrl(url, deps)
-      if (!imagePath) return
-      shell.openPath(imagePath)
+      withMediaFile(url, (filePath) => shell.openPath(filePath))
     },
 
     // Reveal a media URL's file in the OS file manager.
     openImageInFolder: (_event, url) => {
-      const imagePath = getAssetPathFromUrl(url, deps)
-      if (!imagePath) return
-      revealFileInFolder(imagePath)
+      withMediaFile(url, revealFileInFolder)
     },
 
     // Enter or leave full screen on the main window.

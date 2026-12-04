@@ -1,5 +1,6 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { sortFavoritesFirst } from '@/assets/js/models/favorites'
+import { modelName } from '@/lib/modelNames'
 
 export type EmbeddingPickerModel = {
   name: string
@@ -24,7 +25,7 @@ export function embeddingPickerState(
   const forBackend = models.filter((model) => model.type === backend)
   const activeName = selected ?? forBackend.find((model) => model.active)?.name ?? ''
   const items: EmbeddingPickerItem[] = sortFavoritesFirst(forBackend).map((item) => ({
-    label: item.name.split('/').at(-1) ?? item.name,
+    label: modelName(item.name).label,
     value: item.name,
     active: item.downloaded,
   }))

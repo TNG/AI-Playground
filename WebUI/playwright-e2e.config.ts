@@ -23,7 +23,8 @@ export default defineConfig({
     // rendering weirdness (e.g. duplicated reasoning) worth inspecting after the
     // fact via `npx playwright show-trace`.
     trace: 'on',
-    screenshot: 'only-on-failure',
+    // A last look at every test, passed or not, in its test-results folder and the HTML report.
+    screenshot: 'on',
     video: 'retain-on-failure',
   },
   webServer: {

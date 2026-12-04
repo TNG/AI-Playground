@@ -5,7 +5,9 @@ import { type CapabilityKey, modelHasCapability } from '../capabilities'
 import { hasCapabilityOverrides, mergeCapabilities } from './overrides'
 import type { InferenceDefaults, SamplingProfile } from '@/types/shared'
 import type { VramFitVerdict } from '@/lib/vram/types'
+import { modelName, type ModelNameOverrides } from '@/lib/modelNames'
 import {
+  CLOUD_MODEL_PATH_KEY,
   type ModelCapabilityValues,
   type ModelEntry,
   type ModelServiceBackend,
@@ -36,9 +38,9 @@ export function modelEntryId(pathKey: string, name: string): string {
   return `${pathKey}:${normalizeModelKey(name)}`
 }
 
-/** What the pickers already display: the last path segment. */
-export function modelLabel(name: string): string {
-  return name.split('/').at(-1) ?? name
+/** What the pickers display: the family and quant read off the file name. */
+export function modelLabel(name: string, overrides?: ModelNameOverrides): string {
+  return modelName(name, overrides).label
 }
 
 /** Human-readable form of an on-disk name (`---` and separators become `/`). */
@@ -85,6 +87,8 @@ export function pathKeyForCatalogModel(
 /** The `models.ts` shape this module consumes, kept structural to avoid a store import. */
 export type CatalogModelInput = ModelCapabilityValues & {
   name: string
+  displayName?: string
+  quant?: string
   type: string
   backend?: string
   downloaded: boolean
@@ -142,6 +146,16 @@ export type ModelPreferencesInput = {
   capabilities?: Partial<ModelCapabilityValues>
 }
 
+/**
+ * A remote provider's model, as the management view lists it: an id, never a
+ * file, with the capabilities the provider advertised (the user's per-model
+ * overrides are applied by `buildEntries` like for any other row).
+ */
+export type CloudModelInput = {
+  name: string
+  capabilities: ModelCapabilityValues
+}
+
 export type BuildEntriesInput = {
   /** LLM + embedding models from `store/models.ts` (already merged and downloaded-checked). */
   catalogModels: CatalogModelInput[]
@@ -151,6 +165,8 @@ export type BuildEntriesInput = {
   requiredModels: RequiredModelInput[]
   /** The speech models the STT/TTS features load. */
   speechModels: SpeechModelInput[]
+  /** The selected Hybrid Cloud provider's models, when Cloud Mode is on. */
+  cloudModels?: CloudModelInput[]
   /** User preferences keyed by `ModelEntry.id`. */
   preferences: Record<string, ModelPreferencesInput>
 }
@@ -174,7 +190,10 @@ function indexScan(scanned: ScannedModel[]): ScanIndex {
  * LLM and embedding rows come from the chat catalog, which already computes
  * `downloaded` correctly, and are only *enriched* with size/mtime/path from the
  * scan. Media and speech rows are built from the scan plus preset
- * `requiredModels`, since no catalog file describes them.
+ * `requiredModels`, since no catalog file describes them. Hybrid Cloud rows
+ * come from the chat store's provider list: remote, always "downloaded" (there
+ * is nothing to fetch), and keyed under `CLOUD_MODEL_PATH_KEY` so a favorite or
+ * capability override written here is the same one the chat pickers read.
  */
 export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
   const scanIndex = indexScan(input.scanned)
@@ -200,6 +219,7 @@ export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
     if (!speechById.has(id)) speechById.set(id, speech)
   }
 
+  const catalogByName = new Map(input.catalogModels.map((model) => [model.name, model]))
   const push = (
     entry: Omit<
       ModelEntry,
@@ -216,7 +236,7 @@ export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
     entries.push({
       ...rest,
       id,
-      label: modelLabel(entry.name),
+      label: modelLabel(entry.name, catalogByName.get(entry.name)),
       capabilities: mergeCapabilities(baseCapabilities, preferences?.capabilities),
       hasCapabilityOverrides: hasCapabilityOverrides(preferences?.capabilities),
       favorite: preferences?.favorite === true,
@@ -247,6 +267,24 @@ export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
       // Through `mergeCapabilities` rather than field by field, so a capability
       // added to `CAPABILITY_KEYS` reaches the row without a second edit here.
       baseCapabilities: mergeCapabilities(model),
+    })
+  }
+
+  // Hybrid Cloud models: remote ids with no disk presence of their own, present
+  // only while a provider is selected. The provider's advertised caps are the
+  // base layer; the user's per-model overrides merge on top like for any other
+  // row. They read as 0-byte so the size column answers "needs nothing" rather
+  // than "unknown".
+  for (const model of input.cloudModels ?? []) {
+    push({
+      name: model.name,
+      useCase: 'llm',
+      pathKey: CLOUD_MODEL_PATH_KEY,
+      serviceBackend: 'cloud',
+      source: 'cloud',
+      downloaded: true,
+      sizeBytes: 0,
+      baseCapabilities: mergeCapabilities(model.capabilities),
     })
   }
 
@@ -347,12 +385,13 @@ export const DEFAULT_FILTERS: ModelLibraryFilters = {
 
 /**
  * Same search semantics as the chat model picker: case-insensitive substring on
- * the visible label, so a user's muscle memory carries over between the two.
+ * the visible label or the file name, so a user's muscle memory carries over between the two.
  */
 export function matchesSearch(entry: ModelEntry, search: string): boolean {
   const needle = search.trim().toLowerCase()
   if (!needle) return true
-  return entry.label.toLowerCase().includes(needle)
+  const file = entry.name.split('/').at(-1) ?? entry.name
+  return `${entry.label} ${file}`.toLowerCase().includes(needle)
 }
 
 export function filterEntries(
@@ -395,6 +434,17 @@ export function filterEntries(
     }
     return true
   })
+}
+
+/** Whether anything but the use case narrows the list, i.e. whether "Clear filters" would change it. */
+export function hasActiveFilters(filters: ModelLibraryFilters): boolean {
+  return (
+    filters.search.trim() !== '' ||
+    filters.backend !== DEFAULT_FILTERS.backend ||
+    filters.capabilities.length > 0 ||
+    filters.downloadState !== DEFAULT_FILTERS.downloadState ||
+    filters.fitsOnly !== DEFAULT_FILTERS.fitsOnly
+  )
 }
 
 export type ModelSortKey = 'name' | 'size' | 'modified'
@@ -575,6 +625,43 @@ export function useCaseLabel(useCase: ModelUseCase, locale: ModelLibraryLocale):
   return locale.strings[USE_CASE_LABEL_KEYS[useCase]] ?? ''
 }
 
+/** Everything before the file name, i.e. the repository the model came from. */
+function repositoryOf(name: string): string {
+  const segments = name.split('/')
+  return segments.length > 1 ? segments.slice(0, -1).join('/') : ''
+}
+
+/**
+ * A row's second line. The label is only the file name and different repos ship
+ * files with the same name (two `ae.safetensors`), so the repository is what
+ * tells them apart; the use case is named only where rows of several are listed.
+ */
+export function modelDetailsLine(
+  entry: ModelEntry,
+  category: ModelCategory,
+  locale: ModelLibraryLocale,
+  now = Date.now(),
+): string {
+  return [
+    category === 'all' || category === 'favorites' ? useCaseLabel(entry.useCase, locale) : '',
+    repositoryOf(entry.name),
+    BACKEND_LABELS[entry.serviceBackend],
+    entry.sizeBytes !== undefined ? formatBytes(entry.sizeBytes) : '',
+    entry.downloaded && entry.modifiedAt !== undefined
+      ? formatModifiedAt(entry.modifiedAt, locale, now)
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** A widely shared model can be required by a dozen presets; the row names two. */
+export function usedBySummary(requiredBy: string[]): string {
+  const [first, second, ...rest] = requiredBy
+  const shown = [first, second].filter(Boolean).join(', ')
+  return rest.length > 0 ? `${shown} +${rest.length}` : shown
+}
+
 /**
  * Not translated: every one of these is the product name of the service that runs
  * the weights, so it reads the same in every language.
@@ -585,4 +672,5 @@ export const BACKEND_LABELS: Record<ModelServiceBackend, string> = {
   comfyui: 'ComfyUI',
   qwen3_tts: 'Qwen3-TTS',
   whisper: 'Whisper',
+  cloud: 'Hybrid Cloud',
 }

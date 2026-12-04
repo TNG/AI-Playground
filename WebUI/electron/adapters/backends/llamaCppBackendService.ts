@@ -13,6 +13,7 @@ import { createEnhancedErrorDetails, type ApiService, type ErrorDetails } from '
 import { emitServiceUpdate } from '../../kernel/kernelBus.ts'
 import { createApplicationControlWatch } from './applicationControl.ts'
 import { fetchInstallArtifact } from '../install/fetchInstallArtifact.ts'
+import { splitParameterString } from '@/lib/parameterString'
 import {
   spawnBackend,
   terminateProcessTree,
@@ -30,6 +31,7 @@ import getPort, { portNumbers } from 'get-port'
 import { binary, extract, restoreTreeWritePermissions } from '../install/tools.ts'
 import * as llamaCppPhison from './llamaCppPhison.ts'
 import type { LlamaCppBuildVariant } from './llamaCppPhison.ts'
+import { mmprojPathFor } from '../vram/llamaCppVramInputs.ts'
 
 const execAsync = promisify(exec)
 
@@ -45,7 +47,21 @@ const execAsync = promisify(exec)
 // the switch and is restored instead of re-prefilled (idle-slot saving is on
 // by default and depends on this cache).
 export const LLAMACPP_DEFAULT_PARAMETERS =
-  '--gpu-layers 999 --log-prefix --jinja --no-mmap -fa on --cache-ram 16384'
+  '--gpu-layers 999 --log-prefix --jinja --load-mode none -fa on --cache-ram 16384'
+
+// llama.cpp v1.1 folded these into `--load-mode` and rejects them, but a saved parameter string
+// can still carry them. The ssd-offload build is an older fork that still takes them.
+const REMOVED_LOAD_FLAGS: Record<string, string> = {
+  '--no-mmap': 'none',
+  '--mmap': 'mmap',
+  '--mlock': 'mlock',
+}
+
+export function withLoadModeParameters(parameters: string[]): string[] {
+  return parameters.flatMap((arg) =>
+    arg in REMOVED_LOAD_FLAGS ? ['--load-mode', REMOVED_LOAD_FLAGS[arg]] : [arg],
+  )
+}
 
 /**
  * llama-server does not list the CPU, so the app offers it itself. Selecting it
@@ -155,40 +171,7 @@ export function parseLlamaCppBuildNumber(versionOutput: string): string | undefi
   return build ? `b${build}` : undefined
 }
 
-/**
- * Split a parameter string into argv tokens the way a shell would, so a flag
- * can carry a sentence: `--reasoning-budget-message "time to act"` is two
- * tokens, not four. The quotes are shell syntax and are dropped — these tokens
- * go straight to `spawn`, with no shell to strip them later.
- */
-export function splitParameterString(raw: string): string[] {
-  const tokens: string[] = []
-  let current = ''
-  let pending = false
-  let quote: '"' | "'" | null = null
-  for (const char of raw) {
-    if (quote) {
-      if (char === quote) quote = null
-      else current += char
-      continue
-    }
-    if (char === '"' || char === "'") {
-      quote = char
-      pending = true
-      continue
-    }
-    if (/\s/.test(char)) {
-      if (pending) tokens.push(current)
-      current = ''
-      pending = false
-      continue
-    }
-    current += char
-    pending = true
-  }
-  if (pending) tokens.push(current)
-  return tokens
-}
+export { splitParameterString } from '@/lib/parameterString'
 
 export function sanitizeUserLlamaCppParameters(
   raw: string,
@@ -385,6 +368,12 @@ export class LlamaCppBackendService implements ApiService {
   ownedPids(): number[] {
     return [this.llamaLlmProcess?.process.pid, this.llamaEmbeddingProcess?.process.pid].filter(
       (pid): pid is number => pid !== undefined,
+    )
+  }
+
+  subServerPorts(): number[] {
+    return [this.llamaLlmProcess, this.llamaEmbeddingProcess].flatMap((server) =>
+      server ? [server.port] : [],
     )
   }
 
@@ -1510,7 +1499,7 @@ export class LlamaCppBackendService implements ApiService {
               sanitizedParameters,
               this.getRelativeSsdOffloadConfigPath(),
             )
-          : sanitizedParameters,
+          : withLoadModeParameters(sanitizedParameters),
         this.selectedDevice(),
       )
       // Flags the model itself asks for (models.json `llamaCppArgs`), e.g.
@@ -1534,17 +1523,13 @@ export class LlamaCppBackendService implements ApiService {
         userParameters,
       })
 
-      const modelFolder = path.dirname(modelPath)
-      // find mmproj*.gguf file in the same folder
-      const files = await filesystem.readdir(modelFolder)
-      const mmprojFiles = files.filter(
-        (file) => file.startsWith('mmproj') && file.endsWith('.gguf'),
-      )
-      const mmprojFile = mmprojFiles.at(0)
-      if (mmprojFile) {
-        const mmprojPath = path.join(modelFolder, mmprojFile)
+      const mmprojPath = mmprojPathFor(modelPath)
+      if (mmprojPath) {
         args.push('--mmproj', mmprojPath)
-        this.appLogger.info(`Using mmproj file ${mmprojFile} for model ${modelRepoId}`, this.name)
+        this.appLogger.info(
+          `Using mmproj file ${path.basename(mmprojPath)} for model ${modelRepoId}`,
+          this.name,
+        )
       }
 
       const childProcess = spawnBackend(this.getActiveLlamaCppExePath(), args, {
@@ -1695,7 +1680,7 @@ export class LlamaCppBackendService implements ApiService {
               sanitizedParameters,
               this.getRelativeSsdOffloadEmbeddingConfigPath(),
             )
-          : sanitizedParameters,
+          : withLoadModeParameters(sanitizedParameters),
         this.selectedDevice(),
       )
       const args = [

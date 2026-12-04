@@ -28,6 +28,8 @@ export type Model = ModelCapabilityValues & {
   downloaded: boolean
   type: ModelType
   backend?: LlmBackend
+  displayName?: string // Overrides the family name derived from the file name
+  quant?: string // Overrides the quant derived from the file name
   inferenceDefaults?: InferenceDefaults // Sampling/reasoning settings the publisher recommends
   llamaCppArgs?: string // Extra llama-server flags this model wants (llama.cpp only)
   reasoningParser?: string // OVMS `--reasoning_parser`; qwen3 when omitted
@@ -162,6 +164,8 @@ export const useModels = defineStore(
             backend,
             supportsVision:
               capabilities.supportsVision ?? ((capabilities.mmproj ?? mmproj) ? true : undefined),
+            displayName: predefinedModel?.displayName,
+            quant: predefinedModel?.quant,
             // These sit outside `ModelCapabilityValues`: publisher recommendations
             // the catalog owns, so Model Management shows them read-only.
             inferenceDefaults:
@@ -287,7 +291,7 @@ export const useModels = defineStore(
       // Map ComfyUI model types
       if (backend === 'comfyui') {
         // ComfyUI types map directly to ModelPaths keys (checkpoints, vae, lora, etc.)
-        return pathsToUse[type] || pathsToUse['checkpoints'] || ''
+        return pathsToUse[type === 'checkpoint' ? 'checkpoints' : type] || ''
       }
 
       // Map LLM backends
@@ -544,6 +548,7 @@ export const useModels = defineStore(
       const parsedResponse = (await response.json()) as ApiResponse & {
         data: CheckModelAlreadyLoadedResult[]
       }
+      if (parsedResponse.code !== 0) throw new Error(parsedResponse.message)
 
       // Backend doesn't return model_path in response, so we need to add it back
       return parsedResponse.data.map((result, index) => ({

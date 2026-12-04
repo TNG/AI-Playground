@@ -31,7 +31,7 @@ export function setPreferencesFileDeps(deps: PreferencesFileDeps): void {
   preferencesFileDeps = deps
 }
 
-const { serialize, clear: clearChains } = makeWriteChains()
+const { serialize, clear: clearChains, drainAll } = makeWriteChains()
 
 const FILE_CHAIN = 'file'
 
@@ -84,6 +84,11 @@ export async function writePreferenceSection(section: string, value: unknown): P
     doc.sections[section] = value
     await atomicWriteJson(prefsFile(), doc)
   })
+}
+
+/** Shutdown: `app.exit(0)` must not cut off a write still in flight. */
+export function drainPreferencesWriteChain(): Promise<void> {
+  return drainAll()
 }
 
 /**

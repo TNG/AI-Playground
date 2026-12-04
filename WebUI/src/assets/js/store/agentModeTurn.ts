@@ -13,15 +13,26 @@ import type { ChatTransport, UIMessage, UIMessageChunk } from 'ai'
 import { chatTemplateKwargs } from '@/lib/samplingDefaults'
 import { openAiApiBase } from '@/lib/inferenceApiBase'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
+import type { AgentFolderOverrides } from '@/types/agentSessionIpc'
+import { catalogModelToolUse } from '@/lib/modelToolUse'
 import type { ReasoningEffort } from '@/types/shared'
 import { extractMessage } from '../errors/appError'
-import { getAgentToolSpecs } from '../tools/agentBridge'
+import { getAgentToolSpecs, type SpeechReadiness } from '../tools/agentBridge'
 import { useDeveloperSettings } from './developerSettings'
 import { registerAgentModeIpc } from './agentModeIpc'
 import { CLOUD_DEFAULT_MODEL } from './cloudMode'
 import type { AgentAnswerOrigin, AgentModeTurnConfig } from '@/types/agentIpc'
+import type { OverviewChrome } from '@/types/overviewChrome'
 import type { CloudForTurn, InferenceForTurn, ToolsForTurn } from '@/lib/storedSessionInference'
-import type { AgentTurnSnapshot, AgentTurnState, PauseReason } from '@/types/kernelEvents'
+import { turnMediaToolSettings } from '@/lib/mediaToolSettings'
+import { hermesContextSize } from '@/lib/agentHarness'
+import { SESSION_SHAPING_CAPABILITY_IDS } from '@/types/agentCapabilities'
+import type {
+  AgentTurnOrigin,
+  AgentTurnSnapshot,
+  AgentTurnState,
+  PauseReason,
+} from '@/types/kernelEvents'
 
 type ActiveTurn = {
   sessionId: string
@@ -55,6 +66,16 @@ export function userMessagePrompt(message: UIMessage | undefined): string {
   )
 }
 
+/** An edited prompt's text in place of the old one; its attachments stay. */
+function withPromptText(parts: UIMessage['parts'], text: string): UIMessage['parts'] {
+  const at = parts.findIndex((part) => part.type === 'text')
+  const others = parts.filter((part) => part.type !== 'text')
+  if (!text) return others
+  const textPart = { type: 'text' as const, text }
+  if (at < 0) return [...others, textPart]
+  return [...parts.slice(0, at), textPart, ...others.slice(at)]
+}
+
 export function buildSamplingParams(textInference: InferenceForTurn): Record<string, unknown> {
   const params: Record<string, unknown> = {
     ...textInference.samplingRequestBody,
@@ -77,25 +98,84 @@ function embeddingConfigOf(textInference: InferenceForTurn) {
   return embeddingModel ? { embeddingModel, embeddingBackend: textInference.embeddingBackend } : {}
 }
 
+function folderOverridesOf(overrides: AgentFolderOverrides | undefined) {
+  return overrides ? { folderOverrides: overrides } : {}
+}
+
+// A turn on a model nobody marked agentic is allowed (it is offered as
+// unverified), but not silently: the store is told once per session + model,
+// and it surfaces the warning through the error sink.
+const unverifiedAgenticWarned = new Set<string>()
+
+function warnUnverifiedAgentic(options: {
+  sessionId: string
+  taskRun?: AgentModeTurnConfig['taskRun']
+  textInference: InferenceForTurn
+  notifyUnverifiedAgentic?: (model: string) => void
+}) {
+  // Task Runs are unattended: an advisory about the model would only be noise. Without a sink
+  // the config is built for something other than a turn, which must not use up the warning.
+  if (options.taskRun || !options.notifyUnverifiedAgentic) return
+  const model = options.textInference.activeModel
+  if (!model || options.textInference.activeLlmModel?.supportsAgentic !== undefined) return
+  const key = `${options.sessionId}:${options.textInference.backend}:${model}`
+  if (unverifiedAgenticWarned.has(key)) return
+  unverifiedAgenticWarned.add(key)
+  options.notifyUnverifiedAgentic?.(model)
+}
+
 export async function buildTurnConfig(options: {
   sessionId: string
+  /** The Session a Harness Session belongs to. */
+  sessionRef?: string
+  /** A Task Run's Step: main gives it no Session Update and no `session_history`. */
+  taskRun?: AgentModeTurnConfig['taskRun']
   workspaceDir: string
+  followUp?: AgentModeTurnConfig['followUp']
+  followedRun?: AgentModeTurnConfig['followedRun']
   presetName: string
   instructions: string
+  /** The preset's `agentOwnsPrompt`. */
+  ownsPrompt?: boolean
+  harness?: 'pi' | 'hermes'
   capabilities: string[]
   unsandboxed: boolean
+  /** An Agent Run's folder overrides; absent inherits the Session's folders. */
+  folderOverrides?: AgentFolderOverrides
   planningThinkingOnly: boolean
   textInference: InferenceForTurn
   cloudMode: CloudForTurn
-  /** Tool toggles stored on the session; the live ones when absent. */
+  /** The Session's frozen language, for the reply language instruction. */
+  responseLocale?: string
+  /** The Overview chrome, resolved for its own locale. */
+  overviewChrome?: OverviewChrome
+  /** Tool settings stored on the session; the live ones when absent. */
   tools?: ToolsForTurn
+  /** Whether the speech engines are set up; absent counts them as set up. */
+  speech?: SpeechReadiness
   answer?: AgentAnswerOrigin
+  /** The preset shows max tokens and temperature, so they bound every request. */
+  userSampling?: boolean
+  /** The store's sink for the unverified-agentic warning; absent stays silent. */
+  notifyUnverifiedAgentic?: (model: string) => void
 }): Promise<AgentModeTurnConfig> {
-  const toolSpecs = getAgentToolSpecs(options.tools)
+  const offer = {
+    offerSwitchedOff: !options.capabilities.some((id) =>
+      SESSION_SHAPING_CAPABILITY_IDS.includes(id),
+    ),
+  }
+  const toolSpecs = getAgentToolSpecs(options.tools, options.speech, offer)
   const mediaAgent = toolSpecs.some((spec) => spec.name === 'media')
-    ? (await import('../agents/mediaAgent')).serializeMediaAgentInner()
+    ? (await import('../agents/mediaAgent')).serializeMediaAgentInner(
+        options.tools && turnMediaToolSettings(options.tools),
+        offer,
+      )
     : undefined
   const { textInference, cloudMode } = options
+  const userMaxTokens = Math.floor(textInference.effectiveMaxTokens ?? 0)
+  const maxOutputTokens =
+    options.userSampling && userMaxTokens > 0 ? { maxOutputTokens: userMaxTokens } : {}
+  warnUnverifiedAgentic(options)
   if (textInference.backend === 'cloud') {
     const upstreamBaseUrl = cloudMode.activeProviderBaseUrl
     if (!upstreamBaseUrl) {
@@ -106,6 +186,10 @@ export async function buildTurnConfig(options: {
     const model = textInference.activeModel ?? CLOUD_DEFAULT_MODEL
     return {
       sessionId: options.sessionId,
+      ...(options.sessionRef ? { sessionRef: options.sessionRef } : {}),
+      ...(options.taskRun ? { taskRun: options.taskRun } : {}),
+      ...(options.followUp ? { followUp: options.followUp } : {}),
+      ...(options.followedRun ? { followedRun: options.followedRun } : {}),
       workspaceDir: options.workspaceDir,
       modelConfig: {
         source: 'cloud',
@@ -118,14 +202,21 @@ export async function buildTurnConfig(options: {
         contextWindow: textInference.maxContextSizeFromModel
           ? textInference.effectiveContextWindow
           : undefined,
+        ...(options.userSampling ? { temperature: textInference.temperature } : {}),
+        ...maxOutputTokens,
       },
       toolSpecs,
       mediaAgent,
       presetName: options.presetName,
       instructions: options.instructions,
+      ...(options.ownsPrompt ? { ownsPrompt: true } : {}),
+      ...(options.harness === 'hermes' ? { harness: 'hermes' as const } : {}),
       capabilities: options.capabilities,
       unsandboxed: options.unsandboxed,
+      ...folderOverridesOf(options.folderOverrides),
       keepModelsLoaded: useDeveloperSettings().keepModelsLoaded,
+      ...(options.responseLocale ? { responseLocale: options.responseLocale } : {}),
+      ...(options.overviewChrome ? { overviewChrome: options.overviewChrome } : {}),
       ...(options.answer ? { answer: options.answer } : {}),
       ...embeddingConfigOf(textInference),
     }
@@ -134,13 +225,28 @@ export async function buildTurnConfig(options: {
   const baseUrl = textInference.localBackendUrl
   if (!baseUrl) {
     throw new Error(
-      'No local inference backend is available. Pick a local backend and model in the settings sidebar.',
+      'No local inference backend is available. Pick a local backend and model in the Inferencing tab.',
     )
   }
   const activeModel = textInference.activeModel
+  // Only llama.cpp allocates the window it is asked for; OVMS sizes it itself or caps it on NPU.
+  const hermesWindow = (size: number) =>
+    options.harness === 'hermes' && textInference.backend === 'llamaCPP'
+      ? hermesContextSize(
+          size,
+          typeof textInference.maxContextSizeFromModel === 'number'
+            ? textInference.maxContextSizeFromModel
+            : undefined,
+        )
+      : size
+  const toolUse = catalogModelToolUse(textInference.backend, textInference.activeLlmModel)
   const embeddingModelName = readinessEmbeddingModel(textInference, options.capabilities)
   return {
     sessionId: options.sessionId,
+    ...(options.sessionRef ? { sessionRef: options.sessionRef } : {}),
+    ...(options.taskRun ? { taskRun: options.taskRun } : {}),
+    ...(options.followUp ? { followUp: options.followUp } : {}),
+    ...(options.followedRun ? { followedRun: options.followedRun } : {}),
     workspaceDir: options.workspaceDir,
     modelConfig: {
       source: 'local',
@@ -149,17 +255,25 @@ export async function buildTurnConfig(options: {
       device: textInference.getCurrentDeviceId() ?? undefined,
       deviceName: textInference.getCurrentDeviceName() ?? undefined,
       baseUrl: openAiApiBase(baseUrl),
-      contextWindow: textInference.effectiveContextWindow,
+      contextWindow: hermesWindow(textInference.effectiveContextWindow),
       supportsVision: textInference.modelSupportsVision,
+      supportsToolCalling: toolUse.toolCalling,
+      supportsAgentic: toolUse.agentic,
       samplingParams: buildSamplingParams(textInference),
+      ...maxOutputTokens,
     },
     toolSpecs,
     mediaAgent,
     presetName: options.presetName,
     instructions: options.instructions,
+    ...(options.ownsPrompt ? { ownsPrompt: true } : {}),
+    ...(options.harness === 'hermes' ? { harness: 'hermes' as const } : {}),
     capabilities: options.capabilities,
     unsandboxed: options.unsandboxed,
+    ...folderOverridesOf(options.folderOverrides),
     keepModelsLoaded: useDeveloperSettings().keepModelsLoaded,
+    ...(options.responseLocale ? { responseLocale: options.responseLocale } : {}),
+    ...(options.overviewChrome ? { overviewChrome: options.overviewChrome } : {}),
     ...(options.answer ? { answer: options.answer } : {}),
     planningThinkingOnly:
       textInference.modelSupportsThinkingToggle &&
@@ -172,7 +286,10 @@ export async function buildTurnConfig(options: {
             serviceName:
               textInference.backend === 'openVINO' ? 'openvino-backend' : 'llamacpp-backend',
             llmModelName: activeModel,
-            contextSize: textInference.contextSize,
+            contextSize:
+              textInference.contextSize !== undefined
+                ? hermesWindow(textInference.contextSize)
+                : undefined,
             modelArgs:
               textInference.backend === 'llamaCPP'
                 ? textInference.activeLlmModel?.llamaCppArgs
@@ -206,6 +323,9 @@ export function latestTurnMetadata<K extends keyof TurnMetadata>(
   return (latest?.metadata as TurnMetadata | undefined)?.[key]
 }
 
+/** Sent as `chat.regenerate`'s body: the harness turn main rewinds to just before. */
+export type RegenerateBody = { rewindTurnId: string; editedPrompt?: boolean }
+
 type StoreTool = (input: Record<string, unknown>, sessionId: string) => Promise<unknown>
 
 type ErrorSink = { report: (error: unknown, overrides: Record<string, unknown>) => void }
@@ -225,6 +345,11 @@ export type AgentSessionRuntime = {
   toolImages: Ref<Record<string, AgentToolImage[]>>
   /** A turn streams into this runtime, or waits to be adopted from the kernel snapshot. */
   hasTurn: () => boolean
+  /**
+   * Turns a regenerate rewound off the branch: their answers are gone from
+   * what the model sees, so a failed re-run leaves the view without them too.
+   */
+  rewoundTurnIds: ReadonlySet<string>
   /** Cancel the turn this runtime streams, or whatever main holds open for the session. */
   cancel: () => Promise<void>
 }
@@ -234,20 +359,26 @@ type SessionRuntime = AgentSessionRuntime & {
   onToolProgress: (turnId: string, toolCallId: string, text: string) => void
   onToolImage: (image: AgentToolImage) => void
   onTurnState: (turnId: string, state: AgentTurnState, pauseReason?: PauseReason) => void
+  /** Records that the turn with this id left the branch to make room for a regenerate. */
+  onTurnRewound: (rewoundTurnId: string) => void
   onTurnDone: (turnId: string) => void
   onQueuePosition: (turnId: string, position: number | undefined) => void
   resume: (turn: AgentTurnSnapshot) => void
+  observe: (turnId: string, origin?: AgentTurnOrigin, turn?: AgentTurnSnapshot) => void
   dispose: () => void
 }
 
 function createSessionRuntime(options: {
   sessionId: string
   errors: ErrorSink
+  describeTurnError?: (message: string) => string | undefined
   initialMessages: UIMessage[]
   finishedTurns: Set<string>
   buildTurnConfig: (sessionId: string) => Promise<AgentModeTurnConfig>
   onTurnSubmitted?: (sessionId: string) => void
   onTurnAdopted?: (sessionId: string) => void
+  /** An adopted turn rewound another off the branch; its answers left the chat and the view. */
+  onAdoptedRewound?: (sessionId: string, messageIds: string[]) => void
   onTurnSettled?: (sessionId: string) => void
   onAdoptedTurnDone?: (sessionId: string) => void
   onTurnPaused?: (sessionId: string) => void
@@ -271,15 +402,27 @@ function createSessionRuntime(options: {
   // resumed stream has been consumed.
   let pendingResume: { turn: AgentTurnSnapshot; chunks: unknown[] } | null = null
   let adoptedTurnId: string | null = null
+  // A turn another window started, followed live from its first event. The window that
+  // started it saves the transcript, so this one only shows it.
+  let observedTurnId: string | null = null
+  let observedRewind: { turnId: string; rewindTurnId: string; before: UIMessage[] } | null = null
 
   const transport: ChatTransport<UIMessage> = {
-    sendMessages: async ({ messages, abortSignal }) => {
+    sendMessages: async ({ messages, abortSignal, body }) => {
       const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user')
       const prompt = userMessagePrompt(lastUserMessage)
 
       const turnId = crypto.randomUUID()
       // Frozen here: settings edited after Send apply to the next turn.
-      const config = await options.buildTurnConfig(sessionId)
+      const built = await options.buildTurnConfig(sessionId)
+      const rewindBody = body as RegenerateBody | undefined
+      const rewindTurnId = rewindBody?.rewindTurnId
+      const config = {
+        ...built,
+        ...(rewindTurnId ? { rewindTurnId } : {}),
+        ...(rewindTurnId && rewindBody?.editedPrompt === true ? { editedPrompt: true } : {}),
+        ...(lastUserMessage ? { userMessageId: lastUserMessage.id } : {}),
+      }
 
       return new ReadableStream<UIMessageChunk>({
         start: (controller) => {
@@ -345,6 +488,22 @@ function createSessionRuntime(options: {
         restoredImages[toolCallId] = [...images]
       }
       toolImages.value = restoredImages
+      // The adopted turn replaced a rewound one: its answers leave this chat before streaming.
+      if (turn.rewoundTurnId) {
+        rewoundTurnIds.add(turn.rewoundTurnId)
+        const rewoundAnswers = chat.messages.filter(
+          (message) =>
+            (message.metadata as { harnessTurnId?: unknown } | undefined)?.harnessTurnId ===
+            turn.rewoundTurnId,
+        )
+        if (rewoundAnswers.length > 0) {
+          chat.messages = chat.messages.filter((message) => !rewoundAnswers.includes(message))
+          options.onAdoptedRewound?.(
+            sessionId,
+            rewoundAnswers.map((message) => message.id),
+          )
+        }
+      }
       return new ReadableStream<UIMessageChunk>({
         start: (controller) => {
           activeTurn = { sessionId, turnId: turn.turnId, controller, closed: false }
@@ -376,7 +535,9 @@ function createSessionRuntime(options: {
         options.errors.report(error, {
           category: 'inference',
           code: 'agent/turn-failed',
-          userMessage: `Agent turn failed: ${extractMessage(error)}`,
+          userMessage:
+            options.describeTurnError?.(extractMessage(error)) ??
+            `Agent turn failed: ${extractMessage(error)}`,
           surface: options.quietTurnErrors?.(sessionId) ? 'silent' : 'toast',
         })
       },
@@ -463,6 +624,14 @@ function createSessionRuntime(options: {
     activeTurn = null
   }
 
+  // Turn ids are unique per session, so entries just accumulate: a stale one
+  // can only mean a turn that really did leave the branch.
+  const rewoundTurnIds = new Set<string>()
+
+  function onTurnRewound(rewoundTurnId: string): void {
+    rewoundTurnIds.add(rewoundTurnId)
+  }
+
   function resume(turn: AgentTurnSnapshot): void {
     // Only a runtime with no turn of its own resumes — a turn started here
     // since boot must not be displaced by a snapshot that predates it.
@@ -476,6 +645,8 @@ function createSessionRuntime(options: {
           adoptedTurnId = null
           processing.value = false
         }
+        if (observedTurnId === turn.turnId) observedTurnId = null
+        settleObservedRewind(turn.turnId)
         options.errors.report(error, {
           category: 'inference',
           code: 'agent/resume-failed',
@@ -491,9 +662,76 @@ function createSessionRuntime(options: {
         // The stream is fully consumed here, so the transcript is complete; it
         // is saved before the turn counts as settled.
         adoptedTurnId = null
-        options.onAdoptedTurnDone?.(sessionId)
+        settleObservedRewind(turn.turnId)
+        if (observedTurnId === turn.turnId) observedTurnId = null
+        else options.onAdoptedTurnDone?.(sessionId)
         processing.value = false
       })
+  }
+
+  /**
+   * Follow a turn another window started (the remote kernel's other device): from its first
+   * event, ahead of every chunk, or from the kernel snapshot halfway through. The asking
+   * message goes in first: a resumed stream otherwise continues whatever assistant message
+   * came last.
+   */
+  function observe(
+    turnId: string,
+    origin: AgentTurnOrigin | undefined,
+    turn: AgentTurnSnapshot = {
+      sessionId,
+      turnId,
+      state: 'queued',
+      chunks: [],
+      toolProgress: {},
+      toolImages: {},
+    },
+  ): void {
+    if (activeTurn || pendingResume || finishedTurns.has(turnId)) return
+    if (origin) showAskingMessage(turnId, origin)
+    observedTurnId = turnId
+    resume(turn)
+  }
+
+  /**
+   * The asking message as its window sent it. A known one is a regenerate or a resend, which
+   * drops what followed it there, and an edit also changed its text.
+   */
+  function showAskingMessage(turnId: string, origin: AgentTurnOrigin): void {
+    const at = chat.messages.findIndex((message) => message.id === origin.userMessageId)
+    if (at < 0) {
+      chat.messages = [
+        ...chat.messages,
+        { id: origin.userMessageId, role: 'user', parts: [{ type: 'text', text: origin.prompt }] },
+      ]
+      return
+    }
+    const before = chat.messages
+    const asked = before[at]
+    const dropped = before.slice(at + 1)
+    const shown =
+      userMessagePrompt(asked) === origin.prompt
+        ? asked
+        : { ...asked, parts: withPromptText(asked.parts, origin.prompt) }
+    if (dropped.length === 0 && shown === asked) return
+    chat.messages = [...before.slice(0, at), shown]
+    if (origin.rewindTurnId) observedRewind = { turnId, rewindTurnId: origin.rewindTurnId, before }
+    if (dropped.length > 0) {
+      options.onAdoptedRewound?.(
+        sessionId,
+        dropped.map((message) => message.id),
+      )
+    }
+  }
+
+  /** Main refused a followed regenerate before its rewind: the view gets its answers back. */
+  function settleObservedRewind(turnId: string): void {
+    const rewind = observedRewind
+    if (rewind?.turnId !== turnId) return
+    observedRewind = null
+    if (rewoundTurnIds.has(rewind.rewindTurnId)) return
+    if (chat.messages.at(-1)?.role === 'assistant') return
+    chat.messages = rewind.before
   }
 
   async function cancel(): Promise<void> {
@@ -514,14 +752,17 @@ function createSessionRuntime(options: {
     toolProgress,
     toolImages,
     hasTurn: () => processing.value || activeTurn !== null || pendingResume !== null,
+    rewoundTurnIds,
     cancel,
     onChunk,
     onToolProgress,
     onToolImage,
     onTurnState,
+    onTurnRewound,
     onTurnDone,
     onQueuePosition,
     resume,
+    observe,
     dispose: () => scope.stop(),
   })
 }
@@ -533,6 +774,8 @@ function createSessionRuntime(options: {
  */
 export function createAgentTurnRuntimes(options: {
   errors: ErrorSink
+  /** The user's wording for a turn error main sent as a known reason. */
+  describeTurnError?: (message: string) => string | undefined
   buildTurnConfig: (sessionId: string) => Promise<AgentModeTurnConfig>
   /** Tools the store implements itself (e.g. offer_game_agent); media tools execute in main. */
   storeTools?: Record<string, StoreTool>
@@ -540,6 +783,8 @@ export function createAgentTurnRuntimes(options: {
   onTurnSubmitted?: (sessionId: string) => void
   /** A turn main still holds was adopted from the kernel snapshot. */
   onTurnAdopted?: (sessionId: string) => void
+  /** An adopted turn rewound another off the branch; its answers left the chat and the view. */
+  onAdoptedRewound?: (sessionId: string, messageIds: string[]) => void
   /** The transcript a newly created runtime starts from (the session record's). */
   initialMessages?: (sessionId: string) => UIMessage[]
   /** A session's turn has ended — completed, failed, stopped or adopted-and-done. */
@@ -550,6 +795,8 @@ export function createAgentTurnRuntimes(options: {
   onTurnPaused?: (sessionId: string) => void
   /** A failed turn whose caller records the failure itself is not toasted. */
   quietTurnErrors?: (sessionId: string) => boolean
+  /** A session record file was written, by this window or another one. */
+  onSessionStored?: (sessionId: string) => void
 }) {
   const runtimes = shallowRef<Record<string, SessionRuntime>>({})
   const runningTools = new Map<string, { sessionId: string; abort: AbortController }>()
@@ -568,11 +815,13 @@ export function createAgentTurnRuntimes(options: {
       createSessionRuntime({
         sessionId,
         errors: options.errors,
+        describeTurnError: options.describeTurnError,
         initialMessages: options.initialMessages?.(sessionId) ?? [],
         finishedTurns,
         buildTurnConfig: options.buildTurnConfig,
         onTurnSubmitted: options.onTurnSubmitted,
         onTurnAdopted: options.onTurnAdopted,
+        onAdoptedRewound: options.onAdoptedRewound,
         onTurnSettled: options.onTurnSettled,
         onAdoptedTurnDone: options.onAdoptedTurnDone,
         onTurnPaused: options.onTurnPaused,
@@ -615,8 +864,13 @@ export function createAgentTurnRuntimes(options: {
     onToolImage: (image) => {
       runtimes.value[image.sessionId]?.onToolImage(image)
     },
-    onTurnState: ({ sessionId, turnId, state, pauseReason }) => {
+    onTurnState: ({ sessionId, turnId, state, pauseReason, origin }) => {
+      // A turn's first event names what asked it; a window that did not start it follows it.
+      if (origin && !finishedTurns.has(turnId)) ensureRuntime(sessionId).observe(turnId, origin)
       runtimes.value[sessionId]?.onTurnState(turnId, state, pauseReason)
+    },
+    onTurnRewound: ({ sessionId, rewoundTurnId }) => {
+      runtimes.value[sessionId]?.onTurnRewound(rewoundTurnId)
     },
     onTurnDone: ({ sessionId, turnId }) => {
       finishedTurns.add(turnId)
@@ -650,10 +904,13 @@ export function createAgentTurnRuntimes(options: {
         runningTools.delete(requestId)
       }
     },
+    onSessionStored: (sessionId) => options.onSessionStored?.(sessionId),
     onSnapshot: (snapshot) => {
       for (const turn of snapshot.state.agentTurns) {
         if (finishedTurns.has(turn.turnId)) continue
-        ensureRuntime(turn.sessionId).resume(turn)
+        const runtime = ensureRuntime(turn.sessionId)
+        if (turn.startedElsewhere) runtime.observe(turn.turnId, turn.origin, turn)
+        else runtime.resume(turn)
       }
     },
   })

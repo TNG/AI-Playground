@@ -21,3 +21,12 @@ export function normalizeComfyUiRef(ref: string): string {
 export function useLockedComfyUiDeps(revision: string, bundledComfyUiRef: string): boolean {
   return normalizeComfyUiRef(revision) === normalizeComfyUiRef(bundledComfyUiRef)
 }
+
+/** The ref a checkout must be at: an explicit request this session, else the user's pin, else the bundled one. */
+export function expectedComfyUiRef(refs: {
+  requested: string | null
+  override: string | undefined
+  bundled: string
+}): string {
+  return refs.requested ?? refs.override ?? refs.bundled
+}

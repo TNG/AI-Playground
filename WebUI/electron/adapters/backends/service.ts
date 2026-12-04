@@ -4,6 +4,7 @@ import * as filesystem from 'fs-extra'
 import fsPromises from 'fs/promises'
 import path from 'node:path'
 import { appLoggerInstance } from '../../observability/logger.ts'
+import { divertRoutineOutput } from './routineOutput.ts'
 import { emitServiceUpdate } from '../../kernel/kernelBus.ts'
 import { packagedResourcesRoot } from '../../kernel/aipgRoot.ts'
 import { existingFileOrError, spawnProcessAsync, ProcessError } from '../install/osProcessHelper'
@@ -520,6 +521,8 @@ export interface ApiService {
   orphanSignatures?(): ProcessSignature[]
   /** Pids this service currently owns, which a sweep must spare. */
   ownedPids?(): number[]
+  /** Loopback ports of the child servers it runs beside `port` (LLM, embedding, …). */
+  subServerPorts?(): number[]
   uninstall(): Promise<void>
   get_info(): ApiServiceInformation
   ensureBackendReadiness(
@@ -1094,13 +1097,14 @@ export abstract class LongLivedPythonApiService implements ApiService {
         }
       }
 
-      // Continue with normal logging to preserve real-time console output
-      if (messageStr.startsWith('INFO')) {
-        this.appLogger.info(`${messageStr}`, this.name)
-      } else if (messageStr.startsWith('WARN')) {
-        this.appLogger.warn(`${messageStr}`, this.name)
+      const remaining = divertRoutineOutput(messageStr, this.appLogger, this.name)
+      if (!remaining) return
+      if (remaining.startsWith('INFO')) {
+        this.appLogger.info(remaining, this.name)
+      } else if (remaining.startsWith('WARN')) {
+        this.appLogger.warn(remaining, this.name)
       } else {
-        this.appLogger.error(`${messageStr}`, this.name)
+        this.appLogger.error(remaining, this.name)
       }
     })
 
@@ -1115,8 +1119,8 @@ export abstract class LongLivedPythonApiService implements ApiService {
         }
       }
 
-      // Continue with normal logging to preserve real-time console output
-      this.appLogger.error(`${messageStr}`, this.name)
+      const remaining = divertRoutineOutput(messageStr, this.appLogger, this.name)
+      if (remaining) this.appLogger.error(remaining, this.name)
     })
 
     process.on('error', (message) => {

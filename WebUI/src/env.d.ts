@@ -397,6 +397,7 @@ type BackendServiceName =
   | 'home-agent-backend'
   | 'qwen3-tts-backend'
   | 'whisper-backend'
+  | 'hermes-backend'
 
 type InferenceDevice = {
   id: string
@@ -436,6 +437,7 @@ type ApiServiceInformation = {
   llamaCppPhisonInstalledVersion?: { version: string; releaseTag?: string }
   /** OpenVINO LLM was launched with `--draft_model_path`. Absent means not armed. */
   ovmsMtpArmed?: boolean
+  comfyUiInstalledVariant?: 'xpu' | 'cuda' | 'cpu'
   /** OpenVINO repo whose snapshot is missing `openvino_mtp_model.xml`. */
   ovmsMtpStaleModel?: string
 }
@@ -444,6 +446,8 @@ type ApiServiceInformation = {
 // src/types/shared.ts, which is what the main process parses models.json with.
 type Model = {
   name: string
+  displayName?: string
+  quant?: string
   mmproj?: string
   type: 'undefined' | 'embedding' | 'openVINO' | 'llamaCPP' | 'cloud'
   default?: boolean

@@ -1,32 +1,31 @@
 import { type Page, test, expect } from '@playwright/test'
 import path from 'path'
 import { SetupWizardPage } from './pages/SetupWizardPage'
+import { onNvidiaMachine } from './hardware'
+import { chooseChatBackend, LLAMACPP, type ChatBackend } from './chatBackend'
 import { AppShellPage } from './pages/AppShellPage'
-import { MainPage, type ChatMode, type SettingsOwner } from './pages/MainPage'
+import { SessionsPanelPage } from './pages/SessionsPanelPage'
+import { MainPage, type PromptBarMode } from './pages/MainPage'
 import { AgentModePage, type GameSummary } from './pages/AgentModePage'
 import { SpecificSettingsPage } from './pages/SpecificSettingsPage'
 import { DownloadDialogPage } from './pages/DownloadDialogPage'
-import { McpSettingsPage } from './pages/McpSettingsPage'
-import { ModelManagerPage } from './pages/ModelManagerPage'
+import { ModelLibraryPage } from './pages/ModelLibraryPage'
+import { ComponentManagerPage } from './pages/ComponentManagerPage'
 import { ToolSettingsPage } from './pages/ToolSettingsPage'
-import { setRekaToggle, settingsRegion } from './pages/uiControls'
+import {
+  AssistantSettingsPage,
+  ASSISTANT_DEFAULT_CAPABILITIES,
+} from './pages/AssistantSettingsPage'
+import { sessionTabPanel, setRekaToggle } from './pages/uiControls'
+import { HermesDriver } from './hermesDriver'
+import { AgentLibraryPage } from './pages/AgentLibraryPage'
 import { BACKENDS, BACKEND_DISPLAY_NAMES } from './backends'
-
-/** The chat preset that puts the assistant in agentic mode (built-in + MCP tools on). */
-const AGENTIC_PRESET = 'Assistant'
-
-/** The general-purpose agent preset: agent harness, a folder the user picks
- *  (see modes/base/presets/agent.json). "Game Agent" is the same agent, aimed. */
-const AGENT_PRESET = 'Agent'
-
-/** The preset the Home Agent runs its channel turns on (its own agentic preset,
- *  distinct from "Assistant"; see modes/base/presets/home-agent-chat.json). */
-const HOME_AGENT_PRESET = 'Home Agent'
+import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 
 const FIXTURES_DIR = path.join(__dirname, 'fixtures')
 /** A real 768x512 PNG used as the input for edit / image-to-video / reference presets. */
 export const FIXTURE_IMAGE = path.join(FIXTURES_DIR, 'input.png')
-/** A small text document used as the RAG source for the "Assistant" preset's RAG flow. */
+/** A small text document attached to an Assistant Session for its document search. */
 export const FIXTURE_DOC = path.join(FIXTURES_DIR, 'sample.txt')
 /** Same fact as {@link FIXTURE_DOC} but as a PDF, to cover the PDF ingestion path. */
 export const FIXTURE_DOC_PDF = path.join(FIXTURES_DIR, 'sample.pdf')
@@ -67,47 +66,51 @@ export class AppDriver {
    * `supportsCoding` false, so Game Agent and Quick Coder do not list it.
    */
   private static readonly AGENT_GAME_MODEL: Record<string, string> = {
-    'llamaCPP - GGUF': 'Qwen3.5-9B-Q4_K_M.gguf',
-    OpenVINO: 'Qwen3.5-9B-int4-ov',
+    'llamaCPP - GGUF': 'Qwen3.5-9B · Q4_K_M',
+    OpenVINO: 'Qwen3.5-9B · int4',
   }
 
   /** Context size the pinned small model is run at — see the call site for why. */
   private static readonly AGENT_GAME_CONTEXT = 32768
 
-  /**
-   * Context size the "Agent" preset is run at. Its own default is 128k, the size
-   * its preferred 9B is tuned for, and that is simply more KV cache than a laptop
-   * GPU has: llama.cpp refuses the load outright ("not enough memory to run … with
-   * a context size of 131072"), so the turn dies in ensureReadyForInference before
-   * the agent starts. 8k matches what the agentic smoke runs the Assistant preset
-   * at, and is enough for the two short turns this drives.
-   */
+  /** Assistant's 32k default may not fit beside the 9B on a laptop GPU, and the load fails. */
   private static readonly AGENT_CONTEXT = 8192
+  private static readonly SMOKE_IMAGE_STEPS = 4
+  /** Blender's MCP server alone brings ~6k tokens of tool schemas, which 8k cannot hold. */
+  private static readonly MCP_CONTEXT = 16384
 
   readonly wizard: SetupWizardPage
   readonly shell: AppShellPage
+  readonly sessions: SessionsPanelPage
   readonly main: MainPage
   readonly agent: AgentModePage
   readonly settings: SpecificSettingsPage
   readonly downloads: DownloadDialogPage
-  readonly mcp: McpSettingsPage
-  readonly models: ModelManagerPage
+  readonly models: ModelLibraryPage
+  readonly components: ComponentManagerPage
   readonly tools: ToolSettingsPage
+  readonly assistant: AssistantSettingsPage
+  readonly library: AgentLibraryPage
+  readonly hermes: HermesDriver
 
   constructor(private readonly window: Page) {
     this.wizard = new SetupWizardPage(window)
     this.shell = new AppShellPage(window)
+    this.sessions = new SessionsPanelPage(window)
     this.main = new MainPage(window)
     this.agent = new AgentModePage(window)
     this.settings = new SpecificSettingsPage(window)
     this.downloads = new DownloadDialogPage(window)
-    this.mcp = new McpSettingsPage(window)
-    this.models = new ModelManagerPage(window)
+    this.models = new ModelLibraryPage(window)
+    this.components = new ComponentManagerPage(window)
     this.tools = new ToolSettingsPage(window)
+    this.assistant = new AssistantSettingsPage(window)
+    this.library = new AgentLibraryPage(window)
+    this.hermes = new HermesDriver(this, window)
   }
 
   /**
-   * Install every backend (no Home Agent), then verify via the settings menu that
+   * Install every backend (no Channels), then verify via the settings menu that
    * each is at its pinned version — updating any that are not. Idempotent: on a
    * machine where backends are already installed the wizard is skipped and only
    * the verification runs.
@@ -117,11 +120,11 @@ export class AppDriver {
       const startedOnWizard = await this.waitForWizardOrRunning()
 
       if (startedOnWizard) {
-        await test.step('Enable all backends in the Setup Wizard (no Home Agent)', async () => {
+        await test.step('Enable all backends in the Setup Wizard (no Channels)', async () => {
           await this.wizard.expectVisible()
-          // Home Agent is off by default on a fresh machine, but this also runs on
+          // Channels are off by default on a fresh machine, but this also runs on
           // one where a previous run installed it (which re-selects it on open).
-          await this.wizard.disableBackend('Home Agent')
+          await this.wizard.disableBackend('Channels')
           await this.wizard.enableAll(BACKENDS.map((b) => b.displayName))
         })
 
@@ -136,8 +139,8 @@ export class AppDriver {
         await this.shell.openSetupWizard()
         await this.wizard.expectVisible()
         // Re-opening the wizard reseeds install selection and re-enables any
-        // installed backend, so deactivate Home Agent again before continuing.
-        await this.wizard.disableBackend('Home Agent')
+        // installed backend, so deactivate Channels again before continuing.
+        await this.wizard.disableBackend('Channels')
 
         for (const backend of BACKENDS.filter((b) => b.hasVersionAction)) {
           await test.step(`Check ${backend.displayName} version`, async () => {
@@ -166,23 +169,44 @@ export class AppDriver {
           })
         })
 
+        // A test that switches the Hardware Mode can fail before switching back, which left an
+        // NVIDIA machine on an Intel mode with OpenVINO offered; every run starts from its own.
+        if (onNvidiaMachine()) {
+          await test.step('Keep the NVIDIA Hardware Mode', async () => {
+            await this.wizard.selectHardwareMode('studio for NVIDIA CUDA')
+          })
+        }
+
         await this.wizard.continueOut()
         await this.shell.expectRunning()
-        // Leave a clean main view (the settings sidebar re-opens on return and
+        // Leave a clean main view (App Settings re-opens on return and
         // would otherwise occlude the prompt area for follow-up steps).
         await this.shell.ensureSettingsClosed()
+      })
+
+      // The app reopens the last Session, whose turns (and agent history) earlier runs left.
+      await test.step('Start a new Session', async () => {
+        await this.shell.startNewSession()
+        await expect(this.window.getByRole('article', { name: 'Assistant response' })).toHaveCount(
+          0,
+        )
+        // A new Session switches to Assistant unless it is gated; let that land before a
+        // test picks its own preset, or the late switch would override it.
+        await expect(this.main.activePresetIndicator(HARNESS_CHAT_PRESET))
+          .toBeVisible({ timeout: 30_000 })
+          .catch(() => {})
       })
     })
   }
 
   /**
-   * Switch to `mode` and select `preset`. Returns false (leaving the settings
-   * sidebar closed) when the preset isn't offered in the current product mode —
-   * either the whole mode has no presets (its prompt-area button is absent) or the
-   * preset card isn't in the grid. On success the sidebar is left open so callers
-   * can set preset-specific inputs (e.g. reference images) before closing it.
+   * Switch to `mode` and select `preset`. Returns false when the preset isn't
+   * offered in the current product mode — either the whole mode has no presets (its
+   * prompt-area button is absent) or the preset card isn't in the grid. On success the
+   * Inferencing tab is left shown so callers can set preset-specific inputs (e.g.
+   * reference images) before returning to the Viewport.
    */
-  private async selectModeAndPreset(mode: ChatMode, preset: string): Promise<boolean> {
+  private async selectModeAndPreset(mode: PromptBarMode, preset: string): Promise<boolean> {
     if (
       !(await this.main
         .modeButton(mode)
@@ -192,25 +216,20 @@ export class AppDriver {
       return false
     }
     // Preset selection lives in the prompt-area quick picker (the mode button is
-    // its popover trigger), not the settings sidebar. Returns false when the
+    // its popover trigger), not the settings tabs. Returns false when the
     // preset isn't offered for this mode so the caller can skip.
     if (!(await this.main.selectPreset(mode, preset))) {
       return false
     }
-    // Leave the mode-settings sidebar open so callers can set preset-specific
-    // inputs (e.g. reference images) before closing it. Reset first, so those
+    // Leave the settings tabs shown so callers can set preset-specific inputs
+    // (e.g. reference images) before returning to the Viewport. Reset first, so those
     // inputs are applied on top of the preset's defaults rather than on top of
     // whatever a previous run left saved for it.
-    await this.resetPresetDefaults(mode)
+    await this.resetPresetDefaults()
     return true
   }
 
-  /**
-   * Drive one chat preset: select it, optionally attach a fixture (image for a
-   * vision preset, document for a RAG preset), send a prompt and assert a non-empty,
-   * well-formed text reply. Skips the test if the preset isn't available in the
-   * current product mode.
-   */
+  /** One chat preset, one reply; skips when the preset isn't offered in this product mode. */
   async runChatPreset(opts: {
     preset: string
     prompt: string
@@ -218,13 +237,20 @@ export class AppDriver {
     /** Which RAG document format to attach when `attach === 'document'`. Defaults to txt. */
     doc?: 'txt' | 'pdf'
   }): Promise<void> {
-    const available = await test.step(`Select Chat preset "${opts.preset}"`, () =>
-      this.selectModeAndPreset('Chat', opts.preset))
+    const available = await test.step(`Select Assistant preset "${opts.preset}"`, () =>
+      this.selectModeAndPreset('Assistant', opts.preset))
     test.skip(!available, `Preset "${opts.preset}" is not available in this product mode`)
 
-    await this.pickRandomBackend('Chat')
+    await this.pickChatBackend()
 
-    await this.settings.close('Chat')
+    // With "Files and shell" on, an agent preset just reads the small attachment, which answers
+    // correctly but shows no Source Docs; only `rag` does. A chat preset has no capabilities.
+    if (opts.attach === 'document') {
+      await test.step('Leave document search as the only capability', () =>
+        this.assistant.enforceCapabilities(['Document search']))
+    }
+
+    await this.settings.close()
 
     if (opts.attach === 'image') await this.main.attachChatFile(FIXTURE_IMAGE)
     if (opts.attach === 'document') {
@@ -241,12 +267,42 @@ export class AppDriver {
       await this.main.waitForAssistantAnswer()
       expect(await this.main.lastAssistantText()).not.toEqual('')
       await this.main.assertWellFormedResponse()
+      if (opts.attach === 'document') {
+        await expect(
+          this.main.sourceDocsBadge,
+          'an answer drawn from the attached document should show its sources',
+        ).toBeVisible()
+      }
     })
   }
 
   /**
+   * Send a long text Turn and stop it: Stop gives way to the Stopping spinner, and
+   * Send returns only once main releases the Turn. The ten-second "Still stopping…"
+   * escalation is covered by the model test, not this one.
+   */
+  async runStopTextTurn(): Promise<void> {
+    // Its shipped 128k context does not load on an 8 GB GPU, and a turn that dies loading
+    // ends before there is anything to stop.
+    const available = await this.prepareAgentPreset()
+    test.skip(!available, `Preset "${HARNESS_CHAT_PRESET}" is not available in this product mode`)
+
+    await test.step('Start a long text Turn', async () => {
+      await this.main.sendPrompt('Write a detailed 1000-word history of computing.')
+      await this.resolveDownloadsOrSkip(`the "${HARNESS_CHAT_PRESET}" model`)
+      await expect(this.main.busyButton).toBeVisible({ timeout: 60_000 })
+      // Stop while it generates, so there is a running request for main to release.
+      await expect(this.main.assistantResponses.last()).toBeVisible({
+        timeout: MainPage.TEXT_TIMEOUT,
+      })
+    })
+
+    await this.stopTurn()
+  }
+
+  /**
    * Put the active preset back to its shipped defaults, before the test changes
-   * anything of its own. Opens the mode's settings sidebar and leaves it open.
+   * anything of its own. Shows the Inferencing tab and leaves it shown.
    *
    * Why every preset flow starts here: preset settings persist to disk per preset,
    * so a run inherits whatever the last one (or a hand-driven session) left behind.
@@ -263,36 +319,30 @@ export class AppDriver {
    * after the pin would not help either: the reset re-picks the backend and would
    * undo the pin. Pin a model explicitly where the choice has to be exact.
    */
-  async resetPresetDefaults(mode: SettingsOwner = 'Chat'): Promise<void> {
-    await test.step(`Reset the ${mode} preset to its defaults`, async () => {
-      await this.settings.open(mode)
-      const reset = await this.settings.resetPresetDefaults(mode)
+  async resetPresetDefaults(): Promise<void> {
+    await test.step('Reset the active preset to its defaults', async () => {
+      await this.settings.open()
+      const reset = await this.settings.resetPresetDefaults()
       test.info().annotations.push({
         type: 'preset-reset',
-        description: reset ? `${mode}: reset to preset defaults` : `${mode}: no reset control`,
+        description: reset ? 'reset to preset defaults' : 'no reset control',
       })
     })
   }
 
   /**
-   * Randomly run the active preset on llama.cpp or OpenVINO when it offers both,
-   * so neither backend silently stops being exercised. OpenVINO is only offered in
-   * Intel/OpenVINO product modes — in NVIDIA mode the app filters it out
-   * (SettingsChat.vue / SettingsAgent.vue), so this is a clean no-op there and the
-   * default backend (llama.cpp) is used. Must be called with `mode`'s settings
-   * sidebar open; leaves it open. Returns the label it settled on, which is also
-   * recorded as a test annotation so a failed run says which backend it ran on.
+   * Put the active preset on the run's chat backend ({@link chooseChatBackend}): the one the
+   * script pins, else a random one — llama.cpp alone on NVIDIA, whose mode has no OpenVINO.
+   * Must be called with the Inferencing tab shown; leaves it shown.
    */
-  private async pickRandomBackend(mode: SettingsOwner): Promise<string> {
-    let chosen = 'default'
-    const offered = await test.step(`Read ${mode} backends`, () =>
-      this.settings.availableBackends(mode))
-    if (offered.includes('OpenVINO')) {
-      chosen = Math.random() < 0.5 ? 'OpenVINO' : 'llamaCPP - GGUF'
-      await test.step(`Switch ${mode} backend to ${chosen}`, () =>
-        this.settings.selectBackend(chosen, mode))
+  private async pickChatBackend(): Promise<ChatBackend> {
+    const offered = await test.step('Read the offered backends', () =>
+      this.settings.availableBackends())
+    const chosen = chooseChatBackend(offered)
+    if (offered.length > 0) {
+      await test.step(`Switch backend to ${chosen.name}`, () =>
+        this.settings.selectBackend(chosen.label))
     }
-    test.info().annotations.push({ type: 'backend', description: `${mode}: ${chosen}` })
     return chosen
   }
 
@@ -363,46 +413,44 @@ export class AppDriver {
   }
 
   /**
-   * Shared first half of the game-preset flow: select the preset, pin the small
+   * Shared first half of the game-preset flow: check the Assistant picker is one
+   * flat row, select the preset, pin the small
    * model on a randomly chosen backend, and start a fresh game. False when the
    * preset isn't offered in this product mode.
    */
   private async prepareAgentGamePreset(preset: string): Promise<boolean> {
+    await test.step('Assistant picker is one flat row', () => this.main.expectFlatAssistantPicker())
     const selected = await test.step(`Select agent preset "${preset}"`, () =>
-      this.main.selectPreset('Chat', preset))
+      this.main.selectPreset('Assistant', preset))
     if (!selected) return false
 
-    // Agent Mode has no mode button of its own — its sidebar is opened from the
-    // prompt area like any other mode's, under the preset's name ("Game Agent
-    // Settings"). Reset before the pins below, never after: a reset would undo them.
-    const owner = await this.main.activePresetLabel()
-    await this.resetPresetDefaults(owner)
+    // Reset before the pins below, never after: a reset would undo them.
+    await this.resetPresetDefaults()
 
-    await test.step('Start a fresh game on a randomly chosen backend', async () => {
-      const backend = await this.pickRandomBackend(owner)
+    await test.step("Start a fresh game on the run's chat backend", async () => {
+      const backend = await this.pickChatBackend()
       // After the backend, never before: the model list is per-backend, so a model
-      // picked first would be replaced when the backend changes under it. 'default'
-      // means the picker wasn't offered, which only happens on the lone llama.cpp.
+      // picked first would be replaced when the backend changes under it.
       const model =
-        AppDriver.AGENT_GAME_MODEL[backend] ?? AppDriver.AGENT_GAME_MODEL['llamaCPP - GGUF']
-      await test.step(`Pin the small agent model: ${model}`, () =>
-        this.settings.selectModel(model, owner))
+        AppDriver.AGENT_GAME_MODEL[backend.label] ?? AppDriver.AGENT_GAME_MODEL[LLAMACPP.label]
+      await test.step(`Pin the small agent model: ${model}`, () => this.settings.selectModel(model))
       // The preset asks for 128k, the size its big preferred model is tuned for. The
       // pinned model on a laptop GPU cannot allocate a KV cache that size, and llama.cpp then
       // refuses to load the model at all — the turn dies inside ensureReadyForInference
       // before it ever starts. Still well above the 32k the panel says agentic sessions
       // want. A no-op on OpenVINO GPU, which has no such setting to get wrong.
       await test.step(`Lower the context size to ${AppDriver.AGENT_GAME_CONTEXT}`, () =>
-        this.settings.setContextSize(AppDriver.AGENT_GAME_CONTEXT, owner))
+        this.settings.setContextSize(AppDriver.AGENT_GAME_CONTEXT))
       // Switching preset by hand already clears the workspace (agentMode.ts), but a
       // re-run that lands on the preset already active doesn't — so ask explicitly.
       // The folder itself is minted by the first turn.
+      await this.settings.open('Attributes')
       await expect(
-        this.agent.newGameButton(owner),
+        this.agent.newGameButton,
         'a game preset should manage its own folder and offer "New game"',
       ).toBeVisible({ timeout: 15_000 })
-      await this.agent.newGameButton(owner).click()
-      await this.settings.close(owner)
+      await this.agent.newGameButton.click()
+      await this.settings.close()
     })
     return true
   }
@@ -448,41 +496,72 @@ export class AppDriver {
   }
 
   /**
-   * Cut a running turn short: press the busy (Stop) control and wait for the app to
-   * settle. Best-effort — a turn that ends on its own between the check and the
-   * click leaves nothing to press — but worth doing, so the app isn't mid-inference
-   * when the fixture closes it.
+   * Cut a running turn short: press Stop, wait for the Stopping spinner, and wait for
+   * main to release the turn before Send returns. Best-effort on the click — a turn
+   * that ends on its own between the check and the press leaves nothing to click.
    */
-  private async stopTurn(timeout = 60_000): Promise<void> {
+  async stopTurn(timeout = 60_000): Promise<void> {
     await test.step('Stop the turn', async () => {
-      await this.main.busyButton.click({ timeout: 10_000 }).catch(() => {})
+      const pressed = await this.main.busyButton
+        .click({ timeout: 10_000 })
+        .then(() => true)
+        .catch(() => false)
+      // Stopping lasts until main releases the turn; a release in milliseconds can pass
+      // between two polls, so Send already back counts as having gone through it.
+      if (pressed) {
+        await expect(this.main.stoppingButton.or(this.main.sendButton)).toBeVisible({
+          timeout: 10_000,
+        })
+      }
       await expect(this.main.busyButton).toBeHidden({ timeout })
+      await expect(this.main.sendButton).toBeVisible({ timeout: 20_000 })
     })
   }
 
   /**
-   * Select the general-purpose "Agent" preset on its defaults, a random backend, an
-   * {@link AGENT_CONTEXT} context and `workspaceDir` (the native picker must already be
-   * stubbed at it). Returns false when the preset isn't offered in this product mode.
+   * Select the general-purpose "Assistant" preset on its defaults, a backend (`backend`'s
+   * picker label, or one at random) and a `contextSize` context. It works in the
+   * open Session's own folder, so there is no folder to pick. Returns false when the
+   * preset, or the asked-for backend, isn't offered in this product mode.
    */
-  async prepareAgentPreset(workspaceDir: string): Promise<boolean> {
-    const selected = await test.step(`Select agent preset "${AGENT_PRESET}"`, () =>
-      this.main.selectPreset('Chat', AGENT_PRESET))
-    if (!selected) return false
+  /**
+   * Select Assistant on its defaults, then put it on `backend` (else the run's chat backend),
+   * lower the context and narrow the media workflows to `mediaWorkflows` — none unless the test
+   * asks, since every preset in the catalog costs prompt; `'defaults'` leaves the selection the
+   * reset restored, for a test that measures it. Returns the backend, or null when Assistant or
+   * a given `backend` is not offered.
+   */
+  async prepareAgentPreset(
+    backend?: ChatBackend,
+    contextSize = AppDriver.AGENT_CONTEXT,
+    mediaWorkflows: readonly string[] | 'defaults' = [],
+  ): Promise<ChatBackend | null> {
+    const selected = await test.step(`Select agent preset "${HARNESS_CHAT_PRESET}"`, () =>
+      this.main.selectPreset('Assistant', HARNESS_CHAT_PRESET))
+    if (!selected) return null
 
     // Reset before the context size below, never after — a reset would undo it.
-    const owner = await this.main.activePresetLabel()
-    await this.resetPresetDefaults(owner)
+    await this.resetPresetDefaults()
 
-    await test.step('Point the agent at a scratch workspace on a random backend', async () => {
-      await this.pickRandomBackend(owner)
+    return test.step(`Run the agent on ${backend?.name ?? "the run's chat backend"}`, async () => {
+      let chosen = backend
+      if (chosen) {
+        const offered = await this.settings.availableBackends()
+        if (offered.length > 0 && !offered.includes(chosen.label)) return null
+        if (offered.length > 0) await this.settings.selectBackend(chosen.label)
+      } else {
+        chosen = await this.pickChatBackend()
+      }
       // A no-op on OpenVINO GPU, which has no such setting to get wrong.
-      await test.step(`Lower the context size to ${AppDriver.AGENT_CONTEXT}`, () =>
-        this.settings.setContextSize(AppDriver.AGENT_CONTEXT, owner))
-      await this.agent.selectWorkspaceFolder(workspaceDir, owner)
-      await this.settings.close(owner)
+      await test.step(`Lower the context size to ${contextSize}`, () =>
+        this.settings.setContextSize(contextSize))
+      if (mediaWorkflows !== 'defaults') {
+        await test.step(`Keep only these media workflows: ${mediaWorkflows.join(', ') || 'none'}`, () =>
+          this.tools.useOnlyWorkflows(mediaWorkflows))
+      }
+      await this.settings.close()
+      return chosen
     })
-    return true
   }
 
   /** Send one prompt to the active agent preset and wait until its turn has finished cleanly. */
@@ -492,30 +571,14 @@ export class AppDriver {
     await this.agent.assertNoTurnError()
   }
 
-  /**
-   * Drive the general-purpose "Agent" preset through the same two turns the fast
-   * agentic smoke runs on the Assistant preset: write a haiku, then turn it into an
-   * image. The preset keeps its own defaults — its model per backend, its default
-   * capabilities (media + web-debug) — so this covers it close to how it ships. Two
-   * things are chosen for it: the backend, at random like the other preset specs,
-   * and the context size, cut to {@link AGENT_CONTEXT} because the shipped 128k
-   * cannot be allocated on a laptop GPU and the model then refuses to load at all
-   * (where the backend exposes a context size at all — OpenVINO on GPU does not).
-   *
-   * Unlike the game presets, this one works in a folder the *user* picks, so the
-   * caller passes a scratch directory (and stubs the native picker at it — see
-   * `stubDirectoryPicker`). The agent writes into that folder; nothing here asserts
-   * on its contents, the transcript and the generated image are the subject.
-   *
-   * Returns false when the preset isn't offered in this product mode so the caller
-   * can skip.
-   */
+  /** Agentic smoke: haiku, image, toolbar reveal; false when Assistant isn't offered here. */
   async runAgentPreset(opts: {
-    workspaceDir: string
     prompt: string
     imagePrompt: string
+    backend?: ChatBackend
+    mediaWorkflows: readonly string[]
   }): Promise<boolean> {
-    if (!(await this.prepareAgentPreset(opts.workspaceDir))) return false
+    if (!(await this.prepareAgentPreset(opts.backend, undefined, opts.mediaWorkflows))) return false
 
     let imagesBefore = 0
 
@@ -525,9 +588,7 @@ export class AppDriver {
       // would otherwise surface much later as "the agent produced no image".
       await this.startAgentTurn(opts.prompt)
       // The preset's default model is pulled on first use, via the same download
-      // dialog the turn poller clears. Agent Mode renders its own transcript (no
-      // "Assistant reply" region for MainPage to read), so the reply is asserted as
-      // transcript text rather than through waitForAssistantAnswer.
+      // dialog the turn poller clears.
       await this.waitForAgenticMediaTurn(MainPage.TEXT_TIMEOUT)
       await this.agent.assertNoTurnError()
       expect(
@@ -547,6 +608,14 @@ export class AppDriver {
       expect(await this.main.generatedImages.count()).toBeGreaterThan(imagesBefore)
     })
 
+    await test.step('Image toolbar: hidden until hover, shown where nothing can hover', async () => {
+      await this.main.expectResultToolbarRevealedOnHover()
+    })
+
+    await test.step('Image toolbar: Delete removes the file once confirmed', async () => {
+      await this.main.deleteNewestResult()
+    })
+
     return true
   }
 
@@ -562,9 +631,9 @@ export class AppDriver {
     return test.step('Ensure the Text-to-Speech backend is installed', async () => {
       await this.shell.openSetupWizard()
       await this.wizard.expectVisible()
-      // Re-opening the wizard re-enables installed backends; keep Home Agent off so
+      // Re-opening the wizard re-enables installed backends; keep Channels off so
       // it doesn't divert to its setup page after install.
-      await this.wizard.disableBackend('Home Agent')
+      await this.wizard.disableBackend('Channels')
       // The speech sidecars are nested under Core Services and collapsed on open.
       await this.wizard.expandCoreServices()
 
@@ -581,22 +650,45 @@ export class AppDriver {
   }
 
   /**
-   * Ensure the Home Agent backend is installed and the app is running. Mirrors
-   * {@link ensureTtsBackendInstalled}: {@link installAllBackends} deliberately
-   * turns Home Agent OFF (it diverts to its own setup page after install), so the
-   * Home-Agent specs re-enable and install it explicitly. Returns false (app left
-   * running) when Home Agent isn't offered in this product mode so the caller can
-   * skip.
+   * Install the speech sidecars a speech tool can run on — Qwen3-TTS, and Standalone Whisper
+   * (the NVIDIA mode's only Speech To Text). Like {@link ensureTtsBackendInstalled}, kept out of
+   * {@link installAllBackends}; a sidecar this product mode does not offer is left alone.
    */
-  async ensureHomeAgentBackendInstalled(): Promise<boolean> {
-    return test.step('Ensure the Home Agent backend is installed', async () => {
+  async ensureSpeechBackendsInstalled(): Promise<void> {
+    await test.step('Ensure the speech sidecars are installed', async () => {
       await this.shell.openSetupWizard()
       await this.wizard.expectVisible()
-      const available = await this.wizard.isAvailable('Home Agent')
-      if (available) await this.wizard.enable('Home Agent')
-      // "Install & Continue" when Home Agent is pending; else a no-op "Continue".
-      // Enabling Home Agent routes to its own setup page after install, so we do
-      // NOT assert the running shell here — the caller (HomeAgentPage) drives the
+      await this.wizard.disableBackend('Channels')
+      await this.wizard.expandCoreServices()
+      for (const row of [
+        BACKEND_DISPLAY_NAMES['qwen3-tts-backend'],
+        BACKEND_DISPLAY_NAMES['whisper-backend'],
+      ]) {
+        if (await this.wizard.isAvailable(row)) await this.wizard.enable(row)
+      }
+      await this.wizard.installAndContinue()
+      await this.shell.expectRunning()
+      await this.shell.ensureSettingsClosed()
+    })
+  }
+
+  /**
+   * Ensure the Channels backend is installed and the app is running. Mirrors
+   * {@link ensureTtsBackendInstalled}: {@link installAllBackends} deliberately
+   * turns Channels OFF (they divert to their own setup page after install), so the
+   * Channel specs re-enable and install it explicitly. Returns false (app left
+   * running) when Channels aren't offered in this product mode so the caller can
+   * skip.
+   */
+  async ensureChannelsBackendInstalled(): Promise<boolean> {
+    return test.step('Ensure the Channels backend is installed', async () => {
+      await this.shell.openSetupWizard()
+      await this.wizard.expectVisible()
+      const available = await this.wizard.isAvailable('Channels')
+      if (available) await this.wizard.enable('Channels')
+      // "Install & Continue" when Channels are pending; else a no-op "Continue".
+      // Enabling Channels routes to its own setup page after install, so we do
+      // NOT assert the running shell here — the caller (ChannelsPage) drives the
       // setup screen next, whether we landed on it directly or on the shell.
       await this.wizard.installAndContinue()
       return available
@@ -627,7 +719,14 @@ export class AppDriver {
       this.selectModeAndPreset('Audio', 'Text to Speech'))
     expect(available, 'Preset "Text to Speech" must be available in this product mode').toBe(true)
 
-    await this.resetPresetDefaults('Audio')
+    await this.resetPresetDefaults()
+
+    // The engine applies to every Session and outlives the run, so the Kokoro spec can leave
+    // it on Kokoro, whose voice list has no Ryan.
+    await test.step('Use the Qwen TTS engine', async () => {
+      await this.settings.open('Inferencing')
+      await this.settings.selectTtsEngine('Qwen TTS')
+    })
 
     await test.step('Start from a known voice selection', async () => {
       // The app's TTS settings persist across runs (saved voices and the active
@@ -636,10 +735,10 @@ export class AppDriver {
       // making "the default voice" a designed voice, skipping the preset-speaker path
       // entirely, and turning "create a voice" into "re-save the same voice". Pin a
       // built-in speaker and drop the leftover voice so both paths are exercised.
-      await this.settings.open('Audio')
+      await this.settings.open('Attributes')
       await this.settings.deleteTtsVoiceIfPresent(opts.newVoice.name)
       await this.settings.selectTtsVoice(/^Ryan\b/)
-      await this.settings.close('Audio')
+      await this.settings.close()
     })
 
     await test.step('Synthesize speech with the default voice', async () => {
@@ -650,7 +749,7 @@ export class AppDriver {
     })
 
     await test.step('Create a custom voice and synthesize a second audio with it', async () => {
-      await this.settings.open('Audio')
+      await this.settings.open('Attributes')
       // A created voice needs two checkpoints that the preset speakers don't: voice
       // design invents it, and the Base model clones it for everything it says later.
       // Saving is what offers both downloads, so those dialogs belong to THIS step —
@@ -674,7 +773,7 @@ export class AppDriver {
         await this.downloads.resolve(),
         'playing a stored preview must not synthesize (and so never prompt for a model)',
       ).toBe('none')
-      await this.settings.close('Audio')
+      await this.settings.close()
 
       await this.main.sendPrompt(opts.newVoice.text)
       // …and therefore the first synthesis with the new voice must not need one:
@@ -683,11 +782,9 @@ export class AppDriver {
         await this.downloads.resolve(),
         'the custom-voice model should already be installed by "Save & preview" — synthesis must not prompt for a download',
       ).toBe('none')
+      // The audio turn names no voice; the re-seed step below proves the saved voice speaks,
+      // since a leftover preset speaker would not change with its seed.
       await this.main.waitForTtsAudioCount(2)
-      await expect(
-        this.main.assistantResponses.last(),
-        'the custom-voice result should name the saved voice, not a leftover preset speaker',
-      ).toContainText(opts.newVoice.name)
     })
 
     const beforeRegenerate = await this.main.ttsAudioFingerprint()
@@ -706,7 +803,6 @@ export class AppDriver {
         this.main.ttsAudioPlayer,
         'the regenerated turn should be an audio result, not a text reply',
       ).toBeVisible({ timeout: 15_000 })
-      await expect(this.main.assistantResponses.last()).toContainText(opts.newVoice.name)
       // Same voice, same text, pinned seed → the same audio back.
       expect(
         await this.main.ttsAudioFingerprint(),
@@ -725,7 +821,7 @@ export class AppDriver {
     })
 
     await test.step('Editing a voice loads it back into the form', async () => {
-      await this.settings.open('Audio')
+      await this.settings.open('Attributes')
       await this.settings.editSavedTtsVoice(opts.newVoice.name)
       // Edit restores the whole voice, seed included — that is what makes the saved
       // speaker adjustable instead of only replaceable.
@@ -733,11 +829,11 @@ export class AppDriver {
         await this.settings.ttsSeed(),
         'editing a saved voice should load its pinned seed, not a fresh one',
       ).toMatch(/^\d+$/)
-      await this.settings.close('Audio')
+      await this.settings.close()
     })
 
     await test.step('Re-saving with a new seed draws a different speaker', async () => {
-      await this.settings.open('Audio')
+      await this.settings.open('Attributes')
       await this.settings.editSavedTtsVoice(opts.newVoice.name)
       await this.settings.rollTtsSeed()
       // Same name → the save must ask before replacing the existing voice.
@@ -746,7 +842,7 @@ export class AppDriver {
         description: opts.newVoice.description,
         expectOverwrite: true,
       })
-      await this.settings.close('Audio')
+      await this.settings.close()
 
       await this.main.sendPrompt(opts.newVoice.text)
       expect(await this.downloads.resolve()).toBe('none')
@@ -771,32 +867,32 @@ export class AppDriver {
    */
   async selectChatBackendOrSkip(label: string, optional: boolean): Promise<boolean> {
     return test.step(`Pin chat backend: ${label}`, async () => {
-      await this.settings.open('Chat')
-      const offered = await this.settings.availableBackends('Chat')
+      await this.settings.open()
+      const offered = await this.settings.availableBackends()
       let available: boolean
       if (offered.length === 0) {
         // No picker → the preset is locked to its single (llama.cpp) backend.
         available = !optional
       } else {
         available = offered.includes(label)
-        if (available) await this.settings.selectBackend(label, 'Chat')
+        if (available) await this.settings.selectBackend(label)
       }
-      await this.settings.close('Chat')
+      await this.settings.close()
       return available
     })
   }
 
   /**
-   * Open the Chat settings and select the first inference device whose label contains
+   * Open the Inferencing tab and select the first inference device whose label contains
    * `substring` (e.g. 'NPU'). Returns false when the active backend exposes no matching
    * device (or no device picker at all). Selecting a device restarts the backend, so
    * callers should resolve any model-download dialog before asserting the next turn.
    */
   async selectChatDeviceOrSkip(substring: string): Promise<boolean> {
     return test.step(`Select chat inference device: ${substring}`, async () => {
-      await this.settings.open('Chat')
-      const selected = await this.settings.selectDeviceContaining(substring, 'Chat')
-      await this.settings.close('Chat')
+      await this.settings.open()
+      const selected = await this.settings.selectDeviceContaining(substring)
+      await this.settings.close()
       return selected
     })
   }
@@ -805,9 +901,9 @@ export class AppDriver {
    * Assistant-on-NPU smoke: pin the OpenVINO chat backend, switch its inference device
    * to the NPU, then run a single text turn (compose a haiku) and assert a non-empty,
    * well-formed reply. Skips when OpenVINO isn't offered in this product mode or the
-   * machine exposes no NPU device — NPU hardware is environment-specific. Expects the
-   * agentic "Assistant" preset to already be active. (The default-GPU override applied
-   * by {@link installAllBackends} is irrelevant here — the NPU device is picked after.)
+   * machine exposes no NPU device — NPU hardware is environment-specific. Expects
+   * Assistant to already be active. (The default-GPU override applied by
+   * {@link installAllBackends} is irrelevant here — the NPU device is picked after.)
    */
   async runNpuHaiku(prompt: string): Promise<void> {
     // OpenVINO (OVMS) is the only backend that exposes the NPU as an inference device.
@@ -828,63 +924,23 @@ export class AppDriver {
   }
 
   /**
-   * Enforce a deterministic tool selection for an agentic turn, so the model's context
-   * isn't bloated by tool schemas it doesn't need. Expects the agentic "Assistant"
-   * preset to already be active. `'minimal-image'` (fast smoke) enables only "Generate
-   * media" with only the "Draft Image" workflow and turns MCP + all other tools off;
-   * `'defaults'` (full flow) restores app defaults (all built-in tools except Capture
-   * screenshot, MCP on, all workflows enabled). No-op if the tools section isn't shown.
+   * Enforce Assistant's shipped tool selection, since Session Settings saved as the
+   * default by an earlier run would otherwise leak in: its default capabilities (media,
+   * document search, web) and no MCP server, and in the Media tools slice every tool but
+   * Capture screenshot with every workflow enabled. Expects Assistant to be active.
    */
-  async configureAgenticTools(profile: 'minimal-image' | 'defaults'): Promise<void> {
-    await test.step(`Enforce agentic tool selection: ${profile}`, async () => {
-      await this.settings.open('Chat')
-      const applied =
-        profile === 'minimal-image'
-          ? await this.tools.applyMinimalImageTools()
-          : await this.tools.applyDefaultTools()
+  async configureAgenticTools(): Promise<void> {
+    await test.step("Enforce Assistant's default tool selection", async () => {
+      await this.settings.open('Attributes')
+      await this.assistant.enforceCapabilities(ASSISTANT_DEFAULT_CAPABILITIES)
+      const applied = await this.tools.applyDefaultTools()
       if (!applied) {
         test.info().annotations.push({
           type: 'tools',
-          description: 'tools section not shown (model without tool calling?) — skipped',
+          description: 'media tools not shown (model without tool calling?) — skipped',
         })
       }
-      await this.settings.close('Chat')
-    })
-  }
-
-  /**
-   * Enforce the Home Agent's built-in tool selection so its channel turns can generate
-   * media (image, edit, image-to-video). Tool/workflow enablement is stored per-preset,
-   * so the "Home Agent" preset has to be active while we apply it — activate it, then
-   * reuse the same "all built-in tools + every workflow" defaults the full agentic flow
-   * uses. Best-effort: returns false (relying on the preset's own tool defaults, which
-   * enable tools + all workflows) when the "Home Agent" preset isn't offered in this
-   * product mode or the tools section isn't shown. Leaves the settings sidebar closed.
-   */
-  async enableHomeAgentMediaTools(): Promise<boolean> {
-    return test.step('Enable media generation for the Home Agent preset', async () => {
-      // Returning from the Setup Wizard (ensureHomeAgentBackendInstalled) can leave the
-      // App Settings sidebar open; it overlays the main view and would intercept the
-      // hover on the Chat mode button below. Close it first so selectPreset can reach it.
-      await this.shell.ensureSettingsClosed()
-      const active = await this.main.selectPreset('Chat', HOME_AGENT_PRESET)
-      if (!active) {
-        test.info().annotations.push({
-          type: 'home-agent-tools',
-          description: `"${HOME_AGENT_PRESET}" preset not offered here — relying on its built-in tool defaults`,
-        })
-        return false
-      }
-      await this.settings.open('Chat')
-      const applied = await this.tools.applyDefaultTools()
-      await this.settings.close('Chat')
-      if (!applied) {
-        test.info().annotations.push({
-          type: 'home-agent-tools',
-          description: 'tools section not shown for the Home Agent preset — relying on defaults',
-        })
-      }
-      return applied
+      await this.settings.close()
     })
   }
 
@@ -893,39 +949,43 @@ export class AppDriver {
    * turn: raise max-new-tokens to its ceiling and turn thinking off. A heavy-context
    * agentic turn (the 'defaults' tool set fills a large part of the window) can otherwise
    * spend its whole output budget inside <think> and finish with an empty reply, which
-   * reads as "no assistant response". Expects the Chat "Assistant" preset active; each
-   * control is a best-effort no-op when the model/preset doesn't expose it.
+   * reads as "no assistant response". Works on Assistant and on a chat preset;
+   * each control is a best-effort no-op when the model/preset doesn't expose it.
    */
   async relaxChatGenerationBudget(): Promise<void> {
     await test.step('Raise max tokens and disable thinking for a reliable final answer', async () => {
-      await this.settings.open('Chat')
-      const region = settingsRegion(this.window)
+      await this.settings.open()
+      const region = sessionTabPanel(this.window, 'Inferencing')
       const maxTokens = region.getByLabel('Max Tokens')
       if (await maxTokens.isVisible().catch(() => false)) {
         await maxTokens.fill('32768')
+        // Assistant's field applies on change, which fires when it loses focus.
+        await maxTokens.blur()
       }
-      const thinking = region.locator('#thinking')
-      if (await thinking.isVisible().catch(() => false)) {
-        await setRekaToggle(thinking, false)
+      const chatThinking = region.getByRole('checkbox', { name: 'Thinking', exact: true })
+      const agentThinking = region.getByRole('checkbox', { name: /^Think before acting/ })
+      if (await chatThinking.isVisible().catch(() => false)) {
+        await setRekaToggle(chatThinking, false)
+      } else if (await agentThinking.isVisible().catch(() => false)) {
+        await agentThinking.setChecked(false)
       }
-      await this.settings.close('Chat')
+      await this.settings.close()
     })
   }
 
   /**
-   * Switch to agentic mode (Chat + "Assistant" preset), enable MCP tools and connect
-   * one MCP server by its mcp.json displayName (e.g. "DateTime MCP", "Blender MCP"),
-   * leaving the sidebar closed and the preset active. Returns false when the preset,
-   * the MCP section, or the server itself is unavailable in this environment (e.g.
-   * `uvx`/network access missing) so the caller can skip rather than fail.
+   * Select Assistant with every capability off and one MCP server (its mcp.json displayName)
+   * ticked, so any tool call is that server's. Assistant starts the server on the turn.
+   * Returns false when Assistant or the server is not offered here.
    */
-  async connectMcpServerOrSkip(displayName: string): Promise<boolean> {
-    return test.step(`Enable MCP tools and connect "${displayName}"`, async () => {
-      if (!(await this.main.selectPreset('Chat', AGENTIC_PRESET))) return false
-      await this.settings.open('Chat')
-      const connected = await this.mcp.connectServer(displayName)
-      await this.settings.close('Chat')
-      return connected
+  async enableMcpServer(displayName: string): Promise<boolean> {
+    if (!(await this.prepareAgentPreset(undefined, AppDriver.MCP_CONTEXT))) return false
+    return test.step(`Give Assistant only the "${displayName}" server`, async () => {
+      await this.settings.open('Attributes')
+      await this.assistant.enforceCapabilities([])
+      const enabled = await this.assistant.enableMcpServer(displayName)
+      await this.settings.close()
+      return enabled
     })
   }
 
@@ -1029,20 +1089,30 @@ export class AppDriver {
    * workflow ran to completion without error) rather than a strict new-output count.
    */
   async runComfyPreset(opts: {
-    mode: ChatMode
+    mode: PromptBarMode
     preset: string
     output: ComfyOutput
     prompt?: string
     needsImage?: boolean
+    /** Outpaint: compose its canvas in the editor after loading the reference image. */
+    outpaint?: boolean
     timeout: number
   }): Promise<void> {
     const available = await test.step(`Select ${opts.mode} preset "${opts.preset}"`, () =>
       this.selectModeAndPreset(opts.mode, opts.preset))
     test.skip(!available, `Preset "${opts.preset}" is not available in this product mode`)
 
+    // A smoke test proves the pipeline, not the picture: on an 8 GB GPU a full-size image can
+    // take a quarter of an hour.
+    await test.step('Generate small and in few steps', async () => {
+      await this.settings.open('Attributes')
+      await this.settings.useSmallestResolution()
+      await this.settings.capInferenceSteps(AppDriver.SMOKE_IMAGE_STEPS)
+    })
+
     if (opts.needsImage) {
       await test.step('Load the fixture image into the reference-image slot(s)', async () => {
-        const filled = await this.settings.attachReferenceImages(opts.mode, FIXTURE_IMAGE)
+        const filled = await this.settings.attachReferenceImages(FIXTURE_IMAGE)
         expect(
           filled,
           'preset should expose at least one reference-image input',
@@ -1050,7 +1120,11 @@ export class AppDriver {
       })
     }
 
-    await this.settings.close(opts.mode)
+    if (opts.outpaint) {
+      await test.step('Compose the Outpaint canvas', () => this.settings.composeOutpaintCanvas())
+    }
+
+    await this.settings.close()
 
     await test.step(`Generate and expect ${opts.output} output`, async () => {
       await this.main.submitGeneration(opts.prompt)

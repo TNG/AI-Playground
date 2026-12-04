@@ -100,8 +100,8 @@ export class SetupWizardPage {
   }
 
   /**
-   * Turn a backend off if its row is present and enabled. Used to deactivate Home
-   * Agent — leaving it on makes the wizard divert to the Home Agent setup page
+   * Turn a backend off if its row is present and enabled. Used to deactivate
+   * Channels — leaving them on makes the wizard divert to the Channel setup page
    * after install instead of reaching the running app. No-op if the row is absent
    * (e.g. the feature is off) or the toggle is disabled.
    */
@@ -174,10 +174,32 @@ export class SetupWizardPage {
    * the wizard's "Close" button shares the name "Close" with the header's
    * window-close (X) control, so it's avoided.
    */
-  async continueOut(): Promise<void> {
-    await expect(this.primaryButton).toBeEnabled()
-    await this.primaryButton.click()
+  /** Stage a Hardware Mode by its subtitle; applied on continue. False when the wizard shows none. */
+  async selectHardwareMode(subtitle: string): Promise<boolean> {
+    const option = this.page.getByText(subtitle, { exact: true })
+    if ((await option.count()) === 0) return false
+    await option.click()
+    return true
+  }
+
+  /**
+   * Leave the wizard without installing anything, where it offers Close. Its Close has visible
+   * text, which the header's window-close X (only a title) does not.
+   */
+  async dismiss(): Promise<void> {
+    await this.page
+      .getByRole('button', { name: 'Close', exact: true })
+      .filter({ hasText: 'Close' })
+      .click()
     await expect(this.heading).toBeHidden({ timeout: 60_000 })
+  }
+
+  async continueOut(): Promise<void> {
+    // A backend still starting (ComfyUI fetching its registry) holds the button at "Installing...".
+    await expect(this.primaryButton).toBeEnabled({ timeout: SetupWizardPage.INSTALL_TIMEOUT })
+    await this.primaryButton.click()
+    // Continuing installs whatever a Hardware Mode change left to rebuild.
+    await expect(this.heading).toBeHidden({ timeout: SetupWizardPage.INSTALL_TIMEOUT })
   }
 
   private gear(displayName: BackendDisplayName): Locator {

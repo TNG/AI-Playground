@@ -10,6 +10,7 @@ import fs from 'fs'
 import { getMainWindow } from './helpers'
 import { AppDriver } from './appDriver'
 import { watchAppErrors } from './appErrors'
+import { noteMainProcessOutput, resetMainProcessLog } from './mainProcessLog'
 
 export const VITE_PORT = 25413
 export const VITE_URL = `http://127.0.0.1:${VITE_PORT}`
@@ -82,14 +83,23 @@ function cleanupSingletonLock(): void {
   }
 }
 
-async function launchOnce(mainPath: string): Promise<ElectronApplication> {
-  cleanupSingletonLock()
+export type LaunchOptions = {
+  /** A userData folder of its own; the single-instance lock is per folder, so it can run beside another. */
+  userDataDir?: string
+}
+
+async function launchOnce(mainPath: string, options: LaunchOptions): Promise<ElectronApplication> {
+  if (!options.userDataDir) cleanupSingletonLock()
   const app = await electron.launch({
     // On Linux the dev `node_modules/electron/dist/chrome-sandbox` helper isn't
     // setuid-root (only the packaged build fixes that, via after-pack.cjs), so the
     // SUID sandbox aborts startup *before* JS runs — main.ts's appendSwitch('no-sandbox')
     // is too late. Pass it on argv so it takes effect at process launch.
-    args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), mainPath],
+    args: [
+      ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
+      mainPath,
+      ...(options.userDataDir ? [`--user-data-dir=${options.userDataDir}`] : []),
+    ],
     cwd: WEBUI_DIR,
     env: {
       ...process.env,
@@ -105,15 +115,22 @@ async function launchOnce(mainPath: string): Promise<ElectronApplication> {
   // before `whenReady` (GPU/sandbox/missing-lib crash on Linux) leaves no trace
   // beyond "No Electron windows appeared". Mirror both streams to the test console.
   const child = app.process()
-  child.stdout?.on('data', (d: Buffer) => process.stdout.write(`[electron:out] ${d}`))
-  child.stderr?.on('data', (d: Buffer) => process.stderr.write(`[electron:err] ${d}`))
+  resetMainProcessLog()
+  child.stdout?.on('data', (d: Buffer) => {
+    process.stdout.write(`[electron:out] ${d}`)
+    noteMainProcessOutput(d.toString())
+  })
+  child.stderr?.on('data', (d: Buffer) => {
+    process.stderr.write(`[electron:err] ${d}`)
+    noteMainProcessOutput(d.toString())
+  })
   child.on('exit', (code, signal) =>
     console.error(`[electron] main process exited early: code=${code} signal=${signal}`),
   )
   return app
 }
 
-export async function launchElectronApp(): Promise<ElectronApplication> {
+export async function launchElectronApp(options: LaunchOptions = {}): Promise<ElectronApplication> {
   const mainPath = resolveMainEntry()
 
   // Launch, then confirm the renderer window actually appears. A previous test's
@@ -125,7 +142,7 @@ export async function launchElectronApp(): Promise<ElectronApplication> {
   const MAX_ATTEMPTS = 2
   let lastError: unknown
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const app = await launchOnce(mainPath)
+    const app = await launchOnce(mainPath, options)
     try {
       await getMainWindow(app)
       return app
@@ -142,7 +159,7 @@ export async function launchElectronApp(): Promise<ElectronApplication> {
  * Quits through the real shutdown. Work still in flight makes the app ask before quitting, so
  * answer Quit the way a user would; with nothing in flight it just quits.
  */
-async function closeApp(app: ElectronApplication): Promise<void> {
+export async function closeApp(app: ElectronApplication): Promise<void> {
   const window = await getMainWindow(app).catch(() => undefined)
   const closed = app.close()
   if (window) {
@@ -153,6 +170,60 @@ async function closeApp(app: ElectronApplication): Promise<void> {
       .catch(() => {})
   }
   await closed
+}
+
+/**
+ * Specs drive the Classic prompt bar (mode buttons + thumbnail picker); Modern is the product
+ * default, so the preference is written and the renderer reloaded once when it is not Classic yet.
+ */
+async function forceClassicPromptBar(page: Page): Promise<void> {
+  await page.waitForLoadState('domcontentloaded')
+  const changed = await page.evaluate(async () => {
+    const read = await window.electronAPI.preferences.read()
+    const section = read.success ? read.sections.promptBarStyle : undefined
+    if ((section as { selected?: string } | undefined)?.selected === 'classic') return false
+    await window.electronAPI.preferences.write('promptBarStyle', { selected: 'classic' })
+    return true
+  })
+  if (changed) await page.reload()
+}
+
+/** Everything a spec relies on in a window: the Classic prompt bar, error capture and popup handlers. */
+export async function prepareWindow(window: Page): Promise<void> {
+  await forceClassicPromptBar(window)
+  // Before anything else: a failing wait quotes what the app reported while it
+  // ran, and the app's own on-screen notice is a toast that has usually faded
+  // by then (see appErrors.ts).
+  watchAppErrors(window)
+  window.on('pageerror', (err) => console.error(`[renderer:error] ${err.message}`))
+  if (process.env.E2E_VERBOSE) {
+    window.on('console', (msg) => console.log(`[renderer:${msg.type()}] ${msg.text()}`))
+  }
+
+  // The high-memory / video-VRAM warning is an *optional* popup: it fires whenever a
+  // gated preset becomes active — including when merely switching to a mode whose
+  // last-used preset is gated — so it can appear before any step we control and its
+  // backdrop then intercepts clicks. Auto-dismiss it wherever it shows up: tick
+  // "Do not show again" (suppresses future prompts for that preset) and Confirm (which
+  // proceeds with the switch). Scoped by message so it never touches other warnings.
+  const memoryWarning = window
+    .getByRole('dialog', { name: 'Warning' })
+    .filter({ hasText: /high memory use|discrete GPUs with 16GB/i })
+  await window.addLocatorHandler(memoryWarning, async (dialog) => {
+    const dontShowAgain = dialog.getByRole('checkbox')
+    if (await dontShowAgain.isVisible().catch(() => false)) await dontShowAgain.click()
+    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  })
+
+  // Linux without a keyring: saving a LAN chat password opens the same in-app
+  // Warning dialog. Confirm so Channel setup can finish; scoped by copy so
+  // it never consumes an unrelated warning.
+  const insecureStorageWarning = window
+    .getByRole('dialog', { name: 'Warning' })
+    .filter({ hasText: /obfuscated on disk/i })
+  await window.addLocatorHandler(insecureStorageWarning, async (dialog) => {
+    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  })
 }
 
 type E2EFixtures = {
@@ -171,40 +242,7 @@ export const test = base.extend<E2EFixtures>({
 
   window: async ({ electronApp }, use) => {
     const window = await getMainWindow(electronApp)
-    // Before anything else: a failing wait quotes what the app reported while it
-    // ran, and the app's own on-screen notice is a toast that has usually faded
-    // by then (see appErrors.ts).
-    watchAppErrors(window)
-    window.on('pageerror', (err) => console.error(`[renderer:error] ${err.message}`))
-    if (process.env.E2E_VERBOSE) {
-      window.on('console', (msg) => console.log(`[renderer:${msg.type()}] ${msg.text()}`))
-    }
-
-    // The high-memory / video-VRAM warning is an *optional* popup: it fires whenever a
-    // gated preset becomes active — including when merely switching to a mode whose
-    // last-used preset is gated — so it can appear before any step we control and its
-    // backdrop then intercepts clicks. Auto-dismiss it wherever it shows up: tick
-    // "Do not show again" (suppresses future prompts for that preset) and Confirm (which
-    // proceeds with the switch). Scoped by message so it never touches other warnings.
-    const memoryWarning = window
-      .getByRole('dialog', { name: 'Warning' })
-      .filter({ hasText: /high memory use|discrete GPUs with 16GB/i })
-    await window.addLocatorHandler(memoryWarning, async (dialog) => {
-      const dontShowAgain = dialog.getByRole('checkbox')
-      if (await dontShowAgain.isVisible().catch(() => false)) await dontShowAgain.click()
-      await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
-    })
-
-    // Linux without a keyring: saving a LAN chat password opens the same in-app
-    // Warning dialog. Confirm so Home Agent setup can finish; scoped by copy so
-    // it never consumes an unrelated warning.
-    const insecureStorageWarning = window
-      .getByRole('dialog', { name: 'Warning' })
-      .filter({ hasText: /obfuscated on disk/i })
-    await window.addLocatorHandler(insecureStorageWarning, async (dialog) => {
-      await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
-    })
-
+    await prepareWindow(window)
     await use(window)
   },
 

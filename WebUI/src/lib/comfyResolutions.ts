@@ -78,6 +78,50 @@ export const RESOLUTION_TABLE: Record<string, Record<string, [number, number]>> 
     '21/9': [1856, 768],
     '9/21': [768, 1856],
   },
+  '4.0': {
+    '1/1': [2048, 2048],
+    '4/3': [2368, 1760],
+    '3/4': [1760, 2368],
+    '3/2': [2496, 1664],
+    '2/3': [1664, 2496],
+    '16/9': [2720, 1536],
+    '9/16': [1536, 2720],
+    '21/9': [3136, 1344],
+    '9/21': [1344, 3136],
+  },
+  '8.0': {
+    '1/1': [2912, 2912],
+    '4/3': [3360, 2496],
+    '3/4': [2496, 3360],
+    '3/2': [3552, 2368],
+    '2/3': [2368, 3552],
+    '16/9': [3872, 2176],
+    '9/16': [2176, 3872],
+    '21/9': [4416, 1888],
+    '9/21': [1888, 4416],
+  },
+  '12.0': {
+    '1/1': [3552, 3552],
+    '4/3': [4096, 3072],
+    '3/4': [3072, 4096],
+    '3/2': [4352, 2912],
+    '2/3': [2912, 4352],
+    '16/9': [4736, 2656],
+    '9/16': [2656, 4736],
+    '21/9': [5408, 2336],
+    '9/21': [2336, 5408],
+  },
+  '16.0': {
+    '1/1': [4096, 4096],
+    '4/3': [4736, 3552],
+    '3/4': [3552, 4736],
+    '3/2': [5024, 3360],
+    '2/3': [3360, 5024],
+    '16/9': [5472, 3072],
+    '9/16': [3072, 5472],
+    '21/9': [6272, 2688],
+    '9/21': [2688, 6272],
+  },
 }
 
 // Mapping for legacy notation (colon) to standard notation (slash)
@@ -95,7 +139,8 @@ const ASPECT_RATIO_MAP: Record<string, string> = {
   '5/12': '9/21',
 }
 
-export type MegapixelTier = '0.25' | '0.5' | '0.8' | '1.0' | '1.2' | '1.5'
+export type MegapixelTier =
+  '0.25' | '0.5' | '0.8' | '1.0' | '1.2' | '1.5' | '4.0' | '8.0' | '12.0' | '16.0'
 
 /**
  * Get resolution from the fixed lookup table
@@ -300,7 +345,11 @@ export function getResolutionForConfig(
 }
 
 /**
- * Find the best matching resolution from a config given target dimensions
+ * Find the best matching resolution from a config given target dimensions.
+ * Resolutions with the same aspect ratio as the request win over closer-by-
+ * Manhattan-distance ones with a different ratio — a 2048x2048 request must
+ * snap to the biggest supported square, not to an ultra-wide size whose
+ * width happens to be near.
  * @param config - The resolution configuration
  * @param targetWidth - Target width
  * @param targetHeight - Target height
@@ -318,6 +367,25 @@ export function findClosestResolutionInConfig(
 } | null {
   const allResolutions = getResolutionsFromConfig(config)
   if (allResolutions.length === 0) return null
+
+  const targetRatio = targetWidth / targetHeight
+  const targetPixels = targetWidth * targetHeight
+  const sameRatio = allResolutions.filter(
+    (res) => Math.abs(res.width / res.height - targetRatio) <= 0.01 * targetRatio,
+  )
+  if (sameRatio.length > 0) {
+    const best = sameRatio.reduce((prev, curr) =>
+      Math.abs(curr.totalPixels - targetPixels) < Math.abs(prev.totalPixels - targetPixels)
+        ? curr
+        : prev,
+    )
+    return {
+      megapixelLabel: best.megapixels,
+      aspectRatio: best.aspectRatio,
+      width: best.width,
+      height: best.height,
+    }
+  }
 
   let bestMatch = allResolutions[0]
   let minDiff =

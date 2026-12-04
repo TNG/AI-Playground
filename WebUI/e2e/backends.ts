@@ -15,12 +15,13 @@ import { CORE_DEPENDENT_BACKENDS } from '@/lib/wizardInstallDefaults'
  */
 export const BACKEND_DISPLAY_NAMES = {
   'ai-backend': 'Core Services',
-  'home-agent-backend': 'Home Agent',
+  'home-agent-backend': 'Channels',
   'qwen3-tts-backend': 'Text To Speech (Qwen3-TTS)',
   'whisper-backend': 'Speech To Text (Standalone Whisper)',
   'llamacpp-backend': 'Llama.cpp - GGUF',
   'openvino-backend': 'OpenVINO',
   'comfyui-backend': 'ComfyUI',
+  'hermes-backend': 'Hermes Agent',
 } as const satisfies Record<BackendServiceName, string>
 
 /** Union of the backend row labels, e.g. 'Core Services' | 'OpenVINO' | ... */
@@ -39,7 +40,7 @@ export const CORE_DEPENDENT_DISPLAY_NAMES: BackendDisplayName[] = CORE_DEPENDENT
 )
 
 /**
- * The backends this suite installs (no Home Agent — it is off by default and
+ * The backends this suite installs (no Channels — they are off by default and
  * re-disabled on reopen; Hybrid Cloud is a frontend-only row and is left
  * untouched; the speech sidecars ride along with Core Services).
  * `required` backends can't be toggled off; `hasVersionAction` marks backends

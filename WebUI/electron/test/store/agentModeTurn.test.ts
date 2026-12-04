@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { registerAgentModeIpc } from '@/assets/js/store/agentModeIpc'
 import { buildTurnConfig, createAgentTurnRuntimes } from '@/assets/js/store/agentModeTurn'
+import type { ToolsForTurn } from '@/lib/storedSessionInference'
+import type { MediaToolSettings } from '@/lib/mediaToolSettings'
 import type { AgentTurnSnapshot } from '@/types/kernelEvents'
 
 const chatResume = vi.hoisted(() => {
@@ -24,8 +26,14 @@ const chatResume = vi.hoisted(() => {
   }
 })
 
+const toolSpecsMock = vi.hoisted(() => vi.fn((..._args: unknown[]): unknown[] => []))
 vi.mock('@/assets/js/tools/agentBridge', () => ({
-  getAgentToolSpecs: () => [],
+  getAgentToolSpecs: (...args: unknown[]) => toolSpecsMock(...args),
+}))
+
+const serializeInnerMock = vi.hoisted(() => vi.fn((..._args: unknown[]) => undefined))
+vi.mock('@/assets/js/agents/mediaAgent', () => ({
+  serializeMediaAgentInner: (...args: unknown[]) => serializeInnerMock(...args),
 }))
 
 vi.mock('@/assets/js/store/developerSettings', () => ({
@@ -74,6 +82,61 @@ function localInference(overrides: Record<string, unknown> = {}) {
   }
 }
 
+describe('buildTurnConfig media specialist', () => {
+  const turn = (tools?: ToolsForTurn, capabilities: string[] = []) =>
+    buildTurnConfig({
+      sessionId: 'aipg-agent-1',
+      workspaceDir: '/tmp/ws',
+      presetName: 'Agent',
+      instructions: 'Be helpful.',
+      capabilities,
+      unsandboxed: false,
+      planningThinkingOnly: false,
+      textInference: localInference() as never,
+      cloudMode: {
+        selectedProviderId: 'openai',
+        activeProviderAuthStyle: 'bearer',
+        capabilitiesFor: () => ({ reasoningAdvertised: false }),
+      },
+      tools,
+    })
+
+  it("builds a stored turn's specialist from that turn's own workflow settings", async () => {
+    toolSpecsMock.mockReturnValueOnce([{ name: 'media' }])
+    await turn({
+      toolDelegationEnabled: true,
+      builtinToolEnablement: { comfyUiImageEdit: false },
+      builtinToolPresetEnablement: { 'Draft Image': false },
+      builtinToolDefaultPresets: { 'comfyUI:image': 'HD Image' },
+    })
+
+    const settings = serializeInnerMock.mock.calls.at(-1)?.[0] as MediaToolSettings
+    expect(settings.isWorkflowEnabled('Draft Image')).toBe(false)
+    expect(settings.isWorkflowEnabled('HD Image')).toBe(true)
+    expect(settings.isToolEnabled('comfyUiImageEdit')).toBe(false)
+    expect(settings.defaultWorkflow('comfyUI:image', ['Pro Image', 'HD Image'])).toBe('HD Image')
+  })
+
+  it("builds a live turn's specialist from the window's settings", async () => {
+    toolSpecsMock.mockReturnValueOnce([{ name: 'media' }])
+    await turn()
+    expect(serializeInnerMock).toHaveBeenLastCalledWith(undefined, { offerSwitchedOff: true })
+  })
+
+  it.each(['game-studio', 'game-studio-quick'])(
+    'offers a session %s shapes nothing switched off',
+    async (shaper) => {
+      toolSpecsMock.mockReturnValueOnce([{ name: 'media' }])
+      await turn(undefined, [shaper, 'media'])
+
+      expect(toolSpecsMock).toHaveBeenLastCalledWith(undefined, undefined, {
+        offerSwitchedOff: false,
+      })
+      expect(serializeInnerMock).toHaveBeenLastCalledWith(undefined, { offerSwitchedOff: false })
+    },
+  )
+})
+
 describe('buildTurnConfig readiness (step 15)', () => {
   it('ships local backend load facts so main can occupy and load', async () => {
     const config = await buildTurnConfig({
@@ -97,6 +160,188 @@ describe('buildTurnConfig readiness (step 15)', () => {
       contextSize: 8192,
       modelArgs: '--jinja',
     })
+  })
+
+  it('tells main when the preset owns its prompt', async () => {
+    const config = await buildTurnConfig({
+      sessionId: 'aipg-agent-1',
+      workspaceDir: '/tmp/ws',
+      presetName: 'Assistant',
+      instructions: 'Be helpful.',
+      ownsPrompt: true,
+      capabilities: [],
+      unsandboxed: false,
+      planningThinkingOnly: false,
+      textInference: localInference() as never,
+      cloudMode: {
+        selectedProviderId: 'openai',
+        activeProviderAuthStyle: 'bearer',
+        capabilitiesFor: () => ({ reasoningAdvertised: false }),
+      },
+    })
+    expect(config.ownsPrompt).toBe(true)
+  })
+
+  it('tells main to run a local turn on the Hermes harness', async () => {
+    const turn = (harness?: 'pi' | 'hermes') =>
+      buildTurnConfig({
+        sessionId: 'aipg-agent-1',
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: '',
+        harness,
+        capabilities: ['media'],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        textInference: localInference() as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+      })
+    expect((await turn('hermes')).harness).toBe('hermes')
+    expect((await turn()).harness).toBeUndefined()
+  })
+
+  it('gives a Hermes turn on llama.cpp at least a 64k window, within the model', async () => {
+    const turn = (harness: 'pi' | 'hermes', maxContextSizeFromModel?: number) =>
+      buildTurnConfig({
+        sessionId: 'aipg-agent-1',
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: '',
+        harness,
+        capabilities: [],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        textInference: localInference({
+          contextSize: 32768,
+          maxContextSizeFromModel,
+        }) as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+      })
+    const hermes = await turn('hermes', 262144)
+    expect(hermes.readiness?.contextSize).toBe(64000)
+    expect(hermes.modelConfig.contextWindow).toBe(64000)
+    expect((await turn('hermes', 40960)).readiness?.contextSize).toBe(40960)
+    expect((await turn('pi', 262144)).readiness?.contextSize).toBe(32768)
+  })
+
+  it('tells main what the local model can be given, an unverified one still granted tools', async () => {
+    const turn = (activeLlmModel: Record<string, unknown>) =>
+      buildTurnConfig({
+        sessionId: 'aipg-agent-1',
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: 'Be helpful.',
+        capabilities: [],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        textInference: localInference({ activeLlmModel }) as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+      })
+    const tagged = await turn({ supportsToolCalling: true, supportsAgentic: false })
+    expect(tagged.modelConfig).toMatchObject({ supportsToolCalling: true, supportsAgentic: false })
+    const untagged = await turn({})
+    expect(untagged.modelConfig).toMatchObject({
+      supportsToolCalling: false,
+      // Unknown agentic is offered as unverified, not withheld.
+      supportsAgentic: true,
+    })
+  })
+
+  it('warns once per session and model about an unverified-agentic model', async () => {
+    const notified: string[] = []
+    const turn = (sessionId: string, activeLlmModel: Record<string, unknown>) =>
+      buildTurnConfig({
+        sessionId,
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: 'Be helpful.',
+        capabilities: [],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        textInference: localInference({ activeLlmModel }) as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+        notifyUnverifiedAgentic: (model) => notified.push(model),
+      })
+    await turn('aipg-agent-warn-1', {})
+    await turn('aipg-agent-warn-1', {})
+    await turn('aipg-agent-warn-2', {})
+    await turn('aipg-agent-warn-2', { supportsAgentic: true })
+    expect(notified).toEqual(['Qwen3-9B', 'Qwen3-9B'])
+  })
+
+  it("sends Assistant's max tokens, and its temperature to a cloud model too", async () => {
+    const turn = (overrides: Record<string, unknown>, userSampling: boolean) =>
+      buildTurnConfig({
+        sessionId: 'aipg-agent-1',
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: 'Be helpful.',
+        capabilities: [],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        userSampling,
+        textInference: localInference({
+          temperature: 0.4,
+          effectiveMaxTokens: 640,
+          ...overrides,
+        }) as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderBaseUrl: 'https://api.example.test',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+      })
+    const cloud = { backend: 'cloud', activeModel: 'gpt-test', localBackendUrl: null }
+
+    expect((await turn({}, true)).modelConfig).toMatchObject({
+      maxOutputTokens: 640,
+      samplingParams: { temperature: 0.4 },
+    })
+    expect((await turn(cloud, true)).modelConfig).toMatchObject({
+      temperature: 0.4,
+      maxOutputTokens: 640,
+    })
+    expect((await turn({}, false)).modelConfig).not.toHaveProperty('maxOutputTokens')
+    const gameCloud = (await turn(cloud, false)).modelConfig
+    expect(gameCloud).not.toHaveProperty('temperature')
+    expect(gameCloud).not.toHaveProperty('maxOutputTokens')
+  })
+
+  it('names the Session the turn belongs to, so main files its History Entry there', async () => {
+    const config = await buildTurnConfig({
+      sessionId: 'aipg-agent-1',
+      sessionRef: 'session-1',
+      workspaceDir: '/games/plum',
+      presetName: 'Game Agent',
+      instructions: '',
+      capabilities: [],
+      unsandboxed: false,
+      planningThinkingOnly: false,
+      textInference: localInference() as never,
+      cloudMode: {
+        selectedProviderId: 'openai',
+        activeProviderAuthStyle: 'bearer',
+        capabilitiesFor: () => ({ reasoningAdvertised: false }),
+      },
+    })
+    expect(config.sessionRef).toBe('session-1')
   })
 
   it('omits readiness when no local model is selected', async () => {

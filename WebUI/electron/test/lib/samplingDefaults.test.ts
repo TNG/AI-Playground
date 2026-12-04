@@ -268,6 +268,7 @@ describe('models.json', () => {
     const draftLengths = [
       { repo: 'Qwen3.5-9B-MTP-GGUF', nMax: 6 },
       { repo: 'Qwen3.6-35B-A3B-MTP-GGUF', nMax: 2 },
+      { repo: 'Qwen4-35B-A3B-GGUF', nMax: 2 },
     ]
     for (const { repo, nMax } of draftLengths) {
       const mtp = models.filter((model) => model.name.includes(repo))

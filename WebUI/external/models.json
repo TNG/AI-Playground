@@ -341,6 +341,93 @@
     }
   },
   {
+    "name": "unsloth/Qwen4-35B-A3B-GGUF/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf",
+    "mmproj": "unsloth/Qwen4-35B-A3B-GGUF/mmproj-BF16.gguf",
+    "type": "llamaCPP",
+    "supportsToolCalling": true,
+    "supportsVision": true,
+    "supportsReasoning": true,
+    "supportsCoding": true,
+    "supportsAgentic": true,
+    "supportsThinkingToggle": true,
+    "largeMoe": false,
+    "maxContextSize": 1048576,
+    "llamaCppArgs": "--spec-type draft-mtp --spec-draft-n-max 2 -ot per_layer_token_embd=CPU",
+    "inferenceDefaults": {
+      "topK": 20,
+      "minP": 0,
+      "repetitionPenalty": 1,
+      "thinking": {
+        "temperature": 1,
+        "topP": 0.95,
+        "presencePenalty": 0
+      },
+      "instruct": {
+        "temperature": 0.7,
+        "topP": 0.8,
+        "presencePenalty": 1.5
+      }
+    }
+  },
+  {
+    "name": "unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+    "mmproj": "unsloth/Qwen4-35B-A3B-GGUF/mmproj-BF16.gguf",
+    "type": "llamaCPP",
+    "supportsToolCalling": true,
+    "supportsVision": true,
+    "supportsReasoning": true,
+    "supportsCoding": true,
+    "supportsAgentic": true,
+    "supportsThinkingToggle": true,
+    "largeMoe": false,
+    "maxContextSize": 1048576,
+    "llamaCppArgs": "--spec-type draft-mtp --spec-draft-n-max 2 -ot per_layer_token_embd=CPU",
+    "inferenceDefaults": {
+      "topK": 20,
+      "minP": 0,
+      "repetitionPenalty": 1,
+      "thinking": {
+        "temperature": 1,
+        "topP": 0.95,
+        "presencePenalty": 0
+      },
+      "instruct": {
+        "temperature": 0.7,
+        "topP": 0.8,
+        "presencePenalty": 1.5
+      }
+    }
+  },
+  {
+    "name": "unsloth/Qwen4-35B-A3B-GGUF/UD-Q5_K_M/Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf",
+    "mmproj": "unsloth/Qwen4-35B-A3B-GGUF/mmproj-BF16.gguf",
+    "type": "llamaCPP",
+    "supportsToolCalling": true,
+    "supportsVision": true,
+    "supportsReasoning": true,
+    "supportsCoding": true,
+    "supportsAgentic": true,
+    "supportsThinkingToggle": true,
+    "largeMoe": false,
+    "maxContextSize": 1048576,
+    "llamaCppArgs": "--spec-type draft-mtp --spec-draft-n-max 2 -ot per_layer_token_embd=CPU",
+    "inferenceDefaults": {
+      "topK": 20,
+      "minP": 0,
+      "repetitionPenalty": 1,
+      "thinking": {
+        "temperature": 1,
+        "topP": 0.95,
+        "presencePenalty": 0
+      },
+      "instruct": {
+        "temperature": 0.7,
+        "topP": 0.8,
+        "presencePenalty": 1.5
+      }
+    }
+  },
+  {
     "name": "Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf",
     "mmproj": "Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF/mmproj-Qwen3VL-30B-A3B-Instruct-Q8_0.gguf",
     "type": "llamaCPP",

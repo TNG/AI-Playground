@@ -4,14 +4,12 @@ import { useI18N } from '@/assets/js/store/i18n'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import { useCloudMode } from '@/assets/js/store/cloudMode'
-import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useAgentBackendItems } from '@/assets/js/agentBackendItems'
 import { useCapabilityCatalog } from '@/assets/js/capabilityCatalog'
 import { useEmbeddingModelPicker } from '@/assets/js/embeddingModelPicker'
+import { useHarnessSwitch } from '@/assets/js/harnessSwitch'
 import type { AgentSettingsBinding } from '@/lib/agentSettingsBinding'
-import type { AgentHarness } from '@/lib/agentHarness'
-import { developerMode } from '@/assets/js/store/debugSettings'
-import { gateCatalogForHarness, hermesContextSize, hermesInstalled } from '@/lib/agentHarness'
+import { gateCatalogForHarness } from '@/lib/agentHarness'
 import { agentSettingsSections } from '@/lib/agentSettingsSections'
 import { storeMediaToolSettings } from '@/lib/mediaToolSettings'
 import { catalogModelToolUse, gateCapabilityCatalog } from '@/lib/modelToolUse'
@@ -24,7 +22,7 @@ export function useAgentSettingsPanel() {
   const textInference = useTextInference()
   const i18nState = useI18N().state
   const cloudMode = useCloudMode()
-  const backendServices = useBackendServices()
+  const harnessSwitch = useHarnessSwitch()
 
   const readOnly = computed(() => agentMode.sessionScoped && agentTasks.openSessionSettingsReadOnly)
 
@@ -119,25 +117,10 @@ export function useAgentSettingsPanel() {
     setSystemPrompt: (prompt: string) => {
       textInference.systemPrompt = prompt
     },
-    harnessSupported: computed(
-      () =>
-        agentMode.sessionScoped &&
-        ((developerMode() && hermesInstalled(backendServices.info)) ||
-          agentMode.harness === 'hermes'),
-    ),
+    harnessSupported: harnessSwitch.supported,
     harness: computed(() => agentMode.harness),
     harnessLocked: computed(() => agentMode.harnessLocked),
-    setHarness: (next: AgentHarness) => {
-      agentMode.setHarness(next)
-      if (agentMode.harness !== 'hermes' || textInference.backend !== 'llamaCPP') return
-      const raised = hermesContextSize(
-        textInference.contextSize,
-        textInference.maxContextSizeFromModel,
-      )
-      if (raised === textInference.contextSize) return
-      textInference.contextSize = raised
-      textInference.markContextSizeEdited()
-    },
+    setHarness: harnessSwitch.switchHarness,
     capabilities: computed(() => agentMode.capabilities),
     setCapabilities: agentMode.setCapabilities,
     capabilityCatalog: gatedCatalog,

@@ -2,16 +2,63 @@
   <!-- min-h keeps the row the same height in every mode: the context widget and
        zoom controls (28px) are chat-only, so without it the row would collapse to
        the preset chip's height and sit closer to the prompt input. -->
-  <div class="flex w-full items-center gap-2 m-1 min-h-7 text-xs text-muted-foreground">
+  <div
+    class="@container flex w-full flex-wrap items-center gap-x-2 gap-y-1 my-1 min-h-7 text-xs text-muted-foreground"
+  >
     <div
       v-if="presetChip"
       role="status"
       :aria-label="`Active preset: ${presetChip.label}`"
-      class="flex min-w-0 items-center gap-2"
+      class="flex min-w-0 shrink-0 grow basis-48 items-center gap-2"
     >
       <TooltipProvider :delay-duration="0">
         <Tooltip v-if="backendChip">
-          <TooltipTrigger as-child>
+          <!-- Tooltip and menu triggers can't share an element: reka anchors both to the
+               nearest popper root, so the tooltip trigger wraps the whole menu instead. -->
+          <TooltipTrigger v-if="canSwitchBackend" as-child>
+            <span class="flex flex-none">
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <button
+                    type="button"
+                    :class="[chipClass, switchableChipClass]"
+                    :aria-label="`Inference backend: ${backendChip.name}`"
+                  >
+                    <span
+                      class="svg-icon h-3.5 w-3.5"
+                      :class="backendChip.icon"
+                      aria-hidden="true"
+                    ></span>
+                    <ChevronDownIcon class="size-3" aria-hidden="true" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" class="z-[40010] min-w-44">
+                  <DropdownMenuLabel class="text-xs">
+                    {{ languages.AGENT_SETTINGS_SELECT_BACKEND }}
+                  </DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    :model-value="textInference.backend"
+                    @update:model-value="(value) => pickBackend(value as string)"
+                  >
+                    <DropdownMenuRadioItem
+                      v-for="item in backendItems"
+                      :key="item.value"
+                      :value="item.value"
+                      class="gap-2"
+                    >
+                      <span
+                        class="size-2 rounded-full flex-none"
+                        :class="item.active ? 'bg-primary' : 'bg-muted-foreground'"
+                        aria-hidden="true"
+                      ></span>
+                      <span>{{ item.label }}</span>
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </span>
+          </TooltipTrigger>
+          <TooltipTrigger v-else as-child>
             <button
               type="button"
               :class="chipClass"
@@ -53,24 +100,56 @@
           </TooltipContent>
         </Tooltip>
         <template v-if="modelChip">
-          <ModelCapabilities
+          <div
             v-if="modelChip.source === 'chat' && currentModel"
-            :model="currentModel"
-            show-name
-            :delay-duration="0"
+            :class="chipClass"
+            class="min-w-0"
           >
-            <template #trigger>
-              <button type="button" :class="chipClass" class="min-w-0 cursor-help">
-                <span class="truncate">{{ modelChip.name }}</span>
-                <CapabilityIcons
-                  v-if="isAssistantPreset"
-                  :model="currentModel"
-                  icon-size="size-3.5"
-                  :delay-duration="0"
-                />
-              </button>
-            </template>
-          </ModelCapabilities>
+            <ModelCapabilities :model="currentModel" show-name :delay-duration="0">
+              <template v-if="canSwitchInference" #trigger>
+                <span class="flex min-w-0">
+                  <ModelSelector side="top" align="start" content-class="z-[40010]">
+                    <template #trigger>
+                      <button
+                        type="button"
+                        class="flex min-w-0 items-center gap-1 cursor-pointer hover:text-foreground"
+                      >
+                        <span class="truncate">{{ modelChip.name }}</span>
+                        <span v-if="isAssistantPreset" class="hidden @xl:flex">
+                          <CapabilityIcons
+                            :model="currentModel"
+                            icon-size="size-3.5"
+                            :delay-duration="0"
+                          />
+                        </span>
+                        <ChevronDownIcon class="size-3 flex-none" aria-hidden="true" />
+                      </button>
+                    </template>
+                  </ModelSelector>
+                </span>
+              </template>
+              <template v-else #trigger>
+                <button type="button" class="flex min-w-0 items-center gap-1 cursor-help">
+                  <span class="truncate">{{ modelChip.name }}</span>
+                  <span v-if="isAssistantPreset" class="hidden @xl:flex">
+                    <CapabilityIcons
+                      :model="currentModel"
+                      icon-size="size-3.5"
+                      :delay-duration="0"
+                    />
+                  </span>
+                </button>
+              </template>
+            </ModelCapabilities>
+            <!-- Fit of this model plus its context (llama.cpp), or none needed (Hybrid Cloud). -->
+            <ModelVramFit
+              v-if="nextSendFitTarget"
+              :model="nextSendFitTarget"
+              :context-size="agentTasks.nextSendInference.contextWindow"
+              :delay-duration="0"
+              icon-size="size-3.5"
+            />
+          </div>
           <Tooltip v-else>
             <TooltipTrigger as-child>
               <button type="button" :class="chipClass" class="min-w-0 cursor-help">
@@ -84,17 +163,79 @@
               <p class="text-sm font-semibold break-all">{{ modelChip.id }}</p>
             </TooltipContent>
           </Tooltip>
-          <!-- Whether the model plus its context fits the card (llama.cpp), or runs
-               remotely and needs none of it (Hybrid Cloud) -->
-          <template v-if="modelChip.source === 'chat'">
-            <ModelVramFit
-              v-if="nextSendFitTarget"
-              :model="nextSendFitTarget"
-              :context-size="agentTasks.nextSendInference.contextWindow"
-              :delay-duration="0"
-            />
-          </template>
         </template>
+        <Tooltip v-if="harnessChip">
+          <TooltipTrigger v-if="canSwitchHarness" as-child>
+            <span class="flex flex-none">
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <button
+                    type="button"
+                    :class="[chipClass, switchableChipClass]"
+                    :aria-label="`${languages.AGENT_SETTINGS_HARNESS}: ${harnessChip.label}`"
+                  >
+                    <span class="svg-icon size-4" :class="harnessIcon" aria-hidden="true" />
+                    <ChevronDownIcon class="size-3" aria-hidden="true" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" class="z-[40010] w-72">
+                  <DropdownMenuLabel class="text-xs">
+                    {{ languages.AGENT_SETTINGS_HARNESS }}
+                  </DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    :model-value="harnessChip.harness"
+                    @update:model-value="
+                      (value) => harnessSwitch.switchHarness(value as AgentHarness)
+                    "
+                  >
+                    <DropdownMenuRadioItem
+                      v-for="option in harnessSwitch.options.value"
+                      :key="option.value"
+                      :value="option.value"
+                      class="items-start gap-2"
+                    >
+                      <span
+                        class="svg-icon size-4 flex-none mt-0.5"
+                        :class="HARNESS_ICON[option.value]"
+                        aria-hidden="true"
+                      />
+                      <span class="flex flex-col">
+                        <span class="text-foreground">{{ option.label }}</span>
+                        <span class="text-xs text-muted-foreground">{{ option.hint }}</span>
+                      </span>
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </span>
+          </TooltipTrigger>
+          <TooltipTrigger v-else as-child>
+            <button
+              type="button"
+              :class="chipClass"
+              class="flex-none cursor-help"
+              :aria-label="`${languages.AGENT_SETTINGS_HARNESS}: ${harnessChip.label}`"
+            >
+              <span class="svg-icon size-4" :class="harnessIcon" aria-hidden="true" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent
+            align="start"
+            class="w-64 bg-card border border-border text-foreground p-3 z-[200]"
+          >
+            <p class="flex items-center gap-1.5 text-sm font-semibold">
+              <span class="svg-icon size-5 flex-none" :class="harnessIcon" aria-hidden="true" />
+              {{ harnessChip.label }}
+            </p>
+            <p class="mt-1 text-xs text-muted-foreground">{{ harnessChip.description }}</p>
+            <p
+              v-if="harnessSwitch.supported.value && agentMode.harnessLocked"
+              class="mt-1 text-xs italic text-muted-foreground"
+            >
+              {{ languages.AGENT_SETTINGS_HARNESS_LOCKED }}
+            </p>
+          </TooltipContent>
+        </Tooltip>
         <DropdownMenu v-if="bar.presetChip === 'dropdown'">
           <DropdownMenuTrigger as-child>
             <button
@@ -278,7 +419,7 @@
       />
       <!-- Same gauge in agent mode, fed by Pi's context report. -->
       <AgentTokenUsage v-if="isAgentMode" />
-      <div v-if="chatAffordances" class="flex flex-none gap-1">
+      <div v-if="chatAffordances" class="hidden flex-none gap-1 @lg:flex">
         <button
           @click="textInference.decreaseFontSize()"
           :disabled="textInference.isMinSize"
@@ -308,11 +449,13 @@ import {
   MagnifyingGlassMinusIcon,
 } from '@heroicons/vue/24/outline'
 import { usePromptStore } from '@/assets/js/store/promptArea'
+import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import {
   useTextInference,
   textInferenceBackendDescription,
   backendToService,
+  type LlmBackend,
 } from '@/assets/js/store/textInference'
 import { useCloudMode } from '@/assets/js/store/cloudMode'
 import { useBackendServices } from '@/assets/js/store/backendServices'
@@ -322,6 +465,8 @@ import { AUDIO_CATEGORY, usePresets, type ChatPreset } from '@/assets/js/store/p
 import { useTextToSpeech } from '@/assets/js/store/textToSpeech'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useComputeMetrics } from '@/assets/js/store/computeMetrics'
+import { useAgentBackendItems } from '@/assets/js/agentBackendItems'
+import { useHarnessSwitch } from '@/assets/js/harnessSwitch'
 import { Context } from '@/components/ui/context'
 import {
   DropdownMenu,
@@ -335,6 +480,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import ModelCapabilities from '@/components/ModelCapabilities.vue'
+import ModelSelector from '@/components/ModelSelector.vue'
 import ModelVramFit from '@/components/ModelVramFit.vue'
 import { vramFitTarget } from '@/lib/useLlamaCppVramFit'
 import CapabilityIcons from '@/components/CapabilityIcons.vue'
@@ -347,6 +493,7 @@ import { computeDetailSections, formatMib } from '@/lib/computeMetricsFormat'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { isHarnessChatPreset } from '@/lib/harnessChatPreset'
+import type { AgentHarness } from '@/lib/agentHarness'
 import { type HeaderChip, type PresetGroupKind, type SpeechBackend } from '@/lib/promptBarModel'
 import { usePromptBarModel } from '@/lib/usePromptBarModel'
 import { usePromptBarAgentPick } from '@/lib/usePromptBarAgentPick'
@@ -361,6 +508,7 @@ const presetsStore = usePresets()
 const textToSpeech = useTextToSpeech()
 const languages = useI18N().state
 const computeMetrics = useComputeMetrics()
+const agentMode = useAgentMode()
 const agentTasks = useAgentTasks()
 const agentPick = usePromptBarAgentPick()
 const { pickedAgentId, pickedPresetName } = agentPick
@@ -370,6 +518,8 @@ const presetChipClass =
 
 const chipClass =
   'flex h-6 items-center gap-1 rounded-md border border-border px-1.5 text-foreground/80'
+
+const switchableChipClass = 'flex-none cursor-pointer hover:bg-muted hover:text-foreground'
 
 const isChatMode = computed(() => promptStore.getCurrentMode() === 'chat')
 const isAgentMode = computed(() => promptStore.getCurrentMode() === 'agent')
@@ -447,6 +597,7 @@ const bar = usePromptBarModel({
     speechBackend: speechBackend.value,
     device: activeService.value ? selectedDevice(activeService.value) : undefined,
   }),
+  harness: () => (isHarnessChatPreset(activePreset.value?.name) ? agentMode.harness : undefined),
 })
 
 const headerChips = computed(() => bar.value.headerChips)
@@ -476,8 +627,32 @@ function chipOf<K extends HeaderChip['kind']>(kind: K) {
   )
 }
 
+const HARNESS_LABEL: Record<AgentHarness, string> = {
+  pi: 'Pi',
+  hermes: 'Hermes',
+}
+
+const HARNESS_ICON: Record<AgentHarness, string> = {
+  pi: 'i-harness-pi',
+  hermes: 'i-harness-hermes',
+}
+
 const deviceChip = chipOf('device')
 const modelChip = chipOf('model')
+const harnessChipKind = chipOf('harness')
+const harnessChip = computed(() => {
+  const chip = harnessChipKind.value
+  if (!chip) return undefined
+  return {
+    harness: chip.harness,
+    label: HARNESS_LABEL[chip.harness],
+    description:
+      chip.harness === 'hermes'
+        ? languages.AGENT_SETTINGS_HARNESS_HERMES_HINT
+        : languages.AGENT_SETTINGS_HARNESS_PI_HINT,
+  }
+})
+const harnessIcon = computed(() => harnessChip.value && HARNESS_ICON[harnessChip.value.harness])
 const presetChip = chipOf('preset')
 const presetChipDescription = computed(() =>
   presetChip.value?.agentId
@@ -570,6 +745,33 @@ const nextSendFitTarget = computed(() => vramFitTarget(currentModel.value))
 
 // Assistant shows per-capability icons on its model chip.
 const isAssistantPreset = computed(() => isHarnessChatPreset(presetChip.value?.name))
+
+// A picked Agent runs on its Settings Template, which is edited in the Agent Library.
+const canSwitchInference = computed(
+  () =>
+    (isChatMode.value || isAgentMode.value) &&
+    activePreset.value?.type === 'chat' &&
+    !agentTasks.pickedAgent &&
+    !(agentMode.sessionScoped && agentTasks.openSessionSettingsReadOnly),
+)
+const switchablePresetBackends = computed(() =>
+  activePreset.value?.type === 'chat' ? activePreset.value.backends : undefined,
+)
+const canSwitchBackend = computed(
+  () => canSwitchInference.value && switchablePresetBackends.value?.length !== 1,
+)
+const harnessSwitch = useHarnessSwitch()
+const canSwitchHarness = computed(
+  () => canSwitchInference.value && harnessSwitch.supported.value && !agentMode.harnessLocked,
+)
+
+const { items: backendItems } = useAgentBackendItems(() => switchablePresetBackends.value)
+
+function pickBackend(backend: string) {
+  if (!backend || backend === textInference.backend) return
+  textInference.backend = backend as LlmBackend
+  if (backend === 'cloud') cloudMode.refreshSelectedProviderModels()
+}
 
 const contextUsedTokens = computed(() => openAiCompatibleChat.usedTokens)
 const contextMaxTokens = computed(() => textInference.effectiveContextWindow)

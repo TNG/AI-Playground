@@ -125,7 +125,7 @@ const toggles = computed(() => [
             <component :is="toggle.icon" :class="iconSize" />
           </button>
         </TooltipTrigger>
-        <TooltipContent class="w-56 bg-card border border-border text-foreground p-2 z-[200]">
+        <TooltipContent class="w-56 bg-card border border-border text-foreground p-2 z-[40011]">
           <p class="text-xs font-semibold">{{ toggle.label }}</p>
           <p class="text-xs text-muted-foreground">{{ toggle.hint }}</p>
         </TooltipContent>
@@ -151,7 +151,7 @@ const toggles = computed(() => [
             >
           </span>
         </TooltipTrigger>
-        <TooltipContent class="w-56 bg-card border border-border text-foreground p-2 z-[200]">
+        <TooltipContent class="w-56 bg-card border border-border text-foreground p-2 z-[40011]">
           <p class="text-xs font-semibold">{{ cap.label }}</p>
           <p class="text-xs text-muted-foreground">
             {{ stateTooltip(cap) }}

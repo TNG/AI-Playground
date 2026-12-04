@@ -260,6 +260,7 @@ import SessionFolderList from '@/components/SessionFolderList.vue'
 import SettingsRow from '@/components/SettingsRow.vue'
 import SettingsTabLayout from '@/components/SettingsTabLayout.vue'
 import { useAgentSettingsPanel } from '@/assets/js/agentSettingsPanel'
+import { useHarnessSwitch } from '@/assets/js/harnessSwitch'
 import type { AgentSettingsBinding } from '@/lib/agentSettingsBinding'
 import { checklistCapabilities } from '@/lib/agentSettingsSections'
 import { catalogModelToolUse } from '@/lib/modelToolUse'
@@ -305,18 +306,7 @@ const hermesHasShell = computed(
     binding.value.capabilities.includes(FILES_CAPABILITY_ID),
 )
 
-const harnessOptions = computed(() => [
-  {
-    value: 'pi',
-    label: languages.AGENT_SETTINGS_HARNESS_PI,
-    hint: languages.AGENT_SETTINGS_HARNESS_PI_HINT,
-  },
-  {
-    value: 'hermes',
-    label: languages.AGENT_SETTINGS_HARNESS_HERMES,
-    hint: languages.AGENT_SETTINGS_HARNESS_HERMES_HINT,
-  },
-])
+const { options: harnessOptions } = useHarnessSwitch()
 
 async function openHermesDashboard() {
   const result = await window.electronAPI.hermes.openDashboard(

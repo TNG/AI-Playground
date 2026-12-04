@@ -29,6 +29,9 @@ const props = defineProps<{
   onNpu?: boolean
   modelValue?: string
   autoSelect?: boolean
+  side?: 'top' | 'right' | 'bottom' | 'left'
+  align?: 'start' | 'center' | 'end'
+  contentClass?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [modelName: string] }>()
 
@@ -175,37 +178,43 @@ watchEffect(() => {
 <template>
   <DropdownMenu v-model:open="open">
     <DropdownMenuTrigger as-child>
-      <button class="group w-full">
-        <div
-          class="w-full h-[30px] rounded-md bg-card border border-border text-foreground px-3 flex items-center gap-2 overflow-hidden group-disabled:opacity-50 group-disabled:cursor-not-allowed"
-        >
+      <slot name="trigger" :label="selectedItem.label">
+        <button class="group w-full">
           <div
-            class="w-2 h-2 rounded-full shrink-0"
-            :class="selectedItem.active ? 'bg-primary' : 'bg-muted-foreground'"
-          ></div>
-          <span class="text-xs flex-1 min-w-0 text-left truncate">
-            {{ selectedItem.label }}
-          </span>
-          <div class="flex items-center gap-1 shrink-0">
-            <ModelVramFit
-              v-if="props.bound && boundFitTarget"
-              :key="boundFitTarget.name"
-              :model="boundFitTarget"
-              as="span"
-            />
-            <ModelVramFit v-else-if="!props.bound" />
-            <ModelCapabilities v-if="currentModel" :model="currentModel" />
-            <ChevronDownIcon class="size-4 text-muted-foreground"></ChevronDownIcon>
+            class="w-full h-[30px] rounded-md bg-card border border-border text-foreground px-3 flex items-center gap-2 overflow-hidden group-disabled:opacity-50 group-disabled:cursor-not-allowed"
+          >
+            <div
+              class="w-2 h-2 rounded-full shrink-0"
+              :class="selectedItem.active ? 'bg-primary' : 'bg-muted-foreground'"
+            ></div>
+            <span class="text-xs flex-1 min-w-0 text-left truncate">
+              {{ selectedItem.label }}
+            </span>
+            <div class="flex items-center gap-1 shrink-0">
+              <ModelVramFit
+                v-if="props.bound && boundFitTarget"
+                :key="boundFitTarget.name"
+                :model="boundFitTarget"
+                as="span"
+              />
+              <ModelVramFit v-else-if="!props.bound" />
+              <ModelCapabilities v-if="currentModel" :model="currentModel" />
+              <ChevronDownIcon class="size-4 text-muted-foreground"></ChevronDownIcon>
+            </div>
           </div>
-        </div>
-      </button>
+        </button>
+      </slot>
     </DropdownMenuTrigger>
     <!-- Anchored to the trigger's end (its right edge sits at the settings panel's
          right padding) so the wider menu grows left into the panel instead of
          overflowing off-screen. max-w keeps it inside the viewport on narrow windows. -->
     <DropdownMenuContent
-      :align="'end'"
-      class="w-[28rem] max-w-[calc(100vw-2rem)] rounded-md p-[3px] border border-border bg-card z-[100]"
+      :side="side"
+      :align="align ?? 'end'"
+      :class="[
+        'w-[28rem] max-w-[calc(100vw-2rem)] rounded-md p-[3px] border border-border bg-card',
+        contentClass ?? 'z-[100]',
+      ]"
       @open-auto-focus="onOpenAutoFocus"
     >
       <!-- Search + capability filters on one row. Kept outside the scrolling list

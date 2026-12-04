@@ -79,6 +79,24 @@ describe('promptBarModel header chips', () => {
     ])
   })
 
+  it('puts the assistant harness between the model and the preset', () => {
+    const kinds = (harness: 'pi' | 'hermes') =>
+      promptBarModel(input({ harness })).headerChips.map((chip) =>
+        chip.kind === 'harness' ? chip.harness : chip.kind,
+      )
+    expect(kinds('pi')).toEqual(['backend', 'model', 'pi', 'preset'])
+    expect(kinds('hermes')).toEqual(['backend', 'model', 'hermes', 'preset'])
+  })
+
+  it('leaves the harness chip off any preset other than Assistant', () => {
+    const gameAgent = { ...assistant, name: 'Game Agent', agentPreset: true }
+    expect(
+      promptBarModel(input({ activePreset: gameAgent, harness: 'hermes' })).headerChips.map(
+        (chip) => chip.kind,
+      ),
+    ).toEqual(['backend', 'model', 'preset'])
+  })
+
   it('names ComfyUI and the checkpoint for a comfy preset, never the chat backend', () => {
     const hdImage = comfy('HD Image', [
       { type: 'checkpoints', model: 'RunDiffusion/Juggernaut-XL-v9/Juggernaut-XL_v9.safetensors' },

@@ -102,7 +102,7 @@ const budgetLine = computed(() =>
       </TooltipTrigger>
       <TooltipContent
         align="start"
-        class="max-w-xs bg-card border border-border text-foreground px-3 py-2 z-[200]"
+        class="max-w-xs bg-card border border-border text-foreground px-3 py-2 z-[40011]"
       >
         <p class="text-sm font-semibold">{{ levelLabel }}</p>
         <!-- Nothing was measured, so there is no breakdown to show — why the

@@ -9,7 +9,7 @@
         >
           <ExclamationTriangleIcon v-if="missing" class="size-4 flex-none" aria-hidden="true" />
           <FolderOpenIcon v-else class="size-4 flex-none" aria-hidden="true" />
-          <span class="truncate">{{ chip.name }}</span>
+          <span class="hidden truncate @3xl:inline">{{ chip.name }}</span>
           <ChevronDownIcon class="size-3 flex-none" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
@@ -78,7 +78,7 @@
           @click="openFolder(chip.folders[0])"
         >
           <FolderOpenIcon class="size-4 flex-none" aria-hidden="true" />
-          <span class="truncate">{{ chip.name }}</span>
+          <span class="hidden truncate @3xl:inline">{{ chip.name }}</span>
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" class="max-w-96 break-all">

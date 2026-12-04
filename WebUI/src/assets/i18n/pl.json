@@ -1375,6 +1375,8 @@
   "AGENT_LIBRARY_SCHEDULE_PICK_SESSION": "Wybierz sesję",
   "AGENT_LIBRARY_SCHEDULE_WHERE": "Uruchom w",
   "AGENT_LIBRARY_SCHEDULE_WHERE_EXISTING": "Istniejącej sesji",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN": "Uruchamiane w {session}",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN_HINT": "Aby uruchomić w innym miejscu, usuń ten harmonogram i dodaj nowy.",
   "AGENT_LIBRARY_SCHEDULE_NEW_SESSION": "Nowa sesja",
   "AGENT_LIBRARY_SCHEDULE_BADGE_FIRST_RUN": "przy pierwszym uruchomieniu",
   "AGENT_LIBRARY_SCHEDULE_BADGE_EACH_RUN": "przy każdym uruchomieniu",

@@ -5,14 +5,14 @@
         <DialogTitle>{{ title }}</DialogTitle>
         <DialogDescription>{{ i18n.AGENT_TASK_SCHEDULE_DESCRIPTION }}</DialogDescription>
       </DialogHeader>
-      <form class="flex flex-col gap-4" @submit.prevent="save">
+      <form class="flex min-w-0 flex-col gap-4" @submit.prevent="save">
         <div v-if="agents" class="flex flex-col gap-1.5">
           <Label for="task-schedule-agent">{{ i18n.SESSION_SCHEDULES_AGENT }}</Label>
           <select
             id="task-schedule-agent"
             v-model="pickedAgent"
             required
-            class="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+            class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
           >
             <option value="" disabled>{{ i18n.SESSION_SCHEDULES_PICK_AGENT }}</option>
             <option v-for="agent in agents" :key="agent.id" :value="agent.id">
@@ -59,7 +59,7 @@
             <select
               id="task-schedule-session"
               v-model="pickedSession"
-              class="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+              class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
             >
               <option value="" disabled>{{ i18n.AGENT_LIBRARY_SCHEDULE_PICK_SESSION }}</option>
               <option v-for="session in sessions" :key="session.id" :value="session.id">
@@ -68,6 +68,12 @@
             </select>
           </template>
           <p v-if="hint" class="text-xs text-muted-foreground">{{ hint }}</p>
+        </div>
+        <div v-if="runsInLabel" class="flex flex-col gap-1">
+          <span class="text-sm font-medium text-foreground">{{ runsInLabel }}</span>
+          <span class="text-xs text-muted-foreground">
+            {{ i18n.AGENT_LIBRARY_SCHEDULE_RUNS_IN_HINT }}
+          </span>
         </div>
         <div class="flex items-center gap-3">
           <Switch id="task-schedule-active" v-model="active" />
@@ -185,6 +191,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
 import TaskModelWarnings from '@/components/TaskModelWarnings.vue'
 import { useTaskModelWarnings } from '@/assets/js/taskModelWarnings'
+import { fillTemplate } from '@/lib/fillTemplate'
 import {
   describeNextRun,
   nextSlotAfter,
@@ -202,6 +209,8 @@ const props = defineProps<{
   agents?: Pick<AgentTask, 'id' | 'name'>[]
   /** Whether the picker also offers the new-Session choices; never in a Session's own tab. */
   allowNewSession?: boolean
+  /** When editing, what the Schedule runs in, shown read-only (where it runs is fixed). */
+  targetLabel?: string
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -267,6 +276,11 @@ const hint = computed(() => {
   }
   return missingSession.value ? i18n.AGENT_LIBRARY_SCHEDULE_HINT_PICK_SESSION : ''
 })
+const runsInLabel = computed(() =>
+  props.targetLabel
+    ? fillTemplate(i18n.AGENT_LIBRARY_SCHEDULE_RUNS_IN, { session: props.targetLabel })
+    : '',
+)
 const missingAgent = computed(() => !!props.agents && !pickedAgent.value)
 
 watch(open, (isOpen) => {

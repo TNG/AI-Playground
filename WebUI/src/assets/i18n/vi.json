@@ -1375,6 +1375,8 @@
   "AGENT_LIBRARY_SCHEDULE_PICK_SESSION": "Chọn một phiên",
   "AGENT_LIBRARY_SCHEDULE_WHERE": "Chạy trong",
   "AGENT_LIBRARY_SCHEDULE_WHERE_EXISTING": "Một phiên hiện có",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN": "Chạy trong {session}",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN_HINT": "Để chạy ở nơi khác, hãy xóa lịch này và thêm lịch mới.",
   "AGENT_LIBRARY_SCHEDULE_NEW_SESSION": "Phiên mới",
   "AGENT_LIBRARY_SCHEDULE_BADGE_FIRST_RUN": "ở lần chạy đầu tiên",
   "AGENT_LIBRARY_SCHEDULE_BADGE_EACH_RUN": "mỗi lần chạy",

@@ -1375,6 +1375,8 @@
   "AGENT_LIBRARY_SCHEDULE_PICK_SESSION": "เลือกเซสชัน",
   "AGENT_LIBRARY_SCHEDULE_WHERE": "เรียกใช้ใน",
   "AGENT_LIBRARY_SCHEDULE_WHERE_EXISTING": "เซสชันที่มีอยู่",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN": "เรียกใช้ใน {session}",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN_HINT": "หากต้องการเรียกใช้ที่อื่น ให้ลบกำหนดการนี้และเพิ่มใหม่",
   "AGENT_LIBRARY_SCHEDULE_NEW_SESSION": "เซสชันใหม่",
   "AGENT_LIBRARY_SCHEDULE_BADGE_FIRST_RUN": "เมื่อรันครั้งแรก",
   "AGENT_LIBRARY_SCHEDULE_BADGE_EACH_RUN": "ทุกครั้งที่รัน",

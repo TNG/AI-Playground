@@ -82,6 +82,15 @@ const dialogOpen = ref(false)
 const editing = ref<string | undefined>()
 const adding = ref(false)
 
+/** What the Schedule being edited runs in, shown read-only in the dialog. */
+const editingTarget = computed(() => {
+  const row = editing.value
+    ? rows.value.find((entry) => entry.entry.sessionRef === editing.value)
+    : undefined
+  if (!row) return ''
+  return row.badge ? `${row.title} (${row.badge})` : row.title
+})
+
 function sessionTitle(entry: AgentScheduleEntry): string {
   if (entry.createdSessionRef) {
     return sessionsStore.sessions[entry.createdSessionRef]?.title || i18n.SESSIONS_UNTITLED
@@ -192,6 +201,7 @@ function add(): void {
         :session-ref="editing"
         :sessions="adding ? addable : undefined"
         :allow-new-session="adding && !sessionRef"
+        :target-label="editingTarget"
       />
     </TooltipProvider>
   </div>

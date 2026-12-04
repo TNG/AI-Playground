@@ -1375,6 +1375,8 @@
   "AGENT_LIBRARY_SCHEDULE_PICK_SESSION": "Pilih Session",
   "AGENT_LIBRARY_SCHEDULE_WHERE": "Jalankan di",
   "AGENT_LIBRARY_SCHEDULE_WHERE_EXISTING": "Sesi yang ada",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN": "Berjalan di {session}",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN_HINT": "Untuk menjalankannya di tempat lain, hapus jadwal ini dan tambahkan yang baru.",
   "AGENT_LIBRARY_SCHEDULE_NEW_SESSION": "Sesi baru",
   "AGENT_LIBRARY_SCHEDULE_BADGE_FIRST_RUN": "saat pertama dijalankan",
   "AGENT_LIBRARY_SCHEDULE_BADGE_EACH_RUN": "setiap kali dijalankan",

@@ -1375,6 +1375,8 @@
   "AGENT_LIBRARY_SCHEDULE_PICK_SESSION": "Elige una sesión",
   "AGENT_LIBRARY_SCHEDULE_WHERE": "Ejecutar en",
   "AGENT_LIBRARY_SCHEDULE_WHERE_EXISTING": "Una sesión existente",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN": "Se ejecuta en {session}",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN_HINT": "Para ejecutarlo en otro lugar, elimina esta programación y añade una nueva.",
   "AGENT_LIBRARY_SCHEDULE_NEW_SESSION": "Sesión nueva",
   "AGENT_LIBRARY_SCHEDULE_BADGE_FIRST_RUN": "en la primera ejecución",
   "AGENT_LIBRARY_SCHEDULE_BADGE_EACH_RUN": "en cada ejecución",

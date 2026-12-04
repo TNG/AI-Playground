@@ -1375,6 +1375,8 @@
   "AGENT_LIBRARY_SCHEDULE_PICK_SESSION": "Bir oturum seçin",
   "AGENT_LIBRARY_SCHEDULE_WHERE": "Şurada çalıştır",
   "AGENT_LIBRARY_SCHEDULE_WHERE_EXISTING": "Mevcut bir oturum",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN": "Şurada çalışır: {session}",
+  "AGENT_LIBRARY_SCHEDULE_RUNS_IN_HINT": "Başka bir yerde çalıştırmak için bu zamanlamayı kaldırın ve yenisini ekleyin.",
   "AGENT_LIBRARY_SCHEDULE_NEW_SESSION": "Yeni oturum",
   "AGENT_LIBRARY_SCHEDULE_BADGE_FIRST_RUN": "ilk çalıştırmada",
   "AGENT_LIBRARY_SCHEDULE_BADGE_EACH_RUN": "her çalıştırmada",

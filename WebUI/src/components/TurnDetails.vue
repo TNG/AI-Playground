@@ -45,7 +45,11 @@
       </div>
     </div>
     <span role="status" aria-live="polite" class="sr-only">{{ stoppingAnnouncement }}</span>
-    <div v-if="belowHeader" class="flex items-start gap-3">
+    <!-- Inline, not computed: slot presence is not reactive, so a cached value hides a new card. -->
+    <div
+      v-if="open || !!$slots.status || (!!details.errorLine && !details.live)"
+      class="flex items-start gap-3"
+    >
       <span :class="textInference.iconSizeClass" class="shrink-0" aria-hidden="true" />
       <div class="flex min-w-0 flex-1 flex-col gap-2">
         <div
@@ -72,7 +76,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useSlots } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useTextInference } from '@/assets/js/store/textInference'
 import { useWebBrowser } from '@/assets/js/store/webBrowser'
@@ -84,7 +88,6 @@ import { turnDetailsShown } from '@/lib/turnText'
 import type { TurnDetails, TurnHint } from '@/lib/turnTypes'
 
 const props = defineProps<{ details: TurnDetails; hint: TurnHint }>()
-const slots = useSlots()
 
 const textInference = useTextInference()
 const webBrowser = useWebBrowser()
@@ -92,10 +95,6 @@ const webBrowser = useWebBrowser()
 const rendersWorkstation = useRendersWorkstation()
 const languages = useI18N().state
 const open = ref(false)
-
-const belowHeader = computed(
-  () => open.value || !!slots.status || (!!props.details.errorLine && !props.details.live),
-)
 
 const stoppingAnnouncement = computed(() => {
   const live = props.details.live

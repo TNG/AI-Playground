@@ -352,6 +352,15 @@ describe('an Agent Run in the timeline', () => {
     }
   })
 
+  it("keys an Agent Run's newest turn to its harness, so a question it asks can be answered there", () => {
+    const items = sessionTimelineItems([runMessage('r1', 'user')], {
+      agents: [{ tag: runTag, messages: [], live: true }],
+    })
+    expect(items.find((item) => item.kind === 'agent')).toMatchObject({
+      questionKey: 'aipg-agent-run',
+    })
+  })
+
   it('stays live on its newest turn while a Follow-up runs', () => {
     const followUp = {
       ...runMessage('f1', 'user'),
@@ -2661,7 +2670,6 @@ describe('the live status line of a running Turn', () => {
           ],
           {
             live: false,
-            open: true,
             error: 'backend died',
           },
         ),

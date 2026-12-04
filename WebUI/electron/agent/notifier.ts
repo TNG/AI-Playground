@@ -2,7 +2,7 @@ import path from 'node:path'
 import type { ChannelKind, KeyboardButton } from '@/assets/js/store/channels/types'
 import type { PauseReason } from '@/types/kernelEvents'
 import type { AnswerTarget, NotificationConfig, TrialRunOwner } from '@/types/notificationsIpc'
-import type { AgentAnswerOrigin, AgentModeTurnConfig } from '@/types/agentIpc'
+import { toolSpecIsOn, type AgentAnswerOrigin, type AgentModeTurnConfig } from '@/types/agentIpc'
 import type { SpeechClipPayload } from '@/types/chatRequests'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { notificationSessionLabel, trialRunLabel } from '@/lib/notificationLabel'
@@ -190,7 +190,9 @@ function newReportedTurn(turnId: string, workspaceDir: string): ReportedTurn {
 /** A voice message's turn speaks its reply when it has the text-to-speech tool on. */
 export function answerSpeaks(config: Pick<AgentModeTurnConfig, 'answer' | 'toolSpecs'>): boolean {
   if (!config.answer?.voice) return false
-  return !!config.toolSpecs?.some((spec) => spec.name === 'synthesizeTextToSpeech')
+  return !!config.toolSpecs?.some(
+    (spec) => spec.name === 'synthesizeTextToSpeech' && toolSpecIsOn(spec),
+  )
 }
 
 /** A turn a Channel caused; an Agent Run it started says "Started" before anything else. */

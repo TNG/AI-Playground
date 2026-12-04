@@ -7,50 +7,20 @@ import {
 } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
 import type { AgentToolSpec, CapabilityHost } from './types.ts'
+import { mediaSpecialistOf } from './mediaSpecialistCatalog.ts'
 import {
   condenseMediaAgentRun,
   slimCondensedMedia,
   type CondensedMediaAgentResult,
 } from '@/lib/mediaAgentResult'
-import type { ChatModelConfig } from '@/types/chatIpc'
 
 // ── media delegation tool ────────────────────────────────────────────────────
 //
 // The thin `media` tool: the model describes the desired result in natural
 // language and a media specialist (nested AI SDK run in
 // electron/chat/mediaAgentRunner.ts) picks workflows and parameters and can
-// chain steps. Inner Comfy tools run in-process against the Artifact runner
-// (step 12). The renderer only ships the live catalog on the turn; screenshot
-// / web-browse stay on the renderer bridge.
-
-export type MediaSpecialistTurn = {
-  mediaAgent: NonNullable<CapabilityHost['mediaAgent']>
-  chatModel: ChatModelConfig
-  keepModelsLoaded: boolean
-}
-
-let live: MediaSpecialistTurn | null = null
-
-/** Latest turn's specialist payload — session reuse must not freeze the catalog. */
-export function setMediaSpecialistTurn(next: MediaSpecialistTurn | null): void {
-  live = next
-}
-
-export function resetMediaSpecialistTurnForTest(): void {
-  live = null
-}
-
-function resolveSpecialist(host: CapabilityHost): MediaSpecialistTurn | null {
-  if (live?.mediaAgent && live.chatModel) return live
-  if (host.mediaAgent && host.chatModel) {
-    return {
-      mediaAgent: host.mediaAgent,
-      chatModel: host.chatModel,
-      keepModelsLoaded: host.keepModelsLoaded,
-    }
-  }
-  return null
-}
+// chain steps. Inner Comfy tools run in-process against the Artifact runner; the
+// catalog is the Session's own for its Turn (mediaSpecialistCatalog.ts).
 
 function sourceImageFromInput(value: unknown): string | undefined {
   return typeof value === 'string' && value.startsWith('data:image/') ? value : undefined
@@ -77,7 +47,7 @@ export async function buildDelegatedMediaTool(
           dispatchInput[key] = workspaceFileToDataUri(host, value)
         }
       }
-      const specialist = resolveSpecialist(host)
+      const specialist = mediaSpecialistOf(host.sessionId)
       if (!specialist) {
         throw new Error('Media specialist is not configured for this turn')
       }
@@ -92,12 +62,13 @@ export async function buildDelegatedMediaTool(
           origin: 'agent',
           request,
           sourceImage: sourceImageFromInput(dispatchInput.sourceImagePath),
-          system: specialist.mediaAgent.system,
+          system: specialist.catalog.system,
           model: specialist.chatModel,
-          toolSpecs: specialist.mediaAgent.toolSpecs,
-          repairData: specialist.mediaAgent.repairData,
+          toolSpecs: specialist.catalog.toolSpecs,
+          repairData: specialist.catalog.repairData,
           keepModelsLoaded: specialist.keepModelsLoaded,
           declinedWorkflows,
+          enableGate: specialist.enableGate,
         },
         signal ?? undefined,
       )

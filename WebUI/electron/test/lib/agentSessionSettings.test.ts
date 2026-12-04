@@ -174,6 +174,21 @@ describe('Session Settings ↔ settings bag', () => {
     })
   })
 
+  it('lays the Tool and Media Preset switch maps over the Defaults key by key', () => {
+    const bag = sessionSettingsToBag(
+      {
+        builtinToolPresetEnablement: { Flux: true },
+        builtinToolEnablement: { comfyUI: true },
+      },
+      {
+        builtinToolPresetEnablement: { Flux: false, 'Draft Image': false },
+        builtinToolEnablement: { comfyUI: false, captureScreenshot: true },
+      },
+    )
+    expect(bag.builtinToolPresetEnablement).toEqual({ Flux: true, 'Draft Image': false })
+    expect(bag.builtinToolEnablement).toEqual({ comfyUI: true, captureScreenshot: true })
+  })
+
   it("does not take the Defaults' model recommendation for the session's own temperature", () => {
     const bag = sessionSettingsToBag(
       { temperature: 0.6, reasoningEffort: 'low' },

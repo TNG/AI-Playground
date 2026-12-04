@@ -48,3 +48,11 @@ export function repairWorkflowToolInput(rawInput: string, data: WorkflowRepairDa
   obj.workflow = data.defaultWorkflow
   return JSON.stringify(obj)
 }
+
+/** The longest of `names` that `text` names as a whole phrase, ignoring case. */
+export function presetNamedIn(text: string, names: readonly string[]): string | undefined {
+  const escape = (name: string) => name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return [...names]
+    .sort((a, b) => b.length - a.length)
+    .find((name) => new RegExp(`(^|\\W)${escape(name)}($|\\W)`, 'i').test(text))
+}

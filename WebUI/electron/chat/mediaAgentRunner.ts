@@ -9,7 +9,7 @@ import { jsonSchema, tool } from '@ai-sdk/provider-utils'
 import type { JSONSchema7, LanguageModelV4Prompt } from '@ai-sdk/provider'
 import { appLoggerInstance } from '../observability/logger'
 import { createToolAgent, type ToolAgentEvent, type ToolAgentRunOptions } from '@/lib/toolAgent'
-import { repairWorkflowToolInput } from '@/lib/comfyToolRepair'
+import { presetNamedIn, repairWorkflowToolInput } from '@/lib/comfyToolRepair'
 import { slimItemSettings } from '@/lib/mediaAgentResult'
 import type {
   ChatToolSpec,
@@ -22,6 +22,14 @@ import { runMediaRequest } from '../kernel/orchestrator'
 import { markDelegatedMediaRun, noteMainChatTurnContext } from '../observability/laminar'
 import { createMainChatModel } from './chatModelMain'
 import { executeChatComfyTool } from './chatComfyTool'
+import { toolDeclinedOutput } from '../artifact/inProcessComfy'
+import type { EnableGate } from '../permissions/enableGate'
+import { switchedOffMediaPresetsSection } from '@/types/agentCapabilities'
+import {
+  MEDIA_SPECIALIST_TOOLS,
+  isMediaSpecialistTool,
+  switchedOffTools,
+} from '@/lib/mediaSpecialistSwitches'
 
 // ── Nested media specialist, run in main (docs/architecture-target.md §8) ───
 //
@@ -34,13 +42,18 @@ import { executeChatComfyTool } from './chatComfyTool'
 
 const appLogger = appLoggerInstance
 
-const INNER_COMFY_TOOLS = new Set(['comfyUI', 'comfyUiImageEdit'])
-
 type MediaAgentRunArgs = MediaAgentRunRequest & {
   readMediaAsDataUri?: (url: string) => Promise<string>
   /** Workflows whose download the user declined; the caller keeps them for its session. */
   declinedWorkflows?: Set<string>
+  /** The Turn's Enable Requests; without it nothing switched off is offered. */
+  enableGate?: EnableGate
 }
+
+type RepairData = MediaAgentRunRequest['repairData']
+
+const SWITCHED_OFF_TOOL_NOTE =
+  'switched off in this Session — calling it when the request needs it asks the user to switch it on'
 
 type InnerExecOptions = {
   toolCallId?: string
@@ -110,6 +123,7 @@ async function executeInnerComfy(
     keepModelsLoaded: request.keepModelsLoaded ?? false,
     declinedWorkflows: request.declinedWorkflows,
     ...allowedWorkflowsOf(request.repairData, toolName),
+    ...(request.enableGate ? { enableGate: request.enableGate } : {}),
   })
   const slim = slimInnerComfyOutput(raw)
   console.info(
@@ -118,9 +132,45 @@ async function executeInnerComfy(
   return { raw, slim }
 }
 
+function offeredWorkflows(data: WorkflowRepairData): string[] {
+  return [...data.names, ...(data.switchedOff ?? [])]
+}
+
+function withWorkflowEnum(schema: Record<string, unknown>, names: string[]): JSONSchema7 {
+  const properties = schema.properties as Record<string, JSONSchema7> | undefined
+  const workflow = properties?.workflow
+  if (!workflow || !Array.isArray(workflow.enum)) return schema as JSONSchema7
+  const widened = [...new Set([...workflow.enum, ...names])]
+  return { ...schema, properties: { ...properties, workflow: { ...workflow, enum: widened } } }
+}
+
+function withoutSwitchedOff(repairData: RepairData): RepairData {
+  if (!repairData) return repairData
+  const strip = (data?: WorkflowRepairData) => {
+    if (!data || data.toolSwitchedOff) return undefined
+    const { switchedOff: _off, ...rest } = data
+    return rest
+  }
+  return {
+    comfyUI: strip(repairData.comfyUI),
+    comfyUiImageEdit: strip(repairData.comfyUiImageEdit),
+  }
+}
+
+function switchedOffSection(repairData: RepairData): string {
+  const tools = switchedOffTools(repairData).map((tool) => `- ${tool} (${SWITCHED_OFF_TOOL_NOTE})`)
+  const presets = MEDIA_SPECIALIST_TOOLS.flatMap((tool) =>
+    (repairData?.[tool]?.switchedOff ?? []).map((name) => `${tool}: ${name}`),
+  )
+  return (
+    (tools.length > 0 ? `\n\nTools switched off in this Session:\n${tools.join('\n')}` : '') +
+    switchedOffMediaPresetsSection(presets, 'a tool')
+  )
+}
+
 function innerComfyTools(
   specs: ChatToolSpec[],
-  repairData: MediaAgentRunRequest['repairData'],
+  repairData: RepairData,
   execute: (spec: ChatToolSpec, input: unknown, execOptions: InnerExecOptions) => Promise<unknown>,
 ): ToolSet {
   const tools: ToolSet = {}
@@ -131,13 +181,14 @@ function innerComfyTools(
         : spec.name === 'comfyUI'
           ? repairData?.comfyUI
           : undefined
+    const offered = data ? offeredWorkflows(data) : []
     tools[spec.name] = tool({
       description: spec.description,
       inputSchema: data
-        ? jsonSchema(spec.inputSchema as JSONSchema7, {
+        ? jsonSchema(withWorkflowEnum(spec.inputSchema, offered), {
             validate: async (value: unknown) => {
               const workflow = (value as { workflow?: unknown } | null)?.workflow
-              if (typeof workflow === 'string' && data.names.includes(workflow)) {
+              if (typeof workflow === 'string' && offered.includes(workflow)) {
                 return { success: true as const, value }
               }
               return {
@@ -145,7 +196,7 @@ function innerComfyTools(
                 error: new Error(
                   `Invalid workflow ${
                     typeof workflow === 'string' ? `"${workflow}"` : '(missing)'
-                  } for ${spec.name}. Valid workflows: ${data.names.join(', ')}`,
+                  } for ${spec.name}. Valid Media Presets: ${offered.join(', ')}`,
                 ),
               }
             },
@@ -237,29 +288,55 @@ async function runMediaAgentBracket(
   request: MediaAgentRunArgs,
   controller: AbortController,
 ): Promise<MediaAgentRunResult> {
-  const inner = { ...request, declinedWorkflows: request.declinedWorkflows ?? new Set<string>() }
+  const repairData = request.enableGate
+    ? request.repairData
+    : withoutSwitchedOff(request.repairData)
+  const inner: MediaAgentRunArgs = {
+    ...request,
+    repairData,
+    declinedWorkflows: request.declinedWorkflows ?? new Set<string>(),
+  }
   const priorMessages: ModelMessage[] = request.sourceImage
     ? [sourceImageMessage(request.sourceImage)]
     : []
   const captured: MediaAgentRunResult['steps'] = []
-  const tools = innerComfyTools(
-    request.toolSpecs,
-    request.repairData,
-    async (spec, input, exec) => {
-      if (!INNER_COMFY_TOOLS.has(spec.name)) {
-        throw new Error(`${spec.name} is not a media specialist tool`)
-      }
-      const { raw, slim } = await executeInnerComfy(inner, spec.name, input, exec, controller)
-      // The captured steps are the transcript's items: they keep the full
-      // generation settings. Only the value returned to the specialist's
-      // context is slim.
-      captured.push({ toolName: spec.name, input, output: raw })
-      return slim
-    },
+  const toolSpecs = request.toolSpecs.filter(
+    (spec) =>
+      request.enableGate ||
+      !isMediaSpecialistTool(spec.name) ||
+      !request.repairData?.[spec.name]?.toolSwitchedOff,
   )
+  const tools = innerComfyTools(toolSpecs, repairData, async (spec, input, exec) => {
+    appLogger.info(
+      `specialist calls ${spec.name} with workflow ${JSON.stringify(workflowOf(input))}`,
+      'mediaAgent',
+      true,
+    )
+    if (!isMediaSpecialistTool(spec.name)) {
+      throw new Error(`${spec.name} is not a media specialist tool`)
+    }
+    if (
+      repairData?.[spec.name]?.toolSwitchedOff &&
+      !(await inner.enableGate?.grant(
+        { kind: 'tool', name: spec.name },
+        request.runKey,
+        controller.signal,
+      ))
+    ) {
+      const declined = toolDeclinedOutput(spec.name)
+      captured.push({ toolName: spec.name, input, output: declined })
+      return declined
+    }
+    const { raw, slim } = await executeInnerComfy(inner, spec.name, input, exec, controller)
+    // The captured steps are the transcript's items: they keep the full
+    // generation settings. Only the value returned to the specialist's
+    // context is slim.
+    captured.push({ toolName: spec.name, input, output: raw })
+    return slim
+  })
   const agent = createToolAgent({
     name: 'mediaAgent',
-    system: () => request.system,
+    system: () => request.system + switchedOffSection(repairData),
     tools: () => tools,
     maxSteps: 6,
   })
@@ -284,10 +361,36 @@ async function runMediaAgentBracket(
         }
       : {}),
     abortSignal: controller.signal,
-    repairToolCall: request.repairData ? buildRepair(request) : undefined,
+    repairToolCall: repairData ? buildRepair(inner) : undefined,
     onEvent,
   })
   return { text: result.text, steps: captured.length > 0 ? captured : result.steps }
+}
+
+function workflowOf(input: unknown): unknown {
+  return (input as { workflow?: unknown } | null)?.workflow ?? '(none)'
+}
+
+function safeParse(json: string): unknown {
+  try {
+    return JSON.parse(json)
+  } catch {
+    return null
+  }
+}
+
+// A model that leaves out the workflow would get the default, even for a request naming a preset.
+function withNamedPreset(
+  rawInput: string,
+  requestText: string,
+  data: WorkflowRepairData,
+): string | null {
+  const input = safeParse(rawInput)
+  if (!input || typeof input !== 'object') return null
+  const workflow = (input as { workflow?: unknown }).workflow
+  if (typeof workflow === 'string' && workflow.trim() !== '') return null
+  const named = presetNamedIn(requestText, offeredWorkflows(data))
+  return named ? JSON.stringify({ ...input, workflow: named }) : null
 }
 
 function buildRepair(
@@ -302,7 +405,16 @@ function buildRepair(
           ? request.repairData?.comfyUI
           : undefined
     if (!data) return null
-    const repaired = repairWorkflowToolInput(toolCall.input, data)
+    const repaired =
+      withNamedPreset(toolCall.input, request.request, data) ??
+      repairWorkflowToolInput(toolCall.input, data)
+    appLogger.info(
+      `specialist ${toolCall.toolName} input failed validation, workflow ` +
+        `${JSON.stringify(workflowOf(safeParse(toolCall.input)))} → ` +
+        (repaired === null ? 'not repaired' : JSON.stringify(workflowOf(JSON.parse(repaired)))),
+      'mediaAgent',
+      true,
+    )
     if (repaired === null) return null
     return { ...toolCall, input: repaired }
   }

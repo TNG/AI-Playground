@@ -102,6 +102,12 @@ export const AgentToolSpecSchema = z.object({
   defaultWorkflow: z.string().optional(),
   /** The workflows this turn's settings enable; main refuses any other. */
   allowedWorkflows: z.array(z.string()).optional(),
+  /** Why no switch can make it work (no speech engine set up); main only names it. */
+  unavailableReason: z.string().optional(),
+  /** Media Presets switched off in the Session; calling one asks an Enable Request. */
+  switchedOffWorkflows: z.array(z.string()).optional(),
+  /** The switched-off Tool this one runs as; calling it asks an Enable Request for that Tool. */
+  switchedOffTool: z.string().optional(),
 })
 
 /** Assistant turns to delete from a Harness Session, with their messages in the Session's timeline. */
@@ -202,6 +208,11 @@ export const AgentModeTurnConfigSchema = z.object({
 
 export type AgentModeModelConfig = z.infer<typeof AgentModeModelConfigSchema>
 export type AgentToolSpec = z.infer<typeof AgentToolSpecSchema>
+
+/** Whether a shipped tool spec is one the model may call from the start. */
+export function toolSpecIsOn(spec: AgentToolSpec): boolean {
+  return !spec.switchedOffTool && !spec.unavailableReason
+}
 export type AgentModeTurnConfig = z.infer<typeof AgentModeTurnConfigSchema>
 
 /**

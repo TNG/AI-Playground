@@ -36,6 +36,11 @@ const IMAGE_GEN = { type: 'comfy', category: 'create-images', name: 'Flux' }
 
 const activePreset = vi.hoisted(() => ({ state: null as { preset: unknown } | null }))
 
+vi.mock('@/assets/js/speech/speechIO', () => ({
+  synthesizeToolAvailable: () => true,
+  transcriptionAvailable: () => true,
+}))
+
 vi.mock('@/assets/js/store/presets', async () => {
   const { reactive } = await import('vue')
   activePreset.state = reactive({ preset: AGENT as unknown })

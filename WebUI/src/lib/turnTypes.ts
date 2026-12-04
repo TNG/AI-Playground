@@ -264,7 +264,6 @@ export type LiveAgentTurn = {
   queuedMessageId?: string
   notRunMessageId?: string
   canResend?: boolean
-  open?: boolean
   error?: string
 }
 

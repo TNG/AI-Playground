@@ -81,8 +81,7 @@ async function buildRagTool(host: Host): Promise<RagTool> {
       on: vi.fn(),
     } as never)
   }
-  expect(tools.map((tool) => tool.name)).toEqual(['rag'])
-  return tools[0]
+  return tools.find((tool) => tool.name === 'rag')!
 }
 
 function makeChunk(text: string, metadata: Record<string, unknown> = {}) {
@@ -564,7 +563,9 @@ describe('the rag tool', () => {
     fakeAccess()
     const resolution = await resolveCapabilities(host, ['rag'])
     expect(resolution.resolved).toEqual([])
-    expect(resolution.extensionFactories).toEqual([])
+    expect(resolution.availability.find(({ capability }) => capability.id === 'rag')).toMatchObject(
+      { state: 'unavailable', reason: expect.stringMatching(/No embedding model selected/) },
+    )
   })
 })
 

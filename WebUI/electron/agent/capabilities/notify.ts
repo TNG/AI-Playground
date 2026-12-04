@@ -37,16 +37,21 @@ async function buildNotifyTools(host: CapabilityHost): Promise<ToolDefinition[]>
         'arrives in this session as their next message. ' +
         'Call it whenever the user asks to be notified, pinged, messaged, alerted or told about ' +
         'something ("let me know when it is done", "notify me if it fails"), even without naming ' +
-        'a device or channel, and when a Step says so. Do not call it otherwise. ' +
+        'a device or channel; whenever they ask to have something sent, shared or forwarded to ' +
+        'them on a Channel, Telegram, Slack or their phone ("send me the picture via channel"); ' +
+        'and when a Step says so. Do not notify the user unasked. ' +
         'To show the user a file (an image, video, speech clip, 3D model, document or any other ' +
         `file you made), pass it in \`attachments\` (${allowedAttachmentExtensions()}); for a ` +
         '3D model the user receives a picture of it plus the file. Files are not sent with a ' +
         'notification unless attached, and the user cannot open a workspace path, so attach ' +
         'the file instead of naming its location.',
-      promptSnippet: 'Notify the user on their Channels (Telegram, Slack, LAN chat)',
+      promptSnippet:
+        'Notify the user or send them files on their Channels (Telegram, Slack, LAN chat)',
       promptGuidelines: [
         'When the user asks to be notified, pinged, messaged or told when something happens, ' +
           'call notify_user once it happens; a reply in this chat does not count as notifying them',
+        'When the user asks to have a file sent to them on a Channel, call notify_user with it ' +
+          'in attachments; a workspace path in this chat does not reach them',
       ],
       parameters: jsonSchemaParameters(NOTIFY_SCHEMA),
       execute: async (_toolCallId, params) => {
@@ -72,8 +77,11 @@ export const notifyCapability: AgentCapability = {
   id: NOTIFY_CAPABILITY_ID,
   label: 'Channel notifications',
   summary:
-    'Sends the user a notification on their Channels. Activate it whenever the user ' +
-    'asks to be notified, pinged or told when something happens.',
+    'Sends the user messages and files (images, videos, audio, 3D models, documents) on their ' +
+    'Channels: Telegram, Slack or LAN chat. Activate it whenever the user asks to be notified, ' +
+    'pinged or told when something happens, or to have something sent to them on a Channel or ' +
+    'their phone.',
   buildTools: buildNotifyTools,
+  requestable: true,
   lazyEligible: true,
 }

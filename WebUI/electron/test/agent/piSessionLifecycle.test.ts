@@ -155,21 +155,26 @@ vi.mock('../../agent/piCustomTools', () => ({
   rejectPendingToolCalls: vi.fn(),
 }))
 
+// `web` stands in for a requestable Capability: registered whether on or off.
+const followSettings = vi.hoisted(() => vi.fn((_session: unknown, _ids: string[]) => true))
+
 // The capability registry reaches the MCP manager and the renderer bridge; what
 // matters here is only that the manager feeds its result into the session.
 vi.mock('../../agent/capabilities/index.ts', () => ({
   DEFAULT_CAPABILITY_IDS: ['media', 'web-debug'],
   mcpCapabilityId: (serverId: string) => `mcp:${serverId}`,
   listCapabilities: vi.fn(() => []),
+  capabilityRegistrationKey: (ids: string[]) => ids.filter((id) => id !== 'web'),
   resolveCapabilities: vi.fn(async () => ({
     resolved: [],
     extensionFactories: [],
     extensionPaths: [],
     skillSources: [],
     announcedSkillNames: [],
-    dormantToolNames: [],
+    hiddenToolNames: [],
     dormantIds: [],
-    dormantPromptSection: '',
+    followSettings,
+    isOn: () => false,
   })),
 }))
 
@@ -262,6 +267,8 @@ beforeEach(() => {
   createSessionManager.mockClear()
   submitTextRequest.mockClear()
   finishTextRequest.mockClear()
+  followSettings.mockReset()
+  followSettings.mockReturnValue(true)
   sessionFiles.length = 0
   disposed.length = 0
   resourceLoaderOptions.length = 0
@@ -308,6 +315,76 @@ describe('session reuse', () => {
 
     expect(createAgentSession).toHaveBeenCalledTimes(2)
     // The replaced session must be released, or its Pi listeners keep running.
+    expect(disposed).toHaveLength(1)
+  })
+
+  it('keeps the session when a Capability it registered is switched on, as a yes does', async () => {
+    const manager = await loadManager()
+    await manager.startAgentTurn('t1', 'first', configFor())
+    await manager.startAgentTurn(
+      't2',
+      'second',
+      configFor({ capabilities: ['media', 'web-debug', 'web'] }),
+    )
+
+    expect(createAgentSession).toHaveBeenCalledTimes(1)
+    expect(disposed).toHaveLength(0)
+    expect(followSettings).toHaveBeenLastCalledWith(
+      expect.anything(),
+      ['media', 'web', 'web-debug'],
+      expect.anything(),
+    )
+  })
+
+  it('keeps the session when a yes switches a Media Preset on in the direct media specs', async () => {
+    const generateImage = (allowed: string[], off: string[]) => ({
+      name: 'generateImage',
+      description: 'Generate an image.',
+      inputSchema: {},
+      defaultWorkflow: allowed[0],
+      allowedWorkflows: allowed,
+      ...(off.length > 0 ? { switchedOffWorkflows: off } : {}),
+    })
+    const manager = await loadManager()
+    await manager.startAgentTurn(
+      't1',
+      'first',
+      configFor({ toolSpecs: [generateImage(['Fast'], ['Flux'])] }),
+    )
+    await manager.startAgentTurn(
+      't2',
+      'second',
+      configFor({ toolSpecs: [generateImage(['Flux', 'Fast'], [])] }),
+    )
+
+    expect(createAgentSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the session when a yes switches Generate media on in the direct media specs', async () => {
+    const generateImage = (toolOff: boolean) => ({
+      name: 'generateImage',
+      description: 'Generate an image.',
+      inputSchema: {},
+      ...(toolOff ? { switchedOffTool: 'comfyUI' } : {}),
+    })
+    const manager = await loadManager()
+    await manager.startAgentTurn('t1', 'first', configFor({ toolSpecs: [generateImage(true)] }))
+    await manager.startAgentTurn('t2', 'second', configFor({ toolSpecs: [generateImage(false)] }))
+
+    expect(createAgentSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('rebuilds when the session cannot follow Session Settings', async () => {
+    const manager = await loadManager()
+    await manager.startAgentTurn(
+      't1',
+      'first',
+      configFor({ capabilities: ['media', 'web-debug', 'web'] }),
+    )
+    followSettings.mockReturnValue(false)
+    await manager.startAgentTurn('t2', 'second', configFor())
+
+    expect(createAgentSession).toHaveBeenCalledTimes(2)
     expect(disposed).toHaveLength(1)
   })
 
@@ -628,9 +705,10 @@ describe('capability wiring', () => {
     extensionPaths: [] as string[],
     skillSources: [] as unknown[],
     announcedSkillNames: [] as string[],
-    dormantToolNames: [] as string[],
+    hiddenToolNames: [] as string[],
     dormantIds: [] as string[],
-    dormantPromptSection: '',
+    followSettings,
+    isOn: () => false,
     ownSession: undefined as { baseTools: string[]; writableFiles?: string[] } | undefined,
     planningEnd: undefined as 'plan-file' | 'first-write' | undefined,
     planHandoff: undefined as string | undefined,
@@ -663,7 +741,7 @@ describe('capability wiring', () => {
   })
 
   it('hides the tools of capabilities that start dormant', async () => {
-    const manager = await managerWith({ dormantToolNames: ['media', 'browser'] })
+    const manager = await managerWith({ hiddenToolNames: ['media', 'browser'] })
     await manager.startAgentTurn('t1', 'hello', configFor())
 
     const session = await liveSession()

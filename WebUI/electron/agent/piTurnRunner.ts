@@ -46,6 +46,12 @@ import {
   releaseTurnSession,
 } from './piSessionLifecycle.ts'
 import { agentRunIdentity } from './agentRunIdentity.ts'
+import {
+  holdMediaSpecialist,
+  mediaSpecialistSetup,
+  releaseMediaSpecialist,
+} from './capabilities/mediaSpecialistCatalog.ts'
+import { holdDirectMediaTurn, releaseDirectMediaTurn } from './capabilities/directMediaTurn.ts'
 import { agentWorkspaceOverride } from './turnFolders.ts'
 import { reportAgentTurnEnd, type AgentTurnEnd } from './agentTurnOutcome.ts'
 import { agentTurnTitle, trackAgentTurnInSession } from '../session/sessionAgentTurns.ts'
@@ -630,6 +636,8 @@ export async function startAgentTurn(
     abortController.signal.throwIfAborted()
     const current = await ensureSession(config)
     turn.live = current
+    holdMediaSpecialist(sessionId, turnId, mediaSpecialistSetup(config))
+    holdDirectMediaTurn(sessionId, turnId, config.toolSpecs, prompt)
     abortController.signal.throwIfAborted()
     // Per turn, not per session: a resumed session keeps its trace context but
     // its game may have been named since, and the preset can differ.
@@ -774,6 +782,8 @@ export async function startAgentTurn(
     if (turnQueueHolder() === turnId) setTurnChatBackendLoad(null)
     finishTextRequest(turnId)
     if (agentTurns.get(sessionId) === turn) agentTurns.delete(sessionId)
+    releaseMediaSpecialist(sessionId, turnId)
+    releaseDirectMediaTurn(sessionId, turnId)
     const createdFiles = endTurnJournal(sessionId)
     // Decided by the abort, not the thrown error: a stop or shutdown is never a failure.
     const end: AgentTurnEnd =

@@ -37,11 +37,12 @@ async function buildWebScreenshotTool(host: CapabilityHost): Promise<ToolDefinit
       name: WEB_SCREENSHOT_TOOL,
       label: WEB_SCREENSHOT_TOOL,
       description:
-        'Open a web page and save a PNG picture of its visible area (the viewport) at a ' +
-        'chosen size into the workspace for the user to look at. It cannot scroll below ' +
-        'the fold or capture a single element, and it cannot run scripts, read the console ' +
-        'or inspect the page. You cannot see the picture yourself — to read a page use the ' +
-        'web tools instead.',
+        'Take a screenshot of an existing web page and save a PNG of its visible area (the ' +
+        'viewport) at a chosen size into the workspace for the user to look at. It cannot ' +
+        'create, generate or edit an image: the only pictures it produces are of a real page ' +
+        'at a real URL. It cannot scroll below the fold or capture a single element, and it ' +
+        'cannot run scripts, read the console or inspect the page. You cannot see the picture ' +
+        'yourself — to read a page use the web tools instead.',
       parameters: jsonSchemaParameters(SCREENSHOT_INPUT_SCHEMA),
       execute: async (toolCallId, params) => {
         const raw = (params ?? {}) as Record<string, unknown>
@@ -78,4 +79,5 @@ export const webScreenshotCapability: AgentCapability = {
     'Open a web page and save a picture of its visible area into the workspace, so the ' +
     'agent can show the user what a site looks like.',
   buildTools: buildWebScreenshotTool,
+  requestable: true,
 }

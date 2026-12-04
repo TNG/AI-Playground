@@ -167,6 +167,18 @@ default for every new Session — Files and shell, Media generation, Document se
 access and Website screenshots — and the rest are the user's to opt into.
 _Avoid_: skill, plugin, tool
 
+**Tool**:
+One action a Capability gives the agent that the user can switch off on its own while the
+Capability stays on — Generate media, Transform image, Text To Speech, Speech To Text and
+Capture screenshot inside Media generation.
+_Avoid_: media gen tool (say which: the Capability or the Tool)
+
+**Enable Request**:
+The yes/no question the assistant asks in a Session when the user wants something a switched-off
+Capability, Tool or Media Preset could do; a yes switches it on in that Session's Session
+Settings, from the current Turn onwards.
+_Avoid_: enable card, enable offer, ghost tool
+
 **Readable Page**:
 The text-and-list form of a web page the assistant reads: its visible text, its links and its
 fields, each described in the page's own words. It is a page as words to read, not markup to
@@ -192,9 +204,15 @@ _Avoid_: screen recording, page capture, website screenshot
 ## Media
 
 **Media Specialist**:
-The helper that turns a request for an image, video or 3D model into the workflow that makes it
-and the settings to run it with.
+The helper that turns a request for an image, video or 3D model into the Media Preset that makes
+it and the settings to run it with.
 _Avoid_: media agent, media subagent
+
+**Media Preset**:
+An image, video or 3D preset — the one a Media Mode runs directly, and the one the Media
+Specialist picks for a request. Each can be switched off per Session so the assistant does not
+use it.
+_Avoid_: workflow, comfy preset
 
 **Source Image**:
 The existing image a request for media transforms: an image the user attached, or an earlier

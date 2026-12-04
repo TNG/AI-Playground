@@ -141,6 +141,7 @@ export function startNotificationConfigPush(): void {
       answeredInApp: text.CHANNEL_QUESTION_ANSWERED_IN_APP ?? '',
       answeredElsewhere: text.CHANNEL_QUESTION_ANSWERED_ELSEWHERE ?? '',
       declinedInApp: text.CHANNEL_QUESTION_DECLINED_IN_APP ?? '',
+      noAnswer: text.CHANNEL_QUESTION_NO_ANSWER ?? '',
       closed: text.CHANNEL_QUESTION_CLOSED ?? '',
       unavailable: text.CHANNEL_QUESTION_UNAVAILABLE ?? '',
       stale: text.CHANNEL_QUESTION_STALE ?? '',

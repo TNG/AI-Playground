@@ -201,5 +201,6 @@ export const webCapability: AgentCapability = {
     'or documentation.',
   skills: [WEB_RESEARCH_SKILL],
   buildTools: buildWebTools,
+  requestable: true,
   lazyEligible: true,
 }

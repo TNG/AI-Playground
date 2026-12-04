@@ -10,7 +10,11 @@ import {
 import { useTextInference } from '../store/textInference'
 import { serializeToolSet } from '@/lib/chatToolRegistry'
 import type { ChatToolSpec, WorkflowRepairData } from '@/types/chatIpc'
-import type { MediaToolSettings } from '@/lib/mediaToolSettings'
+import {
+  everyPresetListed,
+  storeMediaToolSettings,
+  type MediaToolSettings,
+} from '@/lib/mediaToolSettings'
 
 // ── Media agent ───────────────────────────────────────────────────────────────
 //
@@ -59,7 +63,8 @@ const MEDIA_AGENT_SYSTEM = [
   '  convert that image with comfyUiImageEdit.',
   '- If the request names a specific workflow, use that exact workflow — never substitute',
   '  the default or a cheaper one. If the named workflow is not available, stop and report',
-  '  that instead of picking another.',
+  '  that instead of picking another. A workflow listed as switched off is available: call it',
+  '  and the user is asked to switch it on.',
   '- Expand terse prompts into detailed, high-quality generation prompts (subject, composition,',
   '  style, lighting, mood, quality tags).',
   '- Pass any concrete settings the request mentions (steps, resolution, seed, negative prompt,',
@@ -88,17 +93,23 @@ const MEDIA_AGENT_SYSTEM = [
  * Respects the same user gating as chat (per-tool toggles + per-workflow
  * sub-checkboxes). Schema only; main runs the tools in-process.
  */
-function buildMediaAgentTools(settings?: MediaToolSettings): ToolSet {
-  const isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled
+function buildMediaAgentTools(
+  settings?: MediaToolSettings,
+  isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled,
+  describeEveryPreset = false,
+): ToolSet {
+  const described = describeEveryPreset
+    ? everyPresetListed(settings ?? storeMediaToolSettings(useTextInference()))
+    : settings
   const tools: ToolSet = {}
   if (isToolEnabled('comfyUI') && getAvailableWorkflows(settings?.isWorkflowEnabled).length > 0) {
-    tools.comfyUI = settings ? comfyUIFor(settings) : comfyUI
+    tools.comfyUI = described ? comfyUIFor(described) : comfyUI
   }
   if (
     isToolEnabled('comfyUiImageEdit') &&
     getAvailableEditWorkflows(settings?.isWorkflowEnabled).length > 0
   ) {
-    tools.comfyUiImageEdit = settings ? comfyUiImageEditFor(settings) : comfyUiImageEdit
+    tools.comfyUiImageEdit = described ? comfyUiImageEditFor(described) : comfyUiImageEdit
   }
   return tools
 }
@@ -112,22 +123,60 @@ export type MediaAgentInnerTools = {
   }
 }
 
+function withSwitchedOff(
+  data: WorkflowRepairData | null,
+  all: Array<{ name: string }>,
+  toolSwitchedOff: boolean,
+): WorkflowRepairData | undefined {
+  if (!data) return undefined
+  const switchedOff = all.map((w) => w.name).filter((name) => !data.names.includes(name))
+  return {
+    ...data,
+    ...(switchedOff.length > 0 ? { switchedOff } : {}),
+    ...(toolSwitchedOff ? { toolSwitchedOff } : {}),
+  }
+}
+
 /**
  * Inner catalog the specialist needs, frozen at the moment the parent asks.
  * `settings` defaults to the chat store's live media tool settings.
+ * `offerSwitchedOff` adds the switched-off Media Presets and Tools, for Enable Requests.
  */
 export function serializeMediaAgentInner(
   settings?: MediaToolSettings,
+  options: { offerSwitchedOff?: boolean } = {},
 ): MediaAgentInnerTools | undefined {
-  const tools = buildMediaAgentTools(settings)
+  const isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled
+  const offer = options.offerSwitchedOff === true
+  const tools = buildMediaAgentTools(settings, offer ? () => true : isToolEnabled, offer)
   if (Object.keys(tools).length === 0) return undefined
+  const create = createToolRepairData(settings)
+  const edit = createEditToolRepairData(settings)
   return {
     system: MEDIA_AGENT_SYSTEM,
     toolSpecs: serializeToolSet(tools),
     repairData: {
-      ...(tools.comfyUI ? { comfyUI: createToolRepairData(settings) ?? undefined } : {}),
+      ...(tools.comfyUI
+        ? {
+            comfyUI: offer
+              ? withSwitchedOff(
+                  create,
+                  getAvailableWorkflows(() => true),
+                  !isToolEnabled('comfyUI'),
+                )
+              : (create ?? undefined),
+          }
+        : {}),
       ...(tools.comfyUiImageEdit
-        ? { comfyUiImageEdit: createEditToolRepairData(settings) ?? undefined }
+        ? {
+            comfyUiImageEdit: offer
+              ? withSwitchedOff(
+                  edit,
+                  getAvailableEditWorkflows(() => true),
+                  !isToolEnabled('comfyUiImageEdit'),
+                )
+              : (edit ?? undefined),
+          }
         : {}),
     },
   }
@@ -135,11 +184,15 @@ export function serializeMediaAgentInner(
 
 // Re-exported so callers (agent bridge) can pre-flight without running a turn.
 // `settings` defaults to the chat store's live media tool settings.
+// `offerSwitchedOff` counts a switched-off media Tool too.
 export function mediaAgentHasTools(
   settings?: Pick<MediaToolSettings, 'isToolEnabled' | 'isWorkflowEnabled'>,
+  options: { offerSwitchedOff?: boolean } = {},
 ): boolean {
   const textInference = useTextInference()
-  const isToolEnabled = settings?.isToolEnabled ?? textInference.isBuiltinToolEnabled
+  const isToolEnabled = options.offerSwitchedOff
+    ? () => true
+    : (settings?.isToolEnabled ?? textInference.isBuiltinToolEnabled)
   const isWorkflowEnabled = settings?.isWorkflowEnabled
   return (
     (isToolEnabled('comfyUI') && getAvailableWorkflows(isWorkflowEnabled).length > 0) ||

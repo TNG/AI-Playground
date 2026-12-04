@@ -2,7 +2,6 @@ import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-age
 import type { SessionMediaTarget, SkillSource } from '../piCustomTools.ts'
 import type { PlanningEnd } from '../planningPhase.ts'
 import type { AgentToolSpec } from '@/types/agentIpc'
-import type { ChatModelConfig, ChatToolSpec, WorkflowRepairData } from '@/types/chatIpc'
 import type { ResolvedMountedFolder } from '@/lib/mountedFolders'
 import type { ModelToolUse } from '@/lib/modelToolUse'
 import type { OverviewChrome } from '@/types/overviewChrome'
@@ -34,24 +33,12 @@ export type CapabilityHost = {
   workspaceMount?: string
   /** Bridged renderer tool contracts shipped with the turn. */
   toolSpecs: AgentToolSpec[]
-  /**
-   * NL `media` specialist catalog (step 12). Present when the turn shipped
-   * the thin media tool; inner Comfy runs in-process from this payload.
-   */
-  mediaAgent?: {
-    system: string
-    toolSpecs: ChatToolSpec[]
-    repairData?: {
-      comfyUI?: WorkflowRepairData
-      comfyUiImageEdit?: WorkflowRepairData
-    }
-  }
-  /** Chat-shaped model config for the nested specialist LLM loop. */
-  chatModel?: ChatModelConfig
   /** Where app-owned agent state lives ({userData}/pi/agent). */
   agentDir: string
   /** Whether the session's model takes images; the screenshot tool is offered only then. */
   supportsVision?: boolean
+  /** Whether the preset owns its prompt, the only case in which Files and shell can be off. */
+  ownsPrompt?: boolean
   /** The model's context window, for the activation policy. */
   contextWindow?: number
   /** Downloaded embedding model for the `rag` capability; absent disables it. */
@@ -111,6 +98,10 @@ export type AgentCapability = {
    * carry no tools at all.
    */
   lazyEligible?: boolean
+  /** May be switched on mid-Turn by an Enable Request: its value is its tools alone, built without side effects. */
+  requestable?: boolean
+  /** Its Tools the assistant calls directly that the Session switches on or off. */
+  toolStates?: (host: CapabilityHost) => ToolState[]
   /**
    * Set by a capability that belongs to the preset that names it in
    * `agentCapabilities` rather than to a checkbox next to another preset's
@@ -161,6 +152,32 @@ export type ResolvedCapability = {
   /** Declared skills plus whatever `buildSkills` found on disk. */
   skills: SkillSource[]
 }
+
+/** Held back = built, but hidden for a small context window. */
+export type CapabilityState = 'active' | 'held-back' | 'switched-off' | 'unavailable'
+
+export type CapabilityAvailability = {
+  capability: AgentCapability
+  state: CapabilityState
+  /** What it registered with Pi; none for a switched-off one an Enable Request cannot ask for. */
+  tools: ToolDefinition[]
+  reason?: string
+}
+
+/** A Tool of a Capability the assistant calls directly and the Session switches on or off. */
+export type ToolState = {
+  name: string
+  label: string
+  state: 'active' | 'switched-off' | 'unavailable'
+  reason?: string
+  /** The Tool's name in Session Settings, which its Enable Request switches on, when not `name`. */
+  settingsName?: string
+  /** What it does, so a request can be matched to it while it is switched off. */
+  summary?: string
+}
+
+/** Where such a Tool stands in one session; a switched-off one carries its hidden definition. */
+export type ToolAvailability = ToolState & { capabilityId: string; tool?: ToolDefinition }
 
 /**
  * Add every required capability of every requested capability, keeping the

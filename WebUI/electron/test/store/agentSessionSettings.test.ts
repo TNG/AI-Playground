@@ -34,6 +34,11 @@ const GAME_AGENT: ChatPreset = {
 const PRESETS = [AGENT, GAME_AGENT]
 const activePreset = ref<ChatPreset>(AGENT)
 
+vi.mock('@/assets/js/speech/speechIO', () => ({
+  synthesizeToolAvailable: () => true,
+  transcriptionAvailable: () => true,
+}))
+
 vi.mock('@/assets/js/store/presets', () => ({
   usePresets: () => ({
     presets: PRESETS,
@@ -166,6 +171,7 @@ vi.mock('@/assets/js/store/errors', () => ({
 
 const turnConfig = vi.hoisted(() => ({
   build: null as ((sessionId: string) => unknown) | null,
+  storeTools: {} as Record<string, (input: Record<string, unknown>, id: string) => unknown>,
   lastInput: null as {
     planningThinkingOnly?: boolean
     folderOverrides?: unknown
@@ -182,8 +188,12 @@ vi.mock('@/assets/js/store/agentModeTurn', async (importOriginal) => {
       turnConfig.lastInput = input
       return { capabilities: input.capabilities }
     },
-    createAgentTurnRuntimes: (options: { buildTurnConfig: (sessionId: string) => unknown }) => {
+    createAgentTurnRuntimes: (options: {
+      buildTurnConfig: (sessionId: string) => unknown
+      storeTools: typeof turnConfig.storeTools
+    }) => {
       turnConfig.build = options.buildTurnConfig
+      turnConfig.storeTools = options.storeTools
       return actual.createAgentTurnRuntimes(options as never)
     },
   }
@@ -250,6 +260,9 @@ function fakeWindow(): void {
 
 const { useAgentMode } = await import('@/assets/js/store/agentMode')
 const { useSessions } = await import('@/assets/js/store/sessions')
+const { useConfirmations } = await import('@/assets/js/store/confirmations')
+const { useI18N } = await import('@/assets/js/store/i18n')
+const { ENABLE_REQUEST_TOOL } = await import('@/types/agentCapabilities')
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -889,6 +902,7 @@ describe('Agent Session Settings', () => {
           stored.value = null
         },
         readStored: async () => null,
+        writeStored: async () => {},
         whenLoaded: async () => {},
       }
       return { port, writes, drops: () => dropped }
@@ -978,5 +992,215 @@ describe('Agent Session Settings', () => {
       expect(live()).toEqual({ backend: 'llamaCPP', model: 'Default-9B' })
       expect(writes.at(-1)).toMatchObject({ sent: false })
     })
+  })
+})
+
+describe('switching things on in a Session by its ID', () => {
+  const enable = {
+    capabilities: ['web'],
+    tools: ['synthesizeTextToSpeech'],
+    mediaPresets: ['Dummy Image (test)'],
+  }
+
+  beforeEach(() => {
+    chat.state.settingsPerPreset.Assistant = {
+      ...chat.state.settingsPerPreset.Assistant,
+      agentCapabilities: ['files'],
+      agentPlanningThinkingOnly: true,
+    }
+  })
+
+  it('writes a Capability, a Tool and a Media Preset to a Session that is not open', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const first = store.openSessionId
+    await store.newSession()
+    const second = store.openSessionId
+    const defaults = JSON.parse(JSON.stringify(chat.state.settingsPerPreset))
+
+    expect(await store.enableInSessionSettings(first, enable)).toBe(true)
+
+    expect(savedSettings(first)).toMatchObject({
+      capabilities: ['files', 'web'],
+      builtinToolEnablement: { synthesizeTextToSpeech: true },
+      builtinToolPresetEnablement: { 'Dummy Image (test)': true },
+    })
+    expect(store.openSessionId).toBe(second)
+    expect(store.capabilities).not.toContain('web')
+    expect(chat.state.live.builtinToolEnablement).toBeUndefined()
+    expect(chat.state.settingsPerPreset).toEqual(defaults)
+  })
+
+  it('shows the change in the open Session and keeps its record in step', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const open = store.openSessionId
+    const defaults = JSON.parse(JSON.stringify(chat.state.settingsPerPreset))
+
+    expect(await store.enableInSessionSettings(open, enable)).toBe(true)
+
+    expect(store.capabilities).toEqual(['files', 'web'])
+    expect(chat.state.live).toMatchObject({
+      builtinToolEnablement: { synthesizeTextToSpeech: true },
+      builtinToolPresetEnablement: { 'Dummy Image (test)': true },
+    })
+    expect(store.sessions[open].settings).toMatchObject({
+      capabilities: ['files', 'web'],
+      builtinToolEnablement: { synthesizeTextToSpeech: true },
+    })
+    expect(chat.state.settingsPerPreset).toEqual(defaults)
+  })
+
+  const storedRecord = (id: string, overrides: Record<string, unknown>) => ({
+    id,
+    workspaceDir: '/work',
+    title: id,
+    createdAt: 1,
+    updatedAt: 2,
+    presetName: 'Assistant',
+    messages: [{ id: `m-${id}`, role: 'user', parts: [{ type: 'text', text: 'hi' }] }],
+    ...overrides,
+  })
+
+  it('keeps what the Session would resolve today where its settings leave it out', async () => {
+    chat.state.settingsPerPreset.Assistant = {
+      ...chat.state.settingsPerPreset.Assistant,
+      builtinToolEnablement: { transcribeAudio: false },
+    }
+    bootstrap = {
+      status: 'ok',
+      activeSessionId: 'aipg-agent-open',
+      sessions: [
+        storedRecord('aipg-agent-open', { settings: { backend: 'llamaCPP' } }),
+        storedRecord('aipg-agent-filled', { settings: { backend: 'llamaCPP' } }),
+        storedRecord('aipg-agent-legacy', { capabilities: ['rag'] }),
+      ],
+    }
+    const store = useAgentMode()
+    await store.init()
+
+    await store.enableInSessionSettings('aipg-agent-filled', enable)
+    await store.enableInSessionSettings('aipg-agent-legacy', enable)
+
+    expect(store.sessions['aipg-agent-filled'].settings).toMatchObject({
+      capabilities: ['files', 'web'],
+      builtinToolEnablement: { transcribeAudio: false, synthesizeTextToSpeech: true },
+    })
+    expect(store.sessions['aipg-agent-legacy'].settings?.capabilities).toEqual(['rag', 'web'])
+    expect(store.sessions['aipg-agent-legacy'].capabilities).toBeUndefined()
+  })
+
+  it("changes an Agent Run's own record, never the Settings Template it started from", async () => {
+    const template = { backend: 'llamaCPP' as const, capabilities: ['rag'] }
+    const store = await startedStore()
+    const run = store.createSession({
+      workspaceDir: '/work',
+      title: 'Morning news',
+      settings: template,
+      taskId: 'agent-news',
+      taskRun: { taskId: 'agent-news', taskName: 'Morning news', startedAt: 1 },
+    })
+
+    expect(await store.enableInSessionSettings(run, enable)).toBe(true)
+
+    expect(store.sessions[run].settings?.capabilities).toEqual(['rag', 'web'])
+    expect(template).toEqual({ backend: 'llamaCPP', capabilities: ['rag'] })
+  })
+
+  it('refuses a Harness Session it does not know', async () => {
+    const store = await startedStore()
+    expect(await store.enableInSessionSettings('aipg-agent-missing', enable)).toBe(false)
+  })
+})
+
+describe('an Enable Request for a Media Preset', () => {
+  const PRESET = 'Dummy Image (test)'
+
+  async function askFrom(sessionId: string) {
+    useI18N().state.AGENT_ENABLE_MEDIA_PRESET_TITLE = 'Switch on {preset}?'
+    const answer = turnConfig.storeTools[ENABLE_REQUEST_TOOL](
+      { kind: 'mediaPreset', name: PRESET },
+      sessionId,
+    )
+    const card = await vi.waitFor(() => {
+      const pending = useConfirmations().forConversation(sessionId)
+      if (!pending) throw new Error('no question yet')
+      return pending
+    })
+    return { answer, card }
+  }
+
+  it('asks in the asking Session and on yes switches the preset on there only', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const first = store.openSessionId
+    await store.newSession()
+    const defaults = JSON.parse(JSON.stringify(chat.state.settingsPerPreset))
+
+    const { answer, card } = await askFrom(first)
+    expect(card.title).toBe(`Switch on ${PRESET}?`)
+    useConfirmations().resolve(card.id, true)
+
+    expect(await answer).toEqual({ enabled: true })
+    expect(savedSettings(first)?.builtinToolPresetEnablement).toEqual({ [PRESET]: true })
+    expect(chat.state.live.builtinToolPresetEnablement).toBeUndefined()
+    expect(chat.state.settingsPerPreset).toEqual(defaults)
+  })
+
+  it('switches nothing on after a no', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const first = store.openSessionId
+
+    const { answer, card } = await askFrom(first)
+    useConfirmations().resolve(card.id, false)
+
+    expect(await answer).toEqual({ enabled: false })
+    expect(savedSettings(first)?.builtinToolPresetEnablement).toBeUndefined()
+    expect(chat.state.live.builtinToolPresetEnablement).toBeUndefined()
+  })
+})
+
+describe('an Enable Request for a media Tool', () => {
+  it('asks naming the Tool and on yes switches it on in the asking Session only', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const first = store.openSessionId
+    await store.newSession()
+    useI18N().state.AGENT_ENABLE_TOOL_TITLE = 'Switch on {tool}?'
+
+    const answer = turnConfig.storeTools[ENABLE_REQUEST_TOOL](
+      { kind: 'tool', name: 'comfyUI' },
+      first,
+    )
+    const card = await vi.waitFor(() => {
+      const pending = useConfirmations().forConversation(first)
+      if (!pending) throw new Error('no question yet')
+      return pending
+    })
+    expect(card.title).toBe('Switch on Generate media?')
+    useConfirmations().resolve(card.id, true)
+
+    expect(await answer).toEqual({ enabled: true })
+    expect(savedSettings(first)?.builtinToolEnablement).toMatchObject({ comfyUI: true })
+    expect(chat.state.live.builtinToolEnablement).toBeUndefined()
+  })
+  it('names a Tool on the card as Session Settings does', async () => {
+    const store = await startedStore()
+    await store.generate('first')
+    const first = store.openSessionId
+    useI18N().state.AGENT_ENABLE_TOOL_TITLE = 'Switch on {tool}?'
+
+    void turnConfig.storeTools[ENABLE_REQUEST_TOOL](
+      { kind: 'tool', name: 'synthesizeTextToSpeech' },
+      first,
+    )
+    const card = await vi.waitFor(() => {
+      const pending = useConfirmations().forConversation(first)
+      if (!pending) throw new Error('no question yet')
+      return pending
+    })
+    expect(card.title).toBe('Switch on Text To Speech?')
+    useConfirmations().resolve(card.id, false)
   })
 })

@@ -477,6 +477,7 @@ export const ragCapability: AgentCapability = {
     'Answer questions about large workspace documents (PDF, Word, Markdown, text) by searching them semantically instead of reading them whole. Pass one or more files to search across them as a merged set.',
   skills: [RAG_SKILL],
   buildTools: buildRagTool,
+  requestable: true,
   unavailableReason: (host) =>
     host.embeddingModel
       ? undefined

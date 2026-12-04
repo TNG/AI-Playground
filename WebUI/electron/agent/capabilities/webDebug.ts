@@ -103,5 +103,6 @@ export const webDebugCapability: AgentCapability = {
     'output to debug them.',
   skills: [BROWSER_DEBUGGING_SKILL],
   buildTools: buildBrowserTool,
+  requestable: true,
   lazyEligible: true,
 }

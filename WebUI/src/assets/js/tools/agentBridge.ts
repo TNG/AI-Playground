@@ -1,7 +1,11 @@
 import { asSchema } from 'ai'
 import { z } from 'zod'
 import { comfyUIFor, getAvailableWorkflows, resolveDefaultImageWorkflow } from './comfyUi'
-import { comfyUiImageEditFor, getAvailableEditWorkflows } from './comfyUiImageEdit'
+import {
+  comfyUiImageEditFor,
+  createEditToolRepairData,
+  getAvailableEditWorkflows,
+} from './comfyUiImageEdit'
 import { synthesizeTextToSpeech } from './synthesizeTextToSpeech'
 import { transcribeAudio } from './transcribeAudio'
 import { captureScreenshot } from './captureScreenshot'
@@ -10,6 +14,7 @@ import { useTextInference } from '../store/textInference'
 import type { AgentToolSpec } from '@/types/agentIpc'
 import type { ToolsForTurn } from '@/lib/storedSessionInference'
 import {
+  everyPresetListed,
   storeMediaToolSettings,
   turnMediaToolSettings,
   type MediaToolSettings,
@@ -109,65 +114,129 @@ function transcribeInputSchema(): z.ZodTypeAny {
   })
 }
 
-/** The speech tools, per the same per-preset toggles Chat reads. */
-function speechToolSpecs(enabled: (name: string) => boolean): AgentToolSpec[] {
-  const specs: AgentToolSpec[] = []
-  if (enabled('synthesizeTextToSpeech')) {
-    specs.push({
-      name: 'synthesizeTextToSpeech',
-      description: (synthesizeTextToSpeech.description ?? '') + TTS_FILES_NOTE,
-      inputSchema: asSchema(synthesizeTextToSpeech.inputSchema).jsonSchema as Record<
-        string,
-        unknown
-      >,
-    })
+/** Whether the app's speech engines are set up, which no Session switch can change. */
+export type SpeechReadiness = { synthesize: boolean; transcribe: boolean }
+
+const NO_TTS_ENGINE =
+  'No Text To Speech engine is set up; the user can set one up in the app’s speech settings.'
+const NO_STT_ENGINE =
+  'No Speech To Text engine is set up; the user can set one up in the app’s speech settings.'
+
+/** A Tool the assistant calls directly, shipped even when switched off so main can register it hidden. */
+function parentToolSpec(
+  spec: AgentToolSpec,
+  on: boolean,
+  unavailableReason: string | undefined,
+): AgentToolSpec {
+  return {
+    ...spec,
+    ...(on ? {} : { switchedOffTool: spec.name }),
+    ...(unavailableReason ? { unavailableReason } : {}),
   }
-  if (enabled('transcribeAudio')) {
-    specs.push({
-      name: 'transcribeAudio',
-      description: (transcribeAudio.description ?? '') + STT_SOURCE_NOTE,
-      inputSchema: asSchema(transcribeInputSchema()).jsonSchema as Record<string, unknown>,
-    })
-  }
-  return specs
 }
 
-/** Opt-in like Chat's; main drops it again for a model without vision. */
-function screenshotToolSpecs(enabled: (name: string) => boolean): AgentToolSpec[] {
-  if (!enabled('captureScreenshot')) return []
+/** The speech tools, per the same per-preset toggles Chat reads. */
+function speechToolSpecs(
+  enabled: (name: string) => boolean,
+  readiness: SpeechReadiness | undefined,
+): AgentToolSpec[] {
   return [
-    {
-      name: 'captureScreenshot',
-      description:
-        typeof captureScreenshot.description === 'string' ? captureScreenshot.description : '',
-      inputSchema: asSchema(captureScreenshot.inputSchema).jsonSchema as Record<string, unknown>,
-    },
+    parentToolSpec(
+      {
+        name: 'synthesizeTextToSpeech',
+        description: (synthesizeTextToSpeech.description ?? '') + TTS_FILES_NOTE,
+        inputSchema: asSchema(synthesizeTextToSpeech.inputSchema).jsonSchema as Record<
+          string,
+          unknown
+        >,
+      },
+      enabled('synthesizeTextToSpeech'),
+      readiness && !readiness.synthesize ? NO_TTS_ENGINE : undefined,
+    ),
+    parentToolSpec(
+      {
+        name: 'transcribeAudio',
+        description: (transcribeAudio.description ?? '') + STT_SOURCE_NOTE,
+        inputSchema: asSchema(transcribeInputSchema()).jsonSchema as Record<string, unknown>,
+      },
+      enabled('transcribeAudio'),
+      readiness && !readiness.transcribe ? NO_STT_ENGINE : undefined,
+    ),
   ]
 }
 
-/** `tools` are the settings stored on a session; the live ones are read when absent. */
-export function getAgentToolSpecs(tools?: ToolsForTurn): AgentToolSpec[] {
+/** Opt-in like Chat's; main names it unavailable for a model without vision. */
+function screenshotToolSpecs(enabled: (name: string) => boolean): AgentToolSpec[] {
+  return [
+    parentToolSpec(
+      {
+        name: 'captureScreenshot',
+        description:
+          typeof captureScreenshot.description === 'string' ? captureScreenshot.description : '',
+        inputSchema: asSchema(captureScreenshot.inputSchema).jsonSchema as Record<string, unknown>,
+      },
+      enabled('captureScreenshot'),
+      undefined,
+    ),
+  ]
+}
+
+/** Whether switched-off Tools and Media Presets ship too, for main to offer Enable Requests. */
+export type SwitchedOffOffer = { offerSwitchedOff: boolean }
+
+/** `tools` are the settings stored on a session, the live ones when absent. */
+export function getAgentToolSpecs(
+  tools: ToolsForTurn | undefined,
+  speech: SpeechReadiness | undefined,
+  offer: SwitchedOffOffer,
+): AgentToolSpec[] {
   return agentToolSpecsFor(
     tools ? turnMediaToolSettings(tools) : storeMediaToolSettings(useTextInference()),
+    speech,
+    offer,
   )
 }
 
 /** The tool specs a set of media tool settings yields: a turn's, or a draft Settings Template's. */
-export function agentToolSpecsFor(settings: MediaToolSettings): AgentToolSpec[] {
-  return [
-    ...mediaToolSpecs(settings),
-    ...speechToolSpecs(settings.isToolEnabled),
+export function agentToolSpecsFor(
+  settings: MediaToolSettings,
+  speech: SpeechReadiness | undefined,
+  { offerSwitchedOff }: SwitchedOffOffer,
+): AgentToolSpec[] {
+  const specs = [
+    ...mediaToolSpecs(settings, offerSwitchedOff),
+    ...speechToolSpecs(settings.isToolEnabled, speech),
     ...screenshotToolSpecs(settings.isToolEnabled),
   ]
+  return offerSwitchedOff ? specs : specs.filter((spec) => !spec.switchedOffTool)
 }
 
-function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
+function presetSwitches(
+  workflows: Array<{ name: string }>,
+  settings: MediaToolSettings,
+): Pick<AgentToolSpec, 'allowedWorkflows' | 'switchedOffWorkflows'> {
+  const names = workflows.map((w) => w.name)
+  const off = names.filter((name) => !settings.isWorkflowEnabled(name))
+  return {
+    allowedWorkflows: names.filter((name) => settings.isWorkflowEnabled(name)),
+    ...(off.length > 0 ? { switchedOffWorkflows: off } : {}),
+  }
+}
+
+function toolSwitch(
+  toolName: string,
+  settings: MediaToolSettings,
+): Pick<AgentToolSpec, 'switchedOffTool'> {
+  return settings.isToolEnabled(toolName) ? {} : { switchedOffTool: toolName }
+}
+
+function mediaToolSpecs(settings: MediaToolSettings, offerSwitchedOff: boolean): AgentToolSpec[] {
   // With tool delegation on (the default), the agent sees a single thin
   // `media` tool backed by the nested media agent (agents/mediaAgent.ts).
   // NOTE: the tool set is part of the Pi session's configKey, so flipping the
   // toggle starts a new Pi session on the next turn.
   if (settings.delegationEnabled()) {
-    if (!mediaAgentHasTools(settings)) return []
+    if (!mediaAgentHasTools(settings, { offerSwitchedOff })) return []
     return [
       {
         name: 'media',
@@ -177,11 +246,15 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
       },
     ]
   }
+  // Every Media Preset and both Tools are listed whatever their switches, so a yes to an Enable
+  // Request changes only `allowedWorkflows` / `switchedOffWorkflows` / `switchedOffTool`.
+  const listed = offerSwitchedOff ? everyPresetListed(settings) : settings
   const specs: AgentToolSpec[] = []
-  const workflows = getAvailableWorkflows(settings.isWorkflowEnabled)
-  if (settings.isToolEnabled('comfyUI') && workflows.length > 0) {
-    const imageNames = workflows.filter((w) => w.mediaType !== 'video').map((w) => w.name)
-    const generate = comfyUIFor(settings)
+  const workflows = getAvailableWorkflows(listed.isWorkflowEnabled)
+  const enabled = workflows.filter((w) => settings.isWorkflowEnabled(w.name))
+  if (enabled.length > 0) {
+    const imageNames = enabled.filter((w) => w.mediaType !== 'video').map((w) => w.name)
+    const generate = comfyUIFor(listed)
     specs.push({
       name: 'generateImage',
       description: generate.description + GENERATED_FILES_NOTE,
@@ -189,12 +262,13 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
       // Main executes this in-process and can't see the enabled-workflow list;
       // the default is what the description already tells the model to use.
       defaultWorkflow: resolveDefaultImageWorkflow(imageNames, settings),
-      allowedWorkflows: workflows.map((w) => w.name),
+      ...presetSwitches(workflows, settings),
+      ...toolSwitch('comfyUI', settings),
     })
   }
-  const editWorkflows = getAvailableEditWorkflows(settings.isWorkflowEnabled)
-  if (settings.isToolEnabled('comfyUiImageEdit') && editWorkflows.length > 0) {
-    const edit = comfyUiImageEditFor(settings)
+  const editWorkflows = getAvailableEditWorkflows(listed.isWorkflowEnabled)
+  if (editWorkflows.some((w) => settings.isWorkflowEnabled(w.name))) {
+    const edit = comfyUiImageEditFor(listed)
     specs.push({
       name: 'editImage',
       description: (edit.description ?? '') + SOURCE_IMAGE_NOTE + GENERATED_FILES_NOTE,
@@ -203,7 +277,9 @@ function mediaToolSpecs(settings: MediaToolSettings): AgentToolSpec[] {
         unknown
       >,
       workspacePathInputs: ['sourceImagePath'],
-      allowedWorkflows: editWorkflows.map((w) => w.name),
+      defaultWorkflow: createEditToolRepairData(settings)?.defaultWorkflow,
+      ...presetSwitches(editWorkflows, settings),
+      ...toolSwitch('comfyUiImageEdit', settings),
     })
   }
   return specs

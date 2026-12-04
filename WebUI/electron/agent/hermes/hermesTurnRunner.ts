@@ -23,7 +23,6 @@ import { sessionMediaOf, storedAttachmentsFolder } from '../piSessionLifecycle.t
 import { SANDBOX_ATTACHMENTS_DIR, type AttachmentsFolder } from '../workspaceAttachments.ts'
 import { piAgentDir } from '../piSessionStore.ts'
 import { outputTokenBudget } from '../piCompaction.ts'
-import { chatModelFromAgentConfig } from '../chatModelFromAgent.ts'
 import { resolveCapabilities } from '../capabilities/index.ts'
 import type { CapabilityHost } from '../capabilities/types.ts'
 import type { SkillSource } from '../piCustomTools.ts'
@@ -32,6 +31,12 @@ import { reportAgentTurnEnd, type AgentTurnEnd } from '../agentTurnOutcome.ts'
 import { agentTurnTitle, trackAgentTurnInSession } from '../../session/sessionAgentTurns.ts'
 import { turnWorkspaceDir } from '../../session/sessionWorkspace.ts'
 import { agentWorkspaceOverride } from '../turnFolders.ts'
+import {
+  holdMediaSpecialist,
+  mediaSpecialistSetup,
+  releaseMediaSpecialist,
+} from '../capabilities/mediaSpecialistCatalog.ts'
+import { holdDirectMediaTurn, releaseDirectMediaTurn } from '../capabilities/directMediaTurn.ts'
 import {
   claimSessionTurn,
   releaseSessionTurn,
@@ -82,8 +87,6 @@ async function aipgToolsFor(
       ? { attachmentsDir: attachments.dir }
       : {}),
     toolSpecs: config.toolSpecs ?? [],
-    mediaAgent: config.mediaAgent,
-    chatModel: chatModelFromAgentConfig(config.modelConfig),
     agentDir: piAgentDir(),
     contextWindow: config.modelConfig.contextWindow,
     supportsVision: config.modelConfig.supportsVision === true,
@@ -316,6 +319,8 @@ export async function startHermesTurn(
           },
     )
     const attachments = await storedAttachmentsFolder(config, workspaceDir)
+    holdMediaSpecialist(sessionId, turnId, mediaSpecialistSetup(config))
+    holdDirectMediaTurn(sessionId, turnId, config.toolSpecs, prompt)
     const turnTools = await aipgToolsFor(config, workspaceDir, attachments)
     aipgTools = turnTools.tools
     aipgSkills = turnTools.skills
@@ -408,6 +413,8 @@ export async function startHermesTurn(
     if (turnQueueHolder() === turnId) setTurnChatBackendLoad(null)
     finishTextRequest(turnId)
     if (agentTurns.get(sessionId) === turn) agentTurns.delete(sessionId)
+    releaseMediaSpecialist(sessionId, turnId)
+    releaseDirectMediaTurn(sessionId, turnId)
     const end: AgentTurnEnd =
       failedWith !== undefined
         ? { sessionId, turnId, outcome: 'failed', error: failedWith }

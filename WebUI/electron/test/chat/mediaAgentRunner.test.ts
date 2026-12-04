@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
+import os from 'node:os'
 import type { KernelEvent } from '@/types/kernelEvents'
 import type { ChatToolSpec, MediaAgentRunRequest } from '@/types/chatIpc'
 
@@ -40,10 +41,17 @@ vi.mock('../../artifact/inProcessComfy', () => ({
   runInProcessComfyTool: (...args: unknown[]) => runInProcessComfyToolMock(...args),
 }))
 
+vi.mock('../../agent/piRuntime.ts', () => ({
+  loadPi: async () => ({ defineTool: (definition: unknown) => definition }),
+}))
+
 const { runMediaAgentInMain, cancelMediaAgentRun } = await import('../../chat/mediaAgentRunner')
 const { createMainChatModel } = await import('../../chat/chatModelMain')
 const { setKernelEventWindow, resetKernelBusForTest, onKernelEvent } =
   await import('../../kernel/kernelBus')
+const { buildDelegatedMediaTool } = await import('../../agent/capabilities/mediaDelegation')
+const { holdMediaSpecialist, releaseMediaSpecialist, replaceMediaSpecialistCatalog } =
+  await import('../../agent/capabilities/mediaSpecialistCatalog')
 
 type SentPayload = Record<string, unknown>
 
@@ -294,7 +302,7 @@ describe('runMediaAgentInMain', () => {
     const followUp = JSON.stringify(model.doStreamCalls[1].prompt)
     expect(followUp).toContain('Invalid workflow')
     expect(followUp).toContain('bogus')
-    expect(followUp).toContain('Valid workflows: W1')
+    expect(followUp).toContain('Valid Media Presets: W1')
   })
 
   it("ships the turn's enabled workflows with each inner call, so main can refuse others", async () => {
@@ -444,5 +452,143 @@ describe('runMediaAgentInMain', () => {
     expect(progress.at(-1)).toEqual({ type: 'run-end', state: 'failed' })
     expect(progress.filter((e) => e.type === 'run-end')).toHaveLength(1)
     expect(() => cancelMediaAgentRun('media-run:unknown')).not.toThrow()
+  })
+})
+
+describe('Media Specialist catalog per Session', () => {
+  const MEDIA_SPEC = {
+    name: 'media',
+    description: 'create or transform media',
+    inputSchema: { type: 'object' },
+  }
+  const model = runRequest().model
+
+  function catalog(system: string, workflow: string) {
+    return {
+      system,
+      toolSpecs: [{ ...TOOL_SPEC, description: `Create images with ${workflow}` }],
+      repairData: { comfyUI: { names: [workflow], defaultWorkflow: workflow } },
+    }
+  }
+
+  async function mediaToolFor(sessionId: string) {
+    const tool = await buildDelegatedMediaTool(
+      {
+        sessionId,
+        workspaceDir: os.tmpdir(),
+        toolSpecs: [MEDIA_SPEC],
+        agentDir: os.tmpdir(),
+        keepModelsLoaded: false,
+      },
+      MEDIA_SPEC,
+    )
+    return tool as unknown as {
+      execute: (id: string, params: unknown, signal: AbortSignal) => Promise<unknown>
+    }
+  }
+
+  function scriptedSpecialist() {
+    const seen: { system: string; tools: string[] }[] = []
+    let call = 0
+    const specialist = new MockLanguageModelV3({
+      doStream: async ({ prompt, tools }) => {
+        call++
+        const system = prompt.find((m) => m.role === 'system')?.content
+        seen.push({
+          system: typeof system === 'string' ? system : '',
+          tools: (tools ?? []).map((t) => ('description' in t ? (t.description ?? '') : '')),
+        })
+        return call % 2 === 1 ? toolCallResponse('comfyUI', {}, `c${call}`) : textResponse('Done.')
+      },
+    })
+    vi.mocked(createMainChatModel).mockReturnValue(specialist)
+    return seen
+  }
+
+  function workflowsRun(): unknown[] {
+    return runInProcessComfyToolMock.mock.calls.map(
+      ([call]) => (call as { args: { workflow: string } }).args.workflow,
+    )
+  }
+
+  beforeEach(() => {
+    runInProcessComfyToolMock.mockResolvedValue({ images: [] })
+  })
+
+  afterEach(() => {
+    releaseMediaSpecialist('session-a')
+    releaseMediaSpecialist('session-b')
+  })
+
+  it('gives two Sessions running Turns at once their own catalog', async () => {
+    const seen = scriptedSpecialist()
+    holdMediaSpecialist('session-a', 'turn-a', {
+      catalog: catalog('Specialist for A', 'WA'),
+      chatModel: model,
+      keepModelsLoaded: false,
+    })
+    holdMediaSpecialist('session-b', 'turn-b', {
+      catalog: catalog('Specialist for B', 'WB'),
+      chatModel: model,
+      keepModelsLoaded: false,
+    })
+    const [toolA, toolB] = await Promise.all([mediaToolFor('session-a'), mediaToolFor('session-b')])
+    const signal = new AbortController().signal
+
+    await toolA.execute('a1', { request: 'a castle' }, signal)
+    await toolB.execute('b1', { request: 'a castle' }, signal)
+
+    expect(seen[0]).toEqual({ system: 'Specialist for A', tools: ['Create images with WA'] })
+    expect(seen[2]).toEqual({ system: 'Specialist for B', tools: ['Create images with WB'] })
+    expect(workflowsRun()).toEqual(['WA', 'WB'])
+  })
+
+  it("shows a catalog replaced mid-Turn to that Session's next media call only", async () => {
+    const seen = scriptedSpecialist()
+    holdMediaSpecialist('session-a', 'turn-a', {
+      catalog: catalog('Specialist for A', 'WA'),
+      chatModel: model,
+      keepModelsLoaded: false,
+    })
+    holdMediaSpecialist('session-b', 'turn-b', {
+      catalog: catalog('Specialist for B', 'WB'),
+      chatModel: model,
+      keepModelsLoaded: false,
+    })
+    const toolA = await mediaToolFor('session-a')
+    const toolB = await mediaToolFor('session-b')
+    const signal = new AbortController().signal
+
+    await toolA.execute('a1', { request: 'a castle' }, signal)
+    expect(replaceMediaSpecialistCatalog('session-a', catalog('Widened for A', 'WA2'))).toBe(true)
+    await toolA.execute('a2', { request: 'a castle' }, signal)
+    await toolB.execute('b1', { request: 'a castle' }, signal)
+
+    expect(seen.map((s) => s.system)).toEqual([
+      'Specialist for A',
+      'Specialist for A',
+      'Widened for A',
+      'Widened for A',
+      'Specialist for B',
+      'Specialist for B',
+    ])
+    expect(workflowsRun()).toEqual(['WA', 'WA2', 'WB'])
+  })
+
+  it('drops the catalog when its Turn ends, and leaves a newer Turn of that Session alone', async () => {
+    scriptedSpecialist()
+    const setup = { catalog: catalog('Specialist for A', 'WA'), chatModel: model }
+    holdMediaSpecialist('session-a', 'turn-1', { ...setup, keepModelsLoaded: false })
+    const tool = await mediaToolFor('session-a')
+    const signal = new AbortController().signal
+
+    releaseMediaSpecialist('session-a', 'turn-1')
+    await expect(tool.execute('a1', { request: 'x' }, signal)).rejects.toThrow(/not configured/)
+    expect(replaceMediaSpecialistCatalog('session-a', setup.catalog)).toBe(false)
+
+    holdMediaSpecialist('session-a', 'turn-2', { ...setup, keepModelsLoaded: false })
+    releaseMediaSpecialist('session-a', 'turn-1')
+    await tool.execute('a2', { request: 'x' }, signal)
+    expect(workflowsRun()).toEqual(['WA'])
   })
 })

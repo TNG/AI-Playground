@@ -362,6 +362,13 @@ describe('notify_user', () => {
     expect(tool?.function?.description).not.toContain('Task step')
   }, 30000)
 
+  it('tells the model to send a file the user asks to have sent on a Channel', async () => {
+    await runTurn('aipg-agent-notify-send-asked')
+    const tool = requests[0].tools?.find((entry) => entry.function?.name === 'notify_user')
+    expect(tool?.function?.description).toMatch(/sent, shared or forwarded to them on a Channel/)
+    expect(tool?.function?.description).not.toContain('Do not call it otherwise')
+  }, 30000)
+
   it('is absent from a session without the notify capability', async () => {
     await runTurn('aipg-agent-notify-unticked', [])
     expect(requests.length).toBeGreaterThan(0)

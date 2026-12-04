@@ -309,6 +309,30 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
         return null
       }
     },
+    writeStored: async (sessionId, presetName, values) => {
+      const bag = { values: clone(values), fromDefaults: false }
+      if (sessionId === loadedSessionId.value) {
+        setBag(presetName, presetName, bag)
+        return
+      }
+      try {
+        const read = await window.electronAPI.sessions.readSettings(sessionId)
+        if (!read.success) throw new Error(read.error)
+        const entry = withBag(read.settings[presetName], presetName, bag)
+        const written = await window.electronAPI.sessions.writePresetSettings(
+          sessionId,
+          presetName,
+          entry,
+        )
+        if (!written.success) throw new Error(written.error)
+      } catch (error) {
+        errors.report(error, {
+          code: 'sessions/settings-write-failed',
+          category: 'backend',
+          surface: 'toast',
+        })
+      }
+    },
     whenLoaded: () => loading.value,
   })
 

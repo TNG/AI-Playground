@@ -902,6 +902,7 @@ describe('Agent Session Settings', () => {
           stored.value = null
         },
         readStored: async () => null,
+        writeStored: async () => {},
         whenLoaded: async () => {},
       }
       return { port, writes, drops: () => dropped }

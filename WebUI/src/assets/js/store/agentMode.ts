@@ -713,7 +713,7 @@ export const useAgentMode = defineStore(
           enableBase(capabilities.value),
         )
         applyOpenSessionSettings(next)
-        if (heldBySession()) writeSessionSettings(sessionSent.value)
+        if (sessionOwnsSettings()) writeSessionSettings(sessionSent.value)
         else if (record) rewriteSession(sessionId, { ...record, settings: { ...next } })
         return true
       }

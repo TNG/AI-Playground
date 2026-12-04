@@ -71,8 +71,8 @@ describe('writableConfigFile', () => {
 
 describe('localConfigFile', () => {
   it('seeds a missing file from the first seed that exists', () => {
-    const target = path.join(tmpBase, 'model_config.local.json')
-    const legacy = path.join(tmpBase, 'model_config.dev.json')
+    const target = path.join(tmpBase, 'model_config.dev.json')
+    const legacy = path.join(tmpBase, 'model_config.local.json')
     const template = path.join(tmpBase, 'model_config.dev.defaults.json')
     fs.writeFileSync(template, '{"template":true}', 'utf-8')
 
@@ -81,8 +81,8 @@ describe('localConfigFile', () => {
   })
 
   it('carries over the old local file before falling back to the template', () => {
-    const target = path.join(tmpBase, 'model_config.local.json')
-    const legacy = path.join(tmpBase, 'model_config.dev.json')
+    const target = path.join(tmpBase, 'model_config.dev.json')
+    const legacy = path.join(tmpBase, 'model_config.local.json')
     const template = path.join(tmpBase, 'model_config.dev.defaults.json')
     fs.writeFileSync(legacy, '{"edited":true}', 'utf-8')
     fs.writeFileSync(template, '{"template":true}', 'utf-8')
@@ -93,7 +93,7 @@ describe('localConfigFile', () => {
   })
 
   it('never overwrites an existing file', () => {
-    const target = path.join(tmpBase, 'model_config.local.json')
+    const target = path.join(tmpBase, 'model_config.dev.json')
     const template = path.join(tmpBase, 'model_config.dev.defaults.json')
     fs.writeFileSync(target, '{"mine":true}', 'utf-8')
     fs.writeFileSync(template, '{"template":true}', 'utf-8')

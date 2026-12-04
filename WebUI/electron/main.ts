@@ -1945,11 +1945,12 @@ function initEventHandle() {
     // Packaged: the per-user writable copy (seeded from the shared default on
     // first use). Its relative model paths still resolve against the shared
     // resources root via PathsManager, so downloads/scanning hit shared models.
-    // Dev: a git-ignored local file, so a checkout never resets the paths set on this machine.
+    // Dev: git-ignored, so a checkout never resets the paths set on this machine.
+    // model_config.local.json held them briefly and still seeds a missing file.
     app.isPackaged
       ? writableConfigFile('model_config.json')
-      : localConfigFile(path.join(externalRes, 'model_config.local.json'), [
-          path.join(externalRes, 'model_config.dev.json'),
+      : localConfigFile(path.join(externalRes, 'model_config.dev.json'), [
+          path.join(externalRes, 'model_config.local.json'),
           path.join(externalRes, 'model_config.dev.defaults.json'),
         ]),
     // The shipped copy is the source for directories a user's older config

@@ -29,7 +29,9 @@ ADR-0020, and ADR-0015's sentence about the two tools sharing one hidden window.
 ## Considered Options
 
 - **Keep CDP capture and add a time limit**: rejected because a limit turns a hang into a failure
-  on exactly the pages that hung, and those pages capture fine through the window.
+  on exactly the pages that hung, and those pages capture fine through the window. The window's
+  capture is chosen because it does not hang where CDP did; time limits and Stop still apply to
+  every browser step as a backstop, so no capture path, this one included, can block a Turn.
 - **CDP as a fallback when `capturePage()` comes back empty**: rejected because the fallback is the
   path that hangs, and testing on the window capture did not reproduce the empty frames.
 - **Resize a real window to the requested size**: rejected because Windows clamps it to the screen,

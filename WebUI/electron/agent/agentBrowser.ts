@@ -8,6 +8,7 @@ import {
   CAPTURE_LIMIT_MS,
   NAVIGATION_LIMIT_MS,
   pause,
+  restartWatch,
   SCRIPT_LIMIT_MS,
   seconds,
   stoppedError,
@@ -353,7 +354,7 @@ async function openPage(
 ): Promise<BrowserActionResult> {
   const { win } = session
   session.logs.length = 0
-  session.page.events.length = 0
+  restartWatch(session.page)
   // `loadURL` resolves for an error response just as it does for a page, so
   // without the navigation status a 404/500 looks like a successful open and
   // the model debugs a page the server never served.
@@ -374,13 +375,16 @@ async function openPage(
   } finally {
     win.webContents.off('did-navigate', onNavigate)
   }
-  // Let late async console output / errors settle before returning.
-  await pause(400, limit.tool, limit.signal)
-  if (status >= 400) return { text: await httpFailureText(win, url, status, statusText, limit) }
-  const title = win.webContents.getTitle()
+  if (navigation.timedOut && !win.isDestroyed()) win.webContents.stop()
   const stillLoading = navigation.timedOut
     ? ` The page was still loading after ${seconds(NAVIGATION_LIMIT_MS)}, so it may be incomplete.`
     : ''
+  // Let late async console output / errors settle before returning.
+  await pause(400, limit.tool, limit.signal)
+  if (status >= 400) {
+    return { text: (await httpFailureText(win, url, status, statusText, limit)) + stillLoading }
+  }
+  const title = win.webContents.getTitle()
   // The error count rides along on the open: a model that forgets to ask for
   // the console otherwise debugs a page it never learned was throwing.
   const errors = session.logs.filter((line) => line.startsWith('[error]')).length
@@ -470,6 +474,7 @@ async function captureInWindow(
   signal: AbortSignal | undefined,
 ): Promise<BrowserActionResult> {
   const tool = 'webScreenshot'
+  restartWatch(page)
   let status = 0
   let statusText = ''
   const onNavigate = (_event: unknown, _url: string, code: number, phrase: string) => {
@@ -489,6 +494,7 @@ async function captureInWindow(
   } finally {
     win.webContents.off('did-navigate', onNavigate)
   }
+  if (navigation.timedOut && !win.isDestroyed()) win.webContents.stop()
   const stillLoading = navigation.timedOut
     ? ` The page was still loading after ${seconds(NAVIGATION_LIMIT_MS)}, so it may be incomplete.`
     : ''
@@ -502,7 +508,8 @@ async function captureInWindow(
     }
   }
   if (status >= 400) {
-    return { text: await httpFailureText(win, url, status, statusText, { tool, page, signal }) }
+    const failure = await httpFailureText(win, url, status, statusText, { tool, page, signal })
+    return { text: failure + stillLoading }
   }
 
   const captured = await capturePngWithin(win, { tool, page, signal })

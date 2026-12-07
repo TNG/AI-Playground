@@ -27,6 +27,8 @@ class FakeBrowserWindow {
   /** HTTP status the did-navigate listener reports; 0 means a successful load. */
   httpStatus = 0
   httpStatusText = ''
+  /** A load that reports its navigation but never finishes. */
+  loadHangs = false
   /** What the page answers to the failed-load body-text probe. */
   bodyText = ''
   capturePageResult: { toPNG: () => Buffer } | Error = { toPNG: () => PNG }
@@ -44,13 +46,15 @@ class FakeBrowserWindow {
       this.listeners[_event] = listener
     }),
     off: vi.fn(),
+    stop: vi.fn(),
     getTitle: () => 'Example',
     getURL: () => this.url,
-    loadURL: vi.fn(async (url: string) => {
+    loadURL: vi.fn(async (url: string): Promise<void> => {
       this.url = this.loadedUrl ?? url
       if (this.httpStatus > 0) {
         this.listeners['did-navigate']?.({}, this.url, this.httpStatus, this.httpStatusText)
       }
+      if (this.loadHangs) return never()
     }),
     capturePage: vi.fn(async () => {
       if (this.capturePageResult instanceof Error) throw this.capturePageResult
@@ -403,6 +407,7 @@ describe('the webScreenshot tool', () => {
       expect(files).toHaveLength(1)
       expect(text(call.value as never)).toContain(files[0])
       expect(text(call.value as never)).toContain('still loading after 30 s')
+      expect(instances[0].webContents.stop).toHaveBeenCalled()
       expect(instances[0].destroyed).toBe(true)
     })
 
@@ -488,6 +493,26 @@ describe('the webScreenshot tool', () => {
       expect(text(call.value as never)).toContain('did not finish within 30 s')
       expect(pngFiles(workspace)).toHaveLength(0)
       expect(instances[0].destroyed).toBe(true)
+    })
+
+    it('reports an HTTP failure that is still loading after 30 s with both notes', async () => {
+      const workspace = tempDir('aipg-webshot-slow-http-')
+      const tool = await webShotTool(workspace)
+      configureNextWindow = (win) => {
+        win.httpStatus = 503
+        win.httpStatusText = 'Service Unavailable'
+        win.loadHangs = true
+      }
+
+      const call = track(capture(tool, { url: 'https://example.com/busy' }))
+      await vi.advanceTimersByTimeAsync(30_000 + 400)
+      await vi.waitFor(() => expect(call.settled).toBe(true))
+
+      expect(text(call.value as never)).toContain(
+        'Failed to open https://example.com/busy: HTTP 503 Service Unavailable',
+      )
+      expect(text(call.value as never)).toContain('still loading after 30 s')
+      expect(pngFiles(workspace)).toHaveLength(0)
     })
 
     it('ends cleanly when the abandoned navigation rejects as its window is destroyed', async () => {

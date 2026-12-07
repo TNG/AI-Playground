@@ -18,6 +18,8 @@ class FakeBrowserWindow {
   url = ''
   /** HTTP status the did-navigate listeners report; 0 means a successful load. */
   httpStatus = 0
+  /** A load that reports its navigation but never finishes. */
+  loadHangs = false
   private listeners: Record<string, Listener[]> = {}
   webContents = {
     setAudioMuted: vi.fn(),
@@ -34,16 +36,18 @@ class FakeBrowserWindow {
       this.listeners[event] = (this.listeners[event] ?? []).filter((l) => l !== listener)
     }),
     stop: vi.fn(),
+    isDestroyed: () => this.destroyed,
     isLoading: () => false,
     getTitle: () => 'Example',
     getURL: () => this.url,
-    loadURL: vi.fn(async (url: string) => {
+    loadURL: vi.fn(async (url: string): Promise<void> => {
       this.url = url
       if (this.httpStatus > 0) {
         for (const listener of this.listeners['did-navigate'] ?? []) {
           listener({}, url, this.httpStatus, 'Server Error')
         }
       }
+      if (this.loadHangs) return never()
     }),
     capturePage: vi.fn(async (): Promise<{ toPNG: () => Buffer }> => ({ toPNG: () => PNG })),
     executeJavaScript: vi.fn(async (_script: string): Promise<unknown> => ''),
@@ -74,6 +78,7 @@ vi.mock('../../agent/piRuntime.ts', () => ({
   loadPi: async () => ({ defineTool: (definition: unknown) => definition }),
 }))
 
+const { appLoggerInstance } = await import('../../observability/logger.ts')
 const { webDebugCapability } = await import('../../agent/capabilities/webDebug.ts')
 const { closeAllBrowserSessions } = await import('../../agent/agentBrowser.ts')
 
@@ -156,6 +161,40 @@ describe('the browser tool under time limits and Stop', () => {
 
     expect(text(call.value)).toContain('Opened https://example.com/slow')
     expect(text(call.value)).toContain('still loading after 30 s')
+    expect(instances[0].webContents.stop).toHaveBeenCalled()
+  })
+
+  it('reports an HTTP failure that is still loading after 30 s with both notes', async () => {
+    const tool = await browserTool(tempDir('aipg-browser-slow-http-'))
+    await openPage(tool)
+    instances[0].httpStatus = 500
+    instances[0].loadHangs = true
+
+    const call = track(tool.execute('open-500', { action: 'open', url: 'https://example.com/x' }))
+    await vi.advanceTimersByTimeAsync(30_000 + 400)
+    await vi.waitFor(() => expect(call.settled).toBe(true))
+
+    expect(text(call.value)).toContain('Failed to open https://example.com/x: HTTP 500')
+    expect(text(call.value)).toContain('still loading after 30 s')
+  })
+
+  it('logs the page events of a slow open timed from that open, not from the window', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const tool = await browserTool(tempDir('aipg-browser-slow-log-'))
+    await openPage(tool)
+    await vi.advanceTimersByTimeAsync(60_000)
+    instances[0].httpStatus = 500
+    instances[0].loadHangs = true
+    vi.mocked(appLoggerInstance.warn).mockClear()
+
+    const call = track(tool.execute('open-500', { action: 'open', url: 'https://example.com/x' }))
+    await vi.advanceTimersByTimeAsync(30_000 + 400)
+    await vi.waitFor(() => expect(call.settled).toBe(true))
+
+    const logged = vi.mocked(appLoggerInstance.warn).mock.calls.map(([line]) => String(line))
+    expect(logged.find((line) => line.includes('navigation'))).toContain(
+      'did-navigate 500 https://example.com/x@0ms',
+    )
   })
 
   it.each([

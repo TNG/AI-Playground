@@ -11,7 +11,7 @@ export const CAPTURE_LIMIT_MS = 10_000
 export const SCRIPT_LIMIT_MS = 30_000
 
 /** A page's recent lifecycle events, kept only to describe it when a limit fires. */
-export type WatchedPage = { webContents: WebContents; events: string[] }
+export type WatchedPage = { webContents: WebContents; events: string[]; startedAt: number }
 
 export type LimitedStep = {
   tool: string
@@ -28,10 +28,9 @@ const short = (url: string) => (url.length > MAX_URL ? `${url.slice(0, MAX_URL)}
 export const seconds = (ms: number) => `${Math.round(ms / 1000)} s`
 
 export function watchPage(webContents: WebContents): WatchedPage {
-  const page: WatchedPage = { webContents, events: [] }
-  const startedAt = Date.now()
+  const page: WatchedPage = { webContents, events: [], startedAt: Date.now() }
   const note = (text: string) => {
-    page.events.push(`${text}@${Date.now() - startedAt}ms`)
+    page.events.push(`${text}@${Date.now() - page.startedAt}ms`)
     if (page.events.length > MAX_EVENTS) page.events.shift()
   }
   for (const name of [
@@ -52,6 +51,11 @@ export function watchPage(webContents: WebContents): WatchedPage {
     note(`render-process-gone ${details.reason}`),
   )
   return page
+}
+
+export function restartWatch(page: WatchedPage): void {
+  page.events.length = 0
+  page.startedAt = Date.now()
 }
 
 function describePage(page: WatchedPage): string {

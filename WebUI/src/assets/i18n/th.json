@@ -628,6 +628,7 @@
   "INPUT_PROMPT": "พรอมต์",
   "BACKEND": "แบ็กเอนด์",
   "DEVICE": "อุปกรณ์",
+  "AGENT_DEVICE_SAME_AS_SESSION": "เดียวกับเซสชัน",
   "MICROPHONE": "ไมโครโฟน",
   "MODEL": "โมเดล",
   "SETTINGS_IMAGE_COMFY_CHECKPOINT_MODEL": "โมเดล Checkpoint",

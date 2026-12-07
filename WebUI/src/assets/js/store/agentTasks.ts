@@ -28,6 +28,11 @@ import {
 } from './agentMode'
 import { HARNESS_CHAT_PRESET, isHarnessChatPreset } from '@/lib/harnessChatPreset'
 import { sessionSettingsFromBag } from '@/lib/agentSessionSettings'
+import {
+  mergeDevicePicks,
+  sessionDevicePickFrom,
+  deviceServiceOfBackend,
+} from '@/lib/agentRunDevice'
 import { useQueuedChannelMessages } from './queuedChannelMessages'
 import { useDemoMode } from './demoMode'
 import { useErrors } from './errors'
@@ -789,7 +794,10 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     const harnessSessionId = latestRunOf(agent.id, open)?.harnessSessionId
     if (!harnessSessionId) return neverRun(agent)
     return agentMode.sendToSession(harnessSessionId, prompt, {
-      settings: cloneForIpc(agent.settingsTemplate),
+      settings: mergeDevicePicks(
+        cloneForIpc(agent.settingsTemplate),
+        agentMode.sessions[harnessSessionId]?.settings?.devices,
+      ),
       followUp: { agentId: agent.id, agentName: agent.name },
     })
   }
@@ -903,8 +911,14 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     const backend = resolved.inference.backend as LlmBackend
     const { activeModel } = resolved.inference
     const { capabilities: _capabilities, ...agentDefaults } = agentMode.agentDefaults()
+    // A new Agent starts unpinned: its runs use the device of the Session they run in.
+    // `sessionSettingsFromBag` copies a bag's devices, which a legacy defaults bag may hold.
+    const { devices: _leakedDevices, ...fromBag } = sessionSettingsFromBag(
+      bag,
+      textInference.embeddingBackend,
+    )
     return {
-      ...sessionSettingsFromBag(bag, textInference.embeddingBackend),
+      ...fromBag,
       ...cloneForIpc(agentDefaults),
       backend,
       ...(activeModel ? { model: activeModel } : {}),
@@ -1573,17 +1587,41 @@ export const useAgentTasks = defineStore('agentTasks', () => {
 
   /**
    * A message to an Agent Run's Harness Session is a Follow-up on its Agent's saved Settings
-   * Template; undefined when the Harness Session is no saved Agent's run.
+   * Template; undefined when the Harness Session is no saved Agent's run. The run keeps the
+   * device picks it inherited at start — the template's unpinned services stay unpinned for
+   * the *next* run, not re-resolved mid-conversation.
    */
   function followUpOf(
     harnessSessionId: string,
   ): { settings: AgentSessionSettings; followUp: AgentFollowUpTag } | undefined {
-    const taskId = agentMode.sessions[harnessSessionId]?.taskRun?.taskId
+    const session = agentMode.sessions[harnessSessionId]
+    const taskId = session?.taskRun?.taskId
     const agent = taskId ? savedAgent(taskId) : undefined
     if (!agent) return undefined
     return {
-      settings: cloneForIpc(agent.settingsTemplate),
+      settings: mergeDevicePicks(cloneForIpc(agent.settingsTemplate), session?.settings?.devices),
       followUp: { agentId: agent.id, agentName: agent.name },
+    }
+  }
+
+  /**
+   * An unpinned Settings Template's run uses the device of the Session it runs in: read the
+   * host Session's pick for the run's backend service and fill it in. A template pin wins; a
+   * read that fails leaves the machine selection.
+   */
+  async function inheritSessionDevice(
+    sessionRef: string,
+    template: AgentSessionSettings,
+  ): Promise<AgentSessionSettings> {
+    const service = deviceServiceOfBackend(template.backend)
+    if (template.devices?.[service]) return template
+    try {
+      const result = await window.electronAPI.sessions.readSettings(sessionRef)
+      if (!result.success) return template
+      const pick = sessionDevicePickFrom(result.settings, result.selectedPreset, service)
+      return pick ? mergeDevicePicks(template, { [service]: pick }) : template
+    } catch {
+      return template
     }
   }
 
@@ -1617,6 +1655,9 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       return message
     }
     minting.delete(slot)
+    // Fill unpinned device services from the host Session before anything reads the plan —
+    // the session record, a waiting run's later send, and the turn all see the same picks.
+    plan.settingsTemplate = await inheritSessionDevice(sessionRef, plan.settingsTemplate)
     // A delete, pause or manual Run may have overtaken the wait.
     const current = savedAgent(id)
     if (!current || runIn(id, sessionRef) || deleting.has(id)) return null

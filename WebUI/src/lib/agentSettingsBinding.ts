@@ -4,6 +4,7 @@ import type { AgentSettingsSections } from '@/lib/agentSettingsSections'
 import type { MediaToolSettings } from '@/lib/mediaToolSettings'
 import type { SessionSettingsProblem } from '@/lib/sessionSettingsProblems'
 import type { AgentFolderOverrides } from '@/types/agentSessionIpc'
+import type { DeviceChoice } from '@/types/chatIpc'
 
 export type AgentSettingsChoice = { label: string; value: string; active: boolean }
 
@@ -39,6 +40,16 @@ export type AgentSettingsBinding = {
   setMtpDraftTokens: (tokens: number) => void
   metricsEnabled: boolean
   setMetricsEnabled: (enabled: boolean) => void
+  /** The device the dropdown shows for a service (the pick resolved, else the machine selection). */
+  sessionDeviceDisplayId: (serviceName: string) => string | undefined
+  /** The stored device pick itself; undefined means none (the "same as the session" state). */
+  sessionDeviceChoice: (serviceName: string) => DeviceChoice | undefined
+  setSessionDevice: (serviceName: string, choice: DeviceChoice) => void
+  /**
+   * Clears the device pick, returning to "same as the session". Present only on a
+   * Settings Template binding — a Session's own device row is the pick to clear.
+   */
+  clearSessionDevice?: (serviceName: string) => void
   /** The user's own prompt; empty means `presetSystemPrompt`. */
   systemPrompt: string
   presetSystemPrompt: string

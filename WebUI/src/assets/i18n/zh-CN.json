@@ -628,6 +628,7 @@
   "INPUT_PROMPT": "提示词",
   "BACKEND": "后端",
   "DEVICE": "设备",
+  "AGENT_DEVICE_SAME_AS_SESSION": "与会话相同",
   "MICROPHONE": "麦克风",
   "MODEL": "模型",
   "SETTINGS_IMAGE_COMFY_CHECKPOINT_MODEL": "Checkpoint 模型",

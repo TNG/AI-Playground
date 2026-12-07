@@ -2,7 +2,7 @@
   <drop-down-new
     :title="languages.SETTINGS_INFERENCE_DEVICE"
     @change="pickDevice"
-    :value="selectedDevice?.id ?? ''"
+    :value="value"
     :items="items"
   ></drop-down-new>
 </template>
@@ -22,12 +22,20 @@ const props = defineProps<{
   modelValue?: string
   // Read the OpenVINO service's whisper (STT) device list instead of its LLM one.
   sttList?: boolean
+  // A leading non-device choice (e.g. "same as the session"): shown as an item and
+  // reported through `unpin`, never as a device pick.
+  unpinnedItem?: { id: string; label: string }
 }>()
 const emit = defineEmits<{
   'update:modelValue': [deviceId: string, device: InferenceDevice | undefined]
+  unpin: []
 }>()
 
 const pickDevice = (item: string) => {
+  if (props.unpinnedItem && item === props.unpinnedItem.id) {
+    emit('unpin')
+    return
+  }
   emit(
     'update:modelValue',
     item,
@@ -55,7 +63,17 @@ const visibleDevices = computed(() => {
 const selectedDevice = computed(
   () => devices.value.find((d) => d.id === props.modelValue) ?? visibleDevices.value[0],
 )
-const items = computed(() => visibleDevices.value.map(deviceToItem))
+const value = computed(() =>
+  props.unpinnedItem && props.modelValue === props.unpinnedItem.id
+    ? props.unpinnedItem.id
+    : (selectedDevice.value?.id ?? ''),
+)
+const items = computed(() => [
+  ...(props.unpinnedItem
+    ? [{ label: props.unpinnedItem.label, value: props.unpinnedItem.id, active: true }]
+    : []),
+  ...visibleDevices.value.map(deviceToItem),
+])
 const deviceToItem = (d: InferenceDevice) => ({
   label: props.nameOnly ? d.name : `${d.id}: ${d.name}`,
   value: d.id,

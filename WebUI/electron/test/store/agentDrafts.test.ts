@@ -417,6 +417,19 @@ describe('creating an Agent', () => {
     })
   })
 
+  it('starts unpinned: a devices entry in the Default Settings never reaches the template', async () => {
+    settingsPerPreset.Assistant = {
+      backend: 'llamaCPP',
+      // A legacy bag from before Session settings moved out of the preset defaults.
+      devices: { 'llamacpp-backend': { id: 'GPU.0', uuid: 'uuid-0' } },
+    }
+    const { tasks } = await readyStores()
+
+    const draft = await tasks.createAgentDraft()
+
+    expect(draft.settingsTemplate.devices).toBeUndefined()
+  })
+
   it('pins the resolved backend and model when the Default Settings name none', async () => {
     const { tasks } = await readyStores()
 

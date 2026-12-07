@@ -628,6 +628,7 @@
   "INPUT_PROMPT": "프롬프트",
   "BACKEND": "백엔드",
   "DEVICE": "장치",
+  "AGENT_DEVICE_SAME_AS_SESSION": "세션과 동일",
   "MICROPHONE": "마이크",
   "MODEL": "모델",
   "SETTINGS_IMAGE_COMFY_CHECKPOINT_MODEL": "체크포인트 모델",

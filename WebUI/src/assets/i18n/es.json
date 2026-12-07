@@ -628,6 +628,7 @@
   "INPUT_PROMPT": "Indicación",
   "BACKEND": "Backend",
   "DEVICE": "Dispositivo",
+  "AGENT_DEVICE_SAME_AS_SESSION": "Igual que la sesión",
   "MICROPHONE": "Micrófono",
   "MODEL": "Modelo",
   "SETTINGS_IMAGE_COMFY_CHECKPOINT_MODEL": "Modelo de checkpoint",

@@ -628,6 +628,7 @@
   "INPUT_PROMPT": "İstem",
   "BACKEND": "Arka Uç",
   "DEVICE": "Aygıt",
+  "AGENT_DEVICE_SAME_AS_SESSION": "Oturumla aynı",
   "MICROPHONE": "Mikrofon",
   "MODEL": "Model",
   "SETTINGS_IMAGE_COMFY_CHECKPOINT_MODEL": "Kontrol Noktası Modeli",

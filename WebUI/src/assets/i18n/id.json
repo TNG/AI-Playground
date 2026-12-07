@@ -628,6 +628,7 @@
   "INPUT_PROMPT": "Prompt",
   "BACKEND": "Backend",
   "DEVICE": "Perangkat",
+  "AGENT_DEVICE_SAME_AS_SESSION": "Sama dengan sesi",
   "MICROPHONE": "Mikrofon",
   "MODEL": "Model",
   "SETTINGS_IMAGE_COMFY_CHECKPOINT_MODEL": "Model Checkpoint",

@@ -148,29 +148,19 @@ function wrapForEval(script: string): string {
   })()`
 }
 
-/**
- * CDP yields a frame even while the window is hidden; an empty capture is a failure, never a
- * 0-byte file.
- */
+/** An empty capture is a failure, never a 0-byte file. */
 async function captureScreenshotPng(
   session: BrowserSession,
   step: TraceStep,
 ): Promise<Buffer | null> {
-  if (session.attached) {
-    try {
-      const shot = (await step('Page.captureScreenshot', () =>
-        session.win.webContents.debugger.sendCommand('Page.captureScreenshot', { format: 'png' }),
-      )) as { data?: unknown } | undefined
-      const data = typeof shot?.data === 'string' ? shot.data : ''
-      const png = data ? Buffer.from(data, 'base64') : Buffer.alloc(0)
-      if (png.length > 0) return png
-    } catch (error) {
-      logger.warn(`CDP screenshot failed, falling back to capturePage: ${error}`, LOG_SOURCE)
-    }
-  }
   try {
-    const png = await step('capturePage', () =>
-      session.win.webContents.capturePage().then((image) => image.toPNG()),
+    const image = await step('capturePage', () => session.win.webContents.capturePage())
+    const png = image.toPNG()
+    const size = image.getSize?.()
+    logger.info(
+      `browser screenshot captured ${size?.width}x${size?.height}, ${png.length} bytes`,
+      LOG_SOURCE,
+      true,
     )
     return png.length > 0 ? png : null
   } catch (error) {

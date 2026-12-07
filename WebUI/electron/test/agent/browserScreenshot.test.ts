@@ -186,21 +186,18 @@ describe('the Web debugging screenshot action', () => {
     expect(fs.existsSync(path.join(workspace, 'generated'))).toBe(false)
   })
 
-  it('falls back to the page capture when the debugger capture throws', async () => {
-    const workspace = tempDir('aipg-shot-fallback-')
+  it('captures through capturePage, never through the debugger', async () => {
+    const workspace = tempDir('aipg-shot-capture-page-')
     const tool = await browserTool(workspace)
     await openBrowser(tool)
-    instances[0].sendCommand.mockImplementation(async (method: string) => {
-      if (method === 'Page.captureScreenshot') throw new Error('debugger detached')
-      return {}
-    })
 
-    const result = await tool.execute('shot-fallback', { action: 'screenshot' })
+    const result = await tool.execute('shot-capture-page', { action: 'screenshot' })
 
-    expect(instances[0].sendCommand).toHaveBeenCalledWith('Page.captureScreenshot', {
-      format: 'png',
-    })
     expect(instances[0].webContents.capturePage).toHaveBeenCalled()
+    expect(instances[0].sendCommand).not.toHaveBeenCalledWith(
+      'Page.captureScreenshot',
+      expect.anything(),
+    )
     expect(pngFiles(workspace)).toHaveLength(1)
     expect(text(result)).toMatch(/^Saved screenshot to /)
   })

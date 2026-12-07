@@ -105,6 +105,7 @@ type Tool = {
   execute: (
     id: string,
     params: unknown,
+    signal?: AbortSignal,
   ) => Promise<{ content: { type: 'text'; text: string }[]; details?: unknown }>
 }
 
@@ -135,8 +136,20 @@ function pngFiles(dir: string): string[] {
     .map((entry) => entry.name)
 }
 
-const capture = async (tool: Tool, params: Record<string, unknown>) =>
-  tool.execute('web-shot-1', params)
+const capture = async (tool: Tool, params: Record<string, unknown>, signal?: AbortSignal) =>
+  tool.execute('web-shot-1', params, signal)
+
+const never = () => new Promise<never>(() => undefined)
+
+/** Settles the call into an observable state so a test can ask whether it has finished. */
+function track<T>(promise: Promise<T>) {
+  const state: { settled: boolean; value?: T; error?: unknown } = { settled: false }
+  promise.then(
+    (value) => Object.assign(state, { settled: true, value }),
+    (error) => Object.assign(state, { settled: true, error }),
+  )
+  return state
+}
 
 describe('the webScreenshot tool', () => {
   it('offers only the page, rejecting text, selector, width and height', async () => {
@@ -362,5 +375,149 @@ describe('the webScreenshot tool', () => {
     expect(saved[0]).toMatch(/^screenshot-\d+\.png$/)
     expect(text(result)).toBe(savedScreenshotText(`generated/${saved[0]}`))
     expect(pngFiles(workspace)).toHaveLength(0)
+  })
+
+  describe('time limits and Stop', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('captures what rendered when the page is still loading after 30 s, and says so', async () => {
+      const workspace = tempDir('aipg-webshot-slow-load-')
+      const tool = await webShotTool(workspace)
+      configureNextWindow = (win) => {
+        win.webContents.loadURL.mockImplementation(never)
+      }
+
+      const call = track(capture(tool, { url: 'https://example.com/slow' }))
+      await vi.advanceTimersByTimeAsync(29_000)
+      expect(call.settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await vi.waitFor(() => expect(call.settled).toBe(true))
+
+      const files = pngFiles(workspace)
+      expect(files).toHaveLength(1)
+      expect(text(call.value as never)).toContain(files[0])
+      expect(text(call.value as never)).toContain('still loading after 30 s')
+      expect(instances[0].destroyed).toBe(true)
+    })
+
+    it('fails a capture that has not finished after 10 s, saving nothing', async () => {
+      const workspace = tempDir('aipg-webshot-slow-capture-')
+      const tool = await webShotTool(workspace)
+      configureNextWindow = (win) => {
+        win.webContents.capturePage.mockImplementation(never)
+      }
+
+      const call = track(capture(tool, { url: 'https://example.com' }))
+      await vi.advanceTimersByTimeAsync(400 + 9_000)
+      expect(call.settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1_500)
+      await vi.waitFor(() => expect(call.settled).toBe(true))
+
+      expect(text(call.value as never)).toContain('The screenshot did not finish within 10 s')
+      expect(pngFiles(workspace)).toHaveLength(0)
+      expect(instances[0].destroyed).toBe(true)
+    })
+
+    it.each([
+      [
+        'navigation',
+        (win: FakeBrowserWindow) => win.webContents.loadURL.mockImplementation(never),
+        0,
+      ],
+      ['settling', () => undefined, 100],
+      [
+        'capture',
+        (win: FakeBrowserWindow) => win.webContents.capturePage.mockImplementation(never),
+        400,
+      ],
+    ])('settles at once on Stop during %s, saving nothing', async (_step, shape, stopAtMs) => {
+      const workspace = tempDir('aipg-webshot-stop-')
+      const tool = await webShotTool(workspace)
+      configureNextWindow = shape
+      const stop = new AbortController()
+
+      const call = track(capture(tool, { url: 'https://example.com' }, stop.signal))
+      await vi.advanceTimersByTimeAsync(stopAtMs)
+      expect(call.settled).toBe(false)
+      stop.abort()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(call.settled).toBe(true)
+      expect(String(call.error)).toContain('stopped')
+      expect(pngFiles(workspace)).toHaveLength(0)
+      expect(instances[0].destroyed).toBe(true)
+    })
+
+    it('does not start when Stop was pressed before the call', async () => {
+      const workspace = tempDir('aipg-webshot-stopped-')
+      const tool = await webShotTool(workspace)
+      const stop = new AbortController()
+      stop.abort()
+
+      await expect(capture(tool, { url: 'https://example.com' }, stop.signal)).rejects.toThrow(
+        /stopped/,
+      )
+      expect(pngFiles(workspace)).toHaveLength(0)
+      expect(instances.every((win) => win.destroyed)).toBe(true)
+    })
+
+    it('reports an HTTP failure after 30 s when the error page never yields its text', async () => {
+      const workspace = tempDir('aipg-webshot-slow-body-')
+      const tool = await webShotTool(workspace)
+      configureNextWindow = (win) => {
+        win.httpStatus = 500
+        win.httpStatusText = 'Internal Server Error'
+        win.webContents.executeJavaScript.mockImplementation(never)
+      }
+
+      const call = track(capture(tool, { url: 'https://example.com/broken' }))
+      await vi.advanceTimersByTimeAsync(400 + 29_000)
+      expect(call.settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1_500)
+      await vi.waitFor(() => expect(call.settled).toBe(true))
+
+      expect(text(call.value as never)).toContain(
+        'Failed to open https://example.com/broken: HTTP 500 Internal Server Error',
+      )
+      expect(text(call.value as never)).toContain('did not finish within 30 s')
+      expect(pngFiles(workspace)).toHaveLength(0)
+      expect(instances[0].destroyed).toBe(true)
+    })
+
+    it('ends cleanly when the abandoned navigation rejects as its window is destroyed', async () => {
+      const workspace = tempDir('aipg-webshot-late-reject-')
+      const tool = await webShotTool(workspace)
+      const late = vi.fn()
+      process.on('unhandledRejection', late)
+      configureNextWindow = (win) => {
+        win.webContents.loadURL.mockImplementation(
+          () =>
+            new Promise<void>((_resolve, reject) => {
+              win.destroy.mockImplementation(() => {
+                win.destroyed = true
+                reject(new Error('ERR_ABORTED (-3) loading https://example.com'))
+              })
+            }),
+        )
+      }
+      const stop = new AbortController()
+
+      const call = track(capture(tool, { url: 'https://example.com' }, stop.signal))
+      await vi.advanceTimersByTimeAsync(1_000)
+      stop.abort()
+      await vi.advanceTimersByTimeAsync(0)
+      await new Promise((resolve) => setImmediate(resolve))
+      process.off('unhandledRejection', late)
+
+      expect(String(call.error)).toContain('stopped')
+      expect(instances[0].destroyed).toBe(true)
+      expect(late).not.toHaveBeenCalled()
+    })
   })
 })

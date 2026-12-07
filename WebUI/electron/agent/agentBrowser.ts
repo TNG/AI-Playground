@@ -4,6 +4,17 @@ import fs from 'node:fs'
 import { appLoggerInstance } from '../observability/logger.ts'
 import { freeName } from '../persist/fileOps.ts'
 import { isInGamesLibrary } from '../session/sessionWorkspace.ts'
+import {
+  CAPTURE_LIMIT_MS,
+  NAVIGATION_LIMIT_MS,
+  pause,
+  SCRIPT_LIMIT_MS,
+  seconds,
+  watchPage,
+  withinLimit,
+  type LimitedStep,
+  type WatchedPage,
+} from './browserLimits.ts'
 import { formatProbeReport, PROBE_CALL, type ProbeReport } from './previewProbe.ts'
 import { recordWorkspaceWrite } from './workspaceJournal.ts'
 
@@ -146,6 +157,62 @@ async function capturePng(win: BrowserWindow): Promise<Buffer | null> {
     logger.warn(`capturePage screenshot failed: ${error}`, LOG_SOURCE)
     return null
   }
+}
+
+/** The model's report of an HTTP error response, quoting the page's text when it yields it in time. */
+async function httpFailureText(
+  win: BrowserWindow,
+  url: string,
+  status: number,
+  statusText: string,
+  limit: Omit<LimitedStep, 'step' | 'limitMs'>,
+): Promise<string> {
+  const failed = `Failed to open ${url}: HTTP ${status} ${statusText}.`
+  let body
+  try {
+    body = await withinLimit(
+      win.webContents.executeJavaScript('document.body?.innerText ?? ""', true),
+      { ...limit, step: 'reading the error page', limitMs: SCRIPT_LIMIT_MS },
+    )
+  } catch (error) {
+    if (limit.signal?.aborted) throw error
+    return failed
+  }
+  if (body.timedOut) {
+    return `${failed} Reading the error page did not finish within ${seconds(SCRIPT_LIMIT_MS)}.`
+  }
+  const detail = String(body.value).trim().slice(0, 300)
+  return failed + (detail ? ` The server said: ${detail}` : '')
+}
+
+type CaptureOutcome = { png: Buffer } | { empty: true } | { timedOut: true }
+
+async function capturePngWithin(
+  win: BrowserWindow,
+  limit: Omit<LimitedStep, 'step' | 'limitMs'>,
+): Promise<CaptureOutcome> {
+  let outcome
+  try {
+    outcome = await withinLimit(win.webContents.capturePage(), {
+      ...limit,
+      step: 'capture',
+      limitMs: CAPTURE_LIMIT_MS,
+    })
+  } catch (error) {
+    if (limit.signal?.aborted) throw error
+    logger.warn(`capturePage screenshot failed: ${error}`, LOG_SOURCE)
+    return { empty: true }
+  }
+  if (outcome.timedOut) return { timedOut: true }
+  const png = outcome.value.toPNG()
+  return png.length > 0 ? { png } : { empty: true }
+}
+
+function captureTimedOutText(retry: string): string {
+  return (
+    `The screenshot did not finish within ${seconds(CAPTURE_LIMIT_MS)}, so no image was ` +
+    `saved. ${retry}`
+  )
 }
 
 /**
@@ -322,6 +389,7 @@ export async function captureWebsite(
   sessionId: string,
   workspaceDir: string,
   input: WebsiteCaptureInput,
+  signal?: AbortSignal,
 ): Promise<BrowserActionResult> {
   let target: URL
   try {
@@ -349,8 +417,9 @@ export async function captureWebsite(
   })
   captureWindows.add(win)
   win.webContents.setAudioMuted(true)
+  const page = watchPage(win.webContents)
   try {
-    return await captureInWindow(win, sessionId, workspaceDir, input.url)
+    return await captureInWindow(page, win, sessionId, workspaceDir, input.url, signal)
   } finally {
     captureWindows.delete(win)
     if (!win.isDestroyed()) win.destroy()
@@ -358,11 +427,14 @@ export async function captureWebsite(
 }
 
 async function captureInWindow(
+  page: WatchedPage,
   win: BrowserWindow,
   sessionId: string,
   workspaceDir: string,
   url: string,
+  signal: AbortSignal | undefined,
 ): Promise<BrowserActionResult> {
+  const tool = 'webScreenshot'
   let status = 0
   let statusText = ''
   const onNavigate = (_event: unknown, _url: string, code: number, phrase: string) => {
@@ -370,13 +442,23 @@ async function captureInWindow(
     statusText = phrase
   }
   win.webContents.on('did-navigate', onNavigate)
+  let navigation
   try {
-    await win.loadURL(url)
+    navigation = await withinLimit(win.loadURL(url), {
+      tool,
+      step: 'navigation',
+      limitMs: NAVIGATION_LIMIT_MS,
+      page,
+      signal,
+    })
   } finally {
     win.webContents.off('did-navigate', onNavigate)
   }
+  const stillLoading = navigation.timedOut
+    ? ` The page was still loading after ${seconds(NAVIGATION_LIMIT_MS)}, so it may be incomplete.`
+    : ''
   // Let late async content settle before capturing.
-  await delay(400)
+  await pause(400, tool, signal)
   if (win.webContents.getURL().startsWith('chrome-error://')) {
     return {
       text:
@@ -385,25 +467,20 @@ async function captureInWindow(
     }
   }
   if (status >= 400) {
-    const body = await win.webContents
-      .executeJavaScript('document.body?.innerText ?? ""', true)
-      .catch(() => '')
-    const detail = String(body).trim().slice(0, 300)
-    return {
-      text:
-        `Failed to open ${url}: HTTP ${status} ${statusText}.` +
-        (detail ? ` The server said: ${detail}` : ''),
-    }
+    return { text: await httpFailureText(win, url, status, statusText, { tool, page, signal }) }
   }
 
-  const png = await capturePng(win)
-  if (!png) {
+  const captured = await capturePngWithin(win, { tool, page, signal })
+  if ('timedOut' in captured) {
+    return { text: captureTimedOutText('Try the capture again, or another page.') }
+  }
+  if ('empty' in captured) {
     return {
       text: 'The screenshot came back empty, so no image was saved. Try the capture again.',
     }
   }
-  const relativePath = await saveScreenshotPng(sessionId, workspaceDir, png)
-  return { text: savedScreenshotText(relativePath), screenshotPath: relativePath }
+  const relativePath = await saveScreenshotPng(sessionId, workspaceDir, captured.png)
+  return { text: savedScreenshotText(relativePath) + stillLoading, screenshotPath: relativePath }
 }
 
 /** Tear down a session's browser window (called on agent session teardown). */

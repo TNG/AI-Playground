@@ -882,7 +882,26 @@ describe('capability wiring', () => {
 
     const options = resourceLoaderOptions.at(-1)
     expect(options?.systemPromptOverride).toBeUndefined()
-    expect(options?.appendSystemPrompt).toEqual(['workspace instructions', 'Be helpful.'])
+    expect(options?.appendSystemPrompt).toEqual([
+      'workspace instructions',
+      expect.stringContaining('- Today is '),
+      'Be helpful.',
+    ])
+  })
+
+  it("tells the model today's date and how much its context window holds", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 7, 16, 0))
+    try {
+      const manager = await managerWith()
+      await manager.startAgentTurn('t1', 'hello', configFor())
+
+      const circumstances = resourceLoaderOptions.at(-1)?.appendSystemPrompt?.[1] ?? ''
+      expect(circumstances).toContain('Today is Monday, December 7, 2026 (2026-12-07).')
+      expect(circumstances).toMatch(/Your context window holds about \d+k tokens\./)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -1501,6 +1520,35 @@ describe('turn streaming', () => {
     expect(ensureBackendReadiness).not.toHaveBeenCalled()
     expect(finishTextRequest).toHaveBeenCalledWith('t1')
     resetChatReadinessForTest()
+  })
+
+  it('tells a session kept past midnight the new date', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 7, 23, 50))
+    try {
+      const manager = await loadManager()
+      await manager.startAgentTurn('t1', 'hello', configFor())
+      const session = (await createAgentSession.mock.results[0].value).session as FakeSession
+      await manager.startAgentTurn('t2', 'again', configFor())
+      expect(session.sendCustomMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ customType: 'current-date' }),
+        expect.anything(),
+      )
+
+      vi.setSystemTime(new Date(2026, 11, 8, 0, 10))
+      await manager.startAgentTurn('t3', 'next day', configFor())
+
+      expect(createAgentSession).toHaveBeenCalledTimes(1)
+      expect(session.sendCustomMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customType: 'current-date',
+          content: expect.stringContaining('Tuesday, December 8, 2026 (2026-12-08)'),
+        }),
+        { deliverAs: 'nextTurn' },
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('re-asserts the preview URL when the port changed', async () => {

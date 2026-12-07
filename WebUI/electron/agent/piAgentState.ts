@@ -22,6 +22,8 @@ export type ActiveSession = {
   access: AgentToolAccess
   /** Preview URL the session's instructions were built with. */
   instructedBaseUrl: string | null
+  /** Local date (YYYY-MM-DD) the session's instructions were built with. */
+  instructedDate: string
   unsubscribe: () => void
   /**
    * The sampling bag the live model holds. Pi re-reads it per request, so

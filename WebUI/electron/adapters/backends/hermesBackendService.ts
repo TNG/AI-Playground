@@ -19,6 +19,7 @@ import {
   configModelDefault,
   HERMES_MIN_CONTEXT,
   HERMES_PROXY_MODEL,
+  hermesShellEnv,
   staleGatewayReason,
   type HermesEndpoint,
 } from './hermesConfig.ts'
@@ -309,6 +310,9 @@ export class HermesBackendService extends LongLivedPythonApiService {
         process.env.PATH,
         path.join(this.git.dir, 'cmd'),
       ].join(pathSep),
+      ...hermesShellEnv(process.platform, this.git.dir, process.env.HERMES_GIT_BASH_PATH, (file) =>
+        fs.existsSync(file),
+      ),
       PYTHONNOUSERSITE: 'true',
       PYTHONIOENCODING: 'utf-8',
       HF_HUB_OFFLINE: '1',

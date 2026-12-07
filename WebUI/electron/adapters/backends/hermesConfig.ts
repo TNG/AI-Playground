@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { HERMES_MIN_CONTEXT } from '@/lib/agentHarness'
 
@@ -112,6 +113,21 @@ export function buildHermesEnv(apiPort: number, apiKey: string): string {
     'API_SERVER_HOST=127.0.0.1',
     '',
   ].join('\n')
+}
+
+/**
+ * Hermes runs its file and terminal tools through bash, which on Windows it finds only in a system
+ * Git install; the bundled PortableGit carries one. Elsewhere bash is part of the OS.
+ */
+export function hermesShellEnv(
+  platform: NodeJS.Platform,
+  gitDir: string,
+  userBashPath: string | undefined,
+  isFile: (file: string) => boolean,
+): Record<string, string> {
+  if (platform !== 'win32' || userBashPath) return {}
+  const bash = path.win32.join(gitDir, 'bin', 'bash.exe')
+  return isFile(bash) ? { HERMES_GIT_BASH_PATH: bash } : {}
 }
 
 /** What a running gateway was started for; Hermes reads both only at startup. */

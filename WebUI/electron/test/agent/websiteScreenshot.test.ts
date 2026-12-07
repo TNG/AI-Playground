@@ -135,7 +135,7 @@ const capture = async (tool: Tool, params: Record<string, unknown>) =>
   tool.execute('web-shot-1', params)
 
 describe('the webScreenshot tool', () => {
-  it('offers only the page and its size, rejecting text and selector', async () => {
+  it('offers only the page, rejecting text, selector and a size', async () => {
     const workspace = tempDir('aipg-webshot-schema-')
     const tool = await webShotTool(workspace)
 
@@ -144,14 +144,12 @@ describe('the webScreenshot tool', () => {
 
     expect(schema.additionalProperties).toBe(false)
     expect(schema.required).toEqual(['url'])
-    expect(properties.url).toBeDefined()
-    expect(properties.width).toBeDefined()
-    expect(properties.height).toBeDefined()
+    expect(Object.keys(properties)).toEqual(['url'])
     expect(properties.text).toBeUndefined()
     expect(properties.selector).toBeUndefined()
   })
 
-  it('rejects text and selector arguments before opening a window or writing a file', async () => {
+  it('rejects text, selector and size arguments before opening a window or writing a file', async () => {
     const workspace = tempDir('aipg-webshot-reject-')
     const tool = await webShotTool(workspace)
 
@@ -161,6 +159,9 @@ describe('the webScreenshot tool', () => {
     await expect(
       capture(tool, { url: 'https://example.com', selector: '#pricing' }),
     ).rejects.toThrow(/does not accept "selector"/)
+    await expect(
+      capture(tool, { url: 'https://example.com', width: 1280, height: 3000 }),
+    ).rejects.toThrow(/does not accept "width" or "height"/)
     expect(instances).toHaveLength(0)
     expect(pngFiles(workspace)).toHaveLength(0)
   })
@@ -213,38 +214,13 @@ describe('the webScreenshot tool', () => {
     }
   })
 
-  it('sizes the window content to the requested viewport', async () => {
-    const workspace = tempDir('aipg-webshot-sized-')
-    const tool = await webShotTool(workspace)
-
-    await capture(tool, { url: 'https://example.com', width: 900, height: 3000 })
-
-    expect(instances[0].options).toMatchObject({
-      width: 900,
-      height: 3000,
-      useContentSize: true,
-      enableLargerThanScreen: true,
-      webPreferences: { offscreen: true },
-    })
-  })
-
-  it('uses the default viewport when no size is given', async () => {
+  it('captures a 1280x800 viewport', async () => {
     const workspace = tempDir('aipg-webshot-default-')
     const tool = await webShotTool(workspace)
 
     await capture(tool, { url: 'https://example.com' })
 
-    expect(instances[0].options).toMatchObject({ width: 1280, height: 800 })
-  })
-
-  it('clamps out-of-range sizes to the 200–4000 bounds', async () => {
-    const workspace = tempDir('aipg-webshot-clamp-')
-    const tool = await webShotTool(workspace)
-
-    await capture(tool, { url: 'https://example.com', width: 20, height: 99999 })
-
-    expect(instances[0].options).toMatchObject({ width: 200, height: 4000 })
-    expect(pngFiles(workspace)).toHaveLength(1)
+    expect(instances[0].options).toMatchObject({ width: 1280, height: 800, useContentSize: true })
   })
 
   it('refuses a file:// URL without navigating', async () => {

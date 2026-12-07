@@ -365,27 +365,14 @@ async function runAction(
   }
 }
 
-export type WebsiteCaptureInput = {
-  url: string
-  /** Viewport width in pixels; with `height`, sizes the capture for one call. */
-  width?: number
-  height?: number
-}
+export type WebsiteCaptureInput = { url: string }
 
-const VIEWPORT_MIN = 200
-const VIEWPORT_MAX = 4000
-const DEFAULT_VIEWPORT = { width: 1280, height: 800 }
-
-function clampViewport(value: number): number {
-  return Math.min(VIEWPORT_MAX, Math.max(VIEWPORT_MIN, Math.round(value)))
-}
+const CAPTURE_VIEWPORT = { width: 1280, height: 800 }
 
 /**
  * Navigate the session's hidden browser to a page and save a PNG of its visible
  * area. Refuses anything but http(s) in code: `file://` in this window would
- * render local files outside the mounted-folder containment. A non-default
- * viewport is a CDP override that is cleared again before returning, so the
- * shared window is untouched by the time the next action runs.
+ * render local files outside the mounted-folder containment.
  */
 export async function captureWebsite(
   sessionId: string,
@@ -409,31 +396,13 @@ export async function captureWebsite(
     }
   }
 
-  const width =
-    typeof input.width === 'number' && Number.isFinite(input.width) ? input.width : undefined
-  const height =
-    typeof input.height === 'number' && Number.isFinite(input.height) ? input.height : undefined
-  const viewport =
-    width !== undefined || height !== undefined
-      ? {
-          width: clampViewport(width ?? DEFAULT_VIEWPORT.width),
-          height: clampViewport(height ?? DEFAULT_VIEWPORT.height),
-        }
-      : DEFAULT_VIEWPORT
-
-  // A window of its own, sized to the viewport: the shared one holds the page under test.
+  // A window of its own: the shared one holds the page under test.
   const win = new BrowserWindow({
     show: false,
-    width: viewport.width,
-    height: viewport.height,
+    width: CAPTURE_VIEWPORT.width,
+    height: CAPTURE_VIEWPORT.height,
     useContentSize: true,
-    enableLargerThanScreen: true,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      offscreen: true,
-    },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
   captureWindows.add(win)
   win.webContents.setAudioMuted(true)
@@ -444,7 +413,7 @@ export async function captureWebsite(
       {
         sessionId,
         action: 'webScreenshot',
-        detail: `${input.url} ${viewport.width}x${viewport.height}`,
+        detail: input.url,
         webContents: win.webContents,
         activity,
         signal,
@@ -466,10 +435,6 @@ async function captureInWindow(
   url: string,
   step: TraceStep,
 ): Promise<BrowserActionResult> {
-  let lastPaint: Electron.NativeImage | null = null
-  win.webContents.on('paint', (_details, _dirty, image) => {
-    lastPaint = image
-  })
   let status = 0
   let statusText = ''
   const onNavigate = (_event: unknown, _url: string, code: number, phrase: string) => {
@@ -504,16 +469,11 @@ async function captureInWindow(
     }
   }
 
-  const captured = await step('capturePage', () => win.webContents.capturePage())
-  const fromCapture = captured.toPNG()
-  const painted = lastPaint as Electron.NativeImage | null
-  const png = fromCapture.length > 0 || !painted ? fromCapture : painted.toPNG()
-  const size = (fromCapture.length > 0 ? captured : painted)?.getSize?.()
-  const [contentWidth, contentHeight] = win.getContentSize?.() ?? []
+  const image = await step('capturePage', () => win.webContents.capturePage())
+  const png = image.toPNG()
+  const size = image.getSize?.()
   logger.info(
-    `[${sessionId}] webScreenshot captured ${size?.width}x${size?.height}, ${png.length} bytes,` +
-      ` from ${fromCapture.length > 0 ? 'capturePage' : painted ? 'last paint' : 'nothing'}` +
-      ` (capturePage ${fromCapture.length} bytes, window content ${contentWidth}x${contentHeight})`,
+    `[${sessionId}] webScreenshot captured ${size?.width}x${size?.height}, ${png.length} bytes`,
     LOG_SOURCE,
     true,
   )

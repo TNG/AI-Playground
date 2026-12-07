@@ -1108,6 +1108,7 @@ export class AppDriver {
       await this.settings.open('Attributes')
       await this.settings.useSmallestResolution()
       await this.settings.capInferenceSteps(AppDriver.SMOKE_IMAGE_STEPS)
+      await this.settings.useSingleImageBatch()
     })
 
     if (opts.needsImage) {

@@ -88,7 +88,7 @@ export type LaunchOptions = {
   userDataDir?: string
 }
 
-async function launchOnce(mainPath: string, options: LaunchOptions): Promise<ElectronApplication> {
+async function launchOnce(options: LaunchOptions): Promise<ElectronApplication> {
   if (!options.userDataDir) cleanupSingletonLock()
   const app = await electron.launch({
     // On Linux the dev `node_modules/electron/dist/chrome-sandbox` helper isn't
@@ -97,7 +97,9 @@ async function launchOnce(mainPath: string, options: LaunchOptions): Promise<Ele
     // is too late. Pass it on argv so it takes effect at process launch.
     args: [
       ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
-      mainPath,
+      // The app folder, not the script: Electron names userData after package.json, so this is
+      // the folder `npm run dev` uses, not one named "Electron" that only the tests ever see.
+      WEBUI_DIR,
       ...(options.userDataDir ? [`--user-data-dir=${options.userDataDir}`] : []),
     ],
     cwd: WEBUI_DIR,
@@ -131,7 +133,7 @@ async function launchOnce(mainPath: string, options: LaunchOptions): Promise<Ele
 }
 
 export async function launchElectronApp(options: LaunchOptions = {}): Promise<ElectronApplication> {
-  const mainPath = resolveMainEntry()
+  resolveMainEntry()
 
   // Launch, then confirm the renderer window actually appears. A previous test's
   // Electron (or its backend subprocesses) not being fully reaped can make the new
@@ -142,7 +144,7 @@ export async function launchElectronApp(options: LaunchOptions = {}): Promise<El
   const MAX_ATTEMPTS = 2
   let lastError: unknown
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const app = await launchOnce(mainPath, options)
+    const app = await launchOnce(options)
     try {
       await getMainWindow(app)
       return app

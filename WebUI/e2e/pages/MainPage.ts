@@ -353,12 +353,17 @@ export class MainPage {
   async selectPreset(mode: PromptBarMode, preset: string): Promise<boolean> {
     // Hovering the button opens the picker; it stays open while the pointer
     // rests there, and moving onto a preset card keeps it open too.
-    await this.modeButton(mode).hover()
     const card = this.presetCard(preset)
-    const present = await card
-      .waitFor({ state: 'visible', timeout: 15_000 })
-      .then(() => true)
-      .catch(() => false)
+    const openPicker = async (timeout: number) => {
+      // The picker opens on pointerenter, so the pointer has to arrive from outside the button.
+      await this.page.mouse.move(0, 0)
+      await this.modeButton(mode).hover()
+      return card
+        .waitFor({ state: 'visible', timeout })
+        .then(() => true)
+        .catch(() => false)
+    }
+    const present = (await openPicker(10_000)) || (await openPicker(10_000))
     if (!present) {
       // Not available in this mode — close the picker (Escape) and bail.
       await this.page.keyboard.press('Escape')

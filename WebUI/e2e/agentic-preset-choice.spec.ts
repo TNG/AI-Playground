@@ -7,7 +7,7 @@ import { MainPage } from './pages/MainPage'
 // specialist then runs out of room before its first tool call ("No media generated.").
 
 const PRESET = 'Draft Image'
-const PROMPT = `Generate an image of a lighthouse at dusk using the "${PRESET}" preset.`
+const PROMPT = `Generate exactly one image of a lighthouse at dusk using the "${PRESET}" preset.`
 
 test('Assistant finds the named preset among the default media workflows', async ({
   app,

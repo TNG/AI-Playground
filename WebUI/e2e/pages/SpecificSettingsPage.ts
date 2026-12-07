@@ -106,6 +106,25 @@ export class SpecificSettingsPage {
   }
 
   /**
+   * Generate one image per run in the active ComfyUI preset's Attributes tab: a larger batch
+   * saved from a dev session would otherwise multiply every generation. False when the preset
+   * fixes its batch count.
+   */
+  async useSingleImageBatch(): Promise<boolean> {
+    const row = this.panel('Attributes').getByRole('group', { name: 'Batch Count', exact: true })
+    if (!(await row.isVisible())) return false
+    const slider = row.getByRole('slider')
+    if ((await slider.getAttribute('aria-disabled')) === 'true' || (await slider.isDisabled())) {
+      return false
+    }
+    if (Number(await slider.getAttribute('aria-valuenow')) === 1) return true
+    await slider.focus()
+    await this.page.keyboard.press('Home')
+    await expect(slider).toHaveAttribute('aria-valuenow', '1')
+    return true
+  }
+
+  /**
    * The chat model picker's trigger (ModelSelector.vue), reached through the stable
    * `role="group"` the Model row carries (SettingsChatInferencing.vue). The trigger itself is
    * named after the current selection, and the row holds a second button — the

@@ -179,7 +179,7 @@ describe('an Enable Request for a switched-off Capability', () => {
     expect(requests).toHaveLength(3)
     expect(requests[0].tools).toEqual(['capabilities'])
     expect(requests[1].tools.sort()).toEqual(
-      ['capabilities', 'web_fetch', 'web_interact', 'web_search'].sort(),
+      ['capabilities', 'web_fetch', 'web_interact', 'web_save_image', 'web_search'].sort(),
     )
     expect(search).toHaveBeenCalledWith('weather Berlin')
     expect(requests[2].toolResults.join('\n')).toContain('Tomorrow in Berlin')

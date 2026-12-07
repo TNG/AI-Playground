@@ -32,6 +32,7 @@ import {
   mountedFoldersChangeNote,
 } from './mountedFolderTurn.ts'
 import { buildWorkspaceInstructions, ensureWorkspaceRuntime } from './piWorkspaceRuntime.ts'
+import { circumstancesSection, dateChangedNote, localDateIso } from './promptCircumstances.ts'
 import { createSamplingExtension } from './piSampling.ts'
 import { createOutputBudgetExtension } from './piOutputBudget.ts'
 import { laminarPiExtensionPath } from '../observability/laminar.ts'
@@ -425,12 +426,15 @@ async function createSession(
   // instructions the user emptied, so the prompt is never blank. A preset that owns its
   // prompt gets the same replacement, plus what its enabled capabilities need.
   const skillsSection = buildSkillsPromptSection(announcedSkills, access.skillsRoot)
+  const now = new Date()
+  const circumstances = circumstancesSection(now, modelContextWindow(config.modelConfig))
   const ownPrompt = capabilities.ownSession
     ? (config.instructions ?? '').trim() || instructions
     : presetOwnsPrompt
       ? [
           (config.instructions ?? '').trim() || FALLBACK_OWN_PROMPT,
           ...(presetFileTools ? [instructions, skillsSection] : []),
+          circumstances,
         ]
           .filter((section) => section !== '')
           .join('\n\n')
@@ -492,6 +496,7 @@ async function createSession(
     // fresh on every session build, so it always carries the live preview URL.
     appendSystemPrompt: [
       instructions,
+      circumstances,
       // The preset's own instructions come last so they read as the task the app
       // was opened for, after the environment it is working in.
       skillsSection,
@@ -553,6 +558,7 @@ async function createSession(
     session,
     access,
     instructedBaseUrl: runtime.baseUrl,
+    instructedDate: localDateIso(now),
     unsubscribe,
     samplingParams,
     traceContext: sessionTraceContext,
@@ -696,6 +702,7 @@ export async function ensureSession(requested: AgentModeTurnConfig): Promise<Act
   ) {
     active.documentSearch = active.capabilities.isOn('rag')
     await reassertPreviewUrl(active)
+    await reassertDate(active)
     return active
   }
   // A paused turn is still mid-prompt on this session: leave it to that turn,
@@ -719,6 +726,7 @@ export async function reapplySession(
   await registerModel(config.modelConfig)
   setAgentTraceContext(current.traceContext)
   await reassertPreviewUrl(current)
+  await reassertDate(current)
 }
 
 /** A turn ended on a session it kept alive while paused; nothing else will reuse it. */
@@ -764,5 +772,21 @@ async function reassertPreviewUrl(current: ActiveSession): Promise<void> {
     )
   } catch (error) {
     logger.warn(`failed to re-assert preview URL: ${error}`, LOG_SOURCE)
+  }
+}
+
+/** A session kept alive past midnight still has yesterday's date in its system prompt. */
+async function reassertDate(current: ActiveSession): Promise<void> {
+  const now = new Date()
+  const today = localDateIso(now)
+  if (today === current.instructedDate) return
+  current.instructedDate = today
+  try {
+    await current.session.sendCustomMessage(
+      { customType: 'current-date', content: dateChangedNote(now), display: false },
+      { deliverAs: 'nextTurn' },
+    )
+  } catch (error) {
+    logger.warn(`failed to re-assert the date: ${error}`, LOG_SOURCE)
   }
 }

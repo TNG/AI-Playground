@@ -46,6 +46,7 @@ import {
   type HermesIntegration,
 } from './hermesIntegration.ts'
 import { hermesRunInput } from './hermesRunInput.ts'
+import { hermesInstructions } from './hermesInstructions.ts'
 import { aipgToolsFor } from './hermesAipgTools.ts'
 import type { CompletionUsage } from './hermesLlmProxy.ts'
 import { hermesContextWindow, hermesProxyTarget } from './hermesProxyTarget.ts'
@@ -58,20 +59,6 @@ import {
 
 const LOG_SOURCE = 'hermes-agent'
 const logger = appLoggerInstance
-
-const HERMES_TOOLS_NOTE =
-  "AI Playground's own tools are available as MCP tools of the `aipg` server. Media they " +
-  'create is saved into the working directory and shown to the user; give the user the links ' +
-  'their results list for the saved files.'
-
-/** Hermes has no Pi skill loader, so a capability's workflow notes ride in the instructions. */
-function skillsSection(skills: SkillSource[]): string {
-  if (skills.length === 0) return ''
-  return [
-    '# AI Playground skills',
-    ...skills.map((skill) => `## ${skill.name}\n${skill.description}\n\n${skill.body}`),
-  ].join('\n\n')
-}
 
 async function hermesFetch(baseUrl: string, key: string, route: string, init: RequestInit = {}) {
   return fetch(`${baseUrl}${route}`, {
@@ -275,13 +262,13 @@ export async function startHermesTurn(
     }
     gateway = { baseUrl: service.baseUrl, key: service.getApiKey() }
 
-    const instructions = [
-      config.instructions,
-      aipgTools.length > 0 ? HERMES_TOOLS_NOTE : '',
-      skillsSection(aipgSkills),
-    ]
-      .filter(Boolean)
-      .join('\n\n')
+    const instructions = hermesInstructions({
+      presetInstructions: config.instructions,
+      hasAipgTools: aipgTools.length > 0,
+      skills: aipgSkills,
+      now: new Date(),
+      contextWindow,
+    })
     const input = hermesRunInput(prompt, attachments, turnTools.documentSearch)
     const created = await hermesFetch(gateway.baseUrl, gateway.key, '/v1/runs', {
       method: 'POST',

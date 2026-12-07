@@ -109,6 +109,16 @@ describe('the webScreenshot tool', () => {
     expect(description).not.toContain('chosen size')
   })
 
+  it('says it shows how a page looks and sends photos on the page to web_save_image', async () => {
+    const tool = await webShotTool(tempDir('aipg-webshot-steering-'))
+
+    const description = (tool as unknown as { description: string }).description
+
+    expect(description).toContain('how a page looks')
+    expect(description).toContain('Do not use it to get a picture that is already on the page')
+    expect(description).toContain('use web_save_image')
+  })
+
   it('refuses text, selector, width and height before opening a window or a file', async () => {
     const workspace = tempDir('aipg-webshot-reject-')
     const tool = await webShotTool(workspace)

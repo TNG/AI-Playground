@@ -59,7 +59,7 @@ async function buildWebScreenshotTool(host: CapabilityHost): Promise<ToolDefinit
           host.sessionId,
           host.workspaceDir,
           { url: resolvedUrl },
-          signal ?? undefined,
+          signal,
         )
         return screenshotToolResult(host, toolCallId, result)
       },

@@ -2,7 +2,7 @@ import type { WebContents } from 'electron'
 import { appLoggerInstance } from '../observability/logger.ts'
 
 const logger = appLoggerInstance
-const LOG_SOURCE = 'agentBrowser'
+export const LOG_SOURCE = 'agentBrowser'
 const MAX_EVENTS = 20
 const MAX_URL = 200
 
@@ -21,11 +21,14 @@ export type LimitedStep = {
   signal?: AbortSignal
 }
 
+export type PageLimit = Omit<LimitedStep, 'step' | 'limitMs'>
+
 export type StepOutcome<T> = { timedOut: false; value: T } | { timedOut: true }
 
-const short = (url: string) => (url.length > MAX_URL ? `${url.slice(0, MAX_URL)}…` : url)
+const truncateUrlForLog = (url: string) =>
+  url.length > MAX_URL ? `${url.slice(0, MAX_URL)}…` : url
 
-export const seconds = (ms: number) => `${Math.round(ms / 1000)} s`
+export const formatSeconds = (ms: number) => `${Math.round(ms / 1000)} s`
 
 export function watchPage(webContents: WebContents): WatchedPage {
   const page: WatchedPage = { webContents, events: [], startedAt: Date.now() }
@@ -33,19 +36,19 @@ export function watchPage(webContents: WebContents): WatchedPage {
     page.events.push(`${text}@${Date.now() - page.startedAt}ms`)
     if (page.events.length > MAX_EVENTS) page.events.shift()
   }
-  for (const name of [
-    'did-start-loading',
-    'did-stop-loading',
-    'dom-ready',
-    'did-finish-load',
-    'unresponsive',
-    'responsive',
-  ]) {
-    webContents.on(name as 'dom-ready', () => note(name))
-  }
-  webContents.on('did-navigate', (_event, url, code) => note(`did-navigate ${code} ${short(url)}`))
+  webContents.on('did-start-loading', () => note('did-start-loading'))
+  webContents.on('did-stop-loading', () => note('did-stop-loading'))
+  webContents.on('dom-ready', () => note('dom-ready'))
+  webContents.on('did-finish-load', () => note('did-finish-load'))
+  webContents.on('unresponsive', () => note('unresponsive'))
+  webContents.on('responsive', () => note('responsive'))
+  webContents.on('did-navigate', (_event, url, code) =>
+    note(`did-navigate ${code} ${truncateUrlForLog(url)}`),
+  )
   webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) =>
-    note(`did-fail-load ${code} ${description} ${isMainFrame ? 'main' : 'sub'} ${short(url)}`),
+    note(
+      `did-fail-load ${code} ${description} ${isMainFrame ? 'main' : 'sub'} ${truncateUrlForLog(url)}`,
+    ),
   )
   webContents.on('render-process-gone', (_event, details) =>
     note(`render-process-gone ${details.reason}`),
@@ -62,7 +65,7 @@ function describePage(page: WatchedPage): string {
   try {
     if (page.webContents.isDestroyed()) return 'window destroyed'
     return (
-      `page=${short(page.webContents.getURL())} isLoading=${page.webContents.isLoading()}` +
+      `page=${truncateUrlForLog(page.webContents.getURL())} isLoading=${page.webContents.isLoading()}` +
       ` events: ${page.events.join(', ') || '(none)'}`
     )
   } catch (error) {
@@ -100,7 +103,7 @@ export function withinLimit<T>(work: Promise<T>, limit: LimitedStep): Promise<St
     const timer = setTimeout(() => {
       finish()
       logger.warn(
-        `${limit.tool}: ${limit.step} did not finish within ${seconds(limit.limitMs)}` +
+        `${limit.tool}: ${limit.step} did not finish within ${formatSeconds(limit.limitMs)}` +
           ` (ran ${Date.now() - startedAt}ms); ${describePage(limit.page)}`,
         LOG_SOURCE,
         true,
@@ -121,7 +124,6 @@ export function withinLimit<T>(work: Promise<T>, limit: LimitedStep): Promise<St
   })
 }
 
-/** Wait `ms`, rejecting at once when `signal` aborts. */
 export function pause(ms: number, tool: string, signal?: AbortSignal): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     if (signal?.aborted) {

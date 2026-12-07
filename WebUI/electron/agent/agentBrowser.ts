@@ -8,13 +8,14 @@ import {
   CAPTURE_LIMIT_MS,
   NAVIGATION_LIMIT_MS,
   pause,
+  formatSeconds,
+  LOG_SOURCE,
   restartWatch,
   SCRIPT_LIMIT_MS,
-  seconds,
   stoppedError,
   watchPage,
   withinLimit,
-  type LimitedStep,
+  type PageLimit,
   type WatchedPage,
 } from './browserLimits.ts'
 import { formatProbeReport, PROBE_CALL, type ProbeReport } from './previewProbe.ts'
@@ -31,7 +32,6 @@ import { recordWorkspaceWrite } from './workspaceJournal.ts'
 // small tool instead of 29 MCP schemas.
 
 const logger = appLoggerInstance
-const LOG_SOURCE = 'agentBrowser'
 
 type BrowserSession = {
   win: BrowserWindow
@@ -151,15 +151,48 @@ function wrapForEval(script: string): string {
   })()`
 }
 
-/** The model's report of an HTTP error response, quoting the page's text when it yields it in time. */
+type Navigation = { status: number; statusText: string; stillLoading: string }
+
+/**
+ * Load `url` within the navigation limit and settle briefly. `loadURL` resolves for an error
+ * response just as it does for a page, so the HTTP status is tracked to tell the two apart.
+ */
+async function navigate(win: BrowserWindow, url: string, limit: PageLimit): Promise<Navigation> {
+  restartWatch(limit.page)
+  let status = 0
+  let statusText = ''
+  const onNavigate = (_event: unknown, _url: string, code: number, phrase: string) => {
+    status = code
+    statusText = phrase
+  }
+  win.webContents.on('did-navigate', onNavigate)
+  let loaded
+  try {
+    loaded = await withinLimit(win.loadURL(url), {
+      ...limit,
+      step: 'navigation',
+      limitMs: NAVIGATION_LIMIT_MS,
+    })
+  } finally {
+    win.webContents.off('did-navigate', onNavigate)
+  }
+  if (loaded.timedOut && !win.isDestroyed()) win.webContents.stop()
+  // Let late async content, console output and errors settle.
+  await pause(400, limit.tool, limit.signal)
+  const stillLoading = loaded.timedOut
+    ? ` The page was still loading after ${formatSeconds(NAVIGATION_LIMIT_MS)}, so it may be ` +
+      'incomplete.'
+    : ''
+  return { status, statusText, stillLoading }
+}
+
 async function httpFailureText(
   win: BrowserWindow,
   url: string,
-  status: number,
-  statusText: string,
-  limit: Omit<LimitedStep, 'step' | 'limitMs'>,
+  navigation: Navigation,
+  limit: PageLimit,
 ): Promise<string> {
-  const failed = `Failed to open ${url}: HTTP ${status} ${statusText}.`
+  const failed = `Failed to open ${url}: HTTP ${navigation.status} ${navigation.statusText}.`
   let body
   try {
     body = await withinLimit(
@@ -168,13 +201,16 @@ async function httpFailureText(
     )
   } catch (error) {
     if (limit.signal?.aborted) throw error
-    return failed
+    return failed + navigation.stillLoading
   }
   if (body.timedOut) {
-    return `${failed} Reading the error page did not finish within ${seconds(SCRIPT_LIMIT_MS)}.`
+    return (
+      `${failed} Reading the error page did not finish within ${formatSeconds(SCRIPT_LIMIT_MS)}.` +
+      navigation.stillLoading
+    )
   }
   const detail = String(body.value).trim().slice(0, 300)
-  return failed + (detail ? ` The server said: ${detail}` : '')
+  return failed + (detail ? ` The server said: ${detail}` : '') + navigation.stillLoading
 }
 
 type CaptureOutcome = { png: Buffer } | { empty: true } | { timedOut: true }
@@ -183,10 +219,7 @@ type CaptureOutcome = { png: Buffer } | { empty: true } | { timedOut: true }
  * The window's own capture, never CDP: `Page.captureScreenshot` hung forever on hidden windows
  * (ADR 0022). An empty capture is a failure, never a 0-byte file.
  */
-async function capturePngWithin(
-  win: BrowserWindow,
-  limit: Omit<LimitedStep, 'step' | 'limitMs'>,
-): Promise<CaptureOutcome> {
+async function capturePngWithin(win: BrowserWindow, limit: PageLimit): Promise<CaptureOutcome> {
   let outcome
   try {
     outcome = await withinLimit(win.webContents.capturePage(), {
@@ -206,7 +239,7 @@ async function capturePngWithin(
 
 function captureTimedOutText(retry: string): string {
   return (
-    `The screenshot did not finish within ${seconds(CAPTURE_LIMIT_MS)}, so no image was ` +
+    `The screenshot did not finish within ${formatSeconds(CAPTURE_LIMIT_MS)}, so no image was ` +
     `saved. ${retry}`
   )
 }
@@ -268,7 +301,7 @@ export async function runBrowserAction(
   const tool = `browser ${input.action}`
   if (signal?.aborted) throw stoppedError(tool)
   const session = ensureBrowserSession(sessionId)
-  const limit = { tool, page: session.page, signal }
+  const limit: PageLimit = { tool, page: session.page, signal }
   switch (input.action) {
     case 'open': {
       if (!input.url) throw new Error("browser 'open' requires a url")
@@ -345,8 +378,6 @@ export async function runBrowserAction(
   }
 }
 
-type PageLimit = Omit<LimitedStep, 'step' | 'limitMs'>
-
 async function openPage(
   session: BrowserSession,
   url: string,
@@ -354,35 +385,9 @@ async function openPage(
 ): Promise<BrowserActionResult> {
   const { win } = session
   session.logs.length = 0
-  restartWatch(session.page)
-  // `loadURL` resolves for an error response just as it does for a page, so
-  // without the navigation status a 404/500 looks like a successful open and
-  // the model debugs a page the server never served.
-  let status = 0
-  let statusText = ''
-  const onNavigate = (_event: unknown, _url: string, code: number, text: string) => {
-    status = code
-    statusText = text
-  }
-  win.webContents.on('did-navigate', onNavigate)
-  let navigation
-  try {
-    navigation = await withinLimit(win.loadURL(url), {
-      ...limit,
-      step: 'navigation',
-      limitMs: NAVIGATION_LIMIT_MS,
-    })
-  } finally {
-    win.webContents.off('did-navigate', onNavigate)
-  }
-  if (navigation.timedOut && !win.isDestroyed()) win.webContents.stop()
-  const stillLoading = navigation.timedOut
-    ? ` The page was still loading after ${seconds(NAVIGATION_LIMIT_MS)}, so it may be incomplete.`
-    : ''
-  // Let late async console output / errors settle before returning.
-  await pause(400, limit.tool, limit.signal)
-  if (status >= 400) {
-    return { text: (await httpFailureText(win, url, status, statusText, limit)) + stillLoading }
+  const navigation = await navigate(win, url, limit)
+  if (navigation.status >= 400) {
+    return { text: await httpFailureText(win, url, navigation, limit) }
   }
   const title = win.webContents.getTitle()
   // The error count rides along on the open: a model that forgets to ask for
@@ -393,7 +398,9 @@ async function openPage(
       ? ` ${errors} console error${errors === 1 ? '' : 's'} already — read them with the` +
         ' console action.'
       : ''
-  return { text: `Opened ${url}${title ? ` (title: ${title})` : ''}.${stillLoading}${trouble}` }
+  return {
+    text: `Opened ${url}${title ? ` (title: ${title})` : ''}.${navigation.stillLoading}${trouble}`,
+  }
 }
 
 type EvalOutcome = { ok: boolean; text?: string; error?: string } | undefined
@@ -407,7 +414,7 @@ function evaluateWithin(session: BrowserSession, script: string, limit: PageLimi
 
 function stuckPageText(what: string): string {
   return (
-    `${what} did not finish within ${seconds(SCRIPT_LIMIT_MS)}, so it was abandoned. The page ` +
+    `${what} did not finish within ${formatSeconds(SCRIPT_LIMIT_MS)}, so it was abandoned. The page ` +
     'may be stuck (an endless loop blocks every later action too); reopen it with action ' +
     '"open" once the cause is fixed.'
   )
@@ -473,33 +480,8 @@ async function captureInWindow(
   url: string,
   signal: AbortSignal | undefined,
 ): Promise<BrowserActionResult> {
-  const tool = 'webScreenshot'
-  restartWatch(page)
-  let status = 0
-  let statusText = ''
-  const onNavigate = (_event: unknown, _url: string, code: number, phrase: string) => {
-    status = code
-    statusText = phrase
-  }
-  win.webContents.on('did-navigate', onNavigate)
-  let navigation
-  try {
-    navigation = await withinLimit(win.loadURL(url), {
-      tool,
-      step: 'navigation',
-      limitMs: NAVIGATION_LIMIT_MS,
-      page,
-      signal,
-    })
-  } finally {
-    win.webContents.off('did-navigate', onNavigate)
-  }
-  if (navigation.timedOut && !win.isDestroyed()) win.webContents.stop()
-  const stillLoading = navigation.timedOut
-    ? ` The page was still loading after ${seconds(NAVIGATION_LIMIT_MS)}, so it may be incomplete.`
-    : ''
-  // Let late async content settle before capturing.
-  await pause(400, tool, signal)
+  const limit: PageLimit = { tool: 'webScreenshot', page, signal }
+  const navigation = await navigate(win, url, limit)
   if (win.webContents.getURL().startsWith('chrome-error://')) {
     return {
       text:
@@ -507,12 +489,11 @@ async function captureInWindow(
         'Check the URL and try again.',
     }
   }
-  if (status >= 400) {
-    const failure = await httpFailureText(win, url, status, statusText, { tool, page, signal })
-    return { text: failure + stillLoading }
+  if (navigation.status >= 400) {
+    return { text: await httpFailureText(win, url, navigation, limit) }
   }
 
-  const captured = await capturePngWithin(win, { tool, page, signal })
+  const captured = await capturePngWithin(win, limit)
   if ('timedOut' in captured) {
     return { text: captureTimedOutText('Try the capture again, or another page.') }
   }
@@ -522,7 +503,10 @@ async function captureInWindow(
     }
   }
   const relativePath = await saveScreenshotPng(sessionId, workspaceDir, captured.png)
-  return { text: savedScreenshotText(relativePath) + stillLoading, screenshotPath: relativePath }
+  return {
+    text: savedScreenshotText(relativePath) + navigation.stillLoading,
+    screenshotPath: relativePath,
+  }
 }
 
 /** Tear down a session's browser window (called on agent session teardown). */

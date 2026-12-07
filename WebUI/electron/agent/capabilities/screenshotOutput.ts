@@ -69,7 +69,7 @@ async function screenshotArtifactOf(
   const imageUrl = await screenshotMediaUrl(host, relativePath)
   if (!imageUrl) return undefined
   return {
-    id: `saved-image-${toolCallId}`,
+    id: `screenshot-${toolCallId}`,
     type: 'image',
     state: 'done',
     mode: 'imageGen',

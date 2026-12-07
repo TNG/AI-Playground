@@ -2,88 +2,22 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  fakeWindows,
+  never,
+  PNG,
+  resetFakeWindows,
+  type FakeBrowserWindow,
+} from './fakeBrowserWindow.ts'
 
 // Drives the `webScreenshot` capability against the real capture engine, faking
 // only Electron's window and web contents.
 
-const PNG = Buffer.from(
-  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6300010000050001',
-  'hex',
-)
+const { instances } = fakeWindows
 
-type WindowOptions = {
-  show?: boolean
-  width?: number
-  height?: number
-  useContentSize?: boolean
-  webPreferences?: { sandbox?: boolean; contextIsolation?: boolean; nodeIntegration?: boolean }
-}
-
-class FakeBrowserWindow {
-  destroyed = false
-  url = ''
-  /** Where a load lands, when it should end on an error page instead of the URL. */
-  loadedUrl: string | null = null
-  /** HTTP status the did-navigate listener reports; 0 means a successful load. */
-  httpStatus = 0
-  httpStatusText = ''
-  /** A load that reports its navigation but never finishes. */
-  loadHangs = false
-  /** What the page answers to the failed-load body-text probe. */
-  bodyText = ''
-  capturePageResult: { toPNG: () => Buffer } | Error = { toPNG: () => PNG }
-  private listeners: Record<string, (...args: unknown[]) => void> = {}
-  sendCommand = vi.fn(async (_method: string, _params?: unknown) => ({}))
-  webContents = {
-    setAudioMuted: vi.fn(),
-    debugger: {
-      attach: vi.fn(),
-      detach: vi.fn(),
-      on: vi.fn(),
-      sendCommand: (...args: [string, unknown?]) => this.sendCommand(...args),
-    },
-    on: vi.fn((_event: string, listener: (...args: unknown[]) => void) => {
-      this.listeners[_event] = listener
-    }),
-    off: vi.fn(),
-    stop: vi.fn(),
-    getTitle: () => 'Example',
-    getURL: () => this.url,
-    loadURL: vi.fn(async (url: string): Promise<void> => {
-      this.url = this.loadedUrl ?? url
-      if (this.httpStatus > 0) {
-        this.listeners['did-navigate']?.({}, this.url, this.httpStatus, this.httpStatusText)
-      }
-      if (this.loadHangs) return never()
-    }),
-    capturePage: vi.fn(async () => {
-      if (this.capturePageResult instanceof Error) throw this.capturePageResult
-      return this.capturePageResult
-    }),
-    executeJavaScript: vi.fn(async (script: string) => {
-      if (script.includes('document.body')) return this.bodyText
-      return ''
-    }),
-  }
-  isDestroyed = () => this.destroyed
-  loadURL = vi.fn(async (url: string) => this.webContents.loadURL(url))
-  destroy = vi.fn(() => {
-    this.destroyed = true
-  })
-
-  constructor(readonly options: WindowOptions = {}) {
-    instances.push(this)
-    configureNextWindow?.(this)
-  }
-}
-
-const instances: FakeBrowserWindow[] = []
-/** Each capture opens a window of its own; this shapes the next one before it loads. */
-let configureNextWindow: ((win: FakeBrowserWindow) => void) | null = null
-
-vi.mock('electron', () => ({
+vi.mock('electron', async () => ({
   app: { isPackaged: false, getPath: () => os.tmpdir() },
-  BrowserWindow: FakeBrowserWindow,
+  BrowserWindow: (await import('./fakeBrowserWindow.ts')).FakeBrowserWindow,
 }))
 
 vi.mock('../../observability/logger.ts', () => ({
@@ -143,8 +77,6 @@ function pngFiles(dir: string): string[] {
 const capture = async (tool: Tool, params: Record<string, unknown>, signal?: AbortSignal) =>
   tool.execute('web-shot-1', params, signal)
 
-const never = () => new Promise<never>(() => undefined)
-
 /** Settles the call into an observable state so a test can ask whether it has finished. */
 function track<T>(promise: Promise<T>) {
   const state: { settled: boolean; value?: T; error?: unknown } = { settled: false }
@@ -201,8 +133,7 @@ describe('the webScreenshot tool', () => {
   const originalUserProfile = process.env.USERPROFILE
 
   beforeEach(() => {
-    instances.length = 0
-    configureNextWindow = null
+    resetFakeWindows()
   })
 
   afterEach(() => {
@@ -277,7 +208,7 @@ describe('the webScreenshot tool', () => {
   it('reports an HTTP failure with the server detail, saves nothing, closes its window', async () => {
     const workspace = tempDir('aipg-webshot-http-')
     const tool = await webShotTool(workspace)
-    configureNextWindow = (win) => {
+    fakeWindows.configureNext = (win) => {
       win.httpStatus = 404
       win.httpStatusText = 'Not Found'
       win.bodyText = 'The requested page moved away.'
@@ -294,7 +225,7 @@ describe('the webScreenshot tool', () => {
   it('reports a chrome-error load as a failure, writes no file and closes its window', async () => {
     const workspace = tempDir('aipg-webshot-chrome-error-')
     const tool = await webShotTool(workspace)
-    configureNextWindow = (win) => {
+    fakeWindows.configureNext = (win) => {
       win.loadedUrl = 'chrome-error://chromewebdata/'
     }
 
@@ -309,7 +240,7 @@ describe('the webScreenshot tool', () => {
   it('writes no file when the capture comes back empty, and closes its window', async () => {
     const workspace = tempDir('aipg-webshot-empty-')
     const tool = await webShotTool(workspace)
-    configureNextWindow = (win) => {
+    fakeWindows.configureNext = (win) => {
       win.capturePageResult = { toPNG: () => Buffer.alloc(0) }
     }
 
@@ -323,7 +254,7 @@ describe('the webScreenshot tool', () => {
   it('closes its window when the capture throws', async () => {
     const workspace = tempDir('aipg-webshot-throws-')
     const tool = await webShotTool(workspace)
-    configureNextWindow = (win) => {
+    fakeWindows.configureNext = (win) => {
       win.capturePageResult = new Error('no frame')
     }
 
@@ -337,7 +268,7 @@ describe('the webScreenshot tool', () => {
     const workspace = tempDir('aipg-webshot-shutdown-')
     const tool = await webShotTool(workspace)
     let finishLoad: () => void = () => undefined
-    configureNextWindow = (win) => {
+    fakeWindows.configureNext = (win) => {
       win.webContents.loadURL.mockImplementation(
         () => new Promise<void>((resolve) => (finishLoad = resolve)),
       )
@@ -393,7 +324,7 @@ describe('the webScreenshot tool', () => {
     it('captures what rendered when the page is still loading after 30 s, and says so', async () => {
       const workspace = tempDir('aipg-webshot-slow-load-')
       const tool = await webShotTool(workspace)
-      configureNextWindow = (win) => {
+      fakeWindows.configureNext = (win) => {
         win.webContents.loadURL.mockImplementation(never)
       }
 
@@ -414,7 +345,7 @@ describe('the webScreenshot tool', () => {
     it('fails a capture that has not finished after 10 s, saving nothing', async () => {
       const workspace = tempDir('aipg-webshot-slow-capture-')
       const tool = await webShotTool(workspace)
-      configureNextWindow = (win) => {
+      fakeWindows.configureNext = (win) => {
         win.webContents.capturePage.mockImplementation(never)
       }
 
@@ -444,7 +375,7 @@ describe('the webScreenshot tool', () => {
     ])('settles at once on Stop during %s, saving nothing', async (_step, shape, stopAtMs) => {
       const workspace = tempDir('aipg-webshot-stop-')
       const tool = await webShotTool(workspace)
-      configureNextWindow = shape
+      fakeWindows.configureNext = shape
       const stop = new AbortController()
 
       const call = track(capture(tool, { url: 'https://example.com' }, stop.signal))
@@ -475,7 +406,7 @@ describe('the webScreenshot tool', () => {
     it('reports an HTTP failure after 30 s when the error page never yields its text', async () => {
       const workspace = tempDir('aipg-webshot-slow-body-')
       const tool = await webShotTool(workspace)
-      configureNextWindow = (win) => {
+      fakeWindows.configureNext = (win) => {
         win.httpStatus = 500
         win.httpStatusText = 'Internal Server Error'
         win.webContents.executeJavaScript.mockImplementation(never)
@@ -498,7 +429,7 @@ describe('the webScreenshot tool', () => {
     it('reports an HTTP failure that is still loading after 30 s with both notes', async () => {
       const workspace = tempDir('aipg-webshot-slow-http-')
       const tool = await webShotTool(workspace)
-      configureNextWindow = (win) => {
+      fakeWindows.configureNext = (win) => {
         win.httpStatus = 503
         win.httpStatusText = 'Service Unavailable'
         win.loadHangs = true
@@ -520,7 +451,7 @@ describe('the webScreenshot tool', () => {
       const tool = await webShotTool(workspace)
       const late = vi.fn()
       process.on('unhandledRejection', late)
-      configureNextWindow = (win) => {
+      fakeWindows.configureNext = (win) => {
         win.webContents.loadURL.mockImplementation(
           () =>
             new Promise<void>((_resolve, reject) => {

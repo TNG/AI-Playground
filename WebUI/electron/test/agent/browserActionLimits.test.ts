@@ -2,72 +2,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fakeWindows, never, resetFakeWindows } from './fakeBrowserWindow.ts'
 
 // Time limits and Stop for the Web debugging `browser` tool, driven through its `execute` with
 // only Electron's window faked.
 
-const PNG = Buffer.from(
-  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6300010000050001',
-  'hex',
-)
+const { instances } = fakeWindows
 
-type Listener = (...args: unknown[]) => void
-
-class FakeBrowserWindow {
-  destroyed = false
-  url = ''
-  /** HTTP status the did-navigate listeners report; 0 means a successful load. */
-  httpStatus = 0
-  /** A load that reports its navigation but never finishes. */
-  loadHangs = false
-  private listeners: Record<string, Listener[]> = {}
-  webContents = {
-    setAudioMuted: vi.fn(),
-    debugger: {
-      attach: vi.fn(),
-      detach: vi.fn(),
-      on: vi.fn(),
-      sendCommand: vi.fn(async () => ({})),
-    },
-    on: vi.fn((event: string, listener: Listener) => {
-      ;(this.listeners[event] ??= []).push(listener)
-    }),
-    off: vi.fn((event: string, listener: Listener) => {
-      this.listeners[event] = (this.listeners[event] ?? []).filter((l) => l !== listener)
-    }),
-    stop: vi.fn(),
-    isDestroyed: () => this.destroyed,
-    isLoading: () => false,
-    getTitle: () => 'Example',
-    getURL: () => this.url,
-    loadURL: vi.fn(async (url: string): Promise<void> => {
-      this.url = url
-      if (this.httpStatus > 0) {
-        for (const listener of this.listeners['did-navigate'] ?? []) {
-          listener({}, url, this.httpStatus, 'Server Error')
-        }
-      }
-      if (this.loadHangs) return never()
-    }),
-    capturePage: vi.fn(async (): Promise<{ toPNG: () => Buffer }> => ({ toPNG: () => PNG })),
-    executeJavaScript: vi.fn(async (_script: string): Promise<unknown> => ''),
-  }
-  isDestroyed = () => this.destroyed
-  loadURL = vi.fn(async (url: string) => this.webContents.loadURL(url))
-  destroy = vi.fn(() => {
-    this.destroyed = true
-  })
-
-  constructor() {
-    instances.push(this)
-  }
-}
-
-const instances: FakeBrowserWindow[] = []
-
-vi.mock('electron', () => ({
+vi.mock('electron', async () => ({
   app: { isPackaged: false, getPath: () => os.tmpdir() },
-  BrowserWindow: FakeBrowserWindow,
+  BrowserWindow: (await import('./fakeBrowserWindow.ts')).FakeBrowserWindow,
 }))
 
 vi.mock('../../observability/logger.ts', () => ({
@@ -112,8 +56,6 @@ function pngFiles(dir: string): string[] {
   return fs.readdirSync(dir).filter((name) => name.endsWith('.png'))
 }
 
-const never = () => new Promise<never>(() => undefined)
-
 function track<T>(promise: Promise<T>) {
   const state: { settled: boolean; value?: T; error?: unknown } = { settled: false }
   promise.then(
@@ -133,7 +75,7 @@ async function openPage(tool: Tool, url = 'https://example.com/page') {
 
 describe('the browser tool under time limits and Stop', () => {
   beforeEach(() => {
-    instances.length = 0
+    resetFakeWindows()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   })
 

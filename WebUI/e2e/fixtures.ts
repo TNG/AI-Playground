@@ -71,9 +71,9 @@ function ensureMainBuilt(): void {
 }
 
 /**
- * The tests' own userData: they assume a fresh app, so settings from a dev session (a backend
- * switched off, a version override, a saved batch size) must not reach them. Named, so it can
- * be inspected or deleted.
+ * The tests' own userData, with their own preferences, Sessions and media inside it: they assume
+ * a fresh app, so a dev session's settings (a backend switched off, a version override, media
+ * delegation off) must not reach them. Named, so it can be inspected or deleted.
  */
 export const E2E_USER_DATA_DIR = path.join(
   process.platform === 'win32'
@@ -101,6 +101,7 @@ export type LaunchOptions = {
 
 async function launchOnce(options: LaunchOptions): Promise<ElectronApplication> {
   if (!options.userDataDir) cleanupSingletonLock()
+  const userDataDir = options.userDataDir ?? E2E_USER_DATA_DIR
   const app = await electron.launch({
     // On Linux the dev `node_modules/electron/dist/chrome-sandbox` helper isn't
     // setuid-root (only the packaged build fixes that, via after-pack.cjs), so the
@@ -109,7 +110,7 @@ async function launchOnce(options: LaunchOptions): Promise<ElectronApplication> 
     args: [
       ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
       WEBUI_DIR,
-      `--user-data-dir=${options.userDataDir ?? E2E_USER_DATA_DIR}`,
+      `--user-data-dir=${userDataDir}`,
     ],
     cwd: WEBUI_DIR,
     env: {
@@ -118,6 +119,9 @@ async function launchOnce(options: LaunchOptions): Promise<ElectronApplication> 
       VITE_DEBUG_TOOLS: 'true',
       VITE_PLATFORM_TITLE: 'from Intel®',
       NODE_ENV: 'development',
+      // Preferences, Sessions and media live in Documents\AI-Playground, not in userData;
+      // userDataPaths.ts's USER_DATA_ROOT_ENV moves them beside this launch's userData.
+      AIPG_USER_DATA_ROOT: path.join(userDataDir, 'AI-Playground'),
       ...(process.platform === 'linux' ? { DISPLAY: process.env.DISPLAY || ':0' } : {}),
     },
     timeout: 60_000,

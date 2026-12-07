@@ -2,98 +2,58 @@ import path from 'node:path'
 import { app } from 'electron'
 import { externalResourcesDir } from '../kernel/aipgRoot.ts'
 
-export const getMediaDir = () => {
-  let mediaDir: string
+/** Overrides the user-data root: e2e points it at its own folder so a dev session never leaks in. */
+export const USER_DATA_ROOT_ENV = 'AIPG_USER_DATA_ROOT'
+
+/**
+ * A folder in the user-visible data root (architecture-target §6.1). Windows keeps it in
+ * Documents so a folder copy carries the library; elsewhere it is directly under the home
+ * directory, and without either it falls back to `service/static/<fallback>`.
+ */
+function userDataPath(name: string, fallback = name): string {
+  const override = process.env[USER_DATA_ROOT_ENV]
+  if (override) return path.join(override, name)
   if (process.env.USERPROFILE) {
-    mediaDir = path.join(process.env.USERPROFILE, 'Documents', 'AI-Playground', 'media')
-  } else if (process.env.HOME) {
-    mediaDir = path.join(process.env.HOME, 'AI-Playground', 'media')
-  } else {
-    mediaDir = path.join(externalResourcesDir(), 'service', 'static', 'sd_out')
+    return path.join(process.env.USERPROFILE, 'Documents', 'AI-Playground', name)
   }
-  return mediaDir
+  if (process.env.HOME) return path.join(process.env.HOME, 'AI-Playground', name)
+  return path.join(externalResourcesDir(), 'service', 'static', fallback)
 }
+
+export const getMediaDir = () => userDataPath('media', 'sd_out')
 
 /**
  * The game library: one folder per game the Game Agent preset produced, sibling to
  * `media/`. The user opens it directly (and the generated hub page lives here), so
  * it goes next to the other user-visible output rather than into app data.
  */
-export const getGamesDir = () => {
-  if (process.env.USERPROFILE) {
-    return path.join(process.env.USERPROFILE, 'Documents', 'AI-Playground', 'games')
-  }
-  if (process.env.HOME) {
-    return path.join(process.env.HOME, 'AI-Playground', 'games')
-  }
-  return path.join(externalResourcesDir(), 'service', 'static', 'games')
-}
+export const getGamesDir = () => userDataPath('games')
 
 /** Generated TTS and other agent audio (sibling to `media/`, which holds Comfy output and `input/`). */
-export const getAudioDir = () => {
-  if (process.env.USERPROFILE) {
-    return path.join(process.env.USERPROFILE, 'Documents', 'AI-Playground', 'audio')
-  }
-  if (process.env.HOME) {
-    return path.join(process.env.HOME, 'AI-Playground', 'audio')
-  }
-  return path.join(externalResourcesDir(), 'service', 'static', 'audio')
-}
+export const getAudioDir = () => userDataPath('audio')
 
 /**
  * The user's chat threads: one JSON file per conversation plus `index.json`
  * (architecture-target §6.1). Sibling to `media/` so a folder copy takes the
  * conversations with it.
  */
-export const getConversationsDir = () => {
-  if (process.env.USERPROFILE) {
-    return path.join(process.env.USERPROFILE, 'Documents', 'AI-Playground', 'conversations')
-  }
-  if (process.env.HOME) {
-    return path.join(process.env.HOME, 'AI-Playground', 'conversations')
-  }
-  return path.join(externalResourcesDir(), 'service', 'static', 'conversations')
-}
+export const getConversationsDir = () => userDataPath('conversations')
 
 /**
  * Demo-mode conversations live here instead of the real library and are wiped
  * on exit (§6.1: session-scoped, never a write into the user's real library).
  */
-export const getConversationsDemoDir = () => {
-  if (process.env.USERPROFILE) {
-    return path.join(process.env.USERPROFILE, 'Documents', 'AI-Playground', 'conversations-demo')
-  }
-  if (process.env.HOME) {
-    return path.join(process.env.HOME, 'AI-Playground', 'conversations-demo')
-  }
-  return path.join(externalResourcesDir(), 'service', 'static', 'conversations-demo')
-}
+export const getConversationsDemoDir = () => userDataPath('conversations-demo')
 
 /**
  * The user's agent sessions: one JSON file per session record plus
  * `index.json` (architecture-target §6.1). The record carries the renderer
  * transcript; Pi's own session files stay where Pi keeps them.
  */
-export const getAgentSessionsDir = () => {
-  if (process.env.USERPROFILE) {
-    return path.join(process.env.USERPROFILE, 'Documents', 'AI-Playground', 'agent-sessions')
-  }
-  if (process.env.HOME) {
-    return path.join(process.env.HOME, 'AI-Playground', 'agent-sessions')
-  }
-  return path.join(externalResourcesDir(), 'service', 'static', 'agent-sessions')
-}
+export const getAgentSessionsDir = () => userDataPath('agent-sessions')
 
 /** Demo-mode agent sessions, wiped on exit like demo conversations (§6.1). */
-export const getAgentSessionsDemoDir = () => {
-  if (process.env.USERPROFILE) {
-    return path.join(process.env.USERPROFILE, 'Documents', 'AI-Playground', 'agent-sessions-demo')
-  }
-  if (process.env.HOME) {
-    return path.join(process.env.HOME, 'AI-Playground', 'agent-sessions-demo')
-  }
-  return path.join(externalResourcesDir(), 'service', 'static', 'agent-sessions-demo')
-}
+export const getAgentSessionsDemoDir = () => userDataPath('agent-sessions-demo')
 
 /**
  * Gallery records for generated media (architecture-target §6.1, step 8): one
@@ -105,19 +65,9 @@ export const getMediaRecordsDir = () => path.join(getMediaDir(), 'records')
 /** Demo-mode gallery records, wiped on exit like demo conversations (§6.1). */
 export const getMediaRecordsDemoDir = () => path.join(getMediaDir(), 'records-demo')
 
-/**
- * The user-visible data root every kernel-owned user-data file lives under
- * (architecture-target §6.1). Windows keeps it in Documents so a folder copy
- * carries the library; elsewhere it is directly under the home directory.
- */
+/** The user-visible data root every kernel-owned user-data file lives under. */
 function aipgUserDataRoot(): string {
-  if (process.env.USERPROFILE) {
-    return path.join(process.env.USERPROFILE, 'Documents', 'AI-Playground')
-  }
-  if (process.env.HOME) {
-    return path.join(process.env.HOME, 'AI-Playground')
-  }
-  return path.join(externalResourcesDir(), 'service', 'static')
+  return userDataPath('')
 }
 
 /**

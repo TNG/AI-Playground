@@ -559,7 +559,7 @@ describe('a Task run', () => {
     await saveTaskRun()
     await withWaitingTurn(TASK_SESSION, async () => {
       pauseFor(TASK_SESSION, 'question', 'Which source?')
-      await settle()
+      await vi.waitFor(() => expect(sent).toHaveLength(1))
       userWait.setAwaitingUser(TASK_SESSION, false)
     })
     expect(sent.map((s) => s.text)).toEqual([

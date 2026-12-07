@@ -275,7 +275,29 @@ export function isCustomNodeInstalled(
 ): boolean {
   assertSafeCustomNodeRepoId(nodeRepoRef)
   const expectedCustomNodePath = resolveCustomNodeDir(comfyUiRootPath, nodeRepoRef.repoName)
-  return fs.existsSync(expectedCustomNodePath)
+  if (!fs.existsSync(expectedCustomNodePath)) return false
+  // A pin moved by a preset update must reach installed packs, or they keep the old commit
+  // forever. Only a checkout sitting on another commit counts: one whose checkout failed is on a
+  // branch, and re-cloning that on every run would not help.
+  const pinned = nodeRepoRef.gitRef?.toLowerCase()
+  if (!pinned || !FULL_COMMIT.test(pinned)) return true
+  const checkedOut = checkedOutCommit(expectedCustomNodePath)
+  return checkedOut === undefined || checkedOut === pinned
+}
+
+const FULL_COMMIT = /^[0-9a-f]{40}$/
+
+/** The commit a detached checkout sits on, read from `.git/HEAD`; undefined on a branch. */
+function checkedOutCommit(repoDir: string): string | undefined {
+  try {
+    const head = fs
+      .readFileSync(path.join(repoDir, '.git', 'HEAD'), 'utf-8')
+      .trim()
+      .toLowerCase()
+    return FULL_COMMIT.test(head) ? head : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /**

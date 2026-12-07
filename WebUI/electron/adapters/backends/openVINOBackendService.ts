@@ -1,4 +1,4 @@
-import { ChildProcess, spawn } from 'node:child_process'
+import { ChildProcess, execFileSync, spawn } from 'node:child_process'
 import path from 'node:path'
 import * as filesystem from 'fs-extra'
 import { app, BrowserWindow, dialog } from 'electron'
@@ -8,7 +8,13 @@ import { packagedResourcesRoot } from '../../kernel/aipgRoot.ts'
 import { ApiService, createEnhancedErrorDetails, ErrorDetails } from './service.ts'
 import { emitServiceUpdate, getKernelEventWindow } from '../../kernel/kernelBus.ts'
 import { fetchFirstInstallArtifact } from '../install/fetchInstallArtifact.ts'
-import { buildOvmsCandidates, parseUbuntuMajor, ubuntuDistroTargets } from './ovmsDownloadUrls.ts'
+import {
+  buildOvmsCandidates,
+  ovmsBuildId,
+  parseOvmsServerVersion,
+  parseUbuntuMajor,
+  ubuntuDistroTargets,
+} from './ovmsDownloadUrls.ts'
 import { promisify } from 'util'
 import { exec } from 'child_process'
 import type { LocalSettings } from '../../kernel/localSettings.ts'
@@ -20,6 +26,7 @@ import {
 } from '../install/uvBasedBackends/uv.ts'
 import { binary, extract, restoreTreeWritePermissions } from '../install/tools.ts'
 import { getBundledBackendVersionSync, resolveModels } from '../remoteUpdates.ts'
+import { expectedBackendVersion } from './devBackendVersion.ts'
 import {
   terminateProcessTree as killProcessTree,
   spawnBackend,
@@ -125,6 +132,8 @@ export class OpenVINOBackendService implements ApiService {
 
   // Cached extra LD_LIBRARY_PATH directories resolved from ldconfig (Linux only)
   private cachedOvmsExtraLibPaths: string[] | null = null
+  /** `undefined` until probed, `null` when the binary could not report one. */
+  private probedBinaryVersion: string | null | undefined = undefined
 
   // Linux only: PYTHONHOME pointing at a managed CPython that matches the OVMS
   // build's libpython soname (e.g. 3.12). Set during resolveOvmsExtraLibPaths().
@@ -147,6 +156,8 @@ export class OpenVINOBackendService implements ApiService {
   private version: string | undefined = getBundledBackendVersionSync('openvino-backend')?.version
   private releaseTag: string | undefined =
     getBundledBackendVersionSync('openvino-backend')?.releaseTag
+  /** A version the UI explicitly applied this session (an update or a pin), which a dev install must match. */
+  private requestedVersion: string | null = null
   private readonly linuxRuntimePackages = [
     'python3',
     'python3-venv',
@@ -202,7 +213,80 @@ export class OpenVINOBackendService implements ApiService {
 
   serviceIsSetUp(): boolean {
     console.log('checking', this.ovmsExePath)
-    return filesystem.existsSync(this.ovmsExePath)
+    if (!filesystem.existsSync(this.ovmsExePath)) return false
+    const stale = this.staleDevInstall()
+    if (stale) {
+      this.appLogger.warn(
+        `OVMS install is ${stale.current}, not ${stale.expected}; reporting it as not installed so it is reinstalled`,
+        this.name,
+      )
+      return false
+    }
+    return true
+  }
+
+  /**
+   * Unpackaged runs (dev, e2e) must not adopt an OVMS an earlier branch installed: an older
+   * binary rejects flags the code now passes (e.g. `--draft_model_path`). set_up already
+   * replaces the whole `ovms` folder, so reporting "not installed" is enough. Only reads.
+   */
+  private staleDevInstall(): { current: string; expected: string } | null {
+    if (app.isPackaged) return null
+    if (this.currentStatus === 'running' || this.currentStatus === 'starting') return null
+    const override = this.settings.versionOverrides[this.name]
+    const bundled = getBundledBackendVersionSync('openvino-backend')
+    // The release tag is part of the identity: a weekly build is not the release of its version.
+    const expected = expectedBackendVersion({
+      requested: this.requestedVersion && ovmsBuildId(this.requestedVersion, this.releaseTag),
+      override: override && ovmsBuildId(override.version, override.releaseTag),
+      bundled: bundled && ovmsBuildId(bundled.version, bundled.releaseTag),
+    })
+    const expectedVersion = this.requestedVersion ?? override?.version ?? bundled?.version
+    if (!expected || !expectedVersion) return null
+    const current = this.readVersionMarkerSync()
+    if (current !== expected) {
+      return { current: current ?? 'from before installed-version.json', expected }
+    }
+    // The marker has been seen naming a newer build than the binary beside it, so ask the binary.
+    const binary = this.binaryVersionSync()
+    if (binary && binary !== expectedVersion) {
+      return { current: `a ${binary} binary`, expected }
+    }
+    return null
+  }
+
+  /** `ovms --version`'s release, probed once per install; undefined when it cannot run. */
+  private binaryVersionSync(): string | undefined {
+    if (this.probedBinaryVersion === undefined) {
+      try {
+        const output = execFileSync(this.ovmsExePath, ['--version'], {
+          env: this.buildOvmsEnv(this.cachedOvmsExtraLibPaths ?? []),
+          encoding: 'utf-8',
+          timeout: 10_000,
+          windowsHide: true,
+        })
+        this.probedBinaryVersion = parseOvmsServerVersion(output) ?? null
+      } catch {
+        this.probedBinaryVersion = null
+      }
+    }
+    return this.probedBinaryVersion ?? undefined
+  }
+
+  private readVersionMarkerSync(): string | undefined {
+    try {
+      const marker = JSON.parse(filesystem.readFileSync(this.versionMarkerPath, 'utf-8')) as {
+        version?: unknown
+        releaseTag?: unknown
+      }
+      if (typeof marker.version !== 'string') return undefined
+      return ovmsBuildId(
+        marker.version,
+        typeof marker.releaseTag === 'string' ? marker.releaseTag : undefined,
+      )
+    } catch {
+      return undefined
+    }
   }
 
   /**
@@ -1291,6 +1375,7 @@ export class OpenVINOBackendService implements ApiService {
     }
     if (settings.version) {
       this.version = settings.version
+      this.requestedVersion = settings.version
       this.appLogger.info(`applied new OpenVINO Model Server version ${this.version}`, this.name)
     }
     if (typeof settings.ovmsKvCachePrecision === 'string') {
@@ -1464,6 +1549,7 @@ export class OpenVINOBackendService implements ApiService {
       }
 
       await this.extractOvms()
+      this.probedBinaryVersion = undefined
 
       yield {
         serviceName: this.name,

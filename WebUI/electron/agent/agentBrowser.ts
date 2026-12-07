@@ -4,6 +4,15 @@ import fs from 'node:fs'
 import { appLoggerInstance } from '../observability/logger.ts'
 import { freeName } from '../persist/fileOps.ts'
 import { isInGamesLibrary } from '../session/sessionWorkspace.ts'
+import {
+  beginNavigation,
+  createPageActivity,
+  notePageCdpMessage,
+  traceBrowserCall,
+  watchPageLifecycle,
+  type PageActivity,
+  type TraceStep,
+} from './browserTrace.ts'
 import { formatProbeReport, PROBE_CALL, type ProbeReport } from './previewProbe.ts'
 import { recordWorkspaceWrite } from './workspaceJournal.ts'
 
@@ -25,6 +34,7 @@ type BrowserSession = {
   /** Console messages + uncaught exceptions captured since the last `open`. */
   logs: string[]
   attached: boolean
+  activity: PageActivity
 }
 
 const sessions = new Map<string, BrowserSession>()
@@ -54,7 +64,13 @@ function ensureBrowserSession(sessionId: string): BrowserSession {
   // This window is never shown, so a game's sound would come from nowhere and
   // outlive the play-test that started it — the page stays loaded all session.
   win.webContents.setAudioMuted(true)
-  const session: BrowserSession = { win, logs: [], attached: false }
+  const session: BrowserSession = {
+    win,
+    logs: [],
+    attached: false,
+    activity: createPageActivity(),
+  }
+  watchPageLifecycle(win.webContents, session.activity, sessionId)
 
   // Prefer the CDP debugger (captures console.* AND uncaught exceptions). Fall
   // back to the plain console-message event (console.* only) if attach fails.
@@ -63,6 +79,7 @@ function ensureBrowserSession(sessionId: string): BrowserSession {
     session.attached = true
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     win.webContents.debugger.on('message', (_event, method: string, params: any) => {
+      notePageCdpMessage(session.activity, method, params)
       if (method === 'Runtime.consoleAPICalled') {
         const text = (params.args ?? []).map(formatRemoteObject).join(' ')
         session.logs.push(`[${params.type}] ${text}`)
@@ -76,6 +93,7 @@ function ensureBrowserSession(sessionId: string): BrowserSession {
     })
     void win.webContents.debugger.sendCommand('Runtime.enable')
     void win.webContents.debugger.sendCommand('Log.enable')
+    void win.webContents.debugger.sendCommand('Network.enable').catch(() => {})
   } catch (error) {
     logger.warn(`CDP attach failed, falling back to console-message: ${error}`, LOG_SOURCE)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -133,12 +151,15 @@ function wrapForEval(script: string): string {
  * CDP yields a frame even while the window is hidden; an empty capture is a failure, never a
  * 0-byte file.
  */
-async function captureScreenshotPng(session: BrowserSession): Promise<Buffer | null> {
+async function captureScreenshotPng(
+  session: BrowserSession,
+  step: TraceStep,
+): Promise<Buffer | null> {
   if (session.attached) {
     try {
-      const shot = (await session.win.webContents.debugger.sendCommand('Page.captureScreenshot', {
-        format: 'png',
-      })) as { data?: unknown } | undefined
+      const shot = (await step('Page.captureScreenshot', () =>
+        session.win.webContents.debugger.sendCommand('Page.captureScreenshot', { format: 'png' }),
+      )) as { data?: unknown } | undefined
       const data = typeof shot?.data === 'string' ? shot.data : ''
       const png = data ? Buffer.from(data, 'base64') : Buffer.alloc(0)
       if (png.length > 0) return png
@@ -147,7 +168,9 @@ async function captureScreenshotPng(session: BrowserSession): Promise<Buffer | n
     }
   }
   try {
-    const png = await session.win.webContents.capturePage().then((image) => image.toPNG())
+    const png = await step('capturePage', () =>
+      session.win.webContents.capturePage().then((image) => image.toPNG()),
+    )
     return png.length > 0 ? png : null
   } catch (error) {
     logger.warn(`capturePage screenshot failed: ${error}`, LOG_SOURCE)
@@ -207,11 +230,34 @@ export async function runBrowserAction(
   sessionId: string,
   workspaceDir: string,
   input: BrowserToolInput,
+  signal?: AbortSignal,
 ): Promise<BrowserActionResult> {
   const session = ensureBrowserSession(sessionId)
+  return traceBrowserCall(
+    {
+      sessionId,
+      action: `browser ${input.action}`,
+      detail: input.url ?? '',
+      webContents: session.win.webContents,
+      activity: session.activity,
+      signal,
+    },
+    (step) => runAction(session, sessionId, workspaceDir, input, step),
+    (result) => result.text,
+  )
+}
+
+async function runAction(
+  session: BrowserSession,
+  sessionId: string,
+  workspaceDir: string,
+  input: BrowserToolInput,
+  step: TraceStep,
+): Promise<BrowserActionResult> {
   switch (input.action) {
     case 'open': {
       if (!input.url) throw new Error("browser 'open' requires a url")
+      const url = input.url
       session.logs.length = 0
       // `loadURL` resolves for an error response just as it does for a page, so
       // without the navigation status a 404/500 looks like a successful open and
@@ -223,17 +269,20 @@ export async function runBrowserAction(
         statusText = text
       }
       session.win.webContents.on('did-navigate', onNavigate)
+      beginNavigation(session.activity)
       try {
-        await session.win.loadURL(input.url)
+        await step('loadURL', () => session.win.loadURL(url))
       } finally {
         session.win.webContents.off('did-navigate', onNavigate)
       }
       // Let late async console output / errors settle before returning.
-      await delay(400)
+      await step('settle 400ms', () => delay(400))
       if (status >= 400) {
-        const body = await session.win.webContents
-          .executeJavaScript('document.body?.innerText ?? ""', true)
-          .catch(() => '')
+        const body = await step('read error body', () =>
+          session.win.webContents
+            .executeJavaScript('document.body?.innerText ?? ""', true)
+            .catch(() => ''),
+        )
         const detail = String(body).trim().slice(0, 300)
         return {
           text:
@@ -256,9 +305,9 @@ export async function runBrowserAction(
       return { text: session.logs.length > 0 ? session.logs.join('\n') : '<no console messages>' }
     case 'eval': {
       if (!input.script) throw new Error("browser 'eval' requires a script")
-      const outcome = (await session.win.webContents.executeJavaScript(
-        wrapForEval(input.script),
-        true,
+      const script = input.script
+      const outcome = (await step('executeJavaScript', () =>
+        session.win.webContents.executeJavaScript(wrapForEval(script), true),
       )) as { ok: boolean; text?: string; error?: string }
       if (!outcome?.ok) {
         throw new Error(`The script threw: ${outcome?.error ?? 'unknown error'}`)
@@ -266,9 +315,8 @@ export async function runBrowserAction(
       return { text: outcome.text ?? 'undefined' }
     }
     case 'probe': {
-      const raw = (await session.win.webContents.executeJavaScript(
-        wrapForEval(PROBE_CALL),
-        true,
+      const raw = (await step('executeJavaScript', () =>
+        session.win.webContents.executeJavaScript(wrapForEval(PROBE_CALL), true),
       )) as { ok: boolean; text?: string; error?: string }
       if (!raw?.ok) {
         throw new Error(`The probe failed to run: ${raw?.error ?? 'unknown error'}`)
@@ -298,7 +346,7 @@ export async function runBrowserAction(
             'with action "open" (checking the URL), then take the screenshot again.',
         }
       }
-      const png = await captureScreenshotPng(session)
+      const png = await captureScreenshotPng(session, step)
       if (!png) {
         return {
           text:
@@ -306,7 +354,9 @@ export async function runBrowserAction(
             'action "open" and try the screenshot again.',
         }
       }
-      const relativePath = await saveScreenshotPng(sessionId, workspaceDir, png)
+      const relativePath = await step('save png', () =>
+        saveScreenshotPng(sessionId, workspaceDir, png),
+      )
       return { text: savedScreenshotText(relativePath), screenshotPath: relativePath }
     }
     default:
@@ -340,6 +390,7 @@ export async function captureWebsite(
   sessionId: string,
   workspaceDir: string,
   input: WebsiteCaptureInput,
+  signal?: AbortSignal,
 ): Promise<BrowserActionResult> {
   let target: URL
   try {
@@ -358,6 +409,27 @@ export async function captureWebsite(
   }
 
   const session = ensureBrowserSession(sessionId)
+  return traceBrowserCall(
+    {
+      sessionId,
+      action: 'webScreenshot',
+      detail: `${input.url} ${input.width ?? '-'}x${input.height ?? '-'}`,
+      webContents: session.win.webContents,
+      activity: session.activity,
+      signal,
+    },
+    (step) => captureInto(session, sessionId, workspaceDir, input, step),
+    (result) => result.text,
+  )
+}
+
+async function captureInto(
+  session: BrowserSession,
+  sessionId: string,
+  workspaceDir: string,
+  input: WebsiteCaptureInput,
+  step: TraceStep,
+): Promise<BrowserActionResult> {
   const width =
     typeof input.width === 'number' && Number.isFinite(input.width) ? input.width : undefined
   const height =
@@ -372,14 +444,18 @@ export async function captureWebsite(
   let overrideSet = false
   if (clamped.width !== DEFAULT_VIEWPORT.width || clamped.height !== DEFAULT_VIEWPORT.height) {
     // The override on a never-navigated window segfaults the main process: it has no view yet.
-    if (!session.win.webContents.getURL()) await session.win.loadURL('about:blank')
+    if (!session.win.webContents.getURL()) {
+      await step('loadURL about:blank', () => session.win.loadURL('about:blank'))
+    }
     try {
-      await session.win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
-        width: clamped.width,
-        height: clamped.height,
-        deviceScaleFactor: 1,
-        mobile: false,
-      })
+      await step('setDeviceMetricsOverride', () =>
+        session.win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
+          width: clamped.width,
+          height: clamped.height,
+          deviceScaleFactor: 1,
+          mobile: false,
+        }),
+      )
       overrideSet = true
     } catch (error) {
       logger.warn(`viewport override failed, capturing at the window's size: ${error}`, LOG_SOURCE)
@@ -395,13 +471,14 @@ export async function captureWebsite(
       statusText = phrase
     }
     session.win.webContents.on('did-navigate', onNavigate)
+    beginNavigation(session.activity)
     try {
-      await session.win.loadURL(input.url)
+      await step('loadURL', () => session.win.loadURL(input.url))
     } finally {
       session.win.webContents.off('did-navigate', onNavigate)
     }
     // Let late async content settle before capturing.
-    await delay(400)
+    await step('settle 400ms', () => delay(400))
     const landed = session.win.webContents.getURL()
     if (landed.startsWith('chrome-error://')) {
       return {
@@ -411,9 +488,11 @@ export async function captureWebsite(
       }
     }
     if (status >= 400) {
-      const body = await session.win.webContents
-        .executeJavaScript('document.body?.innerText ?? ""', true)
-        .catch(() => '')
+      const body = await step('read error body', () =>
+        session.win.webContents
+          .executeJavaScript('document.body?.innerText ?? ""', true)
+          .catch(() => ''),
+      )
       const detail = String(body).trim().slice(0, 300)
       return {
         text:
@@ -422,18 +501,22 @@ export async function captureWebsite(
       }
     }
 
-    const png = await captureScreenshotPng(session)
+    const png = await captureScreenshotPng(session, step)
     if (!png) {
       return {
         text: 'The screenshot came back empty, so no image was saved. Try the capture again.',
       }
     }
-    const relativePath = await saveScreenshotPng(sessionId, workspaceDir, png)
+    const relativePath = await step('save png', () =>
+      saveScreenshotPng(sessionId, workspaceDir, png),
+    )
     return { text: savedScreenshotText(relativePath), screenshotPath: relativePath }
   } finally {
     if (overrideSet) {
       try {
-        await session.win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride')
+        await step('clearDeviceMetricsOverride', () =>
+          session.win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'),
+        )
       } catch (error) {
         logger.warn(`could not clear the viewport override: ${error}`, LOG_SOURCE)
       }

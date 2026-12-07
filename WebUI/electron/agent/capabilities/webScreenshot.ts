@@ -44,7 +44,7 @@ async function buildWebScreenshotTool(host: CapabilityHost): Promise<ToolDefinit
         'cannot run scripts, read the console or inspect the page. You cannot see the picture ' +
         'yourself — to read a page use the web tools instead.',
       parameters: jsonSchemaParameters(SCREENSHOT_INPUT_SCHEMA),
-      execute: async (toolCallId, params) => {
+      execute: async (toolCallId, params, signal) => {
         const raw = (params ?? {}) as Record<string, unknown>
         const unsupported = ['text', 'selector'].filter((key) => raw[key] !== undefined)
         if (unsupported.length > 0) {
@@ -65,7 +65,7 @@ async function buildWebScreenshotTool(host: CapabilityHost): Promise<ToolDefinit
           ...(width !== undefined ? { width } : {}),
           ...(height !== undefined ? { height } : {}),
         }
-        const result = await captureWebsite(host.sessionId, host.workspaceDir, input)
+        const result = await captureWebsite(host.sessionId, host.workspaceDir, input, signal)
         return screenshotToolResult(host, toolCallId, result)
       },
     }) as ToolDefinition,

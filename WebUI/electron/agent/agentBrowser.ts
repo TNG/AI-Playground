@@ -428,7 +428,12 @@ export async function captureWebsite(
     height: viewport.height,
     useContentSize: true,
     enableLargerThanScreen: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      offscreen: true,
+    },
   })
   captureWindows.add(win)
   win.webContents.setAudioMuted(true)
@@ -461,6 +466,10 @@ async function captureInWindow(
   url: string,
   step: TraceStep,
 ): Promise<BrowserActionResult> {
+  let lastPaint: Electron.NativeImage | null = null
+  win.webContents.on('paint', (_details, _dirty, image) => {
+    lastPaint = image
+  })
   let status = 0
   let statusText = ''
   const onNavigate = (_event: unknown, _url: string, code: number, phrase: string) => {
@@ -495,11 +504,16 @@ async function captureInWindow(
     }
   }
 
-  const image = await step('capturePage', () => win.webContents.capturePage())
-  const png = image.toPNG()
-  const size = image.getSize?.()
+  const captured = await step('capturePage', () => win.webContents.capturePage())
+  const fromCapture = captured.toPNG()
+  const painted = lastPaint as Electron.NativeImage | null
+  const png = fromCapture.length > 0 || !painted ? fromCapture : painted.toPNG()
+  const size = (fromCapture.length > 0 ? captured : painted)?.getSize?.()
+  const [contentWidth, contentHeight] = win.getContentSize?.() ?? []
   logger.info(
-    `[${sessionId}] webScreenshot captured ${size?.width}x${size?.height}, ${png.length} bytes`,
+    `[${sessionId}] webScreenshot captured ${size?.width}x${size?.height}, ${png.length} bytes,` +
+      ` from ${fromCapture.length > 0 ? 'capturePage' : painted ? 'last paint' : 'nothing'}` +
+      ` (capturePage ${fromCapture.length} bytes, window content ${contentWidth}x${contentHeight})`,
     LOG_SOURCE,
     true,
   )

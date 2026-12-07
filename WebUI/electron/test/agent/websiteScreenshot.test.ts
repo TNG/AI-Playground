@@ -224,6 +224,7 @@ describe('the webScreenshot tool', () => {
       height: 3000,
       useContentSize: true,
       enableLargerThanScreen: true,
+      webPreferences: { offscreen: true },
     })
   })
 

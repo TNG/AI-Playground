@@ -272,6 +272,10 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
       if (!preset || !stored) return
       setBag(preset.name, settingsKey, { ...stored, values: clone(values) })
     },
+    sent: (settingsKey) => {
+      const preset = comfyPresetFor(settingsKey)
+      return preset ? bagOf(preset.name, settingsKey)?.fromDefaults === false : false
+    },
   })
 
   // The Agent preset's settings keep ADR-0001's shape and rules in the agent store; only

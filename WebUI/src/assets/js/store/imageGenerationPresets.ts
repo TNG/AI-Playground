@@ -317,6 +317,7 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     use: (settingsKey: string, defaults: ComfySettingsValues) => ComfySettingsValues | null
     peek: (settingsKey: string) => ComfySettingsValues | null
     write: (settingsKey: string, values: ComfySettingsValues) => void
+    sent: (settingsKey: string) => boolean
   }
   const sessionBinding = shallowRef<ComfySessionBinding | null>(null)
 
@@ -347,6 +348,27 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     )
     if (Object.keys(picks).length === 0) return defaults
     return { ...defaults, settings: { ...defaults.settings, devices: picks } }
+  }
+
+  /**
+   * A stored bag that never chose a device — a `settings: {}` record main mints,
+   * a "+" copy — takes the default GPU under the same rule a first-use bag seeds.
+   * A sent Session keeps whatever it ran on.
+   */
+  function seedStoredComfyDevicePick(settingsKey: string, effective: ComfySettingsValues): void {
+    if (sessionBinding.value?.sent(settingsKey)) return
+    const devices = coerceDeviceMap(effective.settings?.devices)
+    if (devices['comfyui-backend'] !== undefined) return
+    const picks = seededDevicePicks(
+      ['comfyui-backend'],
+      getStoredPreferredDevice(),
+      (serviceName) =>
+        backendServices.info.find((s) => s.serviceName === serviceName)?.devices ?? [],
+    )
+    const pick = picks['comfyui-backend']
+    if (pick) {
+      patchSaved(settingsKey, 'settings', { devices: { ...devices, 'comfyui-backend': pick } })
+    }
   }
 
   function savedSettingsFor(settingsKey: string): Record<string, unknown> | undefined {
@@ -812,7 +834,10 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     if (!activePreset.value) return
 
     const settingsKey = getSettingsKey()
-    if (settingsKey) sessionBinding.value?.use(settingsKey, seededDefaultsFor(settingsKey))
+    if (settingsKey) {
+      const effective = sessionBinding.value?.use(settingsKey, seededDefaultsFor(settingsKey))
+      if (effective) seedStoredComfyDevicePick(settingsKey, effective)
+    }
     loadingSettings = true
     console.log(
       '### loadSettingsForActivePreset',

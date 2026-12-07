@@ -4,10 +4,12 @@ import type { ChatPreset } from '@/assets/js/store/presets'
 
 // The default-GPU seed inside the real chat settings store: a Session's first
 // use of a preset takes the stored default GPU where it differs from the
-// machine selection, a stored bag keeps its own picks, the seed reads what was
-// persisted (not a stale in-memory copy), and a service whose device list has
-// not arrived yet gets its pick once detection brings it — never overwriting a
-// pick made meanwhile.
+// machine selection — and so does any service the Session never chose in a
+// stored bag (main mints new records with `settings: {}`, a "+" copy carries
+// the source's). A sent session never re-seeds, a stored pick always survives,
+// the seed reads what was persisted (not a stale in-memory copy), and a
+// service whose device list has not arrived yet gets its pick once detection
+// brings it — never overwriting a pick made meanwhile.
 
 const ASSISTANT: ChatPreset = {
   type: 'chat',
@@ -277,7 +279,7 @@ describe('the default-GPU seed of a Session first using a preset', () => {
     expect(store.sessionDeviceChoice('llamacpp-backend')).toBeUndefined()
   })
 
-  it('keeps a stored bag on restore and does not seed over its picks', async () => {
+  it('keeps a stored bag on restore, seeding only services it never chose', async () => {
     localSettings.value = { preferredDevice: preferredB580 }
     seedServices([a770, b580])
     const store = await makeStore()
@@ -292,6 +294,88 @@ describe('the default-GPU seed of a Session first using a preset', () => {
       id: 'GPU.0',
       uuid: 'uuid-a770',
     })
+    expect(store.sessionDeviceChoice('openvino-backend')).toEqual({
+      id: 'GPU.1',
+      uuid: 'uuid-b580',
+    })
+    // The seeded pick is written back, so the bag is whole from here on.
+    expect(state.saves[0]?.devices).toEqual({
+      'llamacpp-backend': { id: 'GPU.0', uuid: 'uuid-a770' },
+      'openvino-backend': { id: 'GPU.1', uuid: 'uuid-b580' },
+    })
+  })
+})
+
+describe('a stored bag that never chose a device', () => {
+  // The real new-Session shape: main mints `settings: {}`, so the binding's
+  // load returns a defaults-filled bag instead of null, and the first-use-only
+  // seed used to miss it — the Session fell back to the machine selection.
+  it('seeds the default GPU into a defaults-filled bag and persists the picks', async () => {
+    localSettings.value = { preferredDevice: preferredB580 }
+    seedServices([a770, b580])
+    const store = await makeStore()
+    const { state, binding } = freshBinding()
+    state.bag = { maxTokens: 8192, temperature: 0.5, systemPrompt: 'You are the Assistant.' }
+    store.bindSessionSettings(binding)
+
+    store.loadSettingsForActivePreset()
+    await settle()
+
+    expect(store.sessionDeviceChoice('llamacpp-backend')).toEqual({
+      id: 'GPU.1',
+      uuid: 'uuid-b580',
+    })
+    expect(store.sessionDeviceChoice('openvino-backend')).toEqual({
+      id: 'GPU.1',
+      uuid: 'uuid-b580',
+    })
+    expect(state.saves[0]?.devices).toEqual({
+      'llamacpp-backend': { id: 'GPU.1', uuid: 'uuid-b580' },
+      'openvino-backend': { id: 'GPU.1', uuid: 'uuid-b580' },
+    })
+  })
+
+  it('needs no re-seed once the picks are in the bag', async () => {
+    localSettings.value = { preferredDevice: preferredB580 }
+    seedServices([a770, b580])
+    const store = await makeStore()
+    const { state, binding } = freshBinding()
+    store.bindSessionSettings(binding)
+
+    store.loadSettingsForActivePreset()
+    await settle()
+    // The bag the load leaves behind carries the picks (later watcher saves keep them).
+    expect(state.bag?.devices).toEqual({
+      'llamacpp-backend': { id: 'GPU.1', uuid: 'uuid-b580' },
+      'openvino-backend': { id: 'GPU.1', uuid: 'uuid-b580' },
+    })
+
+    store.loadSettingsForActivePreset()
+    await settle()
+
+    expect(store.sessionDeviceChoice('llamacpp-backend')).toEqual({
+      id: 'GPU.1',
+      uuid: 'uuid-b580',
+    })
+    expect(store.sessionDeviceChoice('openvino-backend')).toEqual({
+      id: 'GPU.1',
+      uuid: 'uuid-b580',
+    })
+  })
+
+  it('stays off a sent session, which keeps what it ran on', async () => {
+    localSettings.value = { preferredDevice: preferredB580 }
+    seedServices([a770, b580])
+    const store = await makeStore()
+    const { state, binding } = freshBinding()
+    state.bag = { maxTokens: 8192 }
+    state.pinned = true
+    store.bindSessionSettings(binding)
+
+    store.loadSettingsForActivePreset()
+    await settle()
+
+    expect(store.sessionDeviceChoice('llamacpp-backend')).toBeUndefined()
     expect(store.sessionDeviceChoice('openvino-backend')).toBeUndefined()
   })
 })

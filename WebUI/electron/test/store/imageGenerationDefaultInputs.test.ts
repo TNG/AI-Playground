@@ -18,7 +18,19 @@ vi.mock('@/assets/js/store/comfyUiPresets', () => ({ useComfyUiPresets: () => ({
 vi.mock('@/assets/js/store/demoMode', () => ({ useDemoMode: () => ({ enabled: false }) }))
 vi.mock('@/assets/js/store/i18n', () => ({ useI18N: () => ({ state: {} }) }))
 vi.mock('@/assets/js/store/errors', () => ({ useErrors: () => ({ report: vi.fn() }) }))
-vi.mock('@/assets/js/store/backendServices', () => ({ useBackendServices: () => ({}) }))
+
+const backendState = await vi.hoisted(async () => {
+  const { ref } = await import('vue')
+  return { info: ref([] as Array<Record<string, unknown>>) }
+})
+
+vi.mock('@/assets/js/store/backendServices', () => ({
+  useBackendServices: () => ({
+    get info() {
+      return backendState.info.value
+    },
+  }),
+}))
 vi.mock('@/assets/js/projection/kernelProjection', () => ({
   connectKernelEventStream: () => ({ ready: Promise.resolve(), dispose: vi.fn() }),
 }))
@@ -93,14 +105,16 @@ const { useImageGenerationPresets } = await import('@/assets/js/store/imageGener
 function bound() {
   const store = useImageGenerationPresets()
   const session: Record<string, Values> = {}
+  const sentKeys = new Set<string>()
   store.bindSessionSettings({
     use: (key, defaults) => (session[key] ??= defaults),
     peek: (key) => session[key] ?? null,
     write: (key, values) => {
       session[key] = values
     },
+    sent: (key) => sentKeys.has(key),
   })
-  return { store, session }
+  return { store, session, sentKeys }
 }
 
 const url = 'aipg-media://sessions/s1/files/fox.png'
@@ -142,5 +156,58 @@ describe('fillDefaultReference', () => {
       'imageEdit',
     )
     expect(store.inputPick?.mode).toBe('imageEdit')
+  })
+})
+
+describe('the default-GPU seed of the ComfyUI session bag', () => {
+  const a770 = { id: 'GPU.0', name: 'Intel Arc A770', selected: true, uuid: 'uuid-a770' }
+  const b580 = { id: 'GPU.1', name: 'Intel Arc B580', selected: false, uuid: 'uuid-b580' }
+
+  beforeEach(async () => {
+    const { setStoredPreferredDevice } = await import('@/lib/preferredDevice')
+    setStoredPreferredDevice({ name: 'Intel Arc B580', gpuDeviceId: null, uuid: 'uuid-b580' })
+    backendState.info.value = [{ serviceName: 'comfyui-backend', devices: [a770, b580] }]
+    fakePresets.activePresetWithVariant = imageGen
+  })
+
+  it('seeds a stored bag that never chose a device', () => {
+    const { store, session } = bound()
+    session[imageGen.name] = { settings: { seed: 1 }, inputs: {} }
+
+    store.loadSettingsForActivePreset()
+
+    expect(session[imageGen.name].settings.devices).toEqual({
+      'comfyui-backend': { id: 'GPU.1', uuid: 'uuid-b580' },
+    })
+  })
+
+  it('still seeds a first-use bag from the defaults', () => {
+    const { store, session } = bound()
+
+    store.loadSettingsForActivePreset()
+
+    expect(session[imageGen.name].settings.devices).toEqual({
+      'comfyui-backend': { id: 'GPU.1', uuid: 'uuid-b580' },
+    })
+  })
+
+  it('leaves a bag that already has its own pick untouched', () => {
+    const { store, session } = bound()
+    const own = { 'comfyui-backend': { id: 'GPU.0', uuid: 'uuid-a770' } }
+    session[imageGen.name] = { settings: { seed: 1, devices: own }, inputs: {} }
+
+    store.loadSettingsForActivePreset()
+
+    expect(session[imageGen.name].settings.devices).toEqual(own)
+  })
+
+  it('leaves a sent bag alone', () => {
+    const { store, session, sentKeys } = bound()
+    session[imageGen.name] = { settings: { seed: 1 }, inputs: {} }
+    sentKeys.add(imageGen.name)
+
+    store.loadSettingsForActivePreset()
+
+    expect(session[imageGen.name].settings.devices).toBeUndefined()
   })
 })

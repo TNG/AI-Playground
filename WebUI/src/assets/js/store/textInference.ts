@@ -1604,29 +1604,36 @@ export const useTextInference = defineStore(
 
       // The device is a Session Setting: restore the Session's own picks, or
       // fall back to the machine selection (an empty map, including when no
-      // Session holds this preset's settings). A bag created here — the
-      // Session's first use of this preset — starts on the stored default GPU
-      // where it differs from the machine selection, so new Sessions follow a
-      // default-GPU change without moving any existing Session's pick.
+      // Session holds this preset's settings). Any service the Session never
+      // chose — a bag this load creates, or a stored one whose `devices` map
+      // lacks the entry (main mints new records with `settings: {}`, and a "+"
+      // copy carries the source's) — starts on the stored default GPU where it
+      // differs from the machine selection. A sent Session never re-seeds: it
+      // keeps whatever it ran on.
+      const pinned = binding !== null && sessionSettings !== null && binding.pinned()
       let restoredDevices = coerceDeviceMap(savedSettings.devices)
-      if (sessionSettings === null) {
-        const services = presetDeviceServices()
+      let seededIntoBag = false
+      if (!pinned) {
+        const missing = presetDeviceServices().filter((s) => restoredDevices[s] === undefined)
         const pref = getStoredPreferredDevice()
-        const picks = seededDevicePicks(services, pref, serviceDevices)
-        console.log(
-          'Seeding device picks for new session',
-          settingsKey,
-          'preferred:',
-          pref ? preferredDeviceKey(pref) : null,
-          'picks:',
-          picks,
-        )
-        restoredDevices = { ...restoredDevices, ...picks }
-        armPendingDeviceSeed(services, pref, settingsKey)
+        const picks = seededDevicePicks(missing, pref, serviceDevices)
+        if (Object.keys(picks).length > 0) {
+          console.log(
+            'Seeding device picks for new session',
+            settingsKey,
+            sessionSettings === null ? '(first use)' : '(bag had no device entry)',
+            'preferred:',
+            pref ? preferredDeviceKey(pref) : null,
+            'picks:',
+            picks,
+          )
+          restoredDevices = { ...restoredDevices, ...picks }
+          seededIntoBag = true
+        }
+        armPendingDeviceSeed(missing, pref, settingsKey)
       }
       sessionDevices.value = restoredDevices
       // A sent session's stored backend is applied as-is; an unusable one blocks Send instead.
-      const pinned = sessionSettings !== null && binding !== null && binding.pinned()
       const pinnedBackend = pinned ? (savedSettings.backend as LlmBackend | undefined) : undefined
       console.log('Loading settings for preset', settingsKey, savedSettings)
       const preset = activePreset.value
@@ -1872,9 +1879,11 @@ export const useTextInference = defineStore(
         cloudMode.selectProvider(sessionProvider)
       }
 
-      // A session with no settings of its own (a Draft Session) takes the repaired defaults.
+      // A session with no settings of its own (a Draft Session) takes the repaired
+      // defaults, and a load that seeded device picks into an existing bag writes
+      // them back so they survive without re-seeding on every load.
       const repairedFromDefaults = !pinned && binding === presetSessionBinding
-      if (binding && (!sessionSettings || repairedFromDefaults)) {
+      if (binding && (!sessionSettings || seededIntoBag || repairedFromDefaults)) {
         binding.save(sessionSettingsBag(), embeddingBackend.value, true)
       }
       if (pinned) binding.loaded(sessionSettingsBag(), embeddingBackend.value)

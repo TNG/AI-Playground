@@ -691,6 +691,12 @@ async function fetchPageImageNow(
       headers: { Referer: page.url },
       signal: aborted,
     })
+    if (!response.ok) {
+      appLogger.warn(
+        `Page image i${number} answered HTTP ${response.status}: ${image.src} (page ${page.url})`,
+        'web-browser',
+      )
+    }
     return {
       kind: 'fetched',
       ok: response.ok,
@@ -702,10 +708,11 @@ async function fetchPageImageNow(
     }
   } catch (error) {
     if (signal?.aborted) throw stoppedError(number)
-    if (timeout.signal.aborted) {
-      throw new Error(`Image i${number} did not arrive within ${NAV_TIMEOUT_MS / 1000} s.`)
-    }
-    throw error
+    const message = timeout.signal.aborted
+      ? `Image i${number} (${image.src}) did not arrive within ${NAV_TIMEOUT_MS / 1000} s.`
+      : `Image i${number} (${image.src}) could not be fetched: ${error instanceof Error ? error.message : String(error)}`
+    appLogger.warn(`${message} (page ${page.url})`, 'web-browser')
+    throw new Error(message)
   } finally {
     clearTimeout(timer)
   }

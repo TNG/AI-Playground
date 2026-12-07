@@ -104,6 +104,7 @@ vi.mock('../../observability/logger.ts', () => ({
 
 const { close, fetchPageImage, interact, navigate, readPage, show } =
   await import('../../adapters/webBrowserManager.ts')
+const { appLoggerInstance } = await import('../../observability/logger.ts')
 
 describe('web browser session permissions', () => {
   beforeEach(() => {
@@ -719,6 +720,33 @@ describe("fetching a listed image's bytes", () => {
     },
   )
 
+  it('names and logs the image URL when the fetch fails', async () => {
+    await readPageWithImages()
+    sessionSpy.handlers.fetch.mockRejectedValueOnce(new Error('net::ERR_BLOCKED_BY_CLIENT'))
+
+    await expect(fetchPageImage(2, { maxBytes: 100 })).rejects.toThrow(
+      'Image i2 (https://cdn.example/b.jpg) could not be fetched: net::ERR_BLOCKED_BY_CLIENT',
+    )
+    expect(appLoggerInstance.warn).toHaveBeenLastCalledWith(
+      expect.stringContaining(
+        'https://cdn.example/b.jpg) could not be fetched: ' +
+          'net::ERR_BLOCKED_BY_CLIENT (page https://example.com/page)',
+      ),
+      'web-browser',
+    )
+  })
+
+  it('logs the image URL when the site refuses it', async () => {
+    await readPageWithImages()
+    sessionSpy.handlers.fetch.mockResolvedValueOnce(new Response('no', { status: 403 }))
+
+    await expect(fetchPageImage(1, { maxBytes: 100 })).resolves.toMatchObject({ ok: false })
+    expect(appLoggerInstance.warn).toHaveBeenLastCalledWith(
+      'Page image i1 answered HTTP 403: https://cdn.example/a.jpg (page https://example.com/page)',
+      'web-browser',
+    )
+  })
+
   it('stops reading one byte past the cap', async () => {
     await readPageWithImages()
     sessionSpy.handlers.fetch.mockResolvedValueOnce(new Response(Buffer.alloc(5000)))
@@ -748,7 +776,9 @@ describe("fetching a listed image's bytes", () => {
       fetchUntilAborted()
 
       const pending = fetchPageImage(2, { maxBytes: 100 })
-      const settled = expect(pending).rejects.toThrow('Image i2 did not arrive within 30 s.')
+      const settled = expect(pending).rejects.toThrow(
+        'Image i2 (https://cdn.example/b.jpg) did not arrive within 30 s.',
+      )
       await vi.advanceTimersByTimeAsync(30_000)
       await settled
     })

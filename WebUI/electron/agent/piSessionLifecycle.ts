@@ -319,6 +319,14 @@ async function createSession(
     sessionMedia,
     ...(config.responseLocale ? { responseLocale: config.responseLocale } : {}),
     ...(config.overviewChrome ? { overviewChrome: config.overviewChrome } : {}),
+    ...(config.modelConfig.source === 'local' && config.modelConfig.deviceName
+      ? {
+          sessionDevice: {
+            ...(config.modelConfig.device ? { id: config.modelConfig.device } : {}),
+            name: config.modelConfig.deviceName,
+          },
+        }
+      : {}),
     ...(config.embeddingModel
       ? {
           embeddingModel: config.embeddingModel,

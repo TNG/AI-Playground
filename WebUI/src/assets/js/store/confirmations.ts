@@ -24,9 +24,14 @@ export type PendingConfirmation = {
   // For `origin: 'remote'`, the channel the question was also posted to (e.g.
   // 'telegram'), so the mirrored desktop card can explain itself.
   channelLabel?: string
+  /** Offer a "don't ask again" checkbox beside Confirm/Cancel (`ask` only). */
+  rememberable?: boolean
 }
 
 export type ConfirmationRequest = Omit<PendingConfirmation, 'id'>
+
+/** The card's verdict, and its checkbox state when the request was rememberable. */
+export type ConfirmationAnswer = { answer: boolean; remember: boolean }
 
 function newId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -44,9 +49,14 @@ export const useConfirmations = defineStore('confirmations', () => {
   const items = ref<PendingConfirmation[]>([])
   // id -> resolver; kept out of the reactive ref so the promise plumbing never
   // leaks into rendered state.
-  const resolvers = new Map<string, (_answer: boolean) => void>()
+  const resolvers = new Map<string, (_result: ConfirmationAnswer) => void>()
 
+  /** Boolean-shaped `ask`, the shape every pre-existing question wants. */
   function request(input: ConfirmationRequest): Promise<boolean> {
+    return ask(input).then((result) => result.answer)
+  }
+
+  function ask(input: ConfirmationRequest): Promise<ConfirmationAnswer> {
     // One pending confirmation per conversation: settle any earlier one as
     // declined so a stale card can never linger.
     cancelForConversation(input.conversationKey, false)
@@ -54,21 +64,21 @@ export const useConfirmations = defineStore('confirmations', () => {
     const pending: PendingConfirmation = { ...input, id }
     items.value = [...items.value, pending]
     tellMain(input.conversationKey, true, input.title)
-    return new Promise<boolean>((resolve) => {
+    return new Promise<ConfirmationAnswer>((resolve) => {
       resolvers.set(id, resolve)
     })
   }
 
   // Settle + remove. Idempotent: a second call for an already-settled id is a
   // no-op, so racing desktop/channel/timeout paths can all call it safely.
-  function resolve(id: string, answer: boolean): void {
+  function resolve(id: string, answer: boolean, remember = false): void {
     const resolver = resolvers.get(id)
     if (!resolver) return
     resolvers.delete(id)
     const settled = items.value.find((item) => item.id === id)
     items.value = items.value.filter((item) => item.id !== id)
     if (settled) tellMain(settled.conversationKey, false)
-    resolver(answer)
+    resolver({ answer, remember })
   }
 
   function forConversation(conversationKey: string): PendingConfirmation | null {
@@ -85,6 +95,7 @@ export const useConfirmations = defineStore('confirmations', () => {
   return {
     items,
     request,
+    ask,
     resolve,
     forConversation,
     cancelForConversation,

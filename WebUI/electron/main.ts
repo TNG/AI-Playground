@@ -217,6 +217,7 @@ import {
   submitArtifactRun,
 } from './kernel/orchestrator'
 import { setMediaCatalogProvider } from './agent/capabilities/mediaDirect'
+import { setMediaDeviceStatusProvider } from './artifact/mediaDeviceGate'
 import { chatInferenceStreamsActive } from './chat/chatModelMain'
 import {
   ensureChatBackendReady,
@@ -1738,6 +1739,15 @@ function wireArtifactRunner(settings: LocalSettings): void {
   // The in-process media tools resolve workflows from the same catalog the
   // runner trusts (bundle + user presets, dummies behind the debug gate).
   setMediaCatalogProvider(() => getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()))
+
+  // The media-device consent gate reads ComfyUI's live device list: the card
+  // asks only when the session's GPU is one this build of ComfyUI cannot use.
+  setMediaDeviceStatusProvider(() => {
+    const service = serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | null
+    const devices = service?.devices ?? []
+    if (devices.length === 0) return null
+    return { devices, effectiveName: (devices.find((d) => d.selected) ?? devices[0])?.name }
+  })
 
   setArtifactRunnerDeps({
     getComfyService: comfyService,

@@ -1,8 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyVariant, ComfyUiPresetSchema, type ComfyUiPreset } from '@/lib/presetSchemas'
+
+// The in-process tool now reaches the chat:ask seam (media-device consent),
+// whose import chain ends in the logger's `app` read.
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: vi.fn(() => os.tmpdir()) },
+}))
+vi.mock('../../observability/logger.ts', () => ({
+  appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}))
 
 const submitArtifactRunMock = vi.hoisted(() => vi.fn())
 vi.mock('../../kernel/orchestrator.ts', () => ({

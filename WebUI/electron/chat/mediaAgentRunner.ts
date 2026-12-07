@@ -30,6 +30,7 @@ import {
   isMediaSpecialistTool,
   switchedOffTools,
 } from '@/lib/mediaSpecialistSwitches'
+import { sessionDeviceFromTrace } from '../artifact/mediaDeviceGate.ts'
 
 // ── Nested media specialist, run in main (docs/architecture-target.md §8) ───
 //
@@ -122,6 +123,7 @@ async function executeInnerComfy(
     conversationKey: request.conversationKey,
     keepModelsLoaded: request.keepModelsLoaded ?? false,
     declinedWorkflows: request.declinedWorkflows,
+    sessionDevice: request.sessionDevice ?? sessionDeviceFromTrace(request.model.trace),
     ...allowedWorkflowsOf(request.repairData, toolName),
     ...(request.enableGate ? { enableGate: request.enableGate } : {}),
   })

@@ -234,6 +234,18 @@ export type ChatCancelTurnRequest = z.infer<typeof ChatCancelTurnRequestSchema>
 
 // ── Nested media specialist run (in-process) ─────────────────────────────────
 
+/**
+ * The GPU the session's chat/agent turn runs on, for the media-device consent
+ * gate: names don't cross stacks as ids, so the gate matches by name (uuid when
+ * both sides have one). Absent for a cloud turn — nothing to compare then.
+ */
+export const SessionDeviceChoiceSchema = z.object({
+  id: z.string().optional(),
+  name: z.string(),
+  uuid: z.string().nullable().optional(),
+})
+export type SessionDeviceChoice = z.infer<typeof SessionDeviceChoiceSchema>
+
 export const MediaAgentRunRequestSchema = z.object({
   runKey: z.string().min(1),
   /** Nesting key for the GPU window: the parent chat conversation or agent session. */
@@ -247,6 +259,8 @@ export const MediaAgentRunRequestSchema = z.object({
   /** Developer setting: skip the GPU swap around in-process media calls. */
   keepModelsLoaded: z.boolean().optional(),
   model: ChatModelConfigSchema,
+  /** The parent turn's device; absent falls back to `model.trace` (chat turns). */
+  sessionDevice: SessionDeviceChoiceSchema.optional(),
 })
 export type MediaAgentRunRequest = z.infer<typeof MediaAgentRunRequestSchema>
 

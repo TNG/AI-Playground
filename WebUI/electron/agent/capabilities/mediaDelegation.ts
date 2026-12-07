@@ -69,6 +69,8 @@ export async function buildDelegatedMediaTool(
           keepModelsLoaded: specialist.keepModelsLoaded,
           declinedWorkflows,
           enableGate: specialist.enableGate,
+          // The specialist's own model config has no trace; the parent turn's device is what the gate needs.
+          ...(host.sessionDevice ? { sessionDevice: host.sessionDevice } : {}),
         },
         signal ?? undefined,
       )

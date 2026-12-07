@@ -16,6 +16,8 @@ import {
 import type { ResolutionConfig, MegapixelOption } from '@/lib/presetSchemas'
 import type { ArtifactRunOwner } from '@/types/kernelEvents'
 import type { EnableGate } from '../permissions/enableGate'
+import type { SessionDeviceChoice } from '@/types/chatIpc'
+import { askMediaDeviceConsent } from './mediaDeviceGate.ts'
 
 // Shared in-process Comfy execution (architecture-target §8 step 12):
 // generateImage / editImage, Chat parent comfyUI / comfyUiImageEdit, and the
@@ -343,6 +345,8 @@ export type InProcessComfyRequest = {
   conversationKey?: string
   keepModelsLoaded: boolean
   signal?: AbortSignal
+  /** The session's chat/agent GPU; set when it is one ComfyUI can't use (consent gate). */
+  sessionDevice?: SessionDeviceChoice
 }
 
 const LOG_SOURCE = 'comfy-tool'
@@ -459,6 +463,26 @@ export async function runInProcessComfyTool(
     origin: request.origin,
     owner: request.owner,
     conversationKey: request.conversationKey,
+  }
+
+  const consent = await askMediaDeviceConsent(request.sessionDevice, {
+    conversationKey: request.conversationKey,
+    abortSignal: request.signal,
+  })
+  if (consent.state === 'declined') {
+    return {
+      success: false,
+      state: 'cancelled',
+      declined: true,
+      message:
+        `The user declined generating on ${consent.mediaDeviceName}: this session runs on ` +
+        `${consent.sessionDeviceName}, which the image backend cannot use. Tell the user, and ` +
+        'do not try again this turn.',
+      images: [],
+    }
+  }
+  if (consent.state === 'cancelled') {
+    return toolOutput({ state: 'cancelled', items: [] })
   }
 
   const onAbort = () => cancelArtifactRun(payload.runId)

@@ -22,9 +22,20 @@ export type WebPageSnapshot = {
   links: WebPageLink[]
   /** Text fields on the page, each with a selector the `type` interaction takes. */
   fields?: WebPageField[]
+  /** The page's main images, its preview image first; `number` is what the model names. */
+  images?: WebPageImage[]
 }
 
 export type WebPageField = { selector: string; label: string }
+
+export type WebPageImage = {
+  number: number
+  src: string
+  label: string
+  width: number
+  height: number
+  preview?: true
+}
 
 export type WebBrowserState = {
   isOpen: boolean
@@ -59,11 +70,13 @@ const CLICK_NAV_TIMEOUT_MS = 6_000
 const MAX_TEXT_LENGTH = 8_000
 const MAX_LINKS = 50
 const MAX_FIELDS = 20
+const MAX_IMAGES = 8
+const MIN_IMAGE_SIDE = 150
 const DEFAULT_MAX_SEARCH_RESULTS = 8
 const MAX_SEARCH_RESULT_TITLE = 300
 const MAX_SEARCH_RESULT_SNIPPET = 500
 
-// Collects the page's visible text, links and text fields. Kept in
+// Collects the page's visible text, links, text fields and main images. Kept in
 // sync with the click handler so a `linkIndex` returned by `readPage` resolves
 // to the same anchor when interacting.
 const READ_SCRIPT = `(() => {
@@ -91,7 +104,55 @@ const READ_SCRIPT = `(() => {
     fields.push({ selector: '[data-aipg-field="' + fields.length + '"]', label: String(label).trim().slice(0, 100) })
     if (fields.length >= ${MAX_FIELDS}) break
   }
-  return { title: document.title, url: location.href, text, links, fields }
+  const images = []
+  const absolute = (value) => {
+    const raw = String(value || '').trim()
+    if (!raw) return ''
+    try {
+      const url = new URL(raw, location.href).href
+      return /^https?:/i.test(url) ? url : ''
+    } catch {
+      return ''
+    }
+  }
+  const clean = (value) => String(value || '').trim().replace(/\\s+/g, ' ').slice(0, 200)
+  const addImage = (image) => {
+    const same = images.find((other) => other.src === image.src)
+    if (!same) return images.length < ${MAX_IMAGES} && images.push(image)
+    if (!same.label) same.label = image.label
+    if (!same.width) Object.assign(same, { width: image.width, height: image.height })
+  }
+  const meta = (property) => {
+    const el = document.querySelector('meta[property="' + property + '"]')
+    return el ? el.getAttribute('content') : ''
+  }
+  const preview = absolute(meta('og:image'))
+  if (preview) images.push({ src: preview, label: clean(meta('og:image:alt')), width: 0, height: 0, preview: true })
+  const bestSource = (img) => {
+    const chosen = img.currentSrc || img.src
+    const candidates = String(img.getAttribute('srcset') || '').split(/,\\s+/).map((part) => {
+      const [url, descriptor = '1x'] = part.trim().split(/\\s+/)
+      return { url: absolute(url), unit: descriptor.slice(-1), size: parseFloat(descriptor) || 0 }
+    }).filter((c) => c.url && (c.unit === 'w' || c.unit === 'x'))
+    if (!candidates.length) return absolute(chosen)
+    const largest = candidates.reduce((a, b) => (b.size > a.size ? b : a))
+    const current = candidates.find((c) => c.url === absolute(chosen))
+    const currentSize = current ? current.size : largest.unit === 'w' ? img.naturalWidth || 0 : 1
+    return absolute(largest.size > currentSize ? largest.url : chosen)
+  }
+  for (const img of document.querySelectorAll('img')) {
+    if (!img.getClientRects().length) continue
+    const rect = img.getBoundingClientRect()
+    if (rect.width < ${MIN_IMAGE_SIDE} || rect.height < ${MIN_IMAGE_SIDE}) continue
+    const src = bestSource(img)
+    if (!src) continue
+    const figure = img.closest('figure')
+    const caption = figure && figure.querySelector('figcaption')
+    const label = clean(img.alt) || clean(img.getAttribute('aria-label')) ||
+      clean(img.getAttribute('title')) || clean(caption && caption.innerText)
+    addImage({ src, label, width: Math.round(rect.width), height: Math.round(rect.height) })
+  }
+  return { title: document.title, url: location.href, text, links, fields, images }
 })()`
 
 let browserWin: BrowserWindow | null = null
@@ -289,6 +350,7 @@ async function readPageNow(): Promise<WebPageSnapshot> {
     text?: string
     links?: { text: string; href: string }[]
     fields?: WebPageField[]
+    images?: Omit<WebPageImage, 'number'>[]
   }
   currentUrl = raw.url ?? currentUrl
   currentTitle = raw.title ?? currentTitle
@@ -297,9 +359,10 @@ async function readPageNow(): Promise<WebPageSnapshot> {
     text: l.text,
     href: l.href,
   }))
+  const images: WebPageImage[] = (raw.images ?? []).map((image, i) => ({ ...image, number: i + 1 }))
   const text = String(raw.text ?? '').slice(0, MAX_TEXT_LENGTH)
   emitState()
-  return { title: currentTitle, url: currentUrl, text, links, fields: raw.fields ?? [] }
+  return { title: currentTitle, url: currentUrl, text, links, fields: raw.fields ?? [], images }
 }
 
 async function navigateNow(url: string): Promise<WebPageSnapshot> {

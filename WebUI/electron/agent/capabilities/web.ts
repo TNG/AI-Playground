@@ -4,6 +4,7 @@ import {
   navigate,
   search,
   type WebBrowserInteraction,
+  type WebPageImage,
   type WebPageSnapshot,
   type WebSearchResults,
 } from '../../adapters/webBrowserManager.ts'
@@ -21,6 +22,7 @@ import type { AgentCapability } from './types.ts'
 export const WEB_SEARCH_TOOL = 'web_search'
 export const WEB_FETCH_TOOL = 'web_fetch'
 export const WEB_INTERACT_TOOL = 'web_interact'
+export const WEB_SAVE_IMAGE_TOOL = 'web_save_image'
 
 const MAX_LINKS = 40
 
@@ -73,8 +75,9 @@ const WEB_RESEARCH_SKILL: SkillSource = {
     'Use the web tools whenever the task needs current or external information (news,',
     'documentation, prices, anything after your training data):',
     `1. ${WEB_SEARCH_TOOL} {"query":"..."} — returns titles, URLs and snippets.`,
-    `2. ${WEB_FETCH_TOOL} {"url":"https://..."} — returns the readable text of the page and its`,
-    '   links. You may fetch a known address directly (e.g. a news front page) without searching.',
+    `2. ${WEB_FETCH_TOOL} {"url":"https://..."} — returns the readable text of the page, its links`,
+    '   and its main images. You may fetch a known address directly (e.g. a news front page)',
+    '   without searching.',
     '3. Fetch the most relevant one to three pages; snippets alone are often outdated or cut off.',
     `4. ${WEB_INTERACT_TOOL} acts on the page fetched last: {"action":"click","linkIndex":3}`,
     '   follows a link, {"action":"type","selector":"...","text":"...","submit":true} fills a',
@@ -114,7 +117,22 @@ export function formatPage(page: WebPageSnapshot): string {
     lines.push('', `Text fields (type into one with ${WEB_INTERACT_TOOL}):`)
     for (const field of page.fields) lines.push(`- ${field.selector} — ${field.label}`)
   }
+  if (page.images && page.images.length > 0) {
+    lines.push(
+      '',
+      `Images (save one into the workspace by its number with ${WEB_SAVE_IMAGE_TOOL}):`,
+    )
+    for (const image of page.images) lines.push(`[i${image.number}] ${imageLine(image)}`)
+  }
   return lines.join('\n')
+}
+
+function imageLine(image: WebPageImage): string {
+  const facts = [
+    ...(image.width > 0 && image.height > 0 ? [`${image.width}×${image.height}`] : []),
+    ...(image.preview ? ["the page's preview image"] : []),
+  ]
+  return `${image.label || '(no description)'} (${facts.join(', ')})`
 }
 
 async function failureText(job: () => Promise<string>): Promise<string> {
@@ -143,7 +161,9 @@ async function buildWebTools(): Promise<ToolDefinition[]> {
     pi.defineTool({
       name: WEB_FETCH_TOOL,
       label: WEB_FETCH_TOOL,
-      description: 'Open a public web page and return its readable text and links.',
+      description:
+        'Open a public web page and return its readable text and links, with its main images ' +
+        'listed by number.',
       parameters: jsonSchemaParameters(FETCH_SCHEMA),
       execute: async (_toolCallId, params) => {
         const { url } = params as { url: string }
@@ -155,7 +175,7 @@ async function buildWebTools(): Promise<ToolDefinition[]> {
       label: WEB_INTERACT_TOOL,
       description:
         `Click, type or scroll on the page ${WEB_FETCH_TOOL} opened last, then return the page as ` +
-        'it is afterwards.',
+        'it is afterwards, with its main images listed.',
       parameters: jsonSchemaParameters(INTERACT_SCHEMA),
       execute: async (_toolCallId, params) => {
         return textResult(

@@ -230,18 +230,63 @@ function fakeField(label: string) {
   }
 }
 
-function fakeDocument() {
+type FakeImageSpec = {
+  src: string
+  currentSrc?: string
+  srcset?: string
+  alt?: string
+  ariaLabel?: string
+  title?: string
+  caption?: string
+  width: number
+  height: number
+  naturalWidth?: number
+  visible?: boolean
+}
+
+function fakeImage(spec: FakeImageSpec) {
+  const visible = spec.visible ?? true
+  const figure = spec.caption
+    ? { querySelector: (s: string) => (s === 'figcaption' ? { innerText: spec.caption } : null) }
+    : null
+  return {
+    src: spec.src,
+    currentSrc: spec.currentSrc ?? spec.src,
+    alt: spec.alt ?? '',
+    naturalWidth: spec.naturalWidth ?? spec.width,
+    getClientRects: () => (visible ? [{}] : []),
+    getBoundingClientRect: () => ({ width: spec.width, height: spec.height }),
+    getAttribute: (name: string) => {
+      if (name === 'aria-label') return spec.ariaLabel ?? null
+      if (name === 'title') return spec.title ?? null
+      if (name === 'srcset') return spec.srcset ?? null
+      return null
+    },
+    closest: (selector: string) => (selector === 'figure' ? figure : null),
+  }
+}
+
+type FakePage = { images?: ReturnType<typeof fakeImage>[]; meta?: Record<string, string> }
+
+function fakeDocument(page: FakePage = {}) {
   return {
     title: 'Example',
     body: { innerText: 'hello world' },
-    querySelectorAll: (selector: string) =>
-      selector.startsWith('a[')
+    querySelector: (selector: string) => {
+      const property = /^meta\[property="([^"]+)"\]$/.exec(selector)?.[1]
+      const content = property ? page.meta?.[property] : undefined
+      return content === undefined ? null : { getAttribute: () => content }
+    },
+    querySelectorAll: (selector: string) => {
+      if (selector === 'img') return page.images ?? []
+      return selector.startsWith('a[')
         ? [
             fakeAnchor('https://example.com/first', 'First'),
             fakeAnchor('javascript:void(0)', 'Ignored'),
             fakeAnchor('https://example.com/second', 'Second'),
           ]
-        : [fakeField('Search the site')],
+        : [fakeField('Search the site')]
+    },
   }
 }
 
@@ -251,18 +296,21 @@ describe('the readable page', () => {
     created.length = 0
   })
 
-  it('collects the title, URL, text, numbered links and fields, and no images', async () => {
+  async function readWith(page: FakePage = {}) {
     await readPage()
     created[0].webContents.executeJavaScript.mockImplementation(async (script: string) =>
-      new Function('document', 'location', `return ${script}`)(fakeDocument(), {
-        href: 'https://example.com/',
+      new Function('document', 'location', `return ${script}`)(fakeDocument(page), {
+        href: 'https://example.com/page',
       }),
     )
+    return readPage()
+  }
 
-    const snapshot = await readPage()
+  it('collects the title, URL, text, numbered links and fields', async () => {
+    const snapshot = await readWith()
 
     expect(snapshot.title).toBe('Example')
-    expect(snapshot.url).toBe('https://example.com/')
+    expect(snapshot.url).toBe('https://example.com/page')
     expect(snapshot.text).toBe('hello world')
     expect(snapshot.links).toEqual([
       { index: 0, text: 'First', href: 'https://example.com/first' },
@@ -271,6 +319,194 @@ describe('the readable page', () => {
     expect(snapshot.fields).toEqual([
       { selector: '[data-aipg-field="0"]', label: 'Search the site' },
     ])
-    expect(snapshot).not.toHaveProperty('images')
+    expect(snapshot.images).toEqual([])
+  })
+
+  it('lists visible http(s) images shown at least 150×150, numbered from 1', async () => {
+    const snapshot = await readWith({
+      images: [
+        fakeImage({
+          src: 'https://cdn.example/poster.jpg',
+          alt: 'Dune poster',
+          width: 300,
+          height: 450,
+        }),
+        fakeImage({ src: 'https://cdn.example/icon.png', alt: 'Icon', width: 149, height: 300 }),
+        fakeImage({ src: 'https://cdn.example/strip.png', alt: 'Strip', width: 600, height: 40 }),
+        fakeImage({ src: 'data:image/png;base64,AAAA', alt: 'Inline', width: 400, height: 400 }),
+        fakeImage({ src: 'blob:https://example.com/1', alt: 'Blob', width: 400, height: 400 }),
+        fakeImage({ src: 'ftp://example.com/a.jpg', alt: 'Ftp', width: 400, height: 400 }),
+        fakeImage({
+          src: 'https://cdn.example/hidden.jpg',
+          alt: 'Hidden',
+          width: 400,
+          height: 400,
+          visible: false,
+        }),
+        fakeImage({ src: 'https://cdn.example/car.jpg', alt: 'Golf', width: 150.4, height: 150 }),
+      ],
+    })
+
+    expect(snapshot.images).toEqual([
+      {
+        number: 1,
+        src: 'https://cdn.example/poster.jpg',
+        label: 'Dune poster',
+        width: 300,
+        height: 450,
+      },
+      { number: 2, src: 'https://cdn.example/car.jpg', label: 'Golf', width: 150, height: 150 },
+    ])
+  })
+
+  it('lists the preview image first, absolute, and drops it where the page shows it again', async () => {
+    const snapshot = await readWith({
+      meta: { 'og:image': '/media/preview.jpg' },
+      images: [
+        fakeImage({
+          src: 'https://cdn.example/a.jpg',
+          alt: 'First photo',
+          width: 200,
+          height: 200,
+        }),
+        fakeImage({
+          src: 'https://example.com/media/preview.jpg',
+          alt: 'The preview again',
+          width: 400,
+          height: 300,
+        }),
+        fakeImage({
+          src: 'https://cdn.example/a.jpg',
+          alt: 'First again',
+          width: 200,
+          height: 200,
+        }),
+      ],
+    })
+
+    expect(snapshot.images?.map((image) => image.src)).toEqual([
+      'https://example.com/media/preview.jpg',
+      'https://cdn.example/a.jpg',
+    ])
+    expect(snapshot.images?.[0]).toMatchObject({ number: 1, preview: true })
+    expect(snapshot.images?.[1]).toMatchObject({ number: 2, label: 'First photo' })
+  })
+
+  it("takes the preview image's label and size from the image showing it on the page", async () => {
+    const snapshot = await readWith({
+      meta: { 'og:image': 'https://example.com/poster.jpg' },
+      images: [
+        fakeImage({
+          src: 'https://example.com/poster.jpg',
+          alt: 'Poster',
+          width: 300,
+          height: 450,
+        }),
+      ],
+    })
+
+    expect(snapshot.images).toEqual([
+      {
+        number: 1,
+        src: 'https://example.com/poster.jpg',
+        label: 'Poster',
+        width: 300,
+        height: 450,
+        preview: true,
+      },
+    ])
+  })
+
+  it('labels the preview image with og:image:alt and leaves a non-http preview out', async () => {
+    const labelled = await readWith({
+      meta: { 'og:image': 'https://example.com/p.jpg', 'og:image:alt': 'Movie still' },
+    })
+    expect(labelled.images).toEqual([
+      {
+        number: 1,
+        src: 'https://example.com/p.jpg',
+        label: 'Movie still',
+        width: 0,
+        height: 0,
+        preview: true,
+      },
+    ])
+
+    const inline = await readWith({ meta: { 'og:image': 'data:image/png;base64,AAAA' } })
+    expect(inline.images).toEqual([])
+  })
+
+  it('uses the source the browser chose, or the largest srcset candidate when larger', async () => {
+    const snapshot = await readWith({
+      images: [
+        fakeImage({
+          src: 'https://cdn.example/small.jpg',
+          currentSrc: 'https://cdn.example/medium.jpg',
+          srcset: 'small.jpg 400w, medium.jpg 800w, https://cdn.example/large.jpg 1600w',
+          alt: 'Wide',
+          width: 400,
+          height: 300,
+        }),
+        fakeImage({
+          src: 'https://cdn.example/one.jpg',
+          currentSrc: 'https://cdn.example/two.jpg',
+          srcset: 'https://cdn.example/one.jpg 1x, https://cdn.example/two.jpg 2x',
+          alt: 'Dense',
+          width: 200,
+          height: 200,
+        }),
+        fakeImage({
+          src: 'https://cdn.example/fallback.jpg',
+          srcset: '/img/x2.jpg 2x',
+          alt: 'Fallback',
+          width: 200,
+          height: 200,
+        }),
+      ],
+    })
+
+    expect(snapshot.images?.map((image) => image.src)).toEqual([
+      'https://cdn.example/large.jpg',
+      'https://cdn.example/two.jpg',
+      'https://example.com/img/x2.jpg',
+    ])
+  })
+
+  it('labels an image by alt, aria-label, title, then its figure caption, or leaves it empty', async () => {
+    const at = (n: number) => `https://cdn.example/${n}.jpg`
+    const snapshot = await readWith({
+      images: [
+        fakeImage({ src: at(1), alt: ' Alt text ', ariaLabel: 'No', width: 200, height: 200 }),
+        fakeImage({ src: at(2), alt: '  ', ariaLabel: 'Aria label', width: 200, height: 200 }),
+        fakeImage({ src: at(3), title: 'Title text', caption: 'No', width: 200, height: 200 }),
+        fakeImage({ src: at(4), caption: '  Golf GTI,\n 2019  ', width: 200, height: 200 }),
+        fakeImage({ src: at(5), width: 200, height: 200 }),
+      ],
+    })
+
+    expect(snapshot.images?.map((image) => image.label)).toEqual([
+      'Alt text',
+      'Aria label',
+      'Title text',
+      'Golf GTI, 2019',
+      '',
+    ])
+  })
+
+  it('lists at most 8 images, in document order', async () => {
+    const snapshot = await readWith({
+      images: Array.from({ length: 12 }, (_, i) =>
+        fakeImage({
+          src: `https://cdn.example/${i}.jpg`,
+          alt: `Image ${i}`,
+          width: 200,
+          height: 200,
+        }),
+      ),
+    })
+
+    expect(snapshot.images?.map((image) => image.label)).toEqual(
+      Array.from({ length: 8 }, (_, i) => `Image ${i}`),
+    )
   })
 })

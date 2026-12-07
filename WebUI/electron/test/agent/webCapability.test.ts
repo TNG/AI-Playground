@@ -10,11 +10,12 @@ const navigate = vi.fn()
 const interact = vi.fn()
 vi.mock('../../adapters/webBrowserManager.ts', () => ({ search, navigate, interact }))
 
-const { webCapability, WEB_FETCH_TOOL, WEB_INTERACT_TOOL, WEB_SEARCH_TOOL } =
+const { webCapability, WEB_FETCH_TOOL, WEB_INTERACT_TOOL, WEB_SAVE_IMAGE_TOOL, WEB_SEARCH_TOOL } =
   await import('../../agent/capabilities/web.ts')
 
 type Tool = {
   name: string
+  description: string
   execute: (id: string, params: unknown) => Promise<{ content: { text: string }[] }>
 }
 
@@ -122,25 +123,112 @@ describe('the web capability', () => {
     expect(text(result)).toContain('#q — Search the site')
   })
 
-  it('returns the readable page without an images block or a capture-tool reference', async () => {
+  it('appends an Images block after links and fields, numbered by image and without URLs', async () => {
+    navigate.mockResolvedValueOnce({
+      title: 'Box office',
+      url: 'https://example.com/box-office',
+      text: 'Top movies',
+      links: [{ index: 0, text: 'Dune', href: 'https://example.com/dune' }],
+      fields: [{ selector: '#q', label: 'Search the site' }],
+      images: [
+        {
+          number: 1,
+          src: 'https://cdn.example/og.jpg',
+          label: '',
+          width: 0,
+          height: 0,
+          preview: true,
+        },
+        {
+          number: 2,
+          src: 'https://cdn.example/dune.jpg',
+          label: 'Dune poster',
+          width: 300,
+          height: 450,
+        },
+        { number: 3, src: 'https://cdn.example/x.jpg', label: '', width: 640, height: 360 },
+      ],
+    })
+    const result = await (
+      await tools()
+    )[WEB_FETCH_TOOL].execute('t8', { url: 'https://example.com/box-office' })
+
+    expect(text(result)).toBe(
+      [
+        'Title: Box office',
+        'URL: https://example.com/box-office',
+        '',
+        'Top movies',
+        '',
+        `Links (fetch one, or click it by number with ${WEB_INTERACT_TOOL}):`,
+        '[0] Dune — https://example.com/dune',
+        '',
+        `Text fields (type into one with ${WEB_INTERACT_TOOL}):`,
+        '- #q — Search the site',
+        '',
+        `Images (save one into the workspace by its number with ${WEB_SAVE_IMAGE_TOOL}):`,
+        "[i1] (no description) (the page's preview image)",
+        '[i2] Dune poster (300×450)',
+        '[i3] (no description) (640×360)',
+      ].join('\n'),
+    )
+    expect(text(result)).not.toContain('cdn.example')
+  })
+
+  it('names the page preview image and its size when both are known', async () => {
+    interact.mockResolvedValueOnce({
+      title: 'Car',
+      url: 'https://example.com/car',
+      text: '',
+      links: [],
+      images: [
+        {
+          number: 1,
+          src: 'https://cdn.example/car.jpg',
+          label: 'VW Golf',
+          width: 800,
+          height: 600,
+          preview: true,
+        },
+      ],
+    })
+    const result = await (await tools())[WEB_INTERACT_TOOL].execute('t9', { action: 'back' })
+    expect(text(result)).toContain("[i1] VW Golf (800×600, the page's preview image)")
+  })
+
+  it('leaves the Images block out when the page has no images', async () => {
     navigate.mockResolvedValueOnce({
       title: 'Results',
       url: 'https://example.com/results',
       text: 'Quarterly results',
       links: [{ index: 0, text: 'Q1', href: 'https://example.com/q1' }],
       fields: [{ selector: '#q', label: 'Search the site' }],
+      images: [],
     })
     const result = await (
       await tools()
-    )[WEB_FETCH_TOOL].execute('t8', { url: 'https://example.com/results' })
-    const output = text(result)
-    expect(output).toContain('Title: Results')
-    expect(output).toContain('URL: https://example.com/results')
-    expect(output).toContain('Quarterly results')
-    expect(output).toContain('[0] Q1 — https://example.com/q1')
-    expect(output).toContain('#q — Search the site')
-    expect(output).not.toContain('Images')
-    expect(output).not.toContain('webScreenshot')
+    )[WEB_FETCH_TOOL].execute('t10', { url: 'https://example.com/results' })
+    expect(text(result)).toBe(
+      [
+        'Title: Results',
+        'URL: https://example.com/results',
+        '',
+        'Quarterly results',
+        '',
+        `Links (fetch one, or click it by number with ${WEB_INTERACT_TOOL}):`,
+        '[0] Q1 — https://example.com/q1',
+        '',
+        `Text fields (type into one with ${WEB_INTERACT_TOOL}):`,
+        '- #q — Search the site',
+      ].join('\n'),
+    )
+  })
+
+  it('says in the fetch and interact descriptions that the page comes with its main images', async () => {
+    const built = await tools()
+    expect(WEB_SAVE_IMAGE_TOOL).toBe('web_save_image')
+    expect(built[WEB_FETCH_TOOL].description).toContain('main images listed')
+    expect(built[WEB_INTERACT_TOOL].description).toContain('main images listed')
   })
 
   it('tells the model when a page element cannot be found', async () => {

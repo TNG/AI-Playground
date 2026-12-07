@@ -15,6 +15,7 @@ import {
 import { jsonSchemaParameters, textResult, type SkillSource } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
 import { freeName } from '../../persist/fileOps.ts'
+import { imageTypeOf } from '../imageBytes.ts'
 import { screenshotToolResult } from './screenshotOutput.ts'
 import type { AgentCapability, CapabilityHost } from './types.ts'
 
@@ -106,8 +107,9 @@ const WEB_RESEARCH_SKILL: SkillSource = {
     '   listed field. It returns the page as it is afterwards.',
     '5. To keep a picture of a thing on a page (a car, a movie, a product), save it with',
     `   ${WEB_SAVE_IMAGE_TOOL} {"image":3,"name":"..."} and reference the path it returns.`,
-    '   If no suitable image is listed or the save fails, take a screenshot with webScreenshot',
-    '   and tell the user it is a picture of the page.',
+    '   If no suitable image is listed or the save fails, take a Website Screenshot with',
+    '   webScreenshot when you have it and tell the user it is a picture of the page; otherwise',
+    '   say no picture was available.',
     '6. Answer from what you read, and name the source URLs. If the content is to be kept, write',
     '   it into a file in the workspace.',
     'Never invent page content; if a page fails to load, say so and try another source.',
@@ -155,7 +157,7 @@ export function formatPage(page: WebPageSnapshot): string {
 
 function imageLine(image: WebPageImage): string {
   const facts = [
-    ...(image.width > 0 && image.height > 0 ? [`${image.width}×${image.height}`] : []),
+    ...(image.width && image.height ? [`${image.width}×${image.height}`] : []),
     ...(image.preview ? ["the page's preview image"] : []),
   ]
   return `${image.label || '(no description)'} (${facts.join(', ')})`
@@ -169,42 +171,12 @@ async function failureText(job: () => Promise<string>): Promise<string> {
   }
 }
 
-type ImageType = { ext: string; matches: (bytes: Buffer) => boolean }
+const SAVED_IMAGE_TYPES = new Set(['jpg', 'png', 'gif', 'webp', 'avif'])
 
-const startsWith = (bytes: Buffer, magic: string, at = 0) =>
-  bytes.subarray(at, at + magic.length).equals(Buffer.from(magic, 'latin1'))
-
-const SVG_START = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i
-
-function isAvif(bytes: Buffer): boolean {
-  if (!startsWith(bytes, 'ftyp', 4)) return false
-  const boxEnd = Math.min(bytes.readUInt32BE(0), bytes.length)
-  for (let at = 8; at + 4 <= boxEnd; at += 4) {
-    if (at === 12) continue
-    if (startsWith(bytes, 'avif', at) || startsWith(bytes, 'avis', at)) return true
-  }
-  return false
+const imageExtensionOf = (bytes: Buffer) => {
+  const ext = imageTypeOf(bytes)?.ext
+  return ext && SAVED_IMAGE_TYPES.has(ext) ? ext : undefined
 }
-
-const IMAGE_TYPES: ImageType[] = [
-  { ext: 'jpg', matches: (bytes) => startsWith(bytes, '\xff\xd8\xff') },
-  { ext: 'png', matches: (bytes) => startsWith(bytes, '\x89PNG\r\n\x1a\n') },
-  { ext: 'gif', matches: (bytes) => startsWith(bytes, 'GIF87a') || startsWith(bytes, 'GIF89a') },
-  { ext: 'webp', matches: (bytes) => startsWith(bytes, 'RIFF') && startsWith(bytes, 'WEBP', 8) },
-  { ext: 'avif', matches: (bytes) => bytes.length >= 12 && isAvif(bytes) },
-  {
-    ext: 'svg',
-    matches: (bytes) =>
-      SVG_START.test(
-        bytes
-          .subarray(0, 4096)
-          .toString('utf8')
-          .replace(/^\uFEFF/, ''),
-      ),
-  },
-]
-
-const imageExtensionOf = (bytes: Buffer) => IMAGE_TYPES.find((type) => type.matches(bytes))?.ext
 
 function slugOf(name: string): string {
   const slug = name
@@ -218,7 +190,7 @@ function slugOf(name: string): string {
 function refusalOf(number: number, image: FetchedPageImage): string | undefined {
   if (!image.ok) return `The site refused image i${number} (HTTP ${image.status}).`
   if (image.bytes.length > MAX_IMAGE_BYTES) {
-    return `Image i${number} is larger than 20 MB; nothing was saved.`
+    return `Image i${number} is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB; nothing was saved.`
   }
   if (!imageExtensionOf(image.bytes)) {
     return (
@@ -229,6 +201,29 @@ function refusalOf(number: number, image: FetchedPageImage): string | undefined 
   return undefined
 }
 
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+function imageNumberOf(image: unknown): number | undefined {
+  const number = typeof image === 'string' && /^\s*\d+\s*$/.test(image) ? Number(image) : image
+  return typeof number === 'number' && Number.isInteger(number) && number >= 1 ? number : undefined
+}
+
+async function writeNewFile(dir: string, baseName: string, bytes: Buffer): Promise<string> {
+  for (;;) {
+    const fileName = await freeName(dir, baseName)
+    const target = path.join(dir, fileName)
+    try {
+      await fs.promises.writeFile(target, bytes, { flag: 'wx' })
+      return fileName
+    } catch (error) {
+      // A parallel save took the name between freeName and the write.
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue
+      await fs.promises.rm(target, { force: true })
+      throw error
+    }
+  }
+}
+
 async function savePageImage(
   host: CapabilityHost,
   toolCallId: string,
@@ -236,14 +231,19 @@ async function savePageImage(
   signal: AbortSignal | undefined,
 ) {
   const { image, name } = (params ?? {}) as { image?: unknown; name?: unknown }
-  const number = Number(image)
   const fail = (message: string) => textResult(`Error: ${message}`)
+  const number = imageNumberOf(image)
+  if (number === undefined) {
+    return fail(
+      'image must be the number of an image in the Images list: a whole number from 1 up (i3 → 3).',
+    )
+  }
   let fetched
   try {
     fetched = await fetchPageImage(number, { maxBytes: MAX_IMAGE_BYTES, signal })
   } catch (error) {
     if (signal?.aborted) throw error
-    return fail(error instanceof Error ? error.message : String(error))
+    return fail(errorText(error))
   }
   if (fetched.kind === 'no-page') {
     return fail(`No page has been read yet. Read the page with ${WEB_FETCH_TOOL} first.`)
@@ -260,19 +260,26 @@ async function savePageImage(
   if (refusal) return fail(refusal)
 
   const dir = path.join(host.workspaceDir, IMAGES_DIR)
-  await fs.promises.mkdir(dir, { recursive: true })
-  const fileName = await freeName(
-    dir,
-    `${slugOf(typeof name === 'string' ? name : '')}.${imageExtensionOf(fetched.bytes)}`,
-  )
-  await fs.promises.writeFile(path.join(dir, fileName), fetched.bytes, { flag: 'wx' })
+  let fileName
+  try {
+    await fs.promises.mkdir(dir, { recursive: true })
+    fileName = await writeNewFile(
+      dir,
+      `${slugOf(typeof name === 'string' ? name : '')}.${imageExtensionOf(fetched.bytes)}`,
+      fetched.bytes,
+    )
+  } catch (error) {
+    return fail(`Could not save image i${number}: ${errorText(error)}`)
+  }
   const relativePath = `${IMAGES_DIR}/${fileName}`
-  return screenshotToolResult(host, toolCallId, {
-    text:
-      `Saved image i${number} to ${relativePath} (from the page ${fetched.pageUrl}). ` +
-      'Reference it by that workspace path.',
-    screenshotPath: relativePath,
-  })
+  const text =
+    `Saved image i${number} to ${relativePath} (from the page ${fetched.pageUrl}). ` +
+    'Reference it by that workspace path.'
+  try {
+    return await screenshotToolResult(host, toolCallId, { text, screenshotPath: relativePath })
+  } catch {
+    return textResult(text)
+  }
 }
 
 async function buildWebTools(host: CapabilityHost): Promise<ToolDefinition[]> {

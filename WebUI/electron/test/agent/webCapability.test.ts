@@ -22,6 +22,7 @@ vi.mock('../../observability/logger.ts', () => ({
   appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
+const { onGeneratedMedia } = await import('../../agent/generatedMedia.ts')
 const { webCapability, WEB_FETCH_TOOL, WEB_INTERACT_TOOL, WEB_SAVE_IMAGE_TOOL, WEB_SEARCH_TOOL } =
   await import('../../agent/capabilities/web.ts')
 
@@ -165,14 +166,7 @@ describe('the web capability', () => {
       links: [{ index: 0, text: 'Dune', href: 'https://example.com/dune' }],
       fields: [{ selector: '#q', label: 'Search the site' }],
       images: [
-        {
-          number: 1,
-          src: 'https://cdn.example/og.jpg',
-          label: '',
-          width: 0,
-          height: 0,
-          preview: true,
-        },
+        { number: 1, src: 'https://cdn.example/og.jpg', label: '', preview: true },
         {
           number: 2,
           src: 'https://cdn.example/dune.jpg',
@@ -280,8 +274,9 @@ describe('the web capability', () => {
         `${WEB_SAVE_IMAGE_TOOL} {"image":3,"name":"..."} and reference the path it returns.`,
     )
     expect(body).toContain(
-      'If no suitable image is listed or the save fails, take a screenshot with webScreenshot ' +
-        'and tell the user it is a picture of the page.',
+      'If no suitable image is listed or the save fails, take a Website Screenshot with ' +
+        'webScreenshot when you have it and tell the user it is a picture of the page; ' +
+        'otherwise say no picture was available.',
     )
   })
 
@@ -367,7 +362,6 @@ describe('saving a Page Image', () => {
     ['GIF', GIF, 'gif'],
     ['WebP', WEBP, 'webp'],
     ['AVIF', AVIF, 'avif'],
-    ['SVG', SVG, 'svg'],
   ])('detects %s from its bytes', async (_type, bytes, ext) => {
     fetchPageImage.mockResolvedValueOnce(fetched(bytes, 'application/octet-stream'))
     const { tool, workspaceDir } = await saveTool()
@@ -414,7 +408,8 @@ describe('saving a Page Image', () => {
     ['an HTML page', Buffer.from('<!doctype html><html><body>Blocked</body></html>'), 'text/html'],
     ['plain text', Buffer.from('Access denied'), 'image/jpeg'],
     ['a script', Buffer.from('alert(1)'), 'application/javascript'],
-    ['XML that is not SVG', Buffer.from('<?xml version="1.0"?><rss></rss>'), 'image/svg+xml'],
+    ['XML', Buffer.from('<?xml version="1.0"?><rss></rss>'), 'application/rss+xml'],
+    ['SVG, which could run script when opened', SVG, 'image/svg+xml'],
   ])('refuses %s and writes nothing', async (_what, bytes, contentType) => {
     fetchPageImage.mockResolvedValueOnce(fetched(bytes, contentType))
     const { tool, workspaceDir } = await saveTool()
@@ -506,6 +501,93 @@ describe('saving a Page Image', () => {
     expect(savedIn(workspaceDir)).toEqual([])
   })
 
+  it.each([['three'], [0], [-1], [1.5], [undefined]])(
+    'refuses image %s, naming the valid numbers, without fetching',
+    async (image) => {
+      fetchPageImage.mockClear()
+      const { tool, workspaceDir } = await saveTool()
+
+      const result = await tool.execute('s16', { image, name: 'golf' })
+
+      expect(text(result)).toBe(
+        'Error: image must be the number of an image in the Images list: a whole number from 1 up ' +
+          '(i3 → 3).',
+      )
+      expect(fetchPageImage).not.toHaveBeenCalled()
+      expect(savedIn(workspaceDir)).toEqual([])
+    },
+  )
+
+  it('takes an image number sent as text', async () => {
+    fetchPageImage.mockResolvedValueOnce(fetched(JPEG))
+    const { tool } = await saveTool()
+
+    await tool.execute('s22', { image: '2', name: 'golf' })
+
+    expect(fetchPageImage).toHaveBeenLastCalledWith(2, expect.anything())
+  })
+
+  it('gives two parallel saves of the same name a file each', async () => {
+    fetchPageImage.mockResolvedValue(fetched(JPEG))
+    const { tool, workspaceDir } = await saveTool()
+
+    const results = await Promise.all([
+      tool.execute('s17', { image: 1, name: 'golf' }),
+      tool.execute('s18', { image: 1, name: 'golf' }),
+    ])
+    fetchPageImage.mockReset()
+
+    expect(savedIn(workspaceDir)).toEqual(['golf-1.jpg', 'golf.jpg'])
+    expect(results.map(text).every((t) => t.startsWith('Saved image i1'))).toBe(true)
+  })
+
+  it('reports a workspace it cannot write to as tool text', async () => {
+    const { tool, workspaceDir } = await saveTool()
+    fs.writeFileSync(path.join(workspaceDir, 'images'), 'not a folder')
+    fetchPageImage.mockResolvedValueOnce(fetched(JPEG))
+
+    const result = await tool.execute('s19', { image: 1, name: 'golf' })
+
+    expect(text(result)).toMatch(/^Error: Could not save image i1: /)
+  })
+
+  it('removes a partly written file when the write fails', async () => {
+    const { tool, workspaceDir } = await saveTool()
+    fetchPageImage.mockResolvedValueOnce(fetched(JPEG))
+    const write = vi
+      .spyOn(fs.promises, 'writeFile')
+      .mockImplementationOnce(async (file, _data, options) => {
+        fs.writeFileSync(file as string, 'partial', options as fs.WriteFileOptions)
+        throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+      })
+
+    try {
+      const result = await tool.execute('s20', { image: 1, name: 'golf' })
+
+      expect(text(result)).toBe('Error: Could not save image i1: ENOSPC: no space left on device')
+      expect(savedIn(workspaceDir)).toEqual([])
+    } finally {
+      write.mockRestore()
+    }
+  })
+
+  it('still reports the saved file when showing it to the user fails', async () => {
+    fetchPageImage.mockResolvedValueOnce(fetched(JPEG))
+    const stop = onGeneratedMedia(() => {
+      throw new Error('listener broke')
+    })
+    const { tool, workspaceDir } = await saveTool()
+
+    try {
+      const result = await tool.execute('s21', { image: 1, name: 'golf' })
+
+      expect(savedIn(workspaceDir)).toEqual(['golf.jpg'])
+      expect(text(result)).toContain('Saved image i1 to images/golf.jpg')
+    } finally {
+      stop()
+    }
+  })
+
   it('shows the saved image in a Session as an image Artifact with its workspace path', async () => {
     fetchPageImage.mockResolvedValueOnce(fetched(JPEG))
     const { tool } = await saveTool({
@@ -517,6 +599,7 @@ describe('saving a Page Image', () => {
     expect(result.details).toEqual({
       items: [
         expect.objectContaining({
+          id: 'screenshot-s14',
           type: 'image',
           state: 'done',
           workspacePath: 'images/golf.jpg',

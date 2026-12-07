@@ -32,7 +32,9 @@ use; the capture itself stays viewport-only as ADR 0020 and ADR 0022 decided.
 ## Consequences
 
 Web access is no longer read-only: it writes Page Images into the Workspace, and switching Website
-screenshots off does not stop that. Saving is not a Tool of its own. A failed save is reported to
-the assistant, which may fall back to a Website Screenshot; Web access never takes one itself.
+screenshots off does not stop that. Saving is not a Tool the user can switch off on its own. A
+failed save is reported to the assistant, which may fall back to a Website Screenshot; Web access
+never takes one itself. An image on a local or private network address is not fetched, since the
+fetch carries the web browser's cookies.
 Under Hermes the model also sees Hermes' own web tools, which list no images; the tool
 descriptions are what steer it. Chat presets keep their own web tools without Page Images for now.

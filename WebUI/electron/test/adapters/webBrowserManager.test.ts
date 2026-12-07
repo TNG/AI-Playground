@@ -102,7 +102,7 @@ vi.mock('../../observability/logger.ts', () => ({
   appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
-const { close, fetchPageImage, navigate, readPage, show } =
+const { close, fetchPageImage, interact, navigate, readPage, show } =
   await import('../../adapters/webBrowserManager.ts')
 
 describe('web browser session permissions', () => {
@@ -428,8 +428,6 @@ describe('the readable page', () => {
         number: 1,
         src: 'https://example.com/p.jpg',
         label: 'Movie still',
-        width: 0,
-        height: 0,
         preview: true,
       },
     ])
@@ -522,15 +520,16 @@ describe("fetching a listed image's bytes", () => {
     sessionSpy.handlers.fetch.mockReset()
   })
 
-  async function readPageWithImages() {
+  async function readPageWithImages(
+    sources = ['https://cdn.example/a.jpg', 'https://cdn.example/b.jpg'],
+  ) {
     await readPage()
     created[0].webContents.executeJavaScript.mockImplementation(async (script: string) =>
       new Function('document', 'location', `return ${script}`)(
         fakeDocument({
-          images: [
-            fakeImage({ src: 'https://cdn.example/a.jpg', alt: 'A', width: 300, height: 300 }),
-            fakeImage({ src: 'https://cdn.example/b.jpg', alt: 'B', width: 300, height: 300 }),
-          ],
+          images: sources.map((src, i) =>
+            fakeImage({ src, alt: String.fromCharCode(65 + i), width: 300, height: 300 }),
+          ),
         }),
         { href: 'https://example.com/page' },
       ),
@@ -594,6 +593,57 @@ describe("fetching a listed image's bytes", () => {
 
     expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page' })
   })
+
+  it('forgets the page when a navigation to another one fails', async () => {
+    await readPageWithImages()
+    created[0].webContents.loadURL.mockRejectedValueOnce(new Error('ERR_NAME_NOT_RESOLVED'))
+
+    await expect(navigate('https://nope.example')).rejects.toThrow('ERR_NAME_NOT_RESOLVED')
+
+    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page' })
+  })
+
+  it('forgets the page when an interaction with it fails', async () => {
+    await readPageWithImages()
+    created[0].webContents.executeJavaScript.mockResolvedValueOnce(false)
+
+    await expect(interact({ action: 'click', selector: '#missing' })).rejects.toThrow('#missing')
+
+    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page' })
+  })
+
+  it.each([
+    'http://localhost/a.jpg',
+    'http://shop.localhost/a.jpg',
+    'http://127.0.0.1/a.jpg',
+    'http://10.1.2.3/a.jpg',
+    'http://172.16.0.1/a.jpg',
+    'http://172.31.255.255/a.jpg',
+    'http://192.168.1.1/a.jpg',
+    'http://169.254.169.254/latest/meta-data',
+    'http://0.0.0.0/a.jpg',
+    'http://[::1]/a.jpg',
+    'http://[fe80::1]/a.jpg',
+    'http://[fd00::1]/a.jpg',
+    'http://[::ffff:192.168.1.1]/a.jpg',
+  ])('refuses to fetch an image on a local or private address: %s', async (src) => {
+    await readPageWithImages([src])
+
+    await expect(fetchPageImage(1, { maxBytes: 100 })).rejects.toThrow(
+      'Image i1 is on a local or private network address',
+    )
+    expect(sessionSpy.handlers.fetch).not.toHaveBeenCalled()
+  })
+
+  it.each(['https://172.32.0.1/a.jpg', 'https://11.0.0.1/a.jpg', 'https://[2001:db8::1]/a.jpg'])(
+    'fetches an image on a public address: %s',
+    async (src) => {
+      await readPageWithImages([src])
+      sessionSpy.handlers.fetch.mockResolvedValueOnce(new Response(JPEG))
+
+      await expect(fetchPageImage(1, { maxBytes: 100 })).resolves.toMatchObject({ ok: true })
+    },
+  )
 
   it('stops reading one byte past the cap', async () => {
     await readPageWithImages()

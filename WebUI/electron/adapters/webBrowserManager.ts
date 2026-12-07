@@ -1,3 +1,4 @@
+import net from 'node:net'
 import { BrowserWindow, session } from 'electron'
 import { appLoggerInstance } from '../observability/logger'
 import { typedSend } from '../kernel/typedIpc'
@@ -22,7 +23,6 @@ export type WebPageSnapshot = {
   links: WebPageLink[]
   /** Text fields on the page, each with a selector the `type` interaction takes. */
   fields?: WebPageField[]
-  /** The page's main images, its preview image first; `number` is what the model names. */
   images?: WebPageImage[]
 }
 
@@ -32,8 +32,8 @@ export type WebPageImage = {
   number: number
   src: string
   label: string
-  width: number
-  height: number
+  width?: number
+  height?: number
   preview?: true
 }
 
@@ -146,7 +146,7 @@ const READ_SCRIPT = `(() => {
     return el ? el.getAttribute('content') : ''
   }
   const preview = absolute(meta('og:image'))
-  if (preview) images.push({ src: preview, label: clean(meta('og:image:alt')), width: 0, height: 0, preview: true })
+  if (preview) images.push({ src: preview, label: clean(meta('og:image:alt')), preview: true })
   const bestSource = (img) => {
     const chosen = img.currentSrc || img.src
     const candidates = String(img.getAttribute('srcset') || '').split(/,\\s+/).map((part) => {
@@ -388,6 +388,7 @@ async function readPageNow(): Promise<WebPageSnapshot> {
 }
 
 async function navigateNow(url: string): Promise<WebPageSnapshot> {
+  lastPage = null
   const normalized = normalizeUrl(url)
   const win = ensureWindow()
   appLogger.info(`Navigating web browser to ${normalized}`, 'web-browser')
@@ -453,6 +454,7 @@ async function searchNow(
 }
 
 async function interactNow(interaction: WebBrowserInteraction): Promise<WebPageSnapshot> {
+  lastPage = null
   const win = ensureWindow()
   const wc = win.webContents
 
@@ -582,6 +584,38 @@ function stoppedError(number: number): Error {
   return error
 }
 
+const LOCAL_NETWORKS = (() => {
+  const list = new net.BlockList()
+  for (const [address, prefix] of [
+    ['0.0.0.0', 8],
+    ['10.0.0.0', 8],
+    ['127.0.0.0', 8],
+    ['169.254.0.0', 16],
+    ['172.16.0.0', 12],
+    ['192.168.0.0', 16],
+  ] as const) {
+    list.addSubnet(address, prefix, 'ipv4')
+  }
+  for (const [address, prefix] of [
+    ['::', 128],
+    ['::1', 128],
+    ['fc00::', 7],
+    ['fe80::', 10],
+  ] as const) {
+    list.addSubnet(address, prefix, 'ipv6')
+  }
+  return list
+})()
+
+// The fetch carries the browser's cookies, so a page must not be able to aim it at this machine
+// or the LAN. Only literal addresses are judged: there is no resolver here to ask about a name.
+function isLocalNetworkHost(src: string): boolean {
+  const host = new URL(src).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === 'localhost' || host.endsWith('.localhost')) return true
+  const family = net.isIP(host)
+  return family !== 0 && LOCAL_NETWORKS.check(host, family === 4 ? 'ipv4' : 'ipv6')
+}
+
 async function fetchPageImageNow(
   number: number,
   { maxBytes, signal }: PageImageFetchOptions,
@@ -590,6 +624,11 @@ async function fetchPageImageNow(
   const image = lastPage.images.find((candidate) => candidate.number === number)
   if (!image) return { kind: 'unknown-image', count: lastPage.images.length }
   if (signal?.aborted) throw stoppedError(number)
+  if (isLocalNetworkHost(image.src)) {
+    throw new Error(
+      `Image i${number} is on a local or private network address; it was not fetched.`,
+    )
+  }
 
   const timeout = new AbortController()
   const timer = setTimeout(() => timeout.abort(), NAV_TIMEOUT_MS)

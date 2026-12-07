@@ -95,8 +95,8 @@ Agent and Quick Coder work in their game's folder instead.
 _Avoid_: Session Folder, output folder, media folder
 
 **Artifact**:
-A file a turn produced — an image, video, 3D model or audio clip — kept in the Workspace it was
-produced in.
+A file a turn produced or brought in for the user — an image, video, 3D model or audio clip, a
+Website Screenshot or a Page Image — kept in the Workspace it was produced in.
 _Avoid_: media item, output, generation
 
 **Attached Document**:
@@ -180,10 +180,18 @@ Settings, from the current Turn onwards.
 _Avoid_: enable card, enable offer, ghost tool
 
 **Readable Page**:
-The text-and-list form of a web page the assistant reads: its visible text, its links and its
-fields, each described in the page's own words. It is a page as words to read, not markup to
-parse.
+The text-and-list form of a web page the assistant reads: its visible text, its links, its
+fields and its main images, each described in the page's own words. It is a page as words to
+read, not markup to parse.
 _Avoid_: the HTML, scrape, dump
+
+**Page Image**:
+An image a web page shows — a product photo, a poster, a listing picture — saved into the
+Workspace exactly as the site serves it, picked from the Readable Page by Web access. It is the
+site's own file: not a picture of the page, which is a Website Screenshot, and not something the
+assistant made. When a user asks for "a screenshot" of a thing on a page, a Page Image is usually
+what they mean.
+_Avoid_: downloaded image, web image, scraped image
 
 **Website Screenshot**:
 A picture of a web page, taken to show the user and kept in the Workspace as an Artifact. The
@@ -192,7 +200,8 @@ happens on the page: it can only look. A capture takes the page's viewport at a 
 it never targets an element and never scrolls below the fold. The capture looks at the page on
 its own and shares no window and no page state with the web tools. The capture Web debugging
 makes of a page it is inspecting is one of its own actions, not a Website Screenshot, and a
-picture of the user's screen is a Window Screenshot.
+picture of the user's screen is a Window Screenshot. An image the page itself shows is a Page
+Image, saved as it is rather than captured.
 _Avoid_: browser screenshot, debug screenshot, page capture
 
 **Window Screenshot**:

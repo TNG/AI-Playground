@@ -76,11 +76,14 @@ import type { ChatTranscriptMessage, saveChatTranscript } from '../../session/se
 import type {
   readSelectedPreset,
   readSessionSettings,
+  rewriteSessionDevicePicks,
   writePresetSettings,
   writeSelectedPreset,
 } from '../../session/sessionSettings'
 import { groupNameProblemOf } from '@/lib/sessionGroupName'
+import { DeviceChoiceSchema } from '@/types/chatIpc'
 import { PresetSessionSettingsSchema, SelectedPresetSchema } from '@/types/sessionSettings'
+import { z } from 'zod'
 
 export type SessionsDeps = {
   listSessions: typeof listSessions
@@ -123,6 +126,7 @@ export type SessionsDeps = {
   deleteArtifact: typeof deleteArtifact
   readSessionSettings: typeof readSessionSettings
   writePresetSettings: typeof writePresetSettings
+  rewriteSessionDevicePicks: typeof rewriteSessionDevicePicks
   readSelectedPreset: typeof readSelectedPreset
   writeSelectedPreset: typeof writeSelectedPreset
   newestArtifact: typeof newestArtifact
@@ -683,6 +687,14 @@ export function buildSessionsRegistry(deps: SessionsDeps) {
           requireString(id, 'session id'),
           selection === null ? null : SelectedPresetSchema.parse(selection),
         )
+        return { success: true as const }
+      } catch (e) {
+        return ipcFail(e)
+      }
+    },
+    'sessions:rewriteDevicePicks': async (_event, picks) => {
+      try {
+        await deps.rewriteSessionDevicePicks(z.record(z.string(), DeviceChoiceSchema).parse(picks))
         return { success: true as const }
       } catch (e) {
         return ipcFail(e)

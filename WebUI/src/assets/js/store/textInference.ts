@@ -83,6 +83,11 @@ import {
 import { modelSupportsThinkingToggle as supportsThinkingToggleFor } from '@/lib/llmModelChoices'
 import { sessionIdOfChatKey } from '@/lib/sessionChat'
 import { coerceDeviceMap, OVMS_STT_DEVICE_KEY, resolveSessionDevice } from '@/lib/deviceChoice'
+import {
+  getStoredPreferredDevice,
+  hydrateStoredPreferredDevice,
+  seededDevicePicks,
+} from '@/lib/preferredDevice'
 import type { DeviceChoice } from '@/types/chatIpc'
 
 const LlmBackendSchema = z.enum(llmBackendTypes)
@@ -1027,6 +1032,9 @@ export const useTextInference = defineStore(
       // The old global tool map is not a section field; seed it into the
       // hydrated per-preset settings from the leftover captured at setup.
       migrateGlobalToolEnablement(settingsPrefs.legacyRaw)
+      // A first-use bag's device seed reads the stored default GPU
+      // synchronously, so hydrate it before the first settings load below.
+      await hydrateStoredPreferredDevice()
       // The catalog-ready watch can fire before this hydrate (preset files
       // load during conversations/media init) and would otherwise apply
       // defaults from an empty map, then never reload.
@@ -1528,6 +1536,17 @@ export const useTextInference = defineStore(
       return preset.toolsEnabledByDefault ?? preset.requiresToolCalling === true
     }
 
+    /** Local services the active chat preset can run on — the seed's targets. */
+    function presetDeviceServices(): string[] {
+      const preset = activePreset.value
+      if (!preset?.backends) return []
+      return [...new Set(preset.backends.flatMap((b) => backendToService[b] ?? []))]
+    }
+
+    function serviceDevices(serviceName: string): readonly InferenceDevice[] {
+      return backendServices.info.find((s) => s.serviceName === serviceName)?.devices ?? []
+    }
+
     // Load saved settings for the active preset
     function loadSettingsForActivePreset() {
       console.log('Loading settings for active preset', activePreset.value)
@@ -1546,8 +1565,18 @@ export const useTextInference = defineStore(
 
       // The device is a Session Setting: restore the Session's own picks, or
       // fall back to the machine selection (an empty map, including when no
-      // Session holds this preset's settings).
-      sessionDevices.value = coerceDeviceMap(savedSettings.devices)
+      // Session holds this preset's settings). A bag created here — the
+      // Session's first use of this preset — starts on the stored default GPU
+      // where it differs from the machine selection, so new Sessions follow a
+      // default-GPU change without moving any existing Session's pick.
+      let restoredDevices = coerceDeviceMap(savedSettings.devices)
+      if (sessionSettings === null) {
+        restoredDevices = {
+          ...restoredDevices,
+          ...seededDevicePicks(presetDeviceServices(), getStoredPreferredDevice(), serviceDevices),
+        }
+      }
+      sessionDevices.value = restoredDevices
       // A sent session's stored backend is applied as-is; an unusable one blocks Send instead.
       const pinned = sessionSettings !== null && binding !== null && binding.pinned()
       const pinnedBackend = pinned ? (savedSettings.backend as LlmBackend | undefined) : undefined

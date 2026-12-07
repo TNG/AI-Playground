@@ -27,7 +27,13 @@ import { extractMessage } from '../errors/appError'
 import { setupProgressLabel } from '@/lib/setupProgress'
 import { isComponentAvailableInMode } from '@/lib/productModeAvailability'
 import { deriveComponentRows } from '@/lib/componentRows'
-import { preferredDeviceKey, resolvePreferredDevice } from '@/lib/preferredDevice'
+import {
+  matchPreferredDevice,
+  preferredDeviceKey,
+  resolvePreferredDevice,
+  setStoredPreferredDevice,
+} from '@/lib/preferredDevice'
+import type { DeviceChoice } from '@/types/chatIpc'
 import type { ErrorDetails } from '../../../../electron/adapters/backends/service'
 
 // Derived from the single source of truth rather than restated: a backend added
@@ -169,16 +175,7 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     pref: PreferredDevice,
   ): InferenceDevice | undefined {
     const devices = backendServices.info.find((s) => s.serviceName === serviceName)?.devices ?? []
-    if (devices.length === 0) return undefined
-    if (pref.uuid) {
-      const byUuid = devices.find((d) => d.uuid != null && d.uuid === pref.uuid)
-      if (byUuid) return byUuid
-    }
-    const byName =
-      devices.find((d) => d.name === pref.name) ??
-      devices.find((d) => d.name.includes(pref.name) || pref.name.includes(d.name))
-    if (byName) return byName
-    return devices.find((d) => d.id.toUpperCase().includes('GPU')) ?? devices[0]
+    return matchPreferredDevice(devices, pref)
   }
 
   /** Local backend service for a preset backend key ('llamaCPP'/'openVINO'/…), or null
@@ -204,6 +201,9 @@ export const useSetupWizard = defineStore('setupWizard', () => {
         if (s) services.add(s)
       }
     }
+    // Media runs on ComfyUI's own device list; the default GPU governs it too.
+    services.add('comfyui-backend')
+
     for (const s of services) {
       const info = backendServices.info.find((i) => i.serviceName === s)
       if (info?.isSetUp && (info.devices?.length ?? 0) === 0) {
@@ -228,6 +228,36 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     }
   }
 
+  /**
+   * What the override's second half runs after the machine move: every Session's
+   * stored device pick — a pinned or seeded pick the machine move leaves alone —
+   * is rewritten to the chosen default GPU, main-side, across every Session bag.
+   */
+  const afterDeviceRewrite = ref<(() => void) | null>(null)
+
+  async function rewriteStoredDevicePicks(pref: PreferredDevice): Promise<void> {
+    const picks: Record<string, DeviceChoice> = {}
+    for (const serviceName of [
+      'llamacpp-backend',
+      'openvino-backend',
+      'comfyui-backend',
+    ] as const) {
+      const device = matchDeviceForService(serviceName, pref)
+      if (device) picks[serviceName] = { id: device.id, uuid: device.uuid ?? null }
+    }
+    if (Object.keys(picks).length === 0) return
+    const result = await window.electronAPI.sessions.rewriteDevicePicks(picks)
+    if (!result.success) {
+      errors.report(new Error(result.error), {
+        category: 'backend',
+        code: 'sessions/device-picks-rewrite-failed',
+        userMessage: 'Existing Sessions kept their device selections.',
+      })
+      return
+    }
+    afterDeviceRewrite.value?.()
+  }
+
   async function initPendingPreferredDevice(): Promise<void> {
     let stored: PreferredDevice | null = null
     try {
@@ -235,6 +265,8 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     } catch {
       stored = null
     }
+    // Keep the raw stored preference for the new-Session seed in sync too.
+    setStoredPreferredDevice(stored)
     pendingPreferredDevice.value = resolvePreferredDevice(stored, preferredDeviceOptions.value)
   }
 
@@ -772,10 +804,12 @@ export const useSetupWizard = defineStore('setupWizard', () => {
       // structured-clone IPC ("An object could not be cloned" otherwise).
       const preferredDevice = toRaw(pendingPreferredDevice.value)
       await updateLocalSettingsReported({ preferredDevice })
+      setStoredPreferredDevice(preferredDevice)
       // Optionally push the chosen default onto every preset that already has
       // its own device pick, discarding the prior per-preset selections.
       if (overrideExistingDeviceSelection.value) {
         await applyPreferredDevice(preferredDevice)
+        await rewriteStoredDevicePicks(preferredDevice)
       }
     }
 
@@ -1096,6 +1130,8 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     ensurePreferredDeviceSeeded,
     setPendingPreferredDevice,
     applyPreferredDevice,
+    rewriteStoredDevicePicks,
+    afterDeviceRewrite,
     overrideExistingDeviceSelection,
     installSelection,
     disabledBackends,

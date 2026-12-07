@@ -36,6 +36,7 @@ export const INVOKE_ROUTES = {
   'sessions:resumePendingOverviewUpdates': 'remote',
   'sessions:overviewUpdates': 'remote',
   'sessions:writeSelectedPreset': 'remote',
+  'sessions:rewriteDevicePicks': 'remote',
   'sessions:migrateHomeAgentThreads': 'remote',
   'sessions:setRealShellFolders': 'remote',
   'sessions:pin': 'remote',

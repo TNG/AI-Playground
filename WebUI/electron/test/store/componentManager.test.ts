@@ -37,6 +37,7 @@ const setPendingPreferredDevice = vi.fn((pref: PreferredDevice) => {
   wizardState.pendingPreferredDevice.value = pref
 })
 const applyPreferredDevice = vi.fn(async () => {})
+const rewriteStoredDevicePicks = vi.fn(async () => {})
 const ensurePreferredDeviceSeeded = vi.fn(async () => {
   if (wizardState.pendingPreferredDevice.value) return
   const { resolvePreferredDevice } = await import('@/lib/preferredDevice')
@@ -68,6 +69,7 @@ vi.mock('@/assets/js/store/setupWizard', () => ({
     ensurePreferredDeviceSeeded,
     setPendingPreferredDevice,
     applyPreferredDevice,
+    rewriteStoredDevicePicks,
     comfyUiNeedsVariantSwitch: false,
     pendingProductMode: null,
     get disabledBackends() {
@@ -553,6 +555,7 @@ describe('Component Manager default GPU', () => {
     expect(updateLocalSettings).toHaveBeenCalledWith({ preferredDevice: arc })
     expect(setPendingPreferredDevice).toHaveBeenCalledWith(arc)
     expect(applyPreferredDevice).not.toHaveBeenCalled()
+    expect(rewriteStoredDevicePicks).not.toHaveBeenCalled()
     expect(manager.selectedDeviceKey).toBe(`gpu:${arc.uuid}`)
   })
 
@@ -566,6 +569,7 @@ describe('Component Manager default GPU', () => {
 
     expect(updateLocalSettings).toHaveBeenCalledWith({ preferredDevice: arc })
     expect(applyPreferredDevice).toHaveBeenCalledWith(arc)
+    expect(rewriteStoredDevicePicks).toHaveBeenCalledWith(arc)
   })
 
   it('shows the saved preference on a cold start, before the wizard has opened', async () => {

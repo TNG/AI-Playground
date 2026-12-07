@@ -31,7 +31,7 @@
   "SETTINGS_TAB_MODEL_LIBRARY": "Biblioteka modeli",
   "COMPONENT_MANAGER_HEALTH": "{running} działa · {updates} z aktualizacjami · {attention} wymaga uwagi",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "Zmień",
-  "COMPONENT_MANAGER_DEFAULT_GPU_DESCRIPTION": "Nowe presety używają tej GPU. Istniejące sesje zachowują urządzenie, na którym zostały skonfigurowane.",
+  "COMPONENT_MANAGER_DEFAULT_GPU_DESCRIPTION": "Nowe sesje używają tej GPU. Istniejące sesje zachowają urządzenie, na którym zostały skonfigurowane.",
   "COMPONENT_MANAGER_DEFAULT_GPU_OPTIONS": "Wykryte GPU",
   "COMPONENT_MANAGER_DEFAULT_GPU_SAVE": "Zapisz",
   "COMPONENT_MANAGER_DEFAULT_GPU_SESSION_HINT": "Aby zmienić urządzenie pojedynczej sesji, otwórz jej ustawienia wnioskowania i ustaw urządzenie wnioskowania.",

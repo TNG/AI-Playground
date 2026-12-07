@@ -50,6 +50,7 @@ import {
   resolveSessionDevice,
   type DeviceChoice,
 } from '@/lib/deviceChoice'
+import { getStoredPreferredDevice, seededDevicePicks } from '@/lib/preferredDevice'
 import {
   getDemoModeInputImage,
   getDemoModeSketchInputImage,
@@ -328,6 +329,24 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
       settings: { ...settingsPerPreset.value[settingsKey] },
       inputs: { ...comfyInputsPerPreset.value[settingsKey] },
     }
+  }
+
+  /**
+   * The defaults a first-use bag starts from, with the stored default GPU seeded into
+   * `settings.devices` where it differs from the machine selection — the same rule a
+   * chat bag's first use seeds under. Only a bag this call creates takes them (a
+   * stored bag ignores the defaults), and the Default Settings never carry a pick.
+   */
+  function seededDefaultsFor(settingsKey: string): ComfySettingsValues {
+    const defaults = defaultsFor(settingsKey)
+    const picks = seededDevicePicks(
+      ['comfyui-backend'],
+      getStoredPreferredDevice(),
+      (serviceName) =>
+        backendServices.info.find((s) => s.serviceName === serviceName)?.devices ?? [],
+    )
+    if (Object.keys(picks).length === 0) return defaults
+    return { ...defaults, settings: { ...defaults.settings, devices: picks } }
   }
 
   function savedSettingsFor(settingsKey: string): Record<string, unknown> | undefined {
@@ -793,7 +812,7 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     if (!activePreset.value) return
 
     const settingsKey = getSettingsKey()
-    if (settingsKey) sessionBinding.value?.use(settingsKey, defaultsFor(settingsKey))
+    if (settingsKey) sessionBinding.value?.use(settingsKey, seededDefaultsFor(settingsKey))
     loadingSettings = true
     console.log(
       '### loadSettingsForActivePreset',

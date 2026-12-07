@@ -361,6 +361,7 @@ import { setAppMediaPathResolver } from './agent/piCustomTools'
 import {
   readSelectedPreset,
   readSessionSettings,
+  rewriteSessionDevicePicks,
   writePresetSettings,
   writeSelectedPreset,
 } from './session/sessionSettings'
@@ -2170,6 +2171,7 @@ function initEventHandle() {
       deleteArtifact,
       readSessionSettings,
       writePresetSettings,
+      rewriteSessionDevicePicks,
       readSelectedPreset,
       writeSelectedPreset,
       lastTurnPreset,

@@ -75,6 +75,7 @@ describe('per-owner handler registries', () => {
       | 'sessions:readSettings'
       | 'sessions:writePresetSettings'
       | 'sessions:writeSelectedPreset'
+      | 'sessions:rewriteDevicePicks'
       | 'sessions:beginTurn'
       | 'sessions:endTurn'
       | 'sessions:newestArtifact'

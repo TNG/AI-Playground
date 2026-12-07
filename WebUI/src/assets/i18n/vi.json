@@ -31,7 +31,7 @@
   "SETTINGS_TAB_MODEL_LIBRARY": "Thư viện mô hình",
   "COMPONENT_MANAGER_HEALTH": "{running} đang chạy · {updates} có bản cập nhật · {attention} cần chú ý",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "Thay đổi",
-  "COMPONENT_MANAGER_DEFAULT_GPU_DESCRIPTION": "Các preset mới dùng GPU này. Các phiên hiện có giữ thiết bị mà chúng đã được thiết lập.",
+  "COMPONENT_MANAGER_DEFAULT_GPU_DESCRIPTION": "Các phiên mới dùng GPU này. Các phiên hiện có giữ thiết bị mà chúng đã được thiết lập.",
   "COMPONENT_MANAGER_DEFAULT_GPU_OPTIONS": "GPU được phát hiện",
   "COMPONENT_MANAGER_DEFAULT_GPU_SAVE": "Lưu",
   "COMPONENT_MANAGER_DEFAULT_GPU_SESSION_HINT": "Để đổi thiết bị của một phiên, hãy mở cài đặt Suy luận của phiên đó và đặt Thiết bị suy luận.",

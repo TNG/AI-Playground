@@ -679,6 +679,17 @@ export const CHANNELS = {
     args: [] as unknown as readonly [string, SelectedPreset | null],
     result: null as unknown as IpcMutationResult,
   },
+  /**
+   * The default-GPU override: replace the named services' device picks in every
+   * Session's stored bags (a chat/agent bag's `values.devices`, a ComfyUI bag's
+   * `values.settings.devices`), leaving picks the services don't name untouched.
+   */
+  'sessions:rewriteDevicePicks': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [Record<string, DeviceChoice>],
+    result: null as unknown as IpcMutationResult,
+  },
   /** Claim the Session for a turn the renderer runs itself (audio); fails while it has one. */
   'sessions:beginTurn': {
     kind: 'invoke',

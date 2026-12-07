@@ -422,6 +422,14 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
     { immediate: true, flush: 'sync' },
   )
 
+  /** Re-read the open Session's settings from disk and re-apply them, for a change
+   *  main made to the stored bags (the default-GPU override rewrites the device
+   *  picks of every Session). No-op when no Session is open. */
+  function reloadFromDisk(): void {
+    if (loadedSessionId.value === null) return
+    loading.value = load(loadedSessionId.value)
+  }
+
   /** The active preset's bag in the open Session, with its preset and key. */
   function activeBag(): {
     preset: Preset
@@ -532,6 +540,7 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
     whenWritten,
     selectedPresetOf,
     reloadPreset,
+    reloadFromDisk,
   }
 })
 

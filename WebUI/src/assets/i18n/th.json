@@ -31,7 +31,7 @@
   "SETTINGS_TAB_MODEL_LIBRARY": "คลังโมเดล",
   "COMPONENT_MANAGER_HEALTH": "{running} กำลังทำงาน · {updates} มีการอัปเดต · {attention} ต้องให้ความสนใจ",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "เปลี่ยน",
-  "COMPONENT_MANAGER_DEFAULT_GPU_DESCRIPTION": "พรีเซ็ตใหม่จะใช้ GPU นี้ เซสชันที่มีอยู่จะยังคงใช้อุปกรณ์ที่ตั้งไว้ตอนสร้าง",
+  "COMPONENT_MANAGER_DEFAULT_GPU_DESCRIPTION": "เซสชันใหม่จะใช้ GPU นี้ เซสชันที่มีอยู่จะยังคงใช้อุปกรณ์ที่ตั้งไว้ตอนสร้าง",
   "COMPONENT_MANAGER_DEFAULT_GPU_OPTIONS": "GPU ที่ตรวจพบ",
   "COMPONENT_MANAGER_DEFAULT_GPU_SAVE": "บันทึก",
   "COMPONENT_MANAGER_DEFAULT_GPU_SESSION_HINT": "หากต้องการเปลี่ยนอุปกรณ์ของเซสชันเดียว ให้เปิดการตั้งค่าการอนุมานของเซสชันนั้นแล้วตั้งค่าอุปกรณ์การอนุมาน",

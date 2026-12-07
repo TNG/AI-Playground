@@ -48,9 +48,14 @@ export type FetchedPageImage = {
 }
 
 export type PageImageFetch =
-  { kind: 'no-page' } | { kind: 'unknown-image'; count: number } | FetchedPageImage
+  | { kind: 'no-page'; readPages: string[] }
+  | { kind: 'unknown-page'; readPages: string[] }
+  | { kind: 'unknown-image'; count: number; pageUrl: string }
+  | FetchedPageImage
 
 export type PageImageFetchOptions = {
+  /** A page read earlier, by its URL; the page read last when absent. */
+  page?: string
   /** Reading stops one byte past this, so the caller can tell the file was larger. */
   maxBytes: number
   signal?: AbortSignal
@@ -178,7 +183,11 @@ let browserWin: BrowserWindow | null = null
 let mainWin: BrowserWindow | null = null
 let currentUrl = ''
 let currentTitle = ''
-let lastPage: { url: string; images: WebPageImage[] } | null = null
+type ReadPage = { url: string; images: WebPageImage[] }
+let lastPage: ReadPage | null = null
+// Kept so an image of an earlier page can be saved without reading that page again.
+const readPages: ReadPage[] = []
+const MAX_READ_PAGES = 20
 // Set during app shutdown / main-window close so the window actually closes
 // instead of merely hiding (see the `close` handler below).
 let forceClose = false
@@ -299,7 +308,7 @@ function ensureWindow(): BrowserWindow {
     browserWin = null
     currentUrl = ''
     currentTitle = ''
-    lastPage = null
+    forgetPages()
     emitState()
   })
 
@@ -382,9 +391,34 @@ async function readPageNow(): Promise<WebPageSnapshot> {
   }))
   const images: WebPageImage[] = (raw.images ?? []).map((image, i) => ({ ...image, number: i + 1 }))
   const text = String(raw.text ?? '').slice(0, MAX_TEXT_LENGTH)
-  lastPage = { url: currentUrl, images }
+  rememberPage({ url: currentUrl, images })
   emitState()
   return { title: currentTitle, url: currentUrl, text, links, fields: raw.fields ?? [], images }
+}
+
+const pageKey = (url: string) => {
+  try {
+    const parsed = new URL(normalizeUrl(url))
+    parsed.hash = ''
+    return parsed.toString().replace(/\/$/, '')
+  } catch {
+    return url.trim()
+  }
+}
+
+function rememberPage(page: ReadPage): void {
+  lastPage = page
+  const key = pageKey(page.url)
+  const earlier = readPages.findIndex((candidate) => pageKey(candidate.url) === key)
+  if (earlier !== -1) readPages.splice(earlier, 1)
+  if (page.images.length === 0) return
+  readPages.push(page)
+  if (readPages.length > MAX_READ_PAGES) readPages.shift()
+}
+
+function forgetPages(): void {
+  lastPage = null
+  readPages.length = 0
 }
 
 async function navigateNow(url: string): Promise<WebPageSnapshot> {
@@ -454,7 +488,13 @@ async function searchNow(
 }
 
 async function interactNow(interaction: WebBrowserInteraction): Promise<WebPageSnapshot> {
+  const before = lastPage
   lastPage = null
+  // Nothing was done to the page, so its image numbers still hold.
+  const untouched = (message: string) => {
+    lastPage = before
+    return new Error(message)
+  }
   const win = ensureWindow()
   const wc = win.webContents
 
@@ -499,7 +539,7 @@ async function interactNow(interaction: WebBrowserInteraction): Promise<WebPageS
         true,
       )) as boolean
       if (!typed) {
-        throw new Error(`No text field matched selector: ${interaction.selector}`)
+        throw untouched(`No text field matched selector: ${interaction.selector}`)
       }
       if (interaction.submit) await waitForPossibleNavigation(win)
       break
@@ -511,7 +551,7 @@ async function interactNow(interaction: WebBrowserInteraction): Promise<WebPageS
           true,
         )) as boolean
         if (!clicked) {
-          throw new Error(`No element matched selector: ${interaction.selector}`)
+          throw untouched(`No element matched selector: ${interaction.selector}`)
         }
         await waitForPossibleNavigation(win)
       } else if (typeof interaction.linkIndex === 'number') {
@@ -529,11 +569,11 @@ async function interactNow(interaction: WebBrowserInteraction): Promise<WebPageS
           true,
         )) as string | null
         if (!href) {
-          throw new Error(`No link at index ${interaction.linkIndex}`)
+          throw untouched(`No link at index ${interaction.linkIndex}`)
         }
         return await navigateNow(href)
       } else {
-        throw new Error('click requires either a linkIndex or a selector')
+        throw untouched('click requires either a linkIndex or a selector')
       }
       break
     }
@@ -616,13 +656,25 @@ function isLocalNetworkHost(src: string): boolean {
   return family !== 0 && LOCAL_NETWORKS.check(host, family === 4 ? 'ipv4' : 'ipv6')
 }
 
+function pageNamed(url: string | undefined): ReadPage | undefined {
+  if (url === undefined) return lastPage ?? undefined
+  const key = pageKey(url)
+  return readPages.findLast((candidate) => pageKey(candidate.url) === key)
+}
+
 async function fetchPageImageNow(
   number: number,
-  { maxBytes, signal }: PageImageFetchOptions,
+  { page: pageUrl, maxBytes, signal }: PageImageFetchOptions,
 ): Promise<PageImageFetch> {
-  if (!lastPage) return { kind: 'no-page' }
-  const image = lastPage.images.find((candidate) => candidate.number === number)
-  if (!image) return { kind: 'unknown-image', count: lastPage.images.length }
+  const page = pageNamed(pageUrl)
+  if (!page) {
+    const urls = readPages.map((candidate) => candidate.url)
+    return pageUrl === undefined
+      ? { kind: 'no-page', readPages: urls }
+      : { kind: 'unknown-page', readPages: urls }
+  }
+  const image = page.images.find((candidate) => candidate.number === number)
+  if (!image) return { kind: 'unknown-image', count: page.images.length, pageUrl: page.url }
   if (signal?.aborted) throw stoppedError(number)
   if (isLocalNetworkHost(image.src)) {
     throw new Error(
@@ -636,7 +688,7 @@ async function fetchPageImageNow(
   try {
     const response = await session.fromPartition(PARTITION).fetch(image.src, {
       credentials: 'include',
-      headers: { Referer: lastPage.url },
+      headers: { Referer: page.url },
       signal: aborted,
     })
     return {
@@ -646,7 +698,7 @@ async function fetchPageImageNow(
       contentType: response.headers.get('content-type') ?? '',
       bytes: await readAtMost(response, maxBytes + 1),
       src: image.src,
-      pageUrl: lastPage.url,
+      pageUrl: page.url,
     }
   } catch (error) {
     if (signal?.aborted) throw stoppedError(number)
@@ -705,5 +757,5 @@ export function destroyWebBrowser(): void {
   browserWin = null
   currentUrl = ''
   currentTitle = ''
-  lastPage = null
+  forgetPages()
 }

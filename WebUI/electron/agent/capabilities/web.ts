@@ -84,9 +84,15 @@ const SAVE_IMAGE_SCHEMA: Record<string, unknown> = {
   properties: {
     image: {
       type: 'number',
-      description: 'The number of the image in the Images list of the page read last (i3 → 3).',
+      description: 'The number of the image in the Images list of its page (i3 → 3).',
     },
     name: { type: 'string', description: 'Short file name without extension, e.g. "golf-gti".' },
+    page: {
+      type: 'string',
+      description:
+        'The URL of a page read earlier, to save from its Images list without reading it ' +
+        'again. Leave it out for the page read last.',
+    },
   },
   required: ['image', 'name'],
 }
@@ -107,12 +113,19 @@ const WEB_RESEARCH_SKILL: SkillSource = {
     '   listed field. It returns the page as it is afterwards.',
     '5. To keep a picture of a thing on a page (a car, a movie, a product), save it with',
     `   ${WEB_SAVE_IMAGE_TOOL} {"image":3,"name":"..."} and reference the path it returns.`,
+    '   Save the image the page you already read lists, even a small one: a listed poster or',
+    '   photo is what the user asked for. Look elsewhere for a larger version only when the',
+    '   user asked for high resolution or a size. An image of a page read earlier is saved',
+    '   with {"image":2,"name":"...","page":"<its URL>"}; do not read the page again for it.',
     '   If no suitable image is listed or the save fails, take a Website Screenshot with',
     '   webScreenshot when you have it and tell the user it is a picture of the page; otherwise',
     '   say no picture was available.',
-    '6. Answer from what you read, and name the source URLs. If the content is to be kept, write',
+    `6. ${WEB_INTERACT_TOOL} never acts on a page webScreenshot opened; that is a separate window.`,
+    '7. Answer from what you read, and name the source URLs. If the content is to be kept, write',
     '   it into a file in the workspace.',
     'Never invent page content; if a page fails to load, say so and try another source.',
+    'Every page you read fills your context. Finish the task with the first sources that answer',
+    'it instead of searching for better ones the user did not ask for.',
   ].join('\n'),
 }
 
@@ -201,6 +214,8 @@ function refusalOf(number: number, image: FetchedPageImage): string | undefined 
   return undefined
 }
 
+const pageList = (urls: string[]) => urls.map((url) => `- ${url}`).join('\n')
+
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 function imageNumberOf(image: unknown): number | undefined {
@@ -230,7 +245,11 @@ async function savePageImage(
   params: unknown,
   signal: AbortSignal | undefined,
 ) {
-  const { image, name } = (params ?? {}) as { image?: unknown; name?: unknown }
+  const { image, name, page } = (params ?? {}) as {
+    image?: unknown
+    name?: unknown
+    page?: unknown
+  }
   const fail = (message: string) => textResult(`Error: ${message}`)
   const number = imageNumberOf(image)
   if (number === undefined) {
@@ -240,20 +259,37 @@ async function savePageImage(
   }
   let fetched
   try {
-    fetched = await fetchPageImage(number, { maxBytes: MAX_IMAGE_BYTES, signal })
+    fetched = await fetchPageImage(number, {
+      ...(typeof page === 'string' && page.trim() !== '' ? { page } : {}),
+      maxBytes: MAX_IMAGE_BYTES,
+      signal,
+    })
   } catch (error) {
     if (signal?.aborted) throw error
     return fail(errorText(error))
   }
   if (fetched.kind === 'no-page') {
-    return fail(`No page has been read yet. Read the page with ${WEB_FETCH_TOOL} first.`)
+    return fail(
+      fetched.readPages.length === 0
+        ? `No page has been read yet. Read the page with ${WEB_FETCH_TOOL} first.`
+        : 'The last web action did not end on a readable page. Name the page to save from ' +
+            `with page:\n${pageList(fetched.readPages)}`,
+    )
+  }
+  if (fetched.kind === 'unknown-page') {
+    return fail(
+      fetched.readPages.length === 0
+        ? `No page has been read yet. Read the page with ${WEB_FETCH_TOOL} first.`
+        : `That page has not been read. Pages whose images can be saved:\n` +
+            pageList(fetched.readPages),
+    )
   }
   if (fetched.kind === 'unknown-image') {
     return fail(
       fetched.count === 0
-        ? 'The page read last lists no images.'
-        : `The page read last has no image i${number}; its Images list runs from i1 to ` +
-            `i${fetched.count}.`,
+        ? `The page ${fetched.pageUrl} lists no images.`
+        : `The page ${fetched.pageUrl} has no image i${number}; its Images list runs from i1 ` +
+            `to i${fetched.count}.`,
     )
   }
   const refusal = refusalOf(number, fetched)
@@ -326,11 +362,12 @@ async function buildWebTools(host: CapabilityHost): Promise<ToolDefinition[]> {
       name: WEB_SAVE_IMAGE_TOOL,
       label: WEB_SAVE_IMAGE_TOOL,
       description:
-        'Saves one image from the page you fetched last (by its number in the Images list) into ' +
-        'the workspace and returns its path and the page it came from. This is what a request ' +
-        "for 'a screenshot of the car' or 'a picture of the movie' usually means: the actual " +
-        'photo, not a picture of the page. You cannot see the image yourself — choose it by its ' +
-        'label.',
+        'Saves one image from a page you read (by its number in the Images list; the page read ' +
+        'last unless you name another with page) into the workspace and returns its path and ' +
+        "the page it came from. This is what a request for 'a screenshot of the car' or 'a " +
+        "picture of the movie' usually means: the actual photo, not a picture of the page. A " +
+        'listed image is good enough unless the user asked for a higher resolution. You cannot ' +
+        'see the image yourself — choose it by its label.',
       parameters: jsonSchemaParameters(SAVE_IMAGE_SCHEMA),
       execute: (toolCallId, params, signal) => savePageImage(host, toolCallId, params, signal),
     }) as ToolDefinition,

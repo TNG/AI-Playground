@@ -36,5 +36,8 @@ screenshots off does not stop that. Saving is not a Tool the user can switch off
 failed save is reported to the assistant, which may fall back to a Website Screenshot; Web access
 never takes one itself. An image on a local or private network address is not fetched, since the
 fetch carries the web browser's cookies.
+The images of the last 20 pages that listed any stay saveable by naming the page, so the assistant
+never reads a page again only for its picture; a click or typing that found nothing to act on
+leaves the page read last as it was.
 Under Hermes the model also sees Hermes' own web tools, which list no images; the tool
 descriptions are what steer it. Chat presets keep their own web tools without Page Images for now.

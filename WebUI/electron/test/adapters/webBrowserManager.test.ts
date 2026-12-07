@@ -522,8 +522,9 @@ describe("fetching a listed image's bytes", () => {
 
   async function readPageWithImages(
     sources = ['https://cdn.example/a.jpg', 'https://cdn.example/b.jpg'],
+    href = 'https://example.com/page',
   ) {
-    await readPage()
+    if (created.length === 0) await readPage()
     created[0].webContents.executeJavaScript.mockImplementation(async (script: string) =>
       new Function('document', 'location', `return ${script}`)(
         fakeDocument({
@@ -531,14 +532,14 @@ describe("fetching a listed image's bytes", () => {
             fakeImage({ src, alt: String.fromCharCode(65 + i), width: 300, height: 300 }),
           ),
         }),
-        { href: 'https://example.com/page' },
+        { href },
       ),
     )
     await readPage()
   }
 
   it('says no page has been read when the window has read none', async () => {
-    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page' })
+    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page', readPages: [] })
     expect(sessionSpy.handlers.fetch).not.toHaveBeenCalled()
   })
 
@@ -583,7 +584,11 @@ describe("fetching a listed image's bytes", () => {
   it('names how many images the page lists when the number is not one of them', async () => {
     await readPageWithImages()
 
-    expect(await fetchPageImage(3, { maxBytes: 100 })).toEqual({ kind: 'unknown-image', count: 2 })
+    expect(await fetchPageImage(3, { maxBytes: 100 })).toEqual({
+      kind: 'unknown-image',
+      count: 2,
+      pageUrl: 'https://example.com/page',
+    })
     expect(sessionSpy.handlers.fetch).not.toHaveBeenCalled()
   })
 
@@ -591,7 +596,7 @@ describe("fetching a listed image's bytes", () => {
     await readPageWithImages()
     close()
 
-    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page' })
+    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page', readPages: [] })
   })
 
   it('forgets the page when a navigation to another one fails', async () => {
@@ -600,16 +605,85 @@ describe("fetching a listed image's bytes", () => {
 
     await expect(navigate('https://nope.example')).rejects.toThrow('ERR_NAME_NOT_RESOLVED')
 
-    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page' })
+    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({
+      kind: 'no-page',
+      readPages: ['https://example.com/page'],
+    })
   })
 
-  it('forgets the page when an interaction with it fails', async () => {
+  it('forgets the page when an interaction with it fails after acting on it', async () => {
+    await readPageWithImages()
+    created[0].webContents.executeJavaScript.mockRejectedValueOnce(new Error('page crashed'))
+
+    await expect(interact({ action: 'scroll' })).rejects.toThrow('page crashed')
+
+    expect(await fetchPageImage(1, { maxBytes: 100 })).toMatchObject({ kind: 'no-page' })
+  })
+
+  it.each([
+    ['a click on a selector that matches nothing', { action: 'click', selector: '#missing' }],
+    ['typing into a field that is not there', { action: 'type', selector: '#nope', text: 'x' }],
+  ] as const)('keeps the page when %s left it untouched', async (_what, interaction) => {
     await readPageWithImages()
     created[0].webContents.executeJavaScript.mockResolvedValueOnce(false)
+    sessionSpy.handlers.fetch.mockResolvedValueOnce(new Response(JPEG))
 
-    await expect(interact({ action: 'click', selector: '#missing' })).rejects.toThrow('#missing')
+    await expect(interact(interaction)).rejects.toThrow('#')
 
-    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page' })
+    await expect(fetchPageImage(1, { maxBytes: 100 })).resolves.toMatchObject({
+      kind: 'fetched',
+      pageUrl: 'https://example.com/page',
+    })
+  })
+
+  it('saves from a page read earlier, by its URL, with that page as referer', async () => {
+    await readPageWithImages(['https://cdn.example/first.jpg'], 'https://example.com/first')
+    await readPageWithImages(['https://cdn.example/second.jpg'], 'https://example.com/second')
+    sessionSpy.handlers.fetch.mockResolvedValueOnce(new Response(JPEG))
+
+    const result = await fetchPageImage(1, { page: 'example.com/first/#top', maxBytes: 100 })
+
+    expect(sessionSpy.handlers.fetch).toHaveBeenCalledWith(
+      'https://cdn.example/first.jpg',
+      expect.objectContaining({ headers: { Referer: 'https://example.com/first' } }),
+    )
+    expect(result).toMatchObject({ kind: 'fetched', pageUrl: 'https://example.com/first' })
+  })
+
+  it('names the pages it remembers when asked for one it never read', async () => {
+    await readPageWithImages(['https://cdn.example/a.jpg'], 'https://example.com/first')
+
+    expect(await fetchPageImage(1, { page: 'https://elsewhere.example/', maxBytes: 100 })).toEqual({
+      kind: 'unknown-page',
+      readPages: ['https://example.com/first'],
+    })
+    expect(sessionSpy.handlers.fetch).not.toHaveBeenCalled()
+  })
+
+  it('takes the latest reading of a page that was read again', async () => {
+    await readPageWithImages(['https://cdn.example/old.jpg'], 'https://example.com/first')
+    await readPageWithImages(['https://cdn.example/other.jpg'], 'https://example.com/second')
+    await readPageWithImages(['https://cdn.example/new.jpg'], 'https://example.com/first')
+    sessionSpy.handlers.fetch.mockResolvedValueOnce(new Response(JPEG))
+
+    await fetchPageImage(1, { page: 'https://example.com/first', maxBytes: 100 })
+
+    expect(sessionSpy.handlers.fetch).toHaveBeenCalledWith(
+      'https://cdn.example/new.jpg',
+      expect.anything(),
+    )
+  })
+
+  it('remembers the last 20 pages read', async () => {
+    for (let i = 0; i < 21; i++) {
+      await readPageWithImages([`https://cdn.example/${i}.jpg`], `https://example.com/${i}`)
+    }
+
+    expect(await fetchPageImage(1, { page: 'https://example.com/0', maxBytes: 100 })).toMatchObject(
+      { kind: 'unknown-page' },
+    )
+    const remembered = await fetchPageImage(1, { page: 'https://example.com/999', maxBytes: 100 })
+    expect(remembered.kind === 'unknown-page' && remembered.readPages).toHaveLength(20)
   })
 
   it.each([

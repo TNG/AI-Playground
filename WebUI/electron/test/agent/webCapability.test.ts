@@ -261,7 +261,8 @@ describe('the web capability', () => {
 
   it('says web_save_image is what a request for a screenshot of a thing usually means', async () => {
     const description = (await tools())[WEB_SAVE_IMAGE_TOOL].description
-    expect(description).toContain('page you fetched last')
+    expect(description).toContain('the page read last unless you name another with page')
+    expect(description).toContain('good enough unless the user asked for a higher resolution')
     expect(description).toContain('returns its path and the page it came from')
     expect(description).toContain("'a screenshot of the car' or 'a picture of the movie'")
     expect(description).toContain('You cannot see the image yourself — choose it by its label')
@@ -278,6 +279,28 @@ describe('the web capability', () => {
         'webScreenshot when you have it and tell the user it is a picture of the page; ' +
         'otherwise say no picture was available.',
     )
+  })
+
+  it('teaches taking the listed image unless the user asked for a larger one', () => {
+    const body = (webCapability.skills?.[0].body ?? '').replace(/\s+/g, ' ')
+    expect(body).toContain('Save the image the page you already read lists, even a small one')
+    expect(body).toContain(
+      'Look elsewhere for a larger version only when the user asked for high resolution or a size.',
+    )
+    expect(body).toContain(
+      '{"image":2,"name":"...","page":"<its URL>"}; do not read the page again',
+    )
+  })
+
+  it('says web_interact never acts on a page webScreenshot opened', () => {
+    const body = (webCapability.skills?.[0].body ?? '').replace(/\s+/g, ' ')
+    expect(body).toContain(`${WEB_INTERACT_TOOL} never acts on a page webScreenshot opened`)
+  })
+
+  it('tells the model to finish with the sources it has, since every page fills its context', () => {
+    const body = (webCapability.skills?.[0].body ?? '').replace(/\s+/g, ' ')
+    expect(body).toContain('Every page you read fills your context.')
+    expect(body).toContain('instead of searching for better ones the user did not ask for')
   })
 
   it('tells the model when a page element cannot be found', async () => {
@@ -337,11 +360,60 @@ describe('saving a Page Image', () => {
     return { tool, workspaceDir }
   }
 
-  it('is a Web access tool that takes the image number and a name', async () => {
+  it('is a Web access tool that takes the image number, a name and optionally its page', async () => {
     const { tool } = await saveTool()
     expect(tool.name).toBe('web_save_image')
     expect(tool.parameters.required).toEqual(['image', 'name'])
-    expect(Object.keys(tool.parameters.properties as object)).toEqual(['image', 'name'])
+    expect(Object.keys(tool.parameters.properties as object)).toEqual(['image', 'name', 'page'])
+  })
+
+  it('asks the browser for the page read last when no page is named', async () => {
+    fetchPageImage.mockResolvedValueOnce(fetched(JPEG))
+    const { tool } = await saveTool()
+
+    await tool.execute('p1', { image: 2, name: 'poster', page: '  ' })
+
+    expect(fetchPageImage.mock.lastCall?.[1]).not.toHaveProperty('page')
+  })
+
+  it('saves from a page read earlier when the model names it', async () => {
+    fetchPageImage.mockResolvedValueOnce(fetched(JPEG))
+    const { tool, workspaceDir } = await saveTool()
+
+    await tool.execute('p2', { image: 2, name: 'poster', page: 'https://example.com/earlier' })
+
+    expect(fetchPageImage).toHaveBeenLastCalledWith(
+      2,
+      expect.objectContaining({ page: 'https://example.com/earlier' }),
+    )
+    expect(savedIn(workspaceDir)).toEqual(['poster.jpg'])
+  })
+
+  it('lists the pages it can save from when the named one was never read', async () => {
+    fetchPageImage.mockResolvedValueOnce({
+      kind: 'unknown-page',
+      readPages: ['https://a.example/', 'https://b.example/'],
+    })
+    const { tool } = await saveTool()
+
+    const result = await tool.execute('p3', { image: 1, name: 'x', page: 'https://c.example/' })
+
+    expect(text(result)).toBe(
+      'Error: That page has not been read. Pages whose images can be saved:\n' +
+        '- https://a.example/\n- https://b.example/',
+    )
+  })
+
+  it('names the pages read earlier when the last web action left no page', async () => {
+    fetchPageImage.mockResolvedValueOnce({ kind: 'no-page', readPages: ['https://a.example/'] })
+    const { tool } = await saveTool()
+
+    const result = await tool.execute('p4', { image: 1, name: 'x' })
+
+    expect(text(result)).toBe(
+      'Error: The last web action did not end on a readable page. Name the page to save from ' +
+        'with page:\n- https://a.example/',
+    )
   })
 
   it('saves the bytes under images/ with the type they really are, and names path and page', async () => {
@@ -435,7 +507,7 @@ describe('saving a Page Image', () => {
   })
 
   it('tells the model to fetch a page first when none has been read', async () => {
-    fetchPageImage.mockResolvedValueOnce({ kind: 'no-page' })
+    fetchPageImage.mockResolvedValueOnce({ kind: 'no-page', readPages: [] })
     const { tool } = await saveTool()
 
     const result = await tool.execute('s8', { image: 1, name: 'golf' })
@@ -444,25 +516,25 @@ describe('saving a Page Image', () => {
     expect(text(result)).toContain(WEB_FETCH_TOOL)
   })
 
-  it('names the images the last page offers when the number is unknown', async () => {
-    fetchPageImage.mockResolvedValueOnce({ kind: 'unknown-image', count: 3 })
+  it('names the images the page offers when the number is unknown', async () => {
+    fetchPageImage.mockResolvedValueOnce({ kind: 'unknown-image', count: 3, pageUrl: PAGE_URL })
     const { tool, workspaceDir } = await saveTool()
 
     const result = await tool.execute('s9', { image: 7, name: 'golf' })
 
     expect(text(result)).toBe(
-      'Error: The page read last has no image i7; its Images list runs from i1 to i3.',
+      `Error: The page ${PAGE_URL} has no image i7; its Images list runs from i1 to i3.`,
     )
     expect(savedIn(workspaceDir)).toEqual([])
   })
 
-  it('says so when the page read last lists no images', async () => {
-    fetchPageImage.mockResolvedValueOnce({ kind: 'unknown-image', count: 0 })
+  it('says so when the page lists no images', async () => {
+    fetchPageImage.mockResolvedValueOnce({ kind: 'unknown-image', count: 0, pageUrl: PAGE_URL })
     const { tool } = await saveTool()
 
     const result = await tool.execute('s10', { image: 1, name: 'golf' })
 
-    expect(text(result)).toBe('Error: The page read last lists no images.')
+    expect(text(result)).toBe(`Error: The page ${PAGE_URL} lists no images.`)
   })
 
   it('reports an HTTP failure with its status and writes nothing', async () => {

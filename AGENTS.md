@@ -139,6 +139,10 @@ starting fresh. The suite never runs the app in parallel: it is serial (`workers
 The lock is per userData folder, which is what `remote-kernel.spec.ts` relies on: it runs a
 workstation and a thin client side by side, each launched with `launchElectronApp({
 userDataDir })` on a seeded temp folder, and never uses the default one.
+Every other test runs on its own userData, `ai-playground-e2e` beside the app's
+(`E2E_USER_DATA_DIR` in `fixtures.ts`), so the settings of a dev session — a backend
+switched off, a version override, a saved per-preset knob — never reach a test. Delete that
+folder to start the suite from a clean slate.
 
 **Required before every e2e run — check nothing is already running, and close it if it is:**
 

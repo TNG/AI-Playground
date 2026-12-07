@@ -5,6 +5,7 @@ import {
   type Page,
 } from '@playwright/test'
 import { execSync } from 'child_process'
+import os from 'os'
 import path from 'path'
 import fs from 'fs'
 import { getMainWindow } from './helpers'
@@ -69,13 +70,24 @@ function ensureMainBuilt(): void {
   mainBuilt = true
 }
 
+/**
+ * The tests' own userData: they assume a fresh app, so settings from a dev session (a backend
+ * switched off, a version override, a saved batch size) must not reach them. Named, so it can
+ * be inspected or deleted.
+ */
+export const E2E_USER_DATA_DIR = path.join(
+  process.platform === 'win32'
+    ? (process.env.APPDATA ?? os.homedir())
+    : path.join(os.homedir(), '.config'),
+  'ai-playground-e2e',
+)
+
 /** Best-effort removal of a stale Electron single-instance lock (POSIX only). */
 function cleanupSingletonLock(): void {
   if (process.platform === 'win32') return // Windows uses a named mutex freed on exit
-  const home = process.env.HOME || ''
   for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
     try {
-      fs.unlinkSync(path.join(home, '.config', 'ai-playground', name))
+      fs.unlinkSync(path.join(E2E_USER_DATA_DIR, name))
     } catch {
       // not present
     }
@@ -83,7 +95,7 @@ function cleanupSingletonLock(): void {
 }
 
 export type LaunchOptions = {
-  /** A userData folder of its own; the single-instance lock is per folder, so it can run beside another. */
+  /** A userData folder instead of E2E_USER_DATA_DIR; the single-instance lock is per folder. */
   userDataDir?: string
 }
 
@@ -96,10 +108,8 @@ async function launchOnce(options: LaunchOptions): Promise<ElectronApplication> 
     // is too late. Pass it on argv so it takes effect at process launch.
     args: [
       ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
-      // The app folder, not the script: Electron names userData after package.json, so this is
-      // the folder `npm run dev` uses, not one named "Electron" that only the tests ever see.
       WEBUI_DIR,
-      ...(options.userDataDir ? [`--user-data-dir=${options.userDataDir}`] : []),
+      `--user-data-dir=${options.userDataDir ?? E2E_USER_DATA_DIR}`,
     ],
     cwd: WEBUI_DIR,
     env: {

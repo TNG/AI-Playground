@@ -1,8 +1,12 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 import {
+  fetchPageImage,
   interact,
   navigate,
   search,
+  type FetchedPageImage,
   type WebBrowserInteraction,
   type WebPageImage,
   type WebPageSnapshot,
@@ -10,7 +14,9 @@ import {
 } from '../../adapters/webBrowserManager.ts'
 import { jsonSchemaParameters, textResult, type SkillSource } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
-import type { AgentCapability } from './types.ts'
+import { freeName } from '../../persist/fileOps.ts'
+import { screenshotToolResult } from './screenshotOutput.ts'
+import type { AgentCapability, CapabilityHost } from './types.ts'
 
 // ── web capability ───────────────────────────────────────────────────────────
 //
@@ -25,6 +31,9 @@ export const WEB_INTERACT_TOOL = 'web_interact'
 export const WEB_SAVE_IMAGE_TOOL = 'web_save_image'
 
 const MAX_LINKS = 40
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+const IMAGES_DIR = 'images'
+const MAX_SLUG_LENGTH = 60
 
 const SEARCH_SCHEMA: Record<string, unknown> = {
   type: 'object',
@@ -66,6 +75,19 @@ const INTERACT_SCHEMA: Record<string, unknown> = {
     submit: { type: 'boolean', description: 'For type: press Enter / submit the form after.' },
   },
   required: ['action'],
+}
+
+const SAVE_IMAGE_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    image: {
+      type: 'number',
+      description: 'The number of the image in the Images list of the page read last (i3 → 3).',
+    },
+    name: { type: 'string', description: 'Short file name without extension, e.g. "golf-gti".' },
+  },
+  required: ['image', 'name'],
 }
 
 const WEB_RESEARCH_SKILL: SkillSource = {
@@ -143,7 +165,113 @@ async function failureText(job: () => Promise<string>): Promise<string> {
   }
 }
 
-async function buildWebTools(): Promise<ToolDefinition[]> {
+type ImageType = { ext: string; matches: (bytes: Buffer) => boolean }
+
+const startsWith = (bytes: Buffer, magic: string, at = 0) =>
+  bytes.subarray(at, at + magic.length).equals(Buffer.from(magic, 'latin1'))
+
+const SVG_START = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i
+
+function isAvif(bytes: Buffer): boolean {
+  if (!startsWith(bytes, 'ftyp', 4)) return false
+  const boxEnd = Math.min(bytes.readUInt32BE(0), bytes.length)
+  for (let at = 8; at + 4 <= boxEnd; at += 4) {
+    if (at === 12) continue
+    if (startsWith(bytes, 'avif', at) || startsWith(bytes, 'avis', at)) return true
+  }
+  return false
+}
+
+const IMAGE_TYPES: ImageType[] = [
+  { ext: 'jpg', matches: (bytes) => startsWith(bytes, '\xff\xd8\xff') },
+  { ext: 'png', matches: (bytes) => startsWith(bytes, '\x89PNG\r\n\x1a\n') },
+  { ext: 'gif', matches: (bytes) => startsWith(bytes, 'GIF87a') || startsWith(bytes, 'GIF89a') },
+  { ext: 'webp', matches: (bytes) => startsWith(bytes, 'RIFF') && startsWith(bytes, 'WEBP', 8) },
+  { ext: 'avif', matches: (bytes) => bytes.length >= 12 && isAvif(bytes) },
+  {
+    ext: 'svg',
+    matches: (bytes) =>
+      SVG_START.test(
+        bytes
+          .subarray(0, 4096)
+          .toString('utf8')
+          .replace(/^\uFEFF/, ''),
+      ),
+  },
+]
+
+const imageExtensionOf = (bytes: Buffer) => IMAGE_TYPES.find((type) => type.matches(bytes))?.ext
+
+function slugOf(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .slice(0, MAX_SLUG_LENGTH)
+    .replace(/^-+|-+$/g, '')
+  return slug || 'image'
+}
+
+function refusalOf(number: number, image: FetchedPageImage): string | undefined {
+  if (!image.ok) return `The site refused image i${number} (HTTP ${image.status}).`
+  if (image.bytes.length > MAX_IMAGE_BYTES) {
+    return `Image i${number} is larger than 20 MB; nothing was saved.`
+  }
+  if (!imageExtensionOf(image.bytes)) {
+    return (
+      `Image i${number} is not an image file (the site sent ` +
+      `${image.contentType || 'no content type'}); nothing was saved.`
+    )
+  }
+  return undefined
+}
+
+async function savePageImage(
+  host: CapabilityHost,
+  toolCallId: string,
+  params: unknown,
+  signal: AbortSignal | undefined,
+) {
+  const { image, name } = (params ?? {}) as { image?: unknown; name?: unknown }
+  const number = Number(image)
+  const fail = (message: string) => textResult(`Error: ${message}`)
+  let fetched
+  try {
+    fetched = await fetchPageImage(number, { maxBytes: MAX_IMAGE_BYTES, signal })
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return fail(error instanceof Error ? error.message : String(error))
+  }
+  if (fetched.kind === 'no-page') {
+    return fail(`No page has been read yet. Read the page with ${WEB_FETCH_TOOL} first.`)
+  }
+  if (fetched.kind === 'unknown-image') {
+    return fail(
+      fetched.count === 0
+        ? 'The page read last lists no images.'
+        : `The page read last has no image i${number}; its Images list runs from i1 to ` +
+            `i${fetched.count}.`,
+    )
+  }
+  const refusal = refusalOf(number, fetched)
+  if (refusal) return fail(refusal)
+
+  const dir = path.join(host.workspaceDir, IMAGES_DIR)
+  await fs.promises.mkdir(dir, { recursive: true })
+  const fileName = await freeName(
+    dir,
+    `${slugOf(typeof name === 'string' ? name : '')}.${imageExtensionOf(fetched.bytes)}`,
+  )
+  await fs.promises.writeFile(path.join(dir, fileName), fetched.bytes, { flag: 'wx' })
+  const relativePath = `${IMAGES_DIR}/${fileName}`
+  return screenshotToolResult(host, toolCallId, {
+    text:
+      `Saved image i${number} to ${relativePath} (from the page ${fetched.pageUrl}). ` +
+      'Reference it by that workspace path.',
+    screenshotPath: relativePath,
+  })
+}
+
+async function buildWebTools(host: CapabilityHost): Promise<ToolDefinition[]> {
   const pi = await loadPi()
   return [
     pi.defineTool({
@@ -182,6 +310,18 @@ async function buildWebTools(): Promise<ToolDefinition[]> {
           await failureText(async () => formatPage(await interact(interactionOf(params)))),
         )
       },
+    }) as ToolDefinition,
+    pi.defineTool({
+      name: WEB_SAVE_IMAGE_TOOL,
+      label: WEB_SAVE_IMAGE_TOOL,
+      description:
+        'Saves one image from the page you fetched last (by its number in the Images list) into ' +
+        'the workspace and returns its path and the page it came from. This is what a request ' +
+        "for 'a screenshot of the car' or 'a picture of the movie' usually means: the actual " +
+        'photo, not a picture of the page. You cannot see the image yourself — choose it by its ' +
+        'label.',
+      parameters: jsonSchemaParameters(SAVE_IMAGE_SCHEMA),
+      execute: (toolCallId, params, signal) => savePageImage(host, toolCallId, params, signal),
     }) as ToolDefinition,
   ]
 }

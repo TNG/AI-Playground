@@ -37,6 +37,25 @@ export type WebPageImage = {
   preview?: true
 }
 
+export type FetchedPageImage = {
+  kind: 'fetched'
+  ok: boolean
+  status: number
+  contentType: string
+  bytes: Buffer
+  src: string
+  pageUrl: string
+}
+
+export type PageImageFetch =
+  { kind: 'no-page' } | { kind: 'unknown-image'; count: number } | FetchedPageImage
+
+export type PageImageFetchOptions = {
+  /** Reading stops one byte past this, so the caller can tell the file was larger. */
+  maxBytes: number
+  signal?: AbortSignal
+}
+
 export type WebBrowserState = {
   isOpen: boolean
   isVisible: boolean
@@ -159,6 +178,7 @@ let browserWin: BrowserWindow | null = null
 let mainWin: BrowserWindow | null = null
 let currentUrl = ''
 let currentTitle = ''
+let lastPage: { url: string; images: WebPageImage[] } | null = null
 // Set during app shutdown / main-window close so the window actually closes
 // instead of merely hiding (see the `close` handler below).
 let forceClose = false
@@ -279,6 +299,7 @@ function ensureWindow(): BrowserWindow {
     browserWin = null
     currentUrl = ''
     currentTitle = ''
+    lastPage = null
     emitState()
   })
 
@@ -361,6 +382,7 @@ async function readPageNow(): Promise<WebPageSnapshot> {
   }))
   const images: WebPageImage[] = (raw.images ?? []).map((image, i) => ({ ...image, number: i + 1 }))
   const text = String(raw.text ?? '').slice(0, MAX_TEXT_LENGTH)
+  lastPage = { url: currentUrl, images }
   emitState()
   return { title: currentTitle, url: currentUrl, text, links, fields: raw.fields ?? [], images }
 }
@@ -547,6 +569,72 @@ async function captureScreenshot(): Promise<string> {
   return image.toPNG().toString('base64')
 }
 
+export function fetchPageImage(
+  number: number,
+  options: PageImageFetchOptions,
+): Promise<PageImageFetch> {
+  return withBrowserLock(() => fetchPageImageNow(number, options))
+}
+
+function stoppedError(number: number): Error {
+  const error = new Error(`Fetching image i${number} was stopped.`)
+  error.name = 'AbortError'
+  return error
+}
+
+async function fetchPageImageNow(
+  number: number,
+  { maxBytes, signal }: PageImageFetchOptions,
+): Promise<PageImageFetch> {
+  if (!lastPage) return { kind: 'no-page' }
+  const image = lastPage.images.find((candidate) => candidate.number === number)
+  if (!image) return { kind: 'unknown-image', count: lastPage.images.length }
+  if (signal?.aborted) throw stoppedError(number)
+
+  const timeout = new AbortController()
+  const timer = setTimeout(() => timeout.abort(), NAV_TIMEOUT_MS)
+  const aborted = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal
+  try {
+    const response = await session.fromPartition(PARTITION).fetch(image.src, {
+      credentials: 'include',
+      headers: { Referer: lastPage.url },
+      signal: aborted,
+    })
+    return {
+      kind: 'fetched',
+      ok: response.ok,
+      status: response.status,
+      contentType: response.headers.get('content-type') ?? '',
+      bytes: await readAtMost(response, maxBytes + 1),
+      src: image.src,
+      pageUrl: lastPage.url,
+    }
+  } catch (error) {
+    if (signal?.aborted) throw stoppedError(number)
+    if (timeout.signal.aborted) {
+      throw new Error(`Image i${number} did not arrive within ${NAV_TIMEOUT_MS / 1000} s.`)
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function readAtMost(response: Response, limit: number): Promise<Buffer> {
+  if (!response.body) return Buffer.alloc(0)
+  const reader = response.body.getReader()
+  const chunks: Buffer[] = []
+  let length = 0
+  while (length < limit) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(Buffer.from(value))
+    length += value.length
+  }
+  await reader.cancel().catch(() => undefined)
+  return Buffer.concat(chunks).subarray(0, limit)
+}
+
 export function show(): WebBrowserState {
   const win = ensureWindow()
   win.show()
@@ -578,4 +666,5 @@ export function destroyWebBrowser(): void {
   browserWin = null
   currentUrl = ''
   currentTitle = ''
+  lastPage = null
 }

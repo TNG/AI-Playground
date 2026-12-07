@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The LLM drives this hidden window from chat text and RAG documents. Electron
 // grants permission checks and requests on a session with no handler, so the
@@ -11,6 +11,7 @@ const sessionSpy = vi.hoisted(() => {
     setPermissionCheckHandler: vi.fn(),
     setDevicePermissionHandler: vi.fn(),
     setDisplayMediaRequestHandler: vi.fn(),
+    fetch: vi.fn(),
   }
   return {
     order,
@@ -101,7 +102,8 @@ vi.mock('../../observability/logger.ts', () => ({
   appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
-const { close, navigate, readPage, show } = await import('../../adapters/webBrowserManager.ts')
+const { close, fetchPageImage, navigate, readPage, show } =
+  await import('../../adapters/webBrowserManager.ts')
 
 describe('web browser session permissions', () => {
   beforeEach(() => {
@@ -508,5 +510,146 @@ describe('the readable page', () => {
     expect(snapshot.images?.map((image) => image.label)).toEqual(
       Array.from({ length: 8 }, (_, i) => `Image ${i}`),
     )
+  })
+})
+
+describe("fetching a listed image's bytes", () => {
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])
+
+  beforeEach(() => {
+    close()
+    created.length = 0
+    sessionSpy.handlers.fetch.mockReset()
+  })
+
+  async function readPageWithImages() {
+    await readPage()
+    created[0].webContents.executeJavaScript.mockImplementation(async (script: string) =>
+      new Function('document', 'location', `return ${script}`)(
+        fakeDocument({
+          images: [
+            fakeImage({ src: 'https://cdn.example/a.jpg', alt: 'A', width: 300, height: 300 }),
+            fakeImage({ src: 'https://cdn.example/b.jpg', alt: 'B', width: 300, height: 300 }),
+          ],
+        }),
+        { href: 'https://example.com/page' },
+      ),
+    )
+    await readPage()
+  }
+
+  it('says no page has been read when the window has read none', async () => {
+    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page' })
+    expect(sessionSpy.handlers.fetch).not.toHaveBeenCalled()
+  })
+
+  it('fetches the image through the browser session, with cookies and the page as referer', async () => {
+    await readPageWithImages()
+    sessionSpy.handlers.fetch.mockResolvedValueOnce(
+      new Response(JPEG, { status: 200, headers: { 'content-type': 'image/jpeg' } }),
+    )
+
+    const result = await fetchPageImage(2, { maxBytes: 100 })
+
+    expect(sessionSpy.fromPartition).toHaveBeenLastCalledWith('persist:webbrowser')
+    expect(sessionSpy.handlers.fetch).toHaveBeenCalledWith(
+      'https://cdn.example/b.jpg',
+      expect.objectContaining({
+        credentials: 'include',
+        headers: { Referer: 'https://example.com/page' },
+      }),
+    )
+    expect(result).toEqual({
+      kind: 'fetched',
+      ok: true,
+      status: 200,
+      contentType: 'image/jpeg',
+      bytes: JPEG,
+      src: 'https://cdn.example/b.jpg',
+      pageUrl: 'https://example.com/page',
+    })
+  })
+
+  it('hands back an HTTP failure as it came, without judging it', async () => {
+    await readPageWithImages()
+    sessionSpy.handlers.fetch.mockResolvedValueOnce(
+      new Response('Forbidden', { status: 403, headers: { 'content-type': 'text/html' } }),
+    )
+
+    const result = await fetchPageImage(1, { maxBytes: 100 })
+
+    expect(result).toMatchObject({ kind: 'fetched', ok: false, status: 403 })
+  })
+
+  it('names how many images the page lists when the number is not one of them', async () => {
+    await readPageWithImages()
+
+    expect(await fetchPageImage(3, { maxBytes: 100 })).toEqual({ kind: 'unknown-image', count: 2 })
+    expect(sessionSpy.handlers.fetch).not.toHaveBeenCalled()
+  })
+
+  it('forgets the page when the window is closed', async () => {
+    await readPageWithImages()
+    close()
+
+    expect(await fetchPageImage(1, { maxBytes: 100 })).toEqual({ kind: 'no-page' })
+  })
+
+  it('stops reading one byte past the cap', async () => {
+    await readPageWithImages()
+    sessionSpy.handlers.fetch.mockResolvedValueOnce(new Response(Buffer.alloc(5000)))
+
+    const result = await fetchPageImage(1, { maxBytes: 100 })
+
+    expect(result.kind === 'fetched' && result.bytes.length).toBe(101)
+  })
+
+  describe('time limit and Stop', () => {
+    function fetchUntilAborted() {
+      sessionSpy.handlers.fetch.mockImplementationOnce(
+        (_url: string, init: { signal: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            init.signal.addEventListener('abort', () => reject(new Error('aborted')))
+          }),
+      )
+    }
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('gives up on an image that has not arrived after 30 s', async () => {
+      await readPageWithImages()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      fetchUntilAborted()
+
+      const pending = fetchPageImage(2, { maxBytes: 100 })
+      const settled = expect(pending).rejects.toThrow('Image i2 did not arrive within 30 s.')
+      await vi.advanceTimersByTimeAsync(30_000)
+      await settled
+    })
+
+    it('ends with an AbortError when Stop is pressed', async () => {
+      await readPageWithImages()
+      fetchUntilAborted()
+      const controller = new AbortController()
+
+      const pending = fetchPageImage(2, { maxBytes: 100, signal: controller.signal })
+      await vi.waitFor(() => expect(sessionSpy.handlers.fetch).toHaveBeenCalled())
+      controller.abort()
+
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    })
+
+    it('does not start when Stop was pressed before the call', async () => {
+      await readPageWithImages()
+      const controller = new AbortController()
+      controller.abort()
+
+      await expect(
+        fetchPageImage(2, { maxBytes: 100, signal: controller.signal }),
+      ).rejects.toMatchObject({ name: 'AbortError' })
+      expect(sessionSpy.handlers.fetch).not.toHaveBeenCalled()
+    })
   })
 })

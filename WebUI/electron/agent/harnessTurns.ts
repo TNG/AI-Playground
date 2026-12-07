@@ -3,8 +3,16 @@ import type { AgentSession, SessionEntry, SessionManager } from '@earendil-works
 import { loadPi } from './piRuntime.ts'
 import { piSessionDir, readSessionStore } from './piSessionStore.ts'
 import { active, agentTurns } from './piAgentState.ts'
-import { removeTimelineMessages } from '../session/sessionTimeline.ts'
+import { removeTimelineMessages, removeTimelineMessagesOfTurn } from '../session/sessionTimeline.ts'
 import { removeHistoryEntries } from '../session/sessionHistory.ts'
+import { sessionDocumentOf } from '../session/sessions.ts'
+import { readSessionFile } from '../persist/sessionFiles.ts'
+import {
+  readAgentSessionRecord,
+  readAgentSessionSessionRef,
+  removeAgentSessionMessagesOfTurn,
+} from '../persist/agentSessionFiles.ts'
+import { emitSessionChanged } from '../kernel/kernelBus.ts'
 import { deleteTurnJournal, restoreTurnJournal, turnJournalHostShell } from './workspaceJournal.ts'
 import { appLoggerInstance } from '../observability/logger.ts'
 import { HARNESS_TURN_REFUSALS, type DeleteAgentTurnsRequest } from '@/types/agentIpc'
@@ -135,6 +143,101 @@ export function rewindHarnessTurn(session: AgentSession, turnId: string): Rewoun
   return { text, images }
 }
 
+type ClaimedTurnMessage = {
+  metadata?: {
+    harnessTurnId?: unknown
+    harness?: unknown
+    agentTurn?: { harnessSessionId?: unknown } | undefined
+  }
+}
+
+/** The harness turns a saved message list still shows answers of. */
+function claimedTurnIds(
+  messages: readonly unknown[],
+  harnessSessionId: string,
+  scoped: boolean,
+): Set<string> {
+  const ids = new Set<string>()
+  for (const message of messages) {
+    const metadata = (message as ClaimedTurnMessage | null)?.metadata
+    if (typeof metadata?.harnessTurnId !== 'string') continue
+    if (metadata.harness === 'hermes') continue
+    if (scoped && metadata.agentTurn?.harnessSessionId !== harnessSessionId) continue
+    ids.add(metadata.harnessTurnId)
+  }
+  return ids
+}
+
+/**
+ * After an unclean shutdown mid-regenerate, the saved record and timeline can
+ * still show a turn the harness branch no longer contains: the rewind is
+ * durable at turn start, while dropping the replaced turn's answers ran in the
+ * turn's finally. Take what the view still claims of turns that are not live
+ * on the reopened branch back out, so Regenerate is never offered on a turn
+ * that cannot be rewound. Only a branch the pointer itself resumed counts: a
+ * freshly minted session file shares no turns with the saved record.
+ */
+export async function reconcileHarnessSessionRecord(
+  sessionId: string,
+  sessionFilePath: string | undefined,
+  manager: SessionManager,
+): Promise<void> {
+  try {
+    const pointerPath = readSessionStore()[sessionId]?.sessionFilePath
+    if (!sessionFilePath || pointerPath !== sessionFilePath) return
+    const live = new Set(harnessTurnMarkers(manager))
+    const sessionRef = await readAgentSessionSessionRef(sessionId)
+    const claimed = new Set<string>()
+    let timelineBefore: number | undefined
+    if (sessionRef) {
+      const read = await readSessionFile(sessionRef)
+      if (read.status === 'ok') {
+        timelineBefore = read.file.timeline.length
+        for (const id of claimedTurnIds(read.file.timeline, sessionId, true)) claimed.add(id)
+      }
+    }
+    const record = await readAgentSessionRecord(sessionId)
+    if (record) {
+      for (const id of claimedTurnIds(record.messages, sessionId, false)) claimed.add(id)
+    }
+    const stale = [...claimed].filter((id) => !live.has(id))
+    if (stale.length === 0) return
+    logger.warn(`taking stale harness turns ${stale.join(', ')} out of the saved view`, LOG_SOURCE)
+    for (const turnId of [...stale].reverse()) {
+      // A host-shell turn's workspace cannot be rolled back.
+      if (turnJournalHostShell(sessionId, turnId)) continue
+      try {
+        const report = await restoreTurnJournal(sessionId, turnId)
+        deleteTurnJournal(sessionId, turnId)
+        if (report?.unrestorable.length) {
+          logger.warn(
+            `journal restore of ${turnId} could not put back: ${report.unrestorable.join(', ')}`,
+            LOG_SOURCE,
+          )
+        }
+      } catch (error) {
+        logger.warn(`journal restore of ${turnId} failed; journal kept: ${error}`, LOG_SOURCE)
+      }
+    }
+    for (const turnId of stale) {
+      await removeAgentSessionMessagesOfTurn(sessionId, turnId)
+    }
+    if (sessionRef) {
+      await removeHistoryEntries(sessionRef, sessionId, new Set(stale))
+      let timelineAfter: readonly unknown[] | undefined
+      for (const turnId of stale) {
+        timelineAfter = await removeTimelineMessagesOfTurn(sessionRef, sessionId, turnId)
+      }
+      if (timelineBefore !== undefined && timelineAfter?.length !== timelineBefore) {
+        const read = await readSessionFile(sessionRef)
+        if (read.status === 'ok') emitSessionChanged(sessionDocumentOf(read.file))
+      }
+    }
+  } catch (error) {
+    logger.warn(`harness session reconcile failed (${sessionId}): ${error}`, LOG_SOURCE)
+  }
+}
+
 /** How a delete left the workspace behind: paths that could not be put back. */
 export type DeleteAgentTurnsResult = { unrestorable: string[] }
 
@@ -159,6 +262,7 @@ export async function deleteAgentTurns(
       if (file && fs.existsSync(file)) {
         const pi = await loadPi()
         manager = pi.SessionManager.open(file, piSessionDir())
+        await reconcileHarnessSessionRecord(harnessSessionId, file, manager)
       }
     }
     if (manager) {

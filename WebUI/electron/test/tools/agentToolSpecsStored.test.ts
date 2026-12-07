@@ -32,6 +32,8 @@ const preset = (name: string, toolCategory: string, mediaType = 'image') => ({
   category: toolCategory,
   toolCategory,
   mediaType,
+  description: `${name} purpose`,
+  toolInstructions: `${name} guidelines`,
   settings: [],
 })
 
@@ -123,6 +125,9 @@ describe('a stored turn with delegation off', () => {
     expect(after.find((spec) => spec.name === 'generateImage')?.switchedOffWorkflows).toEqual([
       'Draft Image',
     ])
+    expect(after.find((spec) => spec.name === 'generateImage')?.description).toContain(
+      'Draft Image guidelines',
+    )
   })
 
   it("uses the stored default workflows, not the window's", () => {
@@ -245,6 +250,22 @@ describe('a stored turn with delegation on', () => {
 
     expect(generate?.description).toContain('Draft Image')
     expect(inner?.repairData.comfyUI?.defaultWorkflow).not.toBe('Draft Image')
+  })
+
+  // Every preset's guidelines and inputs pushed the specialist's prompt past an 8k window.
+  it('describes a switched-off Media Preset to the Media Specialist by its purpose alone', () => {
+    const tools = stored({ builtinToolPresetEnablement: { 'Draft Image': false } })
+    const inner = serializeMediaAgentInner(turnMediaToolSettings(tools), {
+      offerSwitchedOff: true,
+    })
+    const description = inner?.toolSpecs.find((spec) => spec.name === 'comfyUI')?.description
+
+    expect(description).toContain('Draft Image purpose')
+    expect(description).not.toContain('Draft Image guidelines')
+    expect(description).toContain('HD Image guidelines')
+    expect(workflowEnum(inner?.toolSpecs.find((spec) => spec.name === 'comfyUI'))).toContain(
+      'Draft Image',
+    )
   })
 
   it('keeps a switched-off media Tool in the catalog, marked, for the Media Specialist to ask for', () => {

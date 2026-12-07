@@ -13,6 +13,7 @@ import type { ChatToolSpec, WorkflowRepairData } from '@/types/chatIpc'
 import {
   everyPresetListed,
   storeMediaToolSettings,
+  type ListedWorkflowSettings,
   type MediaToolSettings,
 } from '@/lib/mediaToolSettings'
 
@@ -86,6 +87,12 @@ const MEDIA_AGENT_SYSTEM = [
   '  separately.',
 ].join('\n')
 
+// Every specialist call builds a fresh prompt, so unlike the direct tools a switched-off preset
+// can be named by its purpose alone: full entries for every preset outgrew an 8k window.
+function switchedOffByPurpose(settings: MediaToolSettings): ListedWorkflowSettings {
+  return { ...everyPresetListed(settings), isWorkflowSwitchedOn: settings.isWorkflowEnabled }
+}
+
 /**
  * Inner tool set. Reuses the real chat tools under their original names —
  * comfyUiImageEdit's source-image discovery keys off those names in the
@@ -99,7 +106,7 @@ function buildMediaAgentTools(
   describeEveryPreset = false,
 ): ToolSet {
   const described = describeEveryPreset
-    ? everyPresetListed(settings ?? storeMediaToolSettings(useTextInference()))
+    ? switchedOffByPurpose(settings ?? storeMediaToolSettings(useTextInference()))
     : settings
   const tools: ToolSet = {}
   if (isToolEnabled('comfyUI') && getAvailableWorkflows(settings?.isWorkflowEnabled).length > 0) {

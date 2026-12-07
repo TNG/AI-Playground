@@ -68,6 +68,23 @@ export const dynamicInputsSchema = z
       'The inference device cannot be set here.',
   )
 
+/**
+ * Switched-off workflows by what they are for, or '' when there are none. Their guidelines and
+ * inputs stay out: across every preset those outgrew an 8k window, and the next turn after a
+ * switch-on describes the workflow in full.
+ */
+export function describeSwitchedOffWorkflows(
+  workflows: Array<{ name: string; mediaType?: string; description?: string }>,
+): string {
+  if (workflows.length === 0) return ''
+  const lines = workflows.map((w) => {
+    const mediaType = w.mediaType && w.mediaType !== 'image' ? ` (${w.mediaType})` : ''
+    const purpose = w.description?.trim()
+    return `- ${w.name}${mediaType}${purpose ? `: ${purpose}` : ''}`
+  })
+  return `SWITCHED-OFF WORKFLOWS, by what each is for:\n${lines.join('\n')}\n\n`
+}
+
 /** The description block enumerating per-workflow inputs, or '' when no workflow has any. */
 export function describeWorkflowInputs(
   workflows: Array<{ name: string; promptInputs?: PromptInputSummary[] }>,

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { repairWorkflowToolInput } from '@/lib/comfyToolRepair'
 import {
+  describeSwitchedOffWorkflows,
   describeWorkflowInputs,
   dynamicInputsSchema,
   promptSelectableInputs,
@@ -184,8 +185,10 @@ function getToolDefinition(settings?: WorkflowSettings) {
       )}) animate the existing image into a short video. Only use them when the user explicitly asks to animate an image or create a video from it. Video generation is resource-intensive.\n\n`
   }
 
+  const switchedOn = settings?.isWorkflowSwitchedOn ?? (() => true)
+  const describedWorkflows = workflows.filter((w) => switchedOn(w.name))
   // Add preset-specific tool instructions with clear preset -> instruction mapping
-  const presetsWithInstructions = workflows.filter((w) => w.toolInstructions)
+  const presetsWithInstructions = describedWorkflows.filter((w) => w.toolInstructions)
   if (presetsWithInstructions.length > 0) {
     description += 'Preset-specific prompt guidelines:\n'
     for (const preset of presetsWithInstructions) {
@@ -193,6 +196,7 @@ function getToolDefinition(settings?: WorkflowSettings) {
     }
     description += '\n'
   }
+  description += describeSwitchedOffWorkflows(workflows.filter((w) => !switchedOn(w.name)))
 
   // Per-output-type defaults: what to reach for unless the user asks otherwise.
   description += `DEFAULTS: If the user names a specific workflow, use exactly that workflow — never substitute a default.`
@@ -217,7 +221,7 @@ function getToolDefinition(settings?: WorkflowSettings) {
   description +=
     'to other parameters. Every completed result reports the size actually used in "size"; when '
   description += 'it differs from what the user asked for, tell them which size was used.\n\n'
-  description += describeWorkflowInputs(workflows)
+  description += describeWorkflowInputs(describedWorkflows)
 
   description += `Available edit workflows: ${workflowOptions}`
 

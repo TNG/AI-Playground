@@ -544,6 +544,20 @@ describe("fetching a listed image's bytes", () => {
     expect(sessionSpy.handlers.fetch).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['another origin gets only the origin', 'https://cdn.example/a.jpg', 'https://example.com/'],
+    ['the same origin gets the page', 'https://example.com/img/a.jpg', 'https://example.com/page'],
+    ['an http image from an https page gets none', 'http://cdn.example/a.jpg', undefined],
+  ])('sends the referer a browser would: %s', async (_case, src, referer) => {
+    await readPageWithImages([src])
+    sessionSpy.handlers.fetch.mockResolvedValueOnce(new Response(JPEG))
+
+    await fetchPageImage(1, { maxBytes: 100 })
+
+    const init = sessionSpy.handlers.fetch.mock.lastCall?.[1]
+    expect(init?.headers?.Referer).toBe(referer)
+  })
+
   it('fetches the image through the browser session, with cookies and the page as referer', async () => {
     await readPageWithImages()
     sessionSpy.handlers.fetch.mockResolvedValueOnce(
@@ -557,7 +571,7 @@ describe("fetching a listed image's bytes", () => {
       'https://cdn.example/b.jpg',
       expect.objectContaining({
         credentials: 'include',
-        headers: { Referer: 'https://example.com/page' },
+        headers: { Referer: 'https://example.com/' },
       }),
     )
     expect(result).toEqual({
@@ -646,7 +660,7 @@ describe("fetching a listed image's bytes", () => {
 
     expect(sessionSpy.handlers.fetch).toHaveBeenCalledWith(
       'https://cdn.example/first.jpg',
-      expect.objectContaining({ headers: { Referer: 'https://example.com/first' } }),
+      expect.objectContaining({ headers: { Referer: 'https://example.com/' } }),
     )
     expect(result).toMatchObject({ kind: 'fetched', pageUrl: 'https://example.com/first' })
   })

@@ -656,6 +656,15 @@ function isLocalNetworkHost(src: string): boolean {
   return family !== 0 && LOCAL_NETWORKS.check(host, family === 4 ? 'ipv4' : 'ipv6')
 }
 
+// Chromium cancels a request whose Referer breaks strict-origin-when-cross-origin with
+// ERR_BLOCKED_BY_CLIENT, so send what a browser would: the origin to another origin.
+function referrerFor(pageUrl: string, imageUrl: string): string | undefined {
+  const page = new URL(pageUrl)
+  const image = new URL(imageUrl)
+  if (page.protocol === 'https:' && image.protocol === 'http:') return undefined
+  return page.origin === image.origin ? page.href : `${page.origin}/`
+}
+
 function pageNamed(url: string | undefined): ReadPage | undefined {
   if (url === undefined) return lastPage ?? undefined
   const key = pageKey(url)
@@ -685,10 +694,11 @@ async function fetchPageImageNow(
   const timeout = new AbortController()
   const timer = setTimeout(() => timeout.abort(), NAV_TIMEOUT_MS)
   const aborted = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal
+  const referrer = referrerFor(page.url, image.src)
   try {
     const response = await session.fromPartition(PARTITION).fetch(image.src, {
       credentials: 'include',
-      headers: { Referer: page.url },
+      ...(referrer ? { headers: { Referer: referrer } } : {}),
       signal: aborted,
     })
     if (!response.ok) {

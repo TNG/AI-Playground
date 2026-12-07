@@ -7,7 +7,7 @@ vi.mock('electron', () => ({
   app: { isPackaged: false, getVersion: () => '0.0.0-test' },
 }))
 
-const { PathsManager } = await import('../../kernel/pathsManager')
+const { PathsManager, modelDirOrDefault } = await import('../../kernel/pathsManager')
 
 let root: string
 let configPath: string
@@ -181,5 +181,22 @@ describe('PathsManager default model paths', () => {
     fs.rmSync(defaultsPath)
 
     expect(manager.restoreDefaultModelPaths().ggufLLM).toBe(path.join(root, 'moved'))
+  })
+})
+
+describe('modelDirOrDefault', () => {
+  it("gives a backend the user's configured directory, not the stock one", () => {
+    const custom = path.join(root, 'D-drive', 'gguf')
+    fs.writeFileSync(configPath, JSON.stringify({ ...defaultConfig(), ggufLLM: custom }))
+    new PathsManager(configPath)
+
+    expect(modelDirOrDefault('ggufLLM', path.join(root, 'models', 'LLM', 'ggufLLM'))).toBe(custom)
+  })
+
+  it('falls back to the stock directory for a type the config does not set', () => {
+    new PathsManager(configPath)
+    const stock = path.join(root, 'models', 'openvino-image')
+
+    expect(modelDirOrDefault('openvino-image', stock)).toBe(stock)
   })
 })

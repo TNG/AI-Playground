@@ -4,6 +4,20 @@ import fs from 'node:fs'
 import { appLoggerInstance } from '../observability/logger.ts'
 import { freeName } from '../persist/fileOps.ts'
 import { isInGamesLibrary } from '../session/sessionWorkspace.ts'
+import {
+  CAPTURE_LIMIT_MS,
+  NAVIGATION_LIMIT_MS,
+  pause,
+  formatSeconds,
+  LOG_SOURCE,
+  restartWatch,
+  SCRIPT_LIMIT_MS,
+  stoppedError,
+  watchPage,
+  withinLimit,
+  type PageLimit,
+  type WatchedPage,
+} from './browserLimits.ts'
 import { formatProbeReport, PROBE_CALL, type ProbeReport } from './previewProbe.ts'
 import { recordWorkspaceWrite } from './workspaceJournal.ts'
 
@@ -18,18 +32,16 @@ import { recordWorkspaceWrite } from './workspaceJournal.ts'
 // small tool instead of 29 MCP schemas.
 
 const logger = appLoggerInstance
-const LOG_SOURCE = 'agentBrowser'
 
 type BrowserSession = {
   win: BrowserWindow
   /** Console messages + uncaught exceptions captured since the last `open`. */
   logs: string[]
   attached: boolean
+  page: WatchedPage
 }
 
 const sessions = new Map<string, BrowserSession>()
-
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Best-effort flattening of a CDP Runtime.RemoteObject into a log string. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -49,12 +61,22 @@ function ensureBrowserSession(sessionId: string): BrowserSession {
     show: false,
     width: 1280,
     height: 800,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
   })
   // This window is never shown, so a game's sound would come from nowhere and
   // outlive the play-test that started it — the page stays loaded all session.
   win.webContents.setAudioMuted(true)
-  const session: BrowserSession = { win, logs: [], attached: false }
+  const session: BrowserSession = {
+    win,
+    logs: [],
+    attached: false,
+    page: watchPage(win.webContents),
+  }
 
   // Prefer the CDP debugger (captures console.* AND uncaught exceptions). Fall
   // back to the plain console-message event (console.* only) if attach fails.
@@ -129,30 +151,97 @@ function wrapForEval(script: string): string {
   })()`
 }
 
+type Navigation = { status: number; statusText: string; stillLoading: string }
+
 /**
- * CDP yields a frame even while the window is hidden; an empty capture is a failure, never a
- * 0-byte file.
+ * Load `url` within the navigation limit and settle briefly. `loadURL` resolves for an error
+ * response just as it does for a page, so the HTTP status is tracked to tell the two apart.
  */
-async function captureScreenshotPng(session: BrowserSession): Promise<Buffer | null> {
-  if (session.attached) {
-    try {
-      const shot = (await session.win.webContents.debugger.sendCommand('Page.captureScreenshot', {
-        format: 'png',
-      })) as { data?: unknown } | undefined
-      const data = typeof shot?.data === 'string' ? shot.data : ''
-      const png = data ? Buffer.from(data, 'base64') : Buffer.alloc(0)
-      if (png.length > 0) return png
-    } catch (error) {
-      logger.warn(`CDP screenshot failed, falling back to capturePage: ${error}`, LOG_SOURCE)
-    }
+async function navigate(win: BrowserWindow, url: string, limit: PageLimit): Promise<Navigation> {
+  restartWatch(limit.page)
+  let status = 0
+  let statusText = ''
+  const onNavigate = (_event: unknown, _url: string, code: number, phrase: string) => {
+    status = code
+    statusText = phrase
   }
+  win.webContents.on('did-navigate', onNavigate)
+  let loaded
   try {
-    const png = await session.win.webContents.capturePage().then((image) => image.toPNG())
-    return png.length > 0 ? png : null
-  } catch (error) {
-    logger.warn(`capturePage screenshot failed: ${error}`, LOG_SOURCE)
-    return null
+    loaded = await withinLimit(win.loadURL(url), {
+      ...limit,
+      step: 'navigation',
+      limitMs: NAVIGATION_LIMIT_MS,
+    })
+  } finally {
+    win.webContents.off('did-navigate', onNavigate)
   }
+  if (loaded.timedOut && !win.isDestroyed()) win.webContents.stop()
+  // Let late async content, console output and errors settle.
+  await pause(400, limit.tool, limit.signal)
+  const stillLoading = loaded.timedOut
+    ? ` The page was still loading after ${formatSeconds(NAVIGATION_LIMIT_MS)}, so it may be ` +
+      'incomplete.'
+    : ''
+  return { status, statusText, stillLoading }
+}
+
+async function httpFailureText(
+  win: BrowserWindow,
+  url: string,
+  navigation: Navigation,
+  limit: PageLimit,
+): Promise<string> {
+  const failed = `Failed to open ${url}: HTTP ${navigation.status} ${navigation.statusText}.`
+  let body
+  try {
+    body = await withinLimit(
+      win.webContents.executeJavaScript('document.body?.innerText ?? ""', true),
+      { ...limit, step: 'reading the error page', limitMs: SCRIPT_LIMIT_MS },
+    )
+  } catch (error) {
+    if (limit.signal?.aborted) throw error
+    return failed + navigation.stillLoading
+  }
+  if (body.timedOut) {
+    return (
+      `${failed} Reading the error page did not finish within ${formatSeconds(SCRIPT_LIMIT_MS)}.` +
+      navigation.stillLoading
+    )
+  }
+  const detail = String(body.value).trim().slice(0, 300)
+  return failed + (detail ? ` The server said: ${detail}` : '') + navigation.stillLoading
+}
+
+type CaptureOutcome = { png: Buffer } | { empty: true } | { timedOut: true }
+
+/**
+ * The window's own capture, never CDP: `Page.captureScreenshot` hung forever on hidden windows
+ * (ADR 0022). An empty capture is a failure, never a 0-byte file.
+ */
+async function capturePngWithin(win: BrowserWindow, limit: PageLimit): Promise<CaptureOutcome> {
+  let outcome
+  try {
+    outcome = await withinLimit(win.webContents.capturePage(), {
+      ...limit,
+      step: 'capture',
+      limitMs: CAPTURE_LIMIT_MS,
+    })
+  } catch (error) {
+    if (limit.signal?.aborted) throw error
+    logger.warn(`capturePage screenshot failed: ${error}`, LOG_SOURCE)
+    return { empty: true }
+  }
+  if (outcome.timedOut) return { timedOut: true }
+  const png = outcome.value.toPNG()
+  return png.length > 0 ? { png } : { empty: true }
+}
+
+function captureTimedOutText(retry: string): string {
+  return (
+    `The screenshot did not finish within ${formatSeconds(CAPTURE_LIMIT_MS)}, so no image was ` +
+    `saved. ${retry}`
+  )
 }
 
 /**
@@ -207,69 +296,37 @@ export async function runBrowserAction(
   sessionId: string,
   workspaceDir: string,
   input: BrowserToolInput,
+  signal?: AbortSignal,
 ): Promise<BrowserActionResult> {
+  const tool = `browser ${input.action}`
+  if (signal?.aborted) throw stoppedError(tool)
   const session = ensureBrowserSession(sessionId)
+  const limit: PageLimit = { tool, page: session.page, signal }
   switch (input.action) {
     case 'open': {
       if (!input.url) throw new Error("browser 'open' requires a url")
-      session.logs.length = 0
-      // `loadURL` resolves for an error response just as it does for a page, so
-      // without the navigation status a 404/500 looks like a successful open and
-      // the model debugs a page the server never served.
-      let status = 0
-      let statusText = ''
-      const onNavigate = (_event: unknown, _url: string, code: number, text: string) => {
-        status = code
-        statusText = text
-      }
-      session.win.webContents.on('did-navigate', onNavigate)
       try {
-        await session.win.loadURL(input.url)
-      } finally {
-        session.win.webContents.off('did-navigate', onNavigate)
+        return await openPage(session, input.url, limit)
+      } catch (error) {
+        if (signal?.aborted && !session.win.isDestroyed()) session.win.webContents.stop()
+        throw error
       }
-      // Let late async console output / errors settle before returning.
-      await delay(400)
-      if (status >= 400) {
-        const body = await session.win.webContents
-          .executeJavaScript('document.body?.innerText ?? ""', true)
-          .catch(() => '')
-        const detail = String(body).trim().slice(0, 300)
-        return {
-          text:
-            `Failed to open ${input.url}: HTTP ${status} ${statusText}.` +
-            (detail ? ` The server said: ${detail}` : ''),
-        }
-      }
-      const title = session.win.webContents.getTitle()
-      // The error count rides along on the open: a model that forgets to ask for
-      // the console otherwise debugs a page it never learned was throwing.
-      const errors = session.logs.filter((line) => line.startsWith('[error]')).length
-      const trouble =
-        errors > 0
-          ? ` ${errors} console error${errors === 1 ? '' : 's'} already — read them with the` +
-            ' console action.'
-          : ''
-      return { text: `Opened ${input.url}${title ? ` (title: ${title})` : ''}.${trouble}` }
     }
     case 'console':
       return { text: session.logs.length > 0 ? session.logs.join('\n') : '<no console messages>' }
     case 'eval': {
       if (!input.script) throw new Error("browser 'eval' requires a script")
-      const outcome = (await session.win.webContents.executeJavaScript(
-        wrapForEval(input.script),
-        true,
-      )) as { ok: boolean; text?: string; error?: string }
-      if (!outcome?.ok) {
-        throw new Error(`The script threw: ${outcome?.error ?? 'unknown error'}`)
+      const outcome = await evaluateWithin(session, input.script, limit)
+      if (outcome.timedOut) throw new Error(stuckPageText('The script'))
+      if (!outcome.value?.ok) {
+        throw new Error(`The script threw: ${outcome.value?.error ?? 'unknown error'}`)
       }
-      return { text: outcome.text ?? 'undefined' }
+      return { text: outcome.value.text ?? 'undefined' }
     }
     case 'probe': {
-      const raw = (await session.win.webContents.executeJavaScript(
-        wrapForEval(PROBE_CALL),
-        true,
-      )) as { ok: boolean; text?: string; error?: string }
+      const outcome = await evaluateWithin(session, PROBE_CALL, limit)
+      if (outcome.timedOut) throw new Error(stuckPageText('The probe'))
+      const raw = outcome.value
       if (!raw?.ok) {
         throw new Error(`The probe failed to run: ${raw?.error ?? 'unknown error'}`)
       }
@@ -298,15 +355,22 @@ export async function runBrowserAction(
             'with action "open" (checking the URL), then take the screenshot again.',
         }
       }
-      const png = await captureScreenshotPng(session)
-      if (!png) {
+      const captured = await capturePngWithin(session.win, limit)
+      if ('timedOut' in captured) {
+        return {
+          text: captureTimedOutText(
+            'Reload the page with action "open" and try the screenshot again.',
+          ),
+        }
+      }
+      if ('empty' in captured) {
         return {
           text:
             'The screenshot came back empty, so no image was saved. Reload the page with ' +
             'action "open" and try the screenshot again.',
         }
       }
-      const relativePath = await saveScreenshotPng(sessionId, workspaceDir, png)
+      const relativePath = await saveScreenshotPng(sessionId, workspaceDir, captured.png)
       return { text: savedScreenshotText(relativePath), screenshotPath: relativePath }
     }
     default:
@@ -314,32 +378,64 @@ export async function runBrowserAction(
   }
 }
 
-export type WebsiteCaptureInput = {
-  url: string
-  /** Viewport width in pixels; with `height`, sizes the capture for one call. */
-  width?: number
-  height?: number
+async function openPage(
+  session: BrowserSession,
+  url: string,
+  limit: PageLimit,
+): Promise<BrowserActionResult> {
+  const { win } = session
+  session.logs.length = 0
+  const navigation = await navigate(win, url, limit)
+  if (navigation.status >= 400) {
+    return { text: await httpFailureText(win, url, navigation, limit) }
+  }
+  const title = win.webContents.getTitle()
+  // The error count rides along on the open: a model that forgets to ask for
+  // the console otherwise debugs a page it never learned was throwing.
+  const errors = session.logs.filter((line) => line.startsWith('[error]')).length
+  const trouble =
+    errors > 0
+      ? ` ${errors} console error${errors === 1 ? '' : 's'} already — read them with the` +
+        ' console action.'
+      : ''
+  return {
+    text: `Opened ${url}${title ? ` (title: ${title})` : ''}.${navigation.stillLoading}${trouble}`,
+  }
 }
 
-const VIEWPORT_MIN = 200
-const VIEWPORT_MAX = 4000
-const DEFAULT_VIEWPORT = { width: 1280, height: 800 }
+type EvalOutcome = { ok: boolean; text?: string; error?: string } | undefined
 
-function clampViewport(value: number): number {
-  return Math.min(VIEWPORT_MAX, Math.max(VIEWPORT_MIN, Math.round(value)))
+function evaluateWithin(session: BrowserSession, script: string, limit: PageLimit) {
+  return withinLimit(
+    session.win.webContents.executeJavaScript(wrapForEval(script), true) as Promise<EvalOutcome>,
+    { ...limit, step: 'script', limitMs: SCRIPT_LIMIT_MS },
+  )
 }
+
+function stuckPageText(what: string): string {
+  return (
+    `${what} did not finish within ${formatSeconds(SCRIPT_LIMIT_MS)}, so it was abandoned. The page ` +
+    'may be stuck (an endless loop blocks every later action too); reopen it with action ' +
+    '"open" once the cause is fixed.'
+  )
+}
+
+export type WebsiteCaptureInput = { url: string }
+
+const CAPTURE_VIEWPORT = { width: 1280, height: 800 }
+
+const captureWindows = new Set<BrowserWindow>()
 
 /**
- * Navigate the session's hidden browser to a page and save a PNG of its visible
- * area. Refuses anything but http(s) in code: `file://` in this window would
- * render local files outside the mounted-folder containment. A non-default
- * viewport is a CDP override that is cleared again before returning, so the
- * shared window is untouched by the time the next action runs.
+ * Load a page in a hidden window of its own and save a PNG of its 1280×800 viewport. Refuses
+ * anything but http(s) in code: `file://` here would render local files outside the
+ * mounted-folder containment.
  */
 export async function captureWebsite(
   sessionId: string,
   workspaceDir: string,
   input: WebsiteCaptureInput,
+  signal?: AbortSignal,
 ): Promise<BrowserActionResult> {
   let target: URL
   try {
@@ -357,87 +453,59 @@ export async function captureWebsite(
     }
   }
 
-  const session = ensureBrowserSession(sessionId)
-  const width =
-    typeof input.width === 'number' && Number.isFinite(input.width) ? input.width : undefined
-  const height =
-    typeof input.height === 'number' && Number.isFinite(input.height) ? input.height : undefined
-  const clamped =
-    width !== undefined || height !== undefined
-      ? {
-          width: clampViewport(width ?? DEFAULT_VIEWPORT.width),
-          height: clampViewport(height ?? DEFAULT_VIEWPORT.height),
-        }
-      : DEFAULT_VIEWPORT
-  let overrideSet = false
-  if (clamped.width !== DEFAULT_VIEWPORT.width || clamped.height !== DEFAULT_VIEWPORT.height) {
-    // The override on a never-navigated window segfaults the main process: it has no view yet.
-    if (!session.win.webContents.getURL()) await session.win.loadURL('about:blank')
-    try {
-      await session.win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
-        width: clamped.width,
-        height: clamped.height,
-        deviceScaleFactor: 1,
-        mobile: false,
-      })
-      overrideSet = true
-    } catch (error) {
-      logger.warn(`viewport override failed, capturing at the window's size: ${error}`, LOG_SOURCE)
+  // Resizing a window is clamped to the screen on Windows, so the viewport is fixed (ADR 0022).
+  const win = new BrowserWindow({
+    show: false,
+    width: CAPTURE_VIEWPORT.width,
+    height: CAPTURE_VIEWPORT.height,
+    useContentSize: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  })
+  captureWindows.add(win)
+  win.webContents.setAudioMuted(true)
+  const page = watchPage(win.webContents)
+  try {
+    return await captureInWindow(page, win, sessionId, workspaceDir, input.url, signal)
+  } finally {
+    captureWindows.delete(win)
+    if (!win.isDestroyed()) win.destroy()
+  }
+}
+
+async function captureInWindow(
+  page: WatchedPage,
+  win: BrowserWindow,
+  sessionId: string,
+  workspaceDir: string,
+  url: string,
+  signal: AbortSignal | undefined,
+): Promise<BrowserActionResult> {
+  const limit: PageLimit = { tool: 'webScreenshot', page, signal }
+  const navigation = await navigate(win, url, limit)
+  if (win.webContents.getURL().startsWith('chrome-error://')) {
+    return {
+      text:
+        `The page failed to load (${url}), so no screenshot was taken. ` +
+        'Check the URL and try again.',
     }
   }
+  if (navigation.status >= 400) {
+    return { text: await httpFailureText(win, url, navigation, limit) }
+  }
 
-  try {
-    session.logs.length = 0
-    let status = 0
-    let statusText = ''
-    const onNavigate = (_event: unknown, _url: string, code: number, phrase: string) => {
-      status = code
-      statusText = phrase
+  const captured = await capturePngWithin(win, limit)
+  if ('timedOut' in captured) {
+    return { text: captureTimedOutText('Try the capture again, or another page.') }
+  }
+  if ('empty' in captured) {
+    return {
+      text: 'The screenshot came back empty, so no image was saved. Try the capture again.',
     }
-    session.win.webContents.on('did-navigate', onNavigate)
-    try {
-      await session.win.loadURL(input.url)
-    } finally {
-      session.win.webContents.off('did-navigate', onNavigate)
-    }
-    // Let late async content settle before capturing.
-    await delay(400)
-    const landed = session.win.webContents.getURL()
-    if (landed.startsWith('chrome-error://')) {
-      return {
-        text:
-          `The page failed to load (${input.url}), so no screenshot was taken. ` +
-          'Check the URL and try again.',
-      }
-    }
-    if (status >= 400) {
-      const body = await session.win.webContents
-        .executeJavaScript('document.body?.innerText ?? ""', true)
-        .catch(() => '')
-      const detail = String(body).trim().slice(0, 300)
-      return {
-        text:
-          `Failed to open ${input.url}: HTTP ${status} ${statusText}.` +
-          (detail ? ` The server said: ${detail}` : ''),
-      }
-    }
-
-    const png = await captureScreenshotPng(session)
-    if (!png) {
-      return {
-        text: 'The screenshot came back empty, so no image was saved. Try the capture again.',
-      }
-    }
-    const relativePath = await saveScreenshotPng(sessionId, workspaceDir, png)
-    return { text: savedScreenshotText(relativePath), screenshotPath: relativePath }
-  } finally {
-    if (overrideSet) {
-      try {
-        await session.win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride')
-      } catch (error) {
-        logger.warn(`could not clear the viewport override: ${error}`, LOG_SOURCE)
-      }
-    }
+  }
+  const relativePath = await saveScreenshotPng(sessionId, workspaceDir, captured.png)
+  return {
+    text: savedScreenshotText(relativePath) + navigation.stillLoading,
+    screenshotPath: relativePath,
   }
 }
 
@@ -470,4 +538,6 @@ export function closeBrowserSession(sessionId: string): void {
  */
 export function closeAllBrowserSessions(): void {
   for (const sessionId of [...sessions.keys()]) closeBrowserSession(sessionId)
+  for (const win of captureWindows) if (!win.isDestroyed()) win.destroy()
+  captureWindows.clear()
 }

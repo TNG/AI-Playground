@@ -188,7 +188,7 @@ _Avoid_: the HTML, scrape, dump
 **Website Screenshot**:
 A picture of a web page, taken to show the user and kept in the Workspace as an Artifact. The
 assistant may capture any web page, or a page of the Session's own work, and nothing more
-happens on the page: it can only look. A capture takes the page's viewport at a chosen size;
+happens on the page: it can only look. A capture takes the page's viewport at a fixed desktop size;
 it never targets an element and never scrolls below the fold. The capture looks at the page on
 its own and shares no window and no page state with the web tools. The capture Web debugging
 makes of a page it is inspecting is one of its own actions, not a Website Screenshot, and a

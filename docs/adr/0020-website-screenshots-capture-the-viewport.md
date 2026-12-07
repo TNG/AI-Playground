@@ -4,6 +4,9 @@ status: accepted
 
 # A Website Screenshot captures the viewport, not an element
 
+> **Superseded in part by ADR 0022.** The size inputs and viewport clamp named below were removed;
+> a capture is the page's viewport at a fixed desktop size.
+
 A user who asks for a screenshot of a page wants a picture of that page as it opens. The
 capability offered a second mode instead: capture one element by quoting its visible text. That
 mode failed for reasons unrelated to the request — "Pricing" or a repeated button label appears

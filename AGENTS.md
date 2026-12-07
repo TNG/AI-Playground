@@ -860,7 +860,10 @@ modeled as an explicit FSM rather than loose flags.
 - **Watchdog**: a single stall owner — the main-process artifact runner's re-arming 5-minute idle
   watchdog (covers backend boot, installs, model load and execution). On stall the runner fails the
   run and cancels it; the renderer's projected `failed` phase settles the items. Model-consent waits
-  re-arm the watchdog through progress pings the renderer bridge sends.
+  re-arm the watchdog through progress pings the renderer bridge sends. Any recognised ComfyUI
+  message or preview frame re-arms it too, and when it expires the runner first asks `/queue`:
+  a prompt ComfyUI still holds for this run's client id is work, not a stall (loading a video
+  model with offloading plus its first step can be silent for longer than 5 minutes).
 - **Crash detection**: the main-process runner fails the run if the ComfyUI service leaves
   `running` unexpectedly (it subscribes before `start()`, so a fast start without a status event
   can't hang it either). The main-process `service.ts` also reports unexpected child exits.

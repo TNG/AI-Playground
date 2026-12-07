@@ -92,6 +92,29 @@ export async function clearQueue(baseUrl: string, deps: ComfyClientDeps): Promis
   })
 }
 
+/** GET /queue — whether ComfyUI is running or still holds a prompt this client submitted. */
+export async function hasPromptOf(
+  baseUrl: string,
+  deps: ComfyClientDeps,
+  clientId: string,
+): Promise<boolean> {
+  const response = await comfyFetch(baseUrl, deps, '/queue')
+  if (response.status > 299) return false
+  const queue = JSON.parse(await response.text()) as {
+    queue_running?: unknown
+    queue_pending?: unknown
+  }
+  const entries = [queue.queue_running, queue.queue_pending].flatMap((list) =>
+    Array.isArray(list) ? list : [],
+  )
+  // Each entry is [number, prompt_id, prompt, extra_data, outputs]; extra_data carries client_id.
+  return entries.some(
+    (entry) =>
+      Array.isArray(entry) &&
+      (entry[3] as { client_id?: unknown } | null | undefined)?.client_id === clientId,
+  )
+}
+
 /** POST /free — free memory and unload models (the "Keep models loaded" path). */
 export async function freeMemoryAndUnloadModels(
   baseUrl: string,

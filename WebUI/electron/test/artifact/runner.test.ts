@@ -29,6 +29,7 @@ vi.mock('../../artifact/comfyClient', async (importOriginal) => {
     uploadInputFile: vi.fn(async () => {}),
     getComfySocket: vi.fn(),
     fetchNodeTypes: vi.fn(),
+    hasPromptOf: vi.fn(async () => false),
   }
 })
 
@@ -79,6 +80,7 @@ import {
 import {
   submitPrompt,
   getComfySocket,
+  hasPromptOf,
   interruptExecution,
   fetchNodeTypes,
 } from '../../artifact/comfyClient'
@@ -254,6 +256,8 @@ describe('artifact runner', () => {
     comfyUiVersions = { installed: 'v0.46.1', target: 'v0.46.1' }
     socketHandlers = null
     vi.mocked(fetchNodeTypes).mockReset()
+    vi.mocked(hasPromptOf).mockReset()
+    vi.mocked(hasPromptOf).mockResolvedValue(false)
     vi.mocked(fetchNodeTypes).mockResolvedValue({ has: () => true } as unknown as Set<string>)
     setPresetParameters.mockClear()
     saveMediaItems.mockClear()
@@ -905,6 +909,44 @@ describe('artifact runner', () => {
     const result = await run
     expect(result.state).toBe('failed')
     expect(result.error).toContain('stalled')
+  })
+
+  // A video model's load plus its first step can stay silent for longer than the window.
+  it('keeps waiting while ComfyUI still holds the prompt, and fails once it does not', async () => {
+    vi.useFakeTimers()
+    vi.mocked(hasPromptOf).mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    setArtifactRunnerDeps(deps())
+    const request = payload({ params: { ...payload().params, batchSize: 1 } })
+    const run = submitArtifactRun({ ...request, items: itemsFor(request) })
+    await vi.advanceTimersByTimeAsync(10)
+
+    await vi.advanceTimersByTimeAsync(6 * 60_000)
+    expect(
+      kernelEvents.some((event) => event.type === 'artifact-phase' && event.phase === 'failed'),
+    ).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    const result = await run
+    expect(result.error).toContain('stalled')
+    expect(hasPromptOf).toHaveBeenCalledTimes(2)
+  })
+
+  it('counts any ComfyUI message as a sign of life, not only progress', async () => {
+    vi.useFakeTimers()
+    setArtifactRunnerDeps(deps())
+    const request = payload({ params: { ...payload().params, batchSize: 1 } })
+    const run = submitArtifactRun({ ...request, items: itemsFor(request) })
+    await vi.advanceTimersByTimeAsync(10)
+
+    await vi.advanceTimersByTimeAsync(4 * 60_000)
+    socketHandlers!.onJson({ type: 'progress_state', data: {} })
+    await vi.advanceTimersByTimeAsync(4 * 60_000)
+    expect(
+      kernelEvents.some((event) => event.type === 'artifact-phase' && event.phase === 'failed'),
+    ).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    expect((await run).error).toContain('stalled')
   })
 })
 

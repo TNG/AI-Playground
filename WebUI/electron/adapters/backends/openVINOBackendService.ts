@@ -1,4 +1,4 @@
-import { ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { ChildProcess, spawn } from 'node:child_process'
 import path from 'node:path'
 import * as filesystem from 'fs-extra'
 import { app, BrowserWindow, dialog } from 'electron'
@@ -50,7 +50,7 @@ import {
   resolveOvmsMtpLaunch,
   type OvmsMtpLaunch,
 } from '../../../src/lib/ovmsMtp.ts'
-import { modelDirOrDefault } from '../../kernel/pathsManager.ts'
+import { backendModelDir } from '../../kernel/pathsManager.ts'
 
 const execAsync = promisify(exec)
 
@@ -132,8 +132,6 @@ export class OpenVINOBackendService implements ApiService {
 
   // Cached extra LD_LIBRARY_PATH directories resolved from ldconfig (Linux only)
   private cachedOvmsExtraLibPaths: string[] | null = null
-  /** `undefined` until probed, `null` when the binary could not report one. */
-  private probedBinaryVersion: string | null | undefined = undefined
 
   // Linux only: PYTHONHOME pointing at a managed CPython that matches the OVMS
   // build's libpython soname (e.g. 3.12). Set during resolveOvmsExtraLibPaths().
@@ -194,7 +192,8 @@ export class OpenVINOBackendService implements ApiService {
     // Records exactly which version/releaseTag was installed. Written at the end of
     // set_up(), read by getInstalledVersion(). This is the only reliable source of
     // the installed releaseTag (the `ovms --version` output does not report it).
-    this.versionMarkerPath = path.resolve(path.join(this.serviceDir, 'installed-version.json'))
+    // Inside ovmsDir, so whatever replaces the binary also removes a marker naming another build.
+    this.versionMarkerPath = path.resolve(path.join(this.ovmsDir, 'installed-version.json'))
 
     // Check if already set up
     this.isSetUp = this.serviceIsSetUp()
@@ -233,57 +232,35 @@ export class OpenVINOBackendService implements ApiService {
   private staleDevInstall(): { current: string; expected: string } | null {
     if (app.isPackaged) return null
     if (this.currentStatus === 'running' || this.currentStatus === 'starting') return null
-    const override = this.settings.versionOverrides[this.name]
-    const bundled = getBundledBackendVersionSync('openvino-backend')
-    // The release tag is part of the identity: a weekly build is not the release of its version.
-    const expected = expectedBackendVersion({
-      requested: this.requestedVersion && ovmsBuildId(this.requestedVersion, this.releaseTag),
-      override: override && ovmsBuildId(override.version, override.releaseTag),
-      bundled: bundled && ovmsBuildId(bundled.version, bundled.releaseTag),
+    const wanted = expectedBackendVersion({
+      requested: this.requestedVersion
+        ? { version: this.requestedVersion, releaseTag: this.releaseTag }
+        : null,
+      override: this.settings.versionOverrides[this.name],
+      bundled: getBundledBackendVersionSync('openvino-backend'),
     })
-    const expectedVersion = this.requestedVersion ?? override?.version ?? bundled?.version
-    if (!expected || !expectedVersion) return null
-    const current = this.readVersionMarkerSync()
-    if (current !== expected) {
-      return { current: current ?? 'from before installed-version.json', expected }
-    }
-    // The marker has been seen naming a newer build than the binary beside it, so ask the binary.
-    const binary = this.binaryVersionSync()
-    if (binary && binary !== expectedVersion) {
-      return { current: `a ${binary} binary`, expected }
-    }
-    return null
+    if (!wanted) return null
+    // The release tag is part of the identity: a weekly build is not the release of its version.
+    const expected = ovmsBuildId(wanted.version, wanted.releaseTag)
+    const marker = this.readVersionMarkerSync()
+    const current = marker && ovmsBuildId(marker.version, marker.releaseTag)
+    if (current === expected) return null
+    return { current: current ?? 'from before installed-version.json', expected }
   }
 
-  /** `ovms --version`'s release, probed once per install; undefined when it cannot run. */
-  private binaryVersionSync(): string | undefined {
-    if (this.probedBinaryVersion === undefined) {
-      try {
-        const output = execFileSync(this.ovmsExePath, ['--version'], {
-          env: this.buildOvmsEnv(this.cachedOvmsExtraLibPaths ?? []),
-          encoding: 'utf-8',
-          timeout: 10_000,
-          windowsHide: true,
-        })
-        this.probedBinaryVersion = parseOvmsServerVersion(output) ?? null
-      } catch {
-        this.probedBinaryVersion = null
-      }
-    }
-    return this.probedBinaryVersion ?? undefined
-  }
-
-  private readVersionMarkerSync(): string | undefined {
+  private readVersionMarkerSync(): { version: string; releaseTag?: string } | undefined {
     try {
       const marker = JSON.parse(filesystem.readFileSync(this.versionMarkerPath, 'utf-8')) as {
         version?: unknown
         releaseTag?: unknown
       }
-      if (typeof marker.version !== 'string') return undefined
-      return ovmsBuildId(
-        marker.version,
-        typeof marker.releaseTag === 'string' ? marker.releaseTag : undefined,
-      )
+      if (typeof marker.version !== 'string' || marker.version === '') return undefined
+      return {
+        version: marker.version,
+        ...(typeof marker.releaseTag === 'string' && marker.releaseTag !== ''
+          ? { releaseTag: marker.releaseTag }
+          : {}),
+      }
     } catch {
       return undefined
     }
@@ -1418,22 +1395,8 @@ export class OpenVINOBackendService implements ApiService {
 
     // Prefer the marker written at install time: it is fast, reliable (no binary
     // execution) and the only source that knows the installed releaseTag.
-    if (filesystem.existsSync(this.versionMarkerPath)) {
-      try {
-        const marker = (await filesystem.readJson(this.versionMarkerPath)) as {
-          version?: string
-          releaseTag?: string
-        }
-        if (marker && marker.version) {
-          return {
-            version: marker.version,
-            ...(marker.releaseTag && { releaseTag: marker.releaseTag }),
-          }
-        }
-      } catch (e) {
-        this.appLogger.warn(`Failed to read OpenVINO version marker: ${e}`, this.name)
-      }
-    }
+    const marker = this.readVersionMarkerSync()
+    if (marker) return marker
 
     // Fallback for installations that predate the marker: ask the binary itself.
     // Must use buildOvmsEnv() (PATH/PYTHONHOME on Windows, LD_LIBRARY_PATH on
@@ -1445,11 +1408,8 @@ export class OpenVINOBackendService implements ApiService {
         timeout: 5000,
         env: this.buildOvmsEnv(extraLibPaths),
       })
-      // Parse output like "OpenVINO backend 2025.4.0.0rc3"
-      const versionMatch = result.stdout.match(/OpenVINO backend\s+([\d.]+(?:rc\d+)?)/)
-      if (versionMatch && versionMatch[1]) {
-        return { version: versionMatch[1] }
-      }
+      const version = parseOvmsServerVersion(result.stdout)
+      if (version) return { version }
     } catch (e) {
       this.appLogger.error(`failed to get installed OpenVINO version: ${e}`, this.name)
     }
@@ -1549,7 +1509,6 @@ export class OpenVINOBackendService implements ApiService {
       }
 
       await this.extractOvms()
-      this.probedBinaryVersion = undefined
 
       yield {
         serviceName: this.name,
@@ -2203,7 +2162,7 @@ export class OpenVINOBackendService implements ApiService {
    */
   private async resolveMtpLaunch(modelRepoId: string, deviceId: string): Promise<OvmsMtpLaunch> {
     const modelDir = path.join(
-      modelDirOrDefault('openvinoLLM', path.join(this.baseDir, 'models', 'LLM', 'openvino')),
+      backendModelDir('openvinoLLM', this.baseDir),
       modelRepoId.split('/').join('---'),
     )
     let enableMtp = false
@@ -2261,7 +2220,7 @@ export class OpenVINOBackendService implements ApiService {
         '--source_model',
         modelRepoId.split('/').join('---'),
         '--model_repository_path',
-        modelDirOrDefault('openvinoLLM', path.join(this.baseDir, 'models', 'LLM', 'openvino')),
+        backendModelDir('openvinoLLM', this.baseDir),
         '--target_device',
         selectedDevice,
         '--task',
@@ -2463,10 +2422,7 @@ export class OpenVINOBackendService implements ApiService {
         '--source_model',
         modelRepoId.split('/').join('---'),
         '--model_repository_path',
-        path.join(
-          modelDirOrDefault('embedding', path.join(this.baseDir, 'models', 'LLM', 'embedding')),
-          'openVINO',
-        ),
+        path.join(backendModelDir('embedding', this.baseDir), 'openVINO'),
         '--target_device',
         selectedDevice,
         '--task',
@@ -2571,7 +2527,7 @@ export class OpenVINOBackendService implements ApiService {
         '--source_model',
         modelName,
         '--model_repository_path',
-        modelDirOrDefault('STT', path.join(this.baseDir, 'models', 'STT')),
+        backendModelDir('STT', this.baseDir),
         '--model_name',
         modelName,
         '--target_device',
@@ -2684,7 +2640,7 @@ export class OpenVINOBackendService implements ApiService {
         '--source_model',
         modelName,
         '--model_repository_path',
-        modelDirOrDefault('TTS', path.join(this.baseDir, 'models', 'TTS')),
+        backendModelDir('TTS', this.baseDir),
         '--model_name',
         modelName,
         '--target_device',
@@ -2792,7 +2748,7 @@ export class OpenVINOBackendService implements ApiService {
         '--source_model',
         modelRepoId.split('/').join('---'),
         '--model_repository_path',
-        modelDirOrDefault('openvino-image', path.join(this.baseDir, 'models', 'openvino-image')),
+        backendModelDir('openvino-image', this.baseDir),
         '--target_device',
         selectedDevice,
         '--task',
@@ -2887,10 +2843,7 @@ export class OpenVINOBackendService implements ApiService {
 
   private resolveEmbeddingModelPath(modelRepoId: string): string {
     // Use the same logic as the Python backend
-    const modelBasePath = path.join(
-      modelDirOrDefault('embedding', path.join(this.baseDir, 'models', 'LLM', 'embedding')),
-      'openVINO',
-    )
+    const modelBasePath = path.join(backendModelDir('embedding', this.baseDir), 'openVINO')
     const [namespace, repo, ...model] = modelRepoId.split('/')
     const modelDir = path.resolve(
       path.join(modelBasePath, `${namespace}---${repo}`, model.join('/')),
@@ -2905,7 +2858,7 @@ export class OpenVINOBackendService implements ApiService {
 
   private resolveTranscriptionModelPath(modelRepoId: string): string {
     // Use the same logic as LLM models - transcription models are stored in the same location
-    const modelBasePath = modelDirOrDefault('STT', path.join(this.baseDir, 'models', 'STT'))
+    const modelBasePath = backendModelDir('STT', this.baseDir)
     const [namespace, repo, ...model] = modelRepoId.split('/')
     const modelDir = path.resolve(
       path.join(modelBasePath, `${namespace}---${repo}`, model.join('/')),
@@ -2920,7 +2873,7 @@ export class OpenVINOBackendService implements ApiService {
 
   private resolveSpeechModelPath(modelRepoId: string): string {
     // Mirror transcription resolution - speech models live under models/TTS
-    const modelBasePath = modelDirOrDefault('TTS', path.join(this.baseDir, 'models', 'TTS'))
+    const modelBasePath = backendModelDir('TTS', this.baseDir)
     const [namespace, repo, ...model] = modelRepoId.split('/')
     const modelDir = path.resolve(
       path.join(modelBasePath, `${namespace}---${repo}`, model.join('/')),

@@ -32,7 +32,7 @@ import { binary, extract, restoreTreeWritePermissions } from '../install/tools.t
 import * as llamaCppPhison from './llamaCppPhison.ts'
 import type { LlamaCppBuildVariant } from './llamaCppPhison.ts'
 import { mmprojPathFor } from '../vram/llamaCppVramInputs.ts'
-import { modelDirOrDefault } from '../../kernel/pathsManager.ts'
+import { backendModelDir } from '../../kernel/pathsManager.ts'
 
 const execAsync = promisify(exec)
 
@@ -1813,10 +1813,7 @@ export class LlamaCppBackendService implements ApiService {
 
   private resolveModelPath(modelRepoId: string): string {
     // Use the same logic as the Python backend
-    const modelBasePath = modelDirOrDefault(
-      'ggufLLM',
-      path.join(this.baseDir, 'models', 'LLM', 'ggufLLM'),
-    )
+    const modelBasePath = backendModelDir('ggufLLM', this.baseDir)
     const [namespace, repo, ...model] = modelRepoId.split('/')
     const modelPath = path.resolve(
       path.join(modelBasePath, `${namespace}---${repo}`, model.join('/')),
@@ -1831,10 +1828,7 @@ export class LlamaCppBackendService implements ApiService {
 
   private resolveEmbeddingModelPath(modelRepoId: string): string {
     // Use the same logic as resolveModelPath but with embedding model path
-    const modelBasePath = path.join(
-      modelDirOrDefault('embedding', path.join(this.baseDir, 'models', 'LLM', 'embedding')),
-      'llamaCPP',
-    )
+    const modelBasePath = path.join(backendModelDir('embedding', this.baseDir), 'llamaCPP')
     const [namespace, repo, ...model] = modelRepoId.split('/')
     const modelPath = path.resolve(
       path.join(modelBasePath, `${namespace}---${repo}`, model.join('/')),

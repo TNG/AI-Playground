@@ -17,7 +17,7 @@ export const VITE_URL = `http://127.0.0.1:${VITE_PORT}`
 export const WEBUI_DIR = path.resolve(__dirname, '..')
 
 /**
- * Build and return the compiled Electron main entry. We always rebuild rather
+ * Build the Electron main and preload into WebUI/dist. We always rebuild rather
  * than reuse whatever is on disk: a stale `dist/main/main.js` (e.g. built before a
  * dependency was dropped) is silently launched and dies at module load with no
  * window — surfacing only as "No Electron windows appeared". Rebuilding every run
@@ -31,12 +31,12 @@ export const WEBUI_DIR = path.resolve(__dirname, '..')
  * output back inside `WebUI/dist` (the same in-WebUI layout `npm run dev` emits) so
  * the external deps resolve from `WebUI/node_modules`.
  */
-let builtMainEntry: string | undefined
-function resolveMainEntry(): string {
+let mainBuilt = false
+function ensureMainBuilt(): void {
   // Build once per test-run process, not per test: launchElectronApp runs for
   // every spec, but the sources don't change mid-run, so one rebuild at the start
   // is enough to guarantee freshness.
-  if (builtMainEntry) return builtMainEntry
+  if (mainBuilt) return
 
   console.log('[e2e] Building Electron main + preload (`vite build --mode development`)...')
   execSync('npx vite build --mode development', {
@@ -66,8 +66,7 @@ function resolveMainEntry(): string {
   if (!fs.existsSync(path.join(distBase, 'preload', 'preload.js'))) {
     throw new Error(`[e2e] Built main but preload is missing next to ${built}`)
   }
-  builtMainEntry = built
-  return built
+  mainBuilt = true
 }
 
 /** Best-effort removal of a stale Electron single-instance lock (POSIX only). */
@@ -133,7 +132,7 @@ async function launchOnce(options: LaunchOptions): Promise<ElectronApplication> 
 }
 
 export async function launchElectronApp(options: LaunchOptions = {}): Promise<ElectronApplication> {
-  resolveMainEntry()
+  ensureMainBuilt()
 
   // Launch, then confirm the renderer window actually appears. A previous test's
   // Electron (or its backend subprocesses) not being fully reaped can make the new

@@ -7,7 +7,8 @@ vi.mock('electron', () => ({
   app: { isPackaged: false, getVersion: () => '0.0.0-test' },
 }))
 
-const { PathsManager, modelDirOrDefault } = await import('../../kernel/pathsManager')
+const { PathsManager, backendModelDir, modelDirOrDefault } =
+  await import('../../kernel/pathsManager')
 
 let root: string
 let configPath: string
@@ -198,5 +199,13 @@ describe('modelDirOrDefault', () => {
     const stock = path.join(root, 'models', 'openvino-image')
 
     expect(modelDirOrDefault('openvino-image', stock)).toBe(stock)
+  })
+
+  it("names a backend type's stock folder under the backend's own models directory", () => {
+    new PathsManager(configPath)
+
+    expect(backendModelDir('openvino-image', root)).toBe(
+      path.join(root, 'models', 'openvino-image'),
+    )
   })
 })

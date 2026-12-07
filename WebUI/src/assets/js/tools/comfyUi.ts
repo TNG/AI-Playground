@@ -3,11 +3,12 @@ import { repairWorkflowToolInput } from '@/lib/comfyToolRepair'
 import {
   describeSwitchedOffWorkflows,
   describeWorkflowInputs,
+  splitBySwitch,
   dynamicInputsSchema,
   promptSelectableInputs,
   type PromptInputSummary,
 } from '@/lib/comfyPromptInputs'
-import type { ListedWorkflowSettings, MediaToolSettings } from '@/lib/mediaToolSettings'
+import type { MediaToolSettings, WorkflowSettings } from '@/lib/mediaToolSettings'
 import { usePresets, type Preset, type ComfyUiPreset } from '../store/presets'
 import { useTextInference } from '../store/textInference'
 import { DEV_PRESET_NAMES, dummyWorkflowsOnly } from '../store/devPresets'
@@ -15,7 +16,6 @@ import { DEFAULT_RESOLUTION_CONFIG, getResolutionsFromConfig } from '../store/im
 import { tool } from 'ai'
 
 /** The workflow toggles and defaults a tool definition is built from; the live store when absent. */
-export type WorkflowSettings = ListedWorkflowSettings
 
 /** `isEnabled` defaults to the chat store's per-workflow toggles. */
 export function getAvailableWorkflows(isEnabled?: (presetName: string) => boolean): Array<{
@@ -311,8 +311,10 @@ function getToolDefinition(settings?: WorkflowSettings) {
     })
     .join(', ')
 
-  const switchedOn = settings?.isWorkflowSwitchedOn ?? (() => true)
-  const describedWorkflows = availableWorkflows.filter((w) => switchedOn(w.name))
+  const { described: describedWorkflows, switchedOff } = splitBySwitch(
+    availableWorkflows,
+    settings?.isWorkflowSwitchedOn,
+  )
   // Add preset-specific instructions with clear preset -> instruction mapping
   const presetsWithInstructions = describedWorkflows.filter((w) => w.toolInstructions)
 
@@ -358,7 +360,7 @@ function getToolDefinition(settings?: WorkflowSettings) {
     }
     description += '\n'
   }
-  description += describeSwitchedOffWorkflows(availableWorkflows.filter((w) => !switchedOn(w.name)))
+  description += describeSwitchedOffWorkflows(switchedOff)
 
   description += `Available workflows: ${workflowOptions}. `
   description += `WORKFLOW CHOICE: If the user names a specific workflow, you MUST use exactly that workflow — never substitute the default. Otherwise use '${defaultWorkflow}' (which will automatically use the "Fast" variant, equivalent to '${defaultWorkflowWithVariant}') unless the user explicitly requests higher quality, a different model, or a different media type.\n\n`

@@ -3,6 +3,7 @@ import { repairWorkflowToolInput } from '@/lib/comfyToolRepair'
 import {
   describeSwitchedOffWorkflows,
   describeWorkflowInputs,
+  splitBySwitch,
   dynamicInputsSchema,
   promptSelectableInputs,
   type PromptInputSummary,
@@ -11,7 +12,7 @@ import { tool } from 'ai'
 import { usePresets, type Preset, type ComfyUiPreset } from '../store/presets'
 import { useTextInference } from '../store/textInference'
 import { DEV_PRESET_NAMES, dummyWorkflowsOnly } from '../store/devPresets'
-import type { WorkflowSettings } from './comfyUi'
+import type { WorkflowSettings } from '@/lib/mediaToolSettings'
 
 const ImageEditImageOutputSchema = z.object({
   id: z.string(),
@@ -185,8 +186,10 @@ function getToolDefinition(settings?: WorkflowSettings) {
       )}) animate the existing image into a short video. Only use them when the user explicitly asks to animate an image or create a video from it. Video generation is resource-intensive.\n\n`
   }
 
-  const switchedOn = settings?.isWorkflowSwitchedOn ?? (() => true)
-  const describedWorkflows = workflows.filter((w) => switchedOn(w.name))
+  const { described: describedWorkflows, switchedOff } = splitBySwitch(
+    workflows,
+    settings?.isWorkflowSwitchedOn,
+  )
   // Add preset-specific tool instructions with clear preset -> instruction mapping
   const presetsWithInstructions = describedWorkflows.filter((w) => w.toolInstructions)
   if (presetsWithInstructions.length > 0) {
@@ -196,7 +199,7 @@ function getToolDefinition(settings?: WorkflowSettings) {
     }
     description += '\n'
   }
-  description += describeSwitchedOffWorkflows(workflows.filter((w) => !switchedOn(w.name)))
+  description += describeSwitchedOffWorkflows(switchedOff)
 
   // Per-output-type defaults: what to reach for unless the user asks otherwise.
   description += `DEFAULTS: If the user names a specific workflow, use exactly that workflow — never substitute a default.`

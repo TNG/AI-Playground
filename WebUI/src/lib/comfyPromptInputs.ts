@@ -68,6 +68,17 @@ export const dynamicInputsSchema = z
       'The inference device cannot be set here.',
   )
 
+/** Workflows described in full, and the switched-off ones described by purpose alone. */
+export function splitBySwitch<W extends { name: string }>(
+  workflows: W[],
+  isSwitchedOn: (name: string) => boolean = () => true,
+): { described: W[]; switchedOff: W[] } {
+  return {
+    described: workflows.filter((w) => isSwitchedOn(w.name)),
+    switchedOff: workflows.filter((w) => !isSwitchedOn(w.name)),
+  }
+}
+
 /**
  * Switched-off workflows by what they are for, or '' when there are none. Their guidelines and
  * inputs stay out: across every preset those outgrew an 8k window, and the next turn after a

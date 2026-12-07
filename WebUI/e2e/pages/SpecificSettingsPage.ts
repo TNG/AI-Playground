@@ -90,19 +90,7 @@ export class SpecificSettingsPage {
    * False when the preset fixes its steps.
    */
   async capInferenceSteps(max: number): Promise<boolean> {
-    const row = this.panel('Attributes').getByRole('group', { name: 'Steps', exact: true })
-    if (!(await row.isVisible())) return false
-    const slider = row.getByRole('slider')
-    if ((await slider.getAttribute('aria-disabled')) === 'true' || (await slider.isDisabled())) {
-      return false
-    }
-    const current = Number(await slider.getAttribute('aria-valuenow'))
-    if (current <= max) return true
-    await slider.focus()
-    await this.page.keyboard.press('Home')
-    for (let step = 1; step < max; step++) await this.page.keyboard.press('ArrowRight')
-    await expect(slider).toHaveAttribute('aria-valuenow', String(max))
-    return true
+    return this.capSlider('Steps', max)
   }
 
   /**
@@ -111,16 +99,22 @@ export class SpecificSettingsPage {
    * fixes its batch count.
    */
   async useSingleImageBatch(): Promise<boolean> {
-    const row = this.panel('Attributes').getByRole('group', { name: 'Batch Count', exact: true })
+    return this.capSlider('Batch Count', 1)
+  }
+
+  /** Lower an Attributes slider that starts at 1 to at most `max`; false when it is fixed. */
+  private async capSlider(name: string, max: number): Promise<boolean> {
+    const row = this.panel('Attributes').getByRole('group', { name, exact: true })
     if (!(await row.isVisible())) return false
     const slider = row.getByRole('slider')
     if ((await slider.getAttribute('aria-disabled')) === 'true' || (await slider.isDisabled())) {
       return false
     }
-    if (Number(await slider.getAttribute('aria-valuenow')) === 1) return true
+    if (Number(await slider.getAttribute('aria-valuenow')) <= max) return true
     await slider.focus()
     await this.page.keyboard.press('Home')
-    await expect(slider).toHaveAttribute('aria-valuenow', '1')
+    for (let step = 1; step < max; step++) await this.page.keyboard.press('ArrowRight')
+    await expect(slider).toHaveAttribute('aria-valuenow', String(max))
     return true
   }
 

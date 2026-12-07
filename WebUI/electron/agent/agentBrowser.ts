@@ -38,6 +38,7 @@ type BrowserSession = {
 }
 
 const sessions = new Map<string, BrowserSession>()
+const captureWindows = new Set<BrowserWindow>()
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -408,120 +409,107 @@ export async function captureWebsite(
     }
   }
 
-  const session = ensureBrowserSession(sessionId)
-  return traceBrowserCall(
-    {
-      sessionId,
-      action: 'webScreenshot',
-      detail: `${input.url} ${input.width ?? '-'}x${input.height ?? '-'}`,
-      webContents: session.win.webContents,
-      activity: session.activity,
-      signal,
-    },
-    (step) => captureInto(session, sessionId, workspaceDir, input, step),
-    (result) => result.text,
-  )
-}
-
-async function captureInto(
-  session: BrowserSession,
-  sessionId: string,
-  workspaceDir: string,
-  input: WebsiteCaptureInput,
-  step: TraceStep,
-): Promise<BrowserActionResult> {
   const width =
     typeof input.width === 'number' && Number.isFinite(input.width) ? input.width : undefined
   const height =
     typeof input.height === 'number' && Number.isFinite(input.height) ? input.height : undefined
-  const clamped =
+  const viewport =
     width !== undefined || height !== undefined
       ? {
           width: clampViewport(width ?? DEFAULT_VIEWPORT.width),
           height: clampViewport(height ?? DEFAULT_VIEWPORT.height),
         }
       : DEFAULT_VIEWPORT
-  let overrideSet = false
-  if (clamped.width !== DEFAULT_VIEWPORT.width || clamped.height !== DEFAULT_VIEWPORT.height) {
-    // The override on a never-navigated window segfaults the main process: it has no view yet.
-    if (!session.win.webContents.getURL()) {
-      await step('loadURL about:blank', () => session.win.loadURL('about:blank'))
-    }
-    try {
-      await step('setDeviceMetricsOverride', () =>
-        session.win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
-          width: clamped.width,
-          height: clamped.height,
-          deviceScaleFactor: 1,
-          mobile: false,
-        }),
-      )
-      overrideSet = true
-    } catch (error) {
-      logger.warn(`viewport override failed, capturing at the window's size: ${error}`, LOG_SOURCE)
-    }
-  }
 
+  // A window of its own, sized to the viewport: the shared one holds the page under test.
+  const win = new BrowserWindow({
+    show: false,
+    width: viewport.width,
+    height: viewport.height,
+    useContentSize: true,
+    enableLargerThanScreen: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  })
+  captureWindows.add(win)
+  win.webContents.setAudioMuted(true)
+  const activity = createPageActivity()
+  watchPageLifecycle(win.webContents, activity, sessionId)
   try {
-    session.logs.length = 0
-    let status = 0
-    let statusText = ''
-    const onNavigate = (_event: unknown, _url: string, code: number, phrase: string) => {
-      status = code
-      statusText = phrase
-    }
-    session.win.webContents.on('did-navigate', onNavigate)
-    beginNavigation(session.activity)
-    try {
-      await step('loadURL', () => session.win.loadURL(input.url))
-    } finally {
-      session.win.webContents.off('did-navigate', onNavigate)
-    }
-    // Let late async content settle before capturing.
-    await step('settle 400ms', () => delay(400))
-    const landed = session.win.webContents.getURL()
-    if (landed.startsWith('chrome-error://')) {
-      return {
-        text:
-          `The page failed to load (${input.url}), so no screenshot was taken. ` +
-          'Check the URL and try again.',
-      }
-    }
-    if (status >= 400) {
-      const body = await step('read error body', () =>
-        session.win.webContents
-          .executeJavaScript('document.body?.innerText ?? ""', true)
-          .catch(() => ''),
-      )
-      const detail = String(body).trim().slice(0, 300)
-      return {
-        text:
-          `Failed to open ${input.url}: HTTP ${status} ${statusText}.` +
-          (detail ? ` The server said: ${detail}` : ''),
-      }
-    }
-
-    const png = await captureScreenshotPng(session, step)
-    if (!png) {
-      return {
-        text: 'The screenshot came back empty, so no image was saved. Try the capture again.',
-      }
-    }
-    const relativePath = await step('save png', () =>
-      saveScreenshotPng(sessionId, workspaceDir, png),
+    return await traceBrowserCall(
+      {
+        sessionId,
+        action: 'webScreenshot',
+        detail: `${input.url} ${viewport.width}x${viewport.height}`,
+        webContents: win.webContents,
+        activity,
+        signal,
+      },
+      (step) => captureInWindow(win, activity, sessionId, workspaceDir, input.url, step),
+      (result) => result.text,
     )
-    return { text: savedScreenshotText(relativePath), screenshotPath: relativePath }
   } finally {
-    if (overrideSet) {
-      try {
-        await step('clearDeviceMetricsOverride', () =>
-          session.win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'),
-        )
-      } catch (error) {
-        logger.warn(`could not clear the viewport override: ${error}`, LOG_SOURCE)
-      }
+    captureWindows.delete(win)
+    if (!win.isDestroyed()) win.destroy()
+  }
+}
+
+async function captureInWindow(
+  win: BrowserWindow,
+  activity: PageActivity,
+  sessionId: string,
+  workspaceDir: string,
+  url: string,
+  step: TraceStep,
+): Promise<BrowserActionResult> {
+  let status = 0
+  let statusText = ''
+  const onNavigate = (_event: unknown, _url: string, code: number, phrase: string) => {
+    status = code
+    statusText = phrase
+  }
+  win.webContents.on('did-navigate', onNavigate)
+  beginNavigation(activity)
+  try {
+    await step('loadURL', () => win.loadURL(url))
+  } finally {
+    win.webContents.off('did-navigate', onNavigate)
+  }
+  // Let late async content settle before capturing.
+  await step('settle 400ms', () => delay(400))
+  if (win.webContents.getURL().startsWith('chrome-error://')) {
+    return {
+      text:
+        `The page failed to load (${url}), so no screenshot was taken. ` +
+        'Check the URL and try again.',
     }
   }
+  if (status >= 400) {
+    const body = await step('read error body', () =>
+      win.webContents.executeJavaScript('document.body?.innerText ?? ""', true).catch(() => ''),
+    )
+    const detail = String(body).trim().slice(0, 300)
+    return {
+      text:
+        `Failed to open ${url}: HTTP ${status} ${statusText}.` +
+        (detail ? ` The server said: ${detail}` : ''),
+    }
+  }
+
+  const image = await step('capturePage', () => win.webContents.capturePage())
+  const png = image.toPNG()
+  const size = image.getSize?.()
+  logger.info(
+    `[${sessionId}] webScreenshot captured ${size?.width}x${size?.height}, ${png.length} bytes`,
+    LOG_SOURCE,
+    true,
+  )
+  if (png.length === 0) {
+    return {
+      text: 'The screenshot came back empty, so no image was saved. Try the capture again.',
+    }
+  }
+  const relativePath = await step('save png', () => saveScreenshotPng(sessionId, workspaceDir, png))
+  return { text: savedScreenshotText(relativePath), screenshotPath: relativePath }
 }
 
 /** Tear down a session's browser window (called on agent session teardown). */
@@ -553,4 +541,6 @@ export function closeBrowserSession(sessionId: string): void {
  */
 export function closeAllBrowserSessions(): void {
   for (const sessionId of [...sessions.keys()]) closeBrowserSession(sessionId)
+  for (const win of captureWindows) if (!win.isDestroyed()) win.destroy()
+  captureWindows.clear()
 }

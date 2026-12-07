@@ -11,20 +11,6 @@ const PNG = Buffer.from(
   'hex',
 )
 
-type CommandMock = {
-  mock: { calls: [string, unknown?][]; invocationCallOrder: number[] }
-}
-
-function callOrderOf(mock: CommandMock, method: string): number {
-  const index = mock.mock.calls.findIndex(([called]) => called === method)
-  return mock.mock.invocationCallOrder[index]
-}
-
-function loadOrderOf(win: FakeBrowserWindow, url: string): number {
-  const { calls, invocationCallOrder } = win.webContents.loadURL.mock
-  return invocationCallOrder[calls.findIndex(([loaded]) => loaded === url)]
-}
-
 class FakeBrowserWindow {
   destroyed = false
   url = ''
@@ -76,8 +62,12 @@ class FakeBrowserWindow {
     this.destroyed = true
   })
 
-  constructor() {
+  /** Runs on each new window, so a test can set up the capture window before it loads. */
+  static configure: ((win: FakeBrowserWindow) => void) | null = null
+
+  constructor(readonly options: Record<string, unknown> = {}) {
     instances.push(this)
+    FakeBrowserWindow.configure?.(this)
   }
 }
 
@@ -144,19 +134,6 @@ function pngFiles(dir: string): string[] {
 const capture = async (tool: Tool, params: Record<string, unknown>) =>
   tool.execute('web-shot-1', params)
 
-function clearPngs(dir: string): void {
-  for (const name of pngFiles(dir)) fs.rmSync(path.join(dir, name))
-}
-
-// The hidden window is created lazily on the first capture. Capturing once lets a
-// test configure the window before its own capture; the warm-up PNG is cleared so
-// a test asserting "no file written" sees only its own capture.
-const warmUpWindow = async (tool: Tool, workspace: string): Promise<FakeBrowserWindow> => {
-  await capture(tool, { url: 'https://example.com' })
-  clearPngs(workspace)
-  return instances[0]
-}
-
 describe('the webScreenshot tool', () => {
   it('offers only the page and its size, rejecting text and selector', async () => {
     const workspace = tempDir('aipg-webshot-schema-')
@@ -193,6 +170,7 @@ describe('the webScreenshot tool', () => {
 
   beforeEach(() => {
     instances.length = 0
+    FakeBrowserWindow.configure = null
   })
 
   afterEach(() => {
@@ -205,7 +183,7 @@ describe('the webScreenshot tool', () => {
     for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  it('saves one plain viewport capture of the page at the workspace root', async () => {
+  it('saves one capture of the page at the workspace root, through capturePage', async () => {
     const workspace = tempDir('aipg-webshot-root-')
     const tool = await webShotTool(workspace)
 
@@ -217,92 +195,45 @@ describe('the webScreenshot tool', () => {
     expect(text(result)).toBe(savedScreenshotText(files[0]))
     expect(result.details).toBeUndefined()
     expect(instances[0].webContents.loadURL).toHaveBeenCalledWith('https://example.com/page')
-    expect(instances[0].sendCommand).toHaveBeenCalledWith('Page.captureScreenshot', {
-      format: 'png',
-    })
+    expect(instances[0].webContents.capturePage).toHaveBeenCalled()
+    expect(instances[0].sendCommand).not.toHaveBeenCalled()
   })
 
-  it('sets the viewport override before navigating and clears it afterwards', async () => {
+  it('captures in a hidden window of its own and destroys it afterwards', async () => {
+    const workspace = tempDir('aipg-webshot-own-')
+    const tool = await webShotTool(workspace)
+
+    await capture(tool, { url: 'https://example.com' })
+    await capture(tool, { url: 'https://example.com' })
+
+    expect(instances).toHaveLength(2)
+    for (const win of instances) {
+      expect(win.options.show).toBe(false)
+      expect(win.destroy).toHaveBeenCalled()
+    }
+  })
+
+  it('sizes the window content to the requested viewport', async () => {
     const workspace = tempDir('aipg-webshot-sized-')
     const tool = await webShotTool(workspace)
 
-    const result = await capture(tool, { url: 'https://example.com', width: 900, height: 600 })
+    await capture(tool, { url: 'https://example.com', width: 900, height: 3000 })
 
-    expect(instances[0].sendCommand).toHaveBeenCalledWith('Emulation.setDeviceMetricsOverride', {
+    expect(instances[0].options).toMatchObject({
       width: 900,
-      height: 600,
-      deviceScaleFactor: 1,
-      mobile: false,
+      height: 3000,
+      useContentSize: true,
+      enableLargerThanScreen: true,
     })
-    expect(
-      callOrderOf(instances[0].sendCommand, 'Emulation.setDeviceMetricsOverride'),
-    ).toBeLessThan(loadOrderOf(instances[0], 'https://example.com'))
-    expect(instances[0].sendCommand).toHaveBeenCalledWith('Emulation.clearDeviceMetricsOverride')
-    expect(pngFiles(workspace)).toHaveLength(1)
-    expect(text(result)).toMatch(/^Saved screenshot to /)
   })
 
-  it('gives a never-navigated window a blank page before the viewport override', async () => {
-    const workspace = tempDir('aipg-webshot-fresh-')
-    const tool = await webShotTool(workspace)
-
-    await capture(tool, { url: 'https://example.com', width: 1280, height: 1200 })
-
-    expect(loadOrderOf(instances[0], 'about:blank')).toBeLessThan(
-      callOrderOf(instances[0].sendCommand, 'Emulation.setDeviceMetricsOverride'),
-    )
-  })
-
-  it('skips the blank page once the window holds a page', async () => {
-    const workspace = tempDir('aipg-webshot-warm-')
-    const tool = await webShotTool(workspace)
-    const win = await warmUpWindow(tool, workspace)
-
-    await capture(tool, { url: 'https://example.com', width: 1280, height: 1200 })
-
-    expect(win.webContents.loadURL).not.toHaveBeenCalledWith('about:blank')
-    expect(win.sendCommand).toHaveBeenCalledWith(
-      'Emulation.setDeviceMetricsOverride',
-      expect.anything(),
-    )
-  })
-
-  it('leaves the viewport alone at the default size', async () => {
+  it('uses the default viewport when no size is given', async () => {
     const workspace = tempDir('aipg-webshot-default-')
     const tool = await webShotTool(workspace)
 
     await capture(tool, { url: 'https://example.com' })
 
-    expect(
-      instances[0].sendCommand.mock.calls.some(
-        ([method]) => method === 'Emulation.setDeviceMetricsOverride',
-      ),
-    ).toBe(false)
-    expect(
-      instances[0].sendCommand.mock.calls.some(
-        ([method]) => method === 'Emulation.clearDeviceMetricsOverride',
-      ),
-    ).toBe(false)
-    expect(pngFiles(workspace)).toHaveLength(1)
-  })
-
-  it('leaves the viewport alone when the default size is passed explicitly', async () => {
-    const workspace = tempDir('aipg-webshot-explicit-')
-    const tool = await webShotTool(workspace)
-
-    await capture(tool, { url: 'https://example.com', width: 1280, height: 800 })
-
-    expect(
-      instances[0].sendCommand.mock.calls.some(
-        ([method]) => method === 'Emulation.setDeviceMetricsOverride',
-      ),
-    ).toBe(false)
-    expect(
-      instances[0].sendCommand.mock.calls.some(
-        ([method]) => method === 'Emulation.clearDeviceMetricsOverride',
-      ),
-    ).toBe(false)
-    expect(pngFiles(workspace)).toHaveLength(1)
+    expect(instances[0].options).toMatchObject({ width: 1280, height: 800 })
   })
 
   it('clamps out-of-range sizes to the 200–4000 bounds', async () => {
@@ -311,12 +242,7 @@ describe('the webScreenshot tool', () => {
 
     await capture(tool, { url: 'https://example.com', width: 20, height: 99999 })
 
-    expect(instances[0].sendCommand).toHaveBeenCalledWith('Emulation.setDeviceMetricsOverride', {
-      width: 200,
-      height: 4000,
-      deviceScaleFactor: 1,
-      mobile: false,
-    })
+    expect(instances[0].options).toMatchObject({ width: 200, height: 4000 })
     expect(pngFiles(workspace)).toHaveLength(1)
   })
 
@@ -328,7 +254,6 @@ describe('the webScreenshot tool', () => {
 
     expect(text(result)).toContain('Refusing to open file:///etc/passwd')
     expect(text(result)).toContain('http(s)')
-    // Refused before the session's window is even created, so nothing navigated.
     expect(instances).toHaveLength(0)
     expect(pngFiles(workspace)).toHaveLength(0)
   })
@@ -336,10 +261,11 @@ describe('the webScreenshot tool', () => {
   it('reports an HTTP failure with the server detail and writes no file', async () => {
     const workspace = tempDir('aipg-webshot-http-')
     const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool, workspace)
-    window.httpStatus = 404
-    window.httpStatusText = 'Not Found'
-    window.bodyText = 'The requested page moved away.'
+    FakeBrowserWindow.configure = (win) => {
+      win.httpStatus = 404
+      win.httpStatusText = 'Not Found'
+      win.bodyText = 'The requested page moved away.'
+    }
 
     const result = await capture(tool, { url: 'https://example.com/gone' })
 
@@ -351,8 +277,9 @@ describe('the webScreenshot tool', () => {
   it('reports a chrome-error load as a failure and writes no file', async () => {
     const workspace = tempDir('aipg-webshot-chrome-error-')
     const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool, workspace)
-    window.loadedUrl = 'chrome-error://chromewebdata/'
+    FakeBrowserWindow.configure = (win) => {
+      win.loadedUrl = 'chrome-error://chromewebdata/'
+    }
 
     const result = await capture(tool, { url: 'https://unreachable.example.com' })
 
@@ -364,12 +291,9 @@ describe('the webScreenshot tool', () => {
   it('writes no file when the capture comes back empty', async () => {
     const workspace = tempDir('aipg-webshot-empty-')
     const tool = await webShotTool(workspace)
-    const window = await warmUpWindow(tool, workspace)
-    window.sendCommand.mockImplementation(async (method: string) => {
-      if (method === 'Page.captureScreenshot') return { data: '' }
-      return {}
-    })
-    window.capturePageResult = { toPNG: () => Buffer.alloc(0) }
+    FakeBrowserWindow.configure = (win) => {
+      win.capturePageResult = { toPNG: () => Buffer.alloc(0) }
+    }
 
     const result = await capture(tool, { url: 'https://example.com' })
 

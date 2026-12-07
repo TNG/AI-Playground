@@ -57,18 +57,6 @@ const tabs = computed((): AgentLibraryTab[] => [
   ...(wide.value ? [] : (['trial'] as const)),
 ])
 
-const pickedTab = ref<AgentLibraryTab>('steps')
-watch(
-  () => ui.agentLibrary,
-  (view) => {
-    if (!view?.showTrialRun) return
-    if (!wide.value) pickedTab.value = 'trial'
-    ui.trialRunShown()
-  },
-  { immediate: true },
-)
-const shownTab = computed(() => (tabs.value.includes(pickedTab.value) ? pickedTab.value : 'steps'))
-
 const tabRefs = new Map<AgentLibraryTab, HTMLElement>()
 
 function setTabRef(tab: AgentLibraryTab, el: Element | ComponentPublicInstance | null) {
@@ -116,6 +104,30 @@ const selected = computed(() => {
   const wanted = ui.agentLibrary?.agentId
   return agents.find((agent) => agent.id === wanted) ?? agents[0]
 })
+
+// Seeded before the Trial Run watch, so a request to show the Trial Run still overrides it.
+const pickedTab = ref<AgentLibraryTab>('steps')
+watch(
+  () => selected.value?.id,
+  (agentId) => {
+    pickedTab.value = agentId ? ui.libraryTabOf(agentId) : 'steps'
+  },
+  { immediate: true },
+)
+watch(pickedTab, (tab) => {
+  const agentId = selected.value?.id
+  if (agentId) ui.rememberLibraryTab(agentId, tab)
+})
+watch(
+  () => ui.agentLibrary,
+  (view) => {
+    if (!view?.showTrialRun) return
+    if (!wide.value) pickedTab.value = 'trial'
+    ui.trialRunShown()
+  },
+  { immediate: true },
+)
+const shownTab = computed(() => (tabs.value.includes(pickedTab.value) ? pickedTab.value : 'steps'))
 
 watchEffect(() => {
   agentMode.setLibraryShowing({

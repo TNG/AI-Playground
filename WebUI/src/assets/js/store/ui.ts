@@ -1,6 +1,7 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
+import type { AgentLibraryTab } from '@/lib/agentLibraryPane'
 
 /** `sessionRef` narrows the Library to the Agents scheduled in that Session. */
 export type AgentLibraryView = { agentId?: string; sessionRef?: string; showTrialRun?: boolean }
@@ -116,6 +117,17 @@ export const useUIStore = defineStore('ui', () => {
   // Reopening without a named Agent returns to the last one worked on instead of the top of the list.
   const lastLibraryAgentId = ref<string | undefined>()
 
+  // Each Agent's editor tab as it was last shown, so switching Agents restores their own.
+  const libraryTabs = ref<Record<string, AgentLibraryTab>>({})
+
+  function libraryTabOf(agentId: string): AgentLibraryTab {
+    return libraryTabs.value[agentId] ?? 'steps'
+  }
+
+  function rememberLibraryTab(agentId: string, tab: AgentLibraryTab) {
+    libraryTabs.value[agentId] = tab
+  }
+
   function openAgentLibrary(view: AgentLibraryView = {}) {
     closeAppSettings()
     const agentId = view.agentId ?? lastLibraryAgentId.value
@@ -172,6 +184,8 @@ export const useUIStore = defineStore('ui', () => {
     closeComponentManagerSubView,
     toggleComponentManager,
     agentLibrary,
+    libraryTabOf,
+    rememberLibraryTab,
     openAgentLibrary,
     selectLibraryAgent,
     trialRunShown,

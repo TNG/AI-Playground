@@ -72,6 +72,18 @@ describe('Agent Library view', () => {
 
     expect(ui.agentLibrary).toEqual({ agentId: 't1' })
   })
+
+  it('remembers the editor tab of each Agent separately, defaulting to Steps', () => {
+    const ui = useUIStore()
+    ui.openAgentLibrary()
+
+    ui.rememberLibraryTab('t1', 'attributes')
+    ui.rememberLibraryTab('t2', 'schedules')
+
+    expect(ui.libraryTabOf('t1')).toBe('attributes')
+    expect(ui.libraryTabOf('t2')).toBe('schedules')
+    expect(ui.libraryTabOf('t3')).toBe('steps')
+  })
 })
 
 describe('Title-bar Agent Library button', () => {

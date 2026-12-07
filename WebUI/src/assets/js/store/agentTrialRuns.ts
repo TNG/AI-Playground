@@ -97,6 +97,17 @@ export const useAgentTrialRuns = defineStore('agentTrialRuns', () => {
     ]),
   ])
 
+  /** Each Agent's typed-but-unsent Trial Run prompt, kept across the Library overlay's closes. */
+  const draftInputs = ref<Record<string, string>>({})
+
+  function draftInputOf(agentId: string): string {
+    return draftInputs.value[agentId] ?? ''
+  }
+
+  function setDraftInput(agentId: string, text: string): void {
+    draftInputs.value[agentId] = text
+  }
+
   agentTasks.contributeInFlightWork(() =>
     trialRunsInFlight.value.map((agentId): InFlightWorkItem => {
       const run = trialRuns.value[agentId]
@@ -458,6 +469,8 @@ export const useAgentTrialRuns = defineStore('agentTrialRuns', () => {
     trialRunInFlight,
     trialRunsInFlight,
     trialRunView,
+    draftInputOf,
+    setDraftInput,
     init,
     startTrialRun,
     stopTrialRun,

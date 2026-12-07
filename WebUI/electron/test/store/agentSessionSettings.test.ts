@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
+import { getStoredPreferredDevice, setStoredPreferredDevice } from '@/lib/preferredDevice'
 import type { ChatPreset } from '@/assets/js/store/presets'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 
@@ -221,6 +222,8 @@ const saveSession = vi.fn(async (_record: { id: string; settings?: AgentSessionS
   success: true,
 }))
 
+const persistedPreferredDevice = { value: null as PreferredDevice | null }
+
 const ok = async () => ({ success: true as const })
 
 let bootstrap: unknown = { status: 'empty' }
@@ -253,6 +256,7 @@ function fakeWindow(): void {
         writeWorkspaceState: vi.fn(ok),
       },
       getLocaleSettings: vi.fn(async () => ({ languageOverride: null })),
+      getLocalSettings: vi.fn(async () => ({ preferredDevice: persistedPreferredDevice.value })),
       games: { read: vi.fn(async () => null), list: vi.fn(async () => []) },
     },
   } as unknown as Window & typeof globalThis
@@ -282,6 +286,8 @@ beforeEach(() => {
   chat.state.settingsPerPreset = {
     Assistant: { backend: 'llamaCPP', selectedModels: { llamaCPP: 'Default-9B' } },
   }
+  persistedPreferredDevice.value = null
+  setStoredPreferredDevice(null)
 })
 
 afterEach(() => {
@@ -991,6 +997,22 @@ describe('Agent Session Settings', () => {
       expect(drops()).toBe(1)
       expect(live()).toEqual({ backend: 'llamaCPP', model: 'Default-9B' })
       expect(writes.at(-1)).toMatchObject({ sent: false })
+    })
+  })
+
+  describe('the persisted default GPU on a new Session', () => {
+    it('is re-read by the panel new-session action, not a stale in-memory copy', async () => {
+      persistedPreferredDevice.value = {
+        name: 'Intel Arc B580',
+        gpuDeviceId: null,
+        uuid: 'uuid-b580',
+      }
+      setStoredPreferredDevice({ name: 'Intel Arc A770', gpuDeviceId: null, uuid: 'uuid-a770' })
+      const store = await startedStore()
+
+      await store.startNew()
+
+      expect(getStoredPreferredDevice()).toMatchObject({ uuid: 'uuid-b580' })
     })
   })
 })

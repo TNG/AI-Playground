@@ -12,6 +12,7 @@ import { useSessionTabs } from '@/assets/js/store/sessionTabs'
 import { modelDownloads } from '@/assets/js/models/modelDownloadQueue'
 import { downloadPercent } from '@/lib/downloadPercent'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
+import { hydrateStoredPreferredDevice } from '@/lib/preferredDevice'
 import { sessionReopenPreset } from '@/lib/sessionReopenPreset'
 import { usePromptBarPresetSwitch } from '@/lib/usePromptBarPresetSwitch'
 import { sessionRowStatus, type SessionRowStatus } from '@/lib/sessionRowStatus'
@@ -117,6 +118,9 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
    * from last selected; Assistant still covers a gated or unknown one.
    */
   async function newSession(options: NewSessionOptions = {}): Promise<void> {
+    // The default-GPU seed reads what the CM actually persisted — a stale in-memory
+    // copy (HMR reset, a save that failed, another window's write) must not decide it.
+    await hydrateStoredPreferredDevice()
     const selection =
       options.settingsFrom === undefined
         ? null

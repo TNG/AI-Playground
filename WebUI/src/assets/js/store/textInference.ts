@@ -1,4 +1,5 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { demoAwareStorage } from '../demoAwareStorage'
 import {
@@ -86,6 +87,7 @@ import { coerceDeviceMap, OVMS_STT_DEVICE_KEY, resolveSessionDevice } from '@/li
 import {
   getStoredPreferredDevice,
   hydrateStoredPreferredDevice,
+  preferredDeviceKey,
   seededDevicePicks,
 } from '@/lib/preferredDevice'
 import type { DeviceChoice } from '@/types/chatIpc'
@@ -1537,7 +1539,7 @@ export const useTextInference = defineStore(
     }
 
     /** Local services the active chat preset can run on — the seed's targets. */
-    function presetDeviceServices(): string[] {
+    function presetDeviceServices(): BackendServiceName[] {
       const preset = activePreset.value
       if (!preset?.backends) return []
       return [...new Set(preset.backends.flatMap((b) => backendToService[b] ?? []))]
@@ -1545,6 +1547,43 @@ export const useTextInference = defineStore(
 
     function serviceDevices(serviceName: string): readonly InferenceDevice[] {
       return backendServices.info.find((s) => s.serviceName === serviceName)?.devices ?? []
+    }
+
+    // A first-use bag may seed before a service's device list arrives. Detection is
+    // fired and the missing picks land when the lists do — same settings still
+    // active, still unpinned, and only where no pick was made since.
+    let pendingDeviceSeed: { settingsKey: string; services: BackendServiceName[] } | null = null
+
+    function armPendingDeviceSeed(
+      services: readonly BackendServiceName[],
+      pref: PreferredDevice | null,
+      settingsKey: string,
+    ): void {
+      pendingDeviceSeed = null
+      if (!pref) return
+      const missing = services.filter((s) => serviceDevices(s).length === 0)
+      if (missing.length === 0) return
+      pendingDeviceSeed = { settingsKey, services: missing }
+      for (const serviceName of missing) {
+        void backendServices.detectDevices(serviceName).then(settlePendingDeviceSeed, () => {})
+      }
+    }
+
+    function settlePendingDeviceSeed(): void {
+      const pending = pendingDeviceSeed
+      if (!pending) return
+      pendingDeviceSeed = null
+      if (getSettingsKey() !== pending.settingsKey) return
+      const binding = activeSettingsBinding()
+      if (!binding || binding.pinned()) return
+      const picks = seededDevicePicks(pending.services, getStoredPreferredDevice(), serviceDevices)
+      for (const serviceName of Object.keys(picks)) {
+        if (sessionDevices.value[serviceName] === undefined) continue
+        delete picks[serviceName]
+      }
+      if (Object.keys(picks).length === 0) return
+      console.log('Seeding late device picks', pending.settingsKey, picks)
+      sessionDevices.value = { ...sessionDevices.value, ...picks }
     }
 
     // Load saved settings for the active preset
@@ -1571,10 +1610,19 @@ export const useTextInference = defineStore(
       // default-GPU change without moving any existing Session's pick.
       let restoredDevices = coerceDeviceMap(savedSettings.devices)
       if (sessionSettings === null) {
-        restoredDevices = {
-          ...restoredDevices,
-          ...seededDevicePicks(presetDeviceServices(), getStoredPreferredDevice(), serviceDevices),
-        }
+        const services = presetDeviceServices()
+        const pref = getStoredPreferredDevice()
+        const picks = seededDevicePicks(services, pref, serviceDevices)
+        console.log(
+          'Seeding device picks for new session',
+          settingsKey,
+          'preferred:',
+          pref ? preferredDeviceKey(pref) : null,
+          'picks:',
+          picks,
+        )
+        restoredDevices = { ...restoredDevices, ...picks }
+        armPendingDeviceSeed(services, pref, settingsKey)
       }
       sessionDevices.value = restoredDevices
       // A sent session's stored backend is applied as-is; an unusable one blocks Send instead.

@@ -58,6 +58,7 @@ import {
   type SessionSettingsEnableBase,
 } from '@/lib/agentSessionSettings'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
+import { hydrateStoredPreferredDevice } from '@/lib/preferredDevice'
 import { sessionHarness, type AgentHarness } from '@/lib/agentHarness'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { runPrompt, stepPrompts } from '@/lib/taskSteps'
@@ -2336,6 +2337,8 @@ export const useAgentMode = defineStore(
     }
 
     async function startNew(): Promise<void> {
+      // The default-GPU seed must read the persisted preference, not a stale copy.
+      await hydrateStoredPreferredDevice()
       if (agentWorkspaceKind.value === 'games') await newGame()
       else await newSession()
     }

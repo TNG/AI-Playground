@@ -36,7 +36,10 @@ async function buildWebScreenshotTool(host: CapabilityHost): Promise<ToolDefinit
       label: WEB_SCREENSHOT_TOOL,
       description:
         'Take a screenshot of an existing web page and save a PNG of its visible area (the ' +
-        'viewport) at a fixed desktop size into the workspace for the user to look at. It cannot ' +
+        'viewport) at a fixed desktop size into the workspace for the user to look at. Use it to ' +
+        'show how a page looks: its layout, the site as a visitor sees it, or visual proof. Do ' +
+        'not use it to get a picture that is already on the page: for a product, movie or ' +
+        'listing photo, use web_save_image. It cannot ' +
         'create, generate or edit an image: the only pictures it produces are of a real page ' +
         'at a real URL. It cannot scroll below the fold or capture a single element, and it ' +
         'cannot run scripts, read the console or inspect the page. You cannot see the picture ' +

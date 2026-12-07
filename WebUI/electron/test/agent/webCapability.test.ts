@@ -265,6 +265,26 @@ describe('the web capability', () => {
     expect(built[WEB_INTERACT_TOOL].description).toContain('main images listed')
   })
 
+  it('says web_save_image is what a request for a screenshot of a thing usually means', async () => {
+    const description = (await tools())[WEB_SAVE_IMAGE_TOOL].description
+    expect(description).toContain('page you fetched last')
+    expect(description).toContain('returns its path and the page it came from')
+    expect(description).toContain("'a screenshot of the car' or 'a picture of the movie'")
+    expect(description).toContain('You cannot see the image yourself — choose it by its label')
+  })
+
+  it('teaches saving a Page Image, with a labelled Website Screenshot as the fallback', () => {
+    const body = (webCapability.skills?.[0].body ?? '').replace(/\s+/g, ' ')
+    expect(body).toContain(
+      `To keep a picture of a thing on a page (a car, a movie, a product), save it with ` +
+        `${WEB_SAVE_IMAGE_TOOL} {"image":3,"name":"..."} and reference the path it returns.`,
+    )
+    expect(body).toContain(
+      'If no suitable image is listed or the save fails, take a screenshot with webScreenshot ' +
+        'and tell the user it is a picture of the page.',
+    )
+  })
+
   it('tells the model when a page element cannot be found', async () => {
     interact.mockRejectedValueOnce(new Error('No element matched selector: #missing'))
     const result = await (

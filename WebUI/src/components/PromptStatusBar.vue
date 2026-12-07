@@ -576,6 +576,11 @@ function selectedDevice(serviceName: BackendServiceName): InferenceDevice | unde
       textInference.sessionDeviceChoice(OVMS_STT_DEVICE_KEY),
     )
   }
+  // An LLM preset's next send runs on the picked Agent's pick where it pinned one,
+  // else the Session's — the same device a run inherits.
+  if (preset?.type === 'chat' && !preset.sttPreset && !preset.ttsPreset) {
+    return resolveSessionDevice(info.devices, agentTasks.nextSendInference.deviceChoice)
+  }
   return resolveSessionDevice(info.devices, textInference.sessionDeviceChoice(serviceName))
 }
 

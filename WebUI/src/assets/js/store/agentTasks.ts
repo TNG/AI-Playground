@@ -6,6 +6,7 @@ import {
   type AgentAnswerOrigin,
 } from '@/types/agentIpc'
 import type { AgentFollowUpTag, AgentSessionSettings } from '@/types/agentSessionIpc'
+import type { DeviceChoice } from '@/types/chatIpc'
 import type { PauseReason } from '@/types/kernelEvents'
 import type { InFlightWorkItem } from '@/types/lifecycleIpc'
 import type { MissingWorkspace, SessionSummary } from '@/types/sessionIpc'
@@ -115,6 +116,8 @@ export type NextSendInference = {
   backend: LlmBackend
   model: string | null | undefined
   contextWindow: number
+  /** The device pick the next send runs on: a picked Agent's pin, else the Session's. */
+  deviceChoice: DeviceChoice | undefined
 }
 
 export type SaveTaskBlocker = 'name' | 'no-steps' | 'empty-step' | 'settings'
@@ -731,25 +734,33 @@ export const useAgentTasks = defineStore('agentTasks', () => {
 
   /**
    * What the next send in the open Session runs on: the picked Agent's saved Settings Template over
-   * the Assistant preset's Default Settings, else the Session's own inference.
+   * the Assistant preset's Default Settings, else the Session's own inference. The device pick
+   * mirrors what a run inherits: a template pin wins, an unpinned one uses the Session's.
    */
   const nextSendInference = computed((): NextSendInference => {
+    const deviceChoiceOf = (backend: LlmBackend, template?: AgentSessionSettings) => {
+      const service = deviceServiceOfBackend(backend)
+      return template?.devices?.[service] ?? textInference.sessionDeviceChoice(service)
+    }
     const agent = pickedAgent.value
     if (!agent) {
       return {
         backend: textInference.backend,
         model: textInference.activeModel,
         contextWindow: textInference.effectiveContextWindow,
+        deviceChoice: deviceChoiceOf(textInference.backend),
       }
     }
     const { inference } = textInference.inferenceForSettings(
       HARNESS_CHAT_PRESET,
       agent.settingsTemplate,
     )
+    const backend = inference.backend as LlmBackend
     return {
-      backend: inference.backend as LlmBackend,
+      backend,
       model: inference.activeModel,
       contextWindow: inference.effectiveContextWindow,
+      deviceChoice: deviceChoiceOf(backend, agent.settingsTemplate),
     }
   })
 

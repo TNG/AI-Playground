@@ -91,6 +91,8 @@ const inference = vi.hoisted(() => {
     }>,
     /** What the Assistant preset's Default Settings fill in where a template is silent. */
     defaults: { model: 'Default-4B', contextWindow: 4096 },
+    /** The Session's own device picks, keyed by service, as textInference keeps them. */
+    sessionChoice: {} as Record<string, { id: string; uuid?: string | null } | undefined>,
   }
 })
 
@@ -120,6 +122,7 @@ vi.mock('@/assets/js/store/textInference', () => ({
     },
     settingsPerPreset: {},
     readinessDeviceChoice: () => undefined,
+    sessionDeviceChoice: (service: string) => inference.sessionChoice[service],
     ensureReadyForInference: vi.fn(),
     getMissingLlmModels,
     bindSessionSettings: vi.fn(),
@@ -266,6 +269,7 @@ beforeEach(() => {
   inference.missing = new Set()
   inference.cloudProviderIds = []
   inference.services = []
+  for (const key of Object.keys(inference.sessionChoice)) delete inference.sessionChoice[key]
   requestDownload.mockImplementation(async () => {})
   startTurn.mockImplementation(async () => ({ success: true, error: undefined }))
   const storage = new Map<string, string>()
@@ -2100,6 +2104,45 @@ describe('what the next send runs on', () => {
       model: 'Other-14B',
       contextWindow: 16384,
     })
+  })
+})
+
+describe('the prompt bar’s device chip', () => {
+  it('shows the Session’s pick while no Agent is picked', async () => {
+    inference.sessionChoice['llamacpp-backend'] = { id: 'GPU.1', uuid: 'uuid-1' }
+    const { tasks } = await readyStores(task('t1', ['one']))
+
+    expect(tasks.nextSendInference.deviceChoice).toEqual({ id: 'GPU.1', uuid: 'uuid-1' })
+  })
+
+  it('shows the picked Agent’s pin over the Session’s pick', async () => {
+    inference.sessionChoice['llamacpp-backend'] = { id: 'GPU.1', uuid: 'uuid-1' }
+    const pinned = {
+      ...TEMPLATE,
+      devices: { 'llamacpp-backend': { id: 'GPU.9', uuid: 'uuid-9' } },
+    }
+    const { tasks } = await readyStores(task('t1', ['one'], { settingsTemplate: pinned }))
+
+    await tasks.pickAgent('t1')
+
+    expect(tasks.nextSendInference.deviceChoice).toEqual({ id: 'GPU.9', uuid: 'uuid-9' })
+  })
+
+  it('shows the Session’s pick for an unpinned Agent, as its run inherits it', async () => {
+    inference.sessionChoice['llamacpp-backend'] = { id: 'GPU.1', uuid: 'uuid-1' }
+    const { tasks } = await readyStores(task('t1', ['one']))
+
+    await tasks.pickAgent('t1')
+
+    expect(tasks.nextSendInference.deviceChoice).toEqual({ id: 'GPU.1', uuid: 'uuid-1' })
+  })
+
+  it('shows no pick while neither the Session nor the Agent chose one', async () => {
+    const { tasks } = await readyStores(task('t1', ['one']))
+
+    await tasks.pickAgent('t1')
+
+    expect(tasks.nextSendInference.deviceChoice).toBeUndefined()
   })
 })
 

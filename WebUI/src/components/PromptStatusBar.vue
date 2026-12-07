@@ -463,10 +463,12 @@ import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets.ts'
 import { AUDIO_CATEGORY, usePresets, type ChatPreset } from '@/assets/js/store/presets'
 import { useTextToSpeech } from '@/assets/js/store/textToSpeech'
+import { useSpeechToText } from '@/assets/js/store/speechToText'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useComputeMetrics } from '@/assets/js/store/computeMetrics'
 import { useAgentBackendItems } from '@/assets/js/agentBackendItems'
 import { useHarnessSwitch } from '@/assets/js/harnessSwitch'
+import { OVMS_STT_DEVICE_KEY, resolveSessionDevice } from '@/lib/deviceChoice'
 import { Context } from '@/components/ui/context'
 import {
   DropdownMenu,
@@ -506,6 +508,7 @@ const openAiCompatibleChat = useOpenAiCompatibleChat()
 const imageGeneration = useImageGenerationPresets()
 const presetsStore = usePresets()
 const textToSpeech = useTextToSpeech()
+const speechToText = useSpeechToText()
 const languages = useI18N().state
 const computeMetrics = useComputeMetrics()
 const agentMode = useAgentMode()
@@ -558,9 +561,22 @@ const activePreset = computed(() =>
     : (imageGeneration.activePreset ?? null),
 )
 
+// The Session's pick applies at its next turn; the chip shows it now, falling back
+// to the machine selection when the Session never chose one.
 function selectedDevice(serviceName: BackendServiceName): InferenceDevice | undefined {
   const info = backendServices.info.find((s) => s.serviceName === serviceName)
-  return info?.devices.find((d) => d.selected)
+  if (!info) return undefined
+  const preset = activePreset.value
+  if (preset && preset.type === 'comfy') {
+    return resolveSessionDevice(info.devices, imageGeneration.sessionDeviceChoice(serviceName))
+  }
+  if (preset?.sttPreset && speechToText.selectedSttEngine === 'whisper') {
+    return resolveSessionDevice(
+      info.sttDevices ?? [],
+      textInference.sessionDeviceChoice(OVMS_STT_DEVICE_KEY),
+    )
+  }
+  return resolveSessionDevice(info.devices, textInference.sessionDeviceChoice(serviceName))
 }
 
 // The service that runs the active preset: ComfyUI for media, the speech sidecars for

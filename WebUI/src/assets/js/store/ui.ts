@@ -113,12 +113,18 @@ export const useUIStore = defineStore('ui', () => {
     agentLibraryView.value = view
   }
 
+  // Reopening without a named Agent returns to the last one worked on instead of the top of the list.
+  const lastLibraryAgentId = ref<string | undefined>()
+
   function openAgentLibrary(view: AgentLibraryView = {}) {
     closeAppSettings()
-    setAgentLibraryView({ ...view })
+    const agentId = view.agentId ?? lastLibraryAgentId.value
+    lastLibraryAgentId.value = agentId
+    setAgentLibraryView({ ...view, agentId })
   }
 
   function selectLibraryAgent(agentId: string | undefined) {
+    lastLibraryAgentId.value = agentId
     if (!agentLibrary.value) return
     setAgentLibraryView({ ...withoutTrialRunRequest(agentLibrary.value), agentId })
   }
@@ -138,7 +144,7 @@ export const useUIStore = defineStore('ui', () => {
   function toggleAgentLibrary() {
     if (appSettingsOpen.value) {
       closeAppSettings()
-      if (!agentLibrary.value) setAgentLibraryView({})
+      if (!agentLibrary.value) openAgentLibrary()
     } else if (agentLibrary.value) closeAgentLibrary()
     else openAgentLibrary()
   }

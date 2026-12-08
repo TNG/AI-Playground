@@ -52,6 +52,7 @@ const { hideCapabilityTools } = await import('../../agent/capabilities/hiddenToo
 const { setToolBridgeWindow, submitAgentToolResult } = await import('../../agent/piCustomTools.ts')
 const { agentTurns } = await import('../../agent/piAgentState.ts')
 const { ENABLE_REQUEST_TOOL } = await import('@/types/agentCapabilities')
+const { turnMediaSource } = await import('../../agent/capabilities/mediaTurnSource')
 
 type Host = Parameters<typeof resolveCapabilities>[0]
 type RendererCall = { toolName: string; input: Record<string, unknown> }
@@ -95,6 +96,7 @@ function hostWith(overrides: Partial<Host> = {}): Host {
   fs.writeFileSync(path.join(workspaceDir, 'attachments', 'note.wav'), 'RIFF')
   return {
     sessionId: SESSION_ID,
+    media: turnMediaSource(SESSION_ID),
     workspaceDir,
     agentDir: path.join(tempRoot, 'agent'),
     toolSpecs: [],

@@ -7,6 +7,7 @@ import {
   SWITCHED_OFF_MEDIA_PRESET_NOTE as SWITCHED_OFF_NOTE,
 } from '@/types/agentCapabilities'
 import type { ArtifactRunResult } from '../../artifact/runner'
+import type { MediaTurnSource } from '../../agent/capabilities/mediaTurnSource'
 
 // An Enable Request for a switched-off Media Preset with delegation off: the direct
 // generateImage tool and the in-process Comfy run are real; the artifact run and the
@@ -44,6 +45,8 @@ const { buildDirectMediaTools, setMediaCatalogProvider } =
   await import('../../agent/capabilities/mediaDirect.ts')
 const { holdDirectMediaTurn, releaseDirectMediaTurn } =
   await import('../../agent/capabilities/directMediaTurn.ts')
+const { ownedMediaSource, turnMediaSource } =
+  await import('../../agent/capabilities/mediaTurnSource')
 
 const SESSION = 'aipg-agent-s1-Assistant'
 
@@ -73,9 +76,13 @@ type BuiltTool = {
   execute: (id: string, params: unknown, signal: AbortSignal) => Promise<unknown>
 }
 
-async function generateTool(spec = GENERATE): Promise<BuiltTool> {
+async function generateTool(
+  spec = GENERATE,
+  media: MediaTurnSource = turnMediaSource(SESSION),
+): Promise<BuiltTool> {
   const host = {
     sessionId: SESSION,
+    media,
     workspaceDir: os.tmpdir(),
     toolSpecs: [spec],
     agentDir: os.tmpdir(),
@@ -256,6 +263,38 @@ describe('a direct media call that names no workflow', () => {
     await (await generateTool()).execute('c1', { workflow: 'Draft Image', prompt: 'a dog' }, signal)
 
     expect(executeToolInRenderer).not.toHaveBeenCalled()
+    expect(presetsRun()).toEqual(['Draft Image'])
+  })
+})
+
+describe('a toolset that asks nothing (the Hermes dashboard)', () => {
+  const dashboard = () =>
+    ownedMediaSource({
+      sessionId: SESSION,
+      workspaceDir: os.tmpdir(),
+      modelConfig: { source: 'local', model: 'm', backend: 'llamaCPP', baseUrl: 'http://x' },
+      toolSpecs: [GENERATE],
+    })
+
+  beforeEach(() => releaseDirectMediaTurn(SESSION))
+
+  it('refuses a switched-off Media Preset without asking', async () => {
+    const tool = await generateTool(GENERATE, dashboard())
+
+    const output = parseOutput(
+      await tool.execute('c1', { workflow: 'Fancy', prompt: 'a castle' }, signal),
+    )
+
+    expect(JSON.stringify(output)).toContain("Workflow 'Fancy' is not enabled")
+    expect(executeToolInRenderer).not.toHaveBeenCalled()
+    expect(submitArtifactRun).not.toHaveBeenCalled()
+  })
+
+  it('runs a switched-on Media Preset', async () => {
+    const tool = await generateTool(GENERATE, dashboard())
+
+    await tool.execute('c1', { workflow: 'Draft Image', prompt: 'a castle' }, signal)
+
     expect(presetsRun()).toEqual(['Draft Image'])
   })
 })

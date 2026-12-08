@@ -7,7 +7,6 @@ import {
 } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
 import type { AgentToolSpec, CapabilityHost } from './types.ts'
-import { directMediaTurnOf } from './directMediaTurn.ts'
 import { switchedOffMediaPresetsSection } from '@/types/agentCapabilities'
 import { presetNamedIn } from '@/lib/comfyToolRepair'
 import { appLoggerInstance } from '../../observability/logger.ts'
@@ -53,7 +52,7 @@ async function runDirectTool(
   signal?: AbortSignal,
 ): Promise<unknown> {
   const isEdit = spec.name === 'editImage'
-  const turn = directMediaTurnOf(host.sessionId)
+  const turn = host.media.directMedia()
   const current = turn?.specs.get(spec.name) ?? spec
   const named = presetNamedInPrompt(rawArgs, current, turn?.prompt)
   if (named) {
@@ -68,7 +67,7 @@ async function runDirectTool(
     toolName: spec.name,
     declinedWorkflows,
     ...(current.allowedWorkflows ? { allowedWorkflows: current.allowedWorkflows } : {}),
-    ...(turn ? { enableGate: turn.gate } : {}),
+    ...(turn?.gate ? { enableGate: turn.gate } : {}),
     args: {
       ...rawArgs,
       ...(named ? { workflow: named } : {}),

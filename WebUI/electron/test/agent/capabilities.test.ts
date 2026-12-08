@@ -58,6 +58,7 @@ const { capabilitiesPromptSection, createCapabilitiesExtension } =
   await import('../../agent/capabilities/core.ts')
 const { hideCapabilityTools } = await import('../../agent/capabilities/hiddenTools.ts')
 const { testables: memoryTestables } = await import('../../agent/capabilities/memory.ts')
+const { turnMediaSource } = await import('../../agent/capabilities/mediaTurnSource')
 
 type Host = Parameters<typeof resolveCapabilities>[0]
 
@@ -87,6 +88,7 @@ const MEDIA_TOOL_SPEC = {
 function hostWith(overrides: Partial<Host> = {}): Host {
   return {
     sessionId: 'session-1',
+    media: turnMediaSource('session-1'),
     workspaceDir: path.join(agentDir, 'workspace'),
     agentDir,
     toolSpecs: [MEDIA_TOOL_SPEC] as Host['toolSpecs'],

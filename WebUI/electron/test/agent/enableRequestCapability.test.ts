@@ -38,6 +38,7 @@ const { hideCapabilityTools } = await import('../../agent/capabilities/hiddenToo
 const { setToolBridgeWindow, submitAgentToolResult } = await import('../../agent/piCustomTools.ts')
 const { agentTurns } = await import('../../agent/piAgentState.ts')
 const { ENABLE_REQUEST_TOOL } = await import('@/types/agentCapabilities')
+const { turnMediaSource } = await import('../../agent/capabilities/mediaTurnSource')
 
 type Host = Parameters<typeof resolveCapabilities>[0]
 type RendererCall = { toolName: string; input: Record<string, unknown> }
@@ -77,6 +78,7 @@ beforeEach(() => {
 function hostWith(overrides: Partial<Host> = {}): Host {
   return {
     sessionId: SESSION_ID,
+    media: turnMediaSource(SESSION_ID),
     workspaceDir: fs.mkdtempSync(path.join(tempRoot, 'ws-')),
     agentDir: path.join(tempRoot, 'agent'),
     toolSpecs: [],

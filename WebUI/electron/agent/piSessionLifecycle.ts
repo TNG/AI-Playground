@@ -47,6 +47,7 @@ import {
 import type { AgentModeTurnConfig, AgentToolSpec } from '@/types/agentIpc'
 import { releaseMediaSpecialist } from './capabilities/mediaSpecialistCatalog.ts'
 import { releaseDirectMediaTurn } from './capabilities/directMediaTurn.ts'
+import { turnMediaSource } from './capabilities/mediaTurnSource.ts'
 import {
   piAgentDir,
   piSessionDir,
@@ -317,6 +318,7 @@ async function createSession(
     contextWindow: config.modelConfig.contextWindow,
     supportsVision: config.modelConfig.supportsVision === true,
     keepModelsLoaded: config.keepModelsLoaded ?? false,
+    media: turnMediaSource(sessionId),
     sessionMedia,
     ...(config.responseLocale ? { responseLocale: config.responseLocale } : {}),
     ...(config.overviewChrome ? { overviewChrome: config.overviewChrome } : {}),

@@ -43,6 +43,7 @@ vi.mock('../../kernel/orchestrator.ts', async (importOriginal) => {
 const { buildDirectMediaTools, setMediaCatalogProvider, resetMediaCatalogProviderForTest } =
   await import('../../agent/capabilities/mediaDirect.ts')
 const { setAppMediaPathResolver } = await import('../../agent/piCustomTools.ts')
+const { turnMediaSource } = await import('../../agent/capabilities/mediaTurnSource')
 
 const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-direct-'))
 
@@ -99,6 +100,7 @@ function installCatalog() {
 function hostWith(overrides: Record<string, unknown> = {}) {
   return {
     sessionId: 'session-1',
+    media: turnMediaSource('session-1'),
     workspaceDir,
     toolSpecs: [] as AgentToolSpec[],
     agentDir: workspaceDir,

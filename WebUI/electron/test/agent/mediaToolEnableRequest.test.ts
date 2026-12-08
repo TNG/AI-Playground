@@ -53,6 +53,7 @@ const { setMediaCatalogProvider } = await import('../../artifact/inProcessComfy'
 const { buildDelegatedMediaTool } = await import('../../agent/capabilities/mediaDelegation')
 const { holdMediaSpecialist, releaseMediaSpecialist, mediaSpecialistOf } =
   await import('../../agent/capabilities/mediaSpecialistCatalog')
+const { turnMediaSource } = await import('../../agent/capabilities/mediaTurnSource')
 
 const SESSION = 'aipg-agent-s1-Assistant'
 const SWITCHED_OFF_TOOL = 'switched off in this Session'
@@ -167,6 +168,7 @@ async function mediaTool() {
   const tool = await buildDelegatedMediaTool(
     {
       sessionId: SESSION,
+      media: turnMediaSource(SESSION),
       workspaceDir: os.tmpdir(),
       toolSpecs: [spec],
       agentDir: os.tmpdir(),

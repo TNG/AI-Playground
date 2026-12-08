@@ -187,6 +187,7 @@ export const INVOKE_ROUTES = {
   addDocumentToRAGList: 'remote',
   embedInputUsingRag: 'remote',
   warmupKVCacheForDocument: 'remote',
+  cancelKmWarmup: 'remote',
   getEmbeddingServerUrl: 'remote',
   ensureEmbeddingServerReady: 'remote',
   getLaminarConfig: 'local',

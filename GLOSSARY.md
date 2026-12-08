@@ -60,6 +60,13 @@ _Avoid_: favourite, starred
 **Recent Session**:
 A Session that is neither pinned nor in a Session Group, listed by when it was last used.
 
+**Harness**:
+The agent engine an Assistant Session's turns or an Agent's runs work on: the built-in AI
+Playground agent (Pi) or Hermes Agent. A Session picks it before its first turn and keeps it
+after; so, under Hermes, does its Workspace. Hermes reaches only the Workspace, none of the other
+Mounted Folders.
+_Avoid_: engine, backend, runtime
+
 **Harness Session**:
 The agent harness's own conversation inside a Session: one per chat preset chatted with there,
 carrying its full context across its turns, plus a fresh one for each Agent Run, which its

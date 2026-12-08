@@ -35,6 +35,7 @@ import { buildWorkspaceInstructions, ensureWorkspaceRuntime } from './piWorkspac
 import { circumstancesSection, dateChangedNote, localDateIso } from './promptCircumstances.ts'
 import { createSamplingExtension } from './piSampling.ts'
 import { createOutputBudgetExtension } from './piOutputBudget.ts'
+import { reconcileHarnessSessionRecord } from './harnessTurns.ts'
 import { laminarPiExtensionPath } from '../observability/laminar.ts'
 import { llmServerMtpArmed } from '../adapters/llmServerSnapshot.ts'
 import { withLiveEndpoint } from './piLocalEndpoint.ts'
@@ -401,6 +402,7 @@ async function createSession(
   if (sessionFilePath) {
     logger.info(`resumed Pi session ${sessionId} (${workspaceDir})`, LOG_SOURCE)
   }
+  await reconcileHarnessSessionRecord(sessionId, sessionFilePath, sessionManager)
   const replayedEntryIds =
     !sessionFilePath && config.sessionRef && !config.taskRun && !config.followUp
       ? await replayChatEngineTurns(sessionManager, {

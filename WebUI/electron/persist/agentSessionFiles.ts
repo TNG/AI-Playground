@@ -195,6 +195,16 @@ export async function readAgentSessionRecord(id: string): Promise<AgentSessionRe
   return recordFromDocOrNull(await readJson(sessionFile(id), LOG_SCOPE))
 }
 
+/** When the record file was last written; undefined when the session has none. */
+export async function agentSessionRecordMtime(id: string): Promise<number | undefined> {
+  if (!isSafeFileId(id)) return undefined
+  try {
+    return (await fs.stat(sessionFile(id))).mtimeMs
+  } catch {
+    return undefined
+  }
+}
+
 /** Empty while the session has no record on disk yet, or no title. */
 export async function readAgentSessionTitle(id: string): Promise<string> {
   if (!isSafeFileId(id)) return ''

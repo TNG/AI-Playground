@@ -189,6 +189,9 @@ let history: typeof import('../../session/sessionHistory')
 let store: typeof import('../../agent/piSessionStore')
 let timeline: typeof import('../../session/sessionTimeline')
 let agentFiles: typeof import('../../persist/agentSessionFiles')
+let harnessTurns: typeof import('../../agent/harnessTurns')
+let agentState: typeof import('../../agent/piAgentState')
+let lifecycle: typeof import('../../agent/piSessionLifecycle')
 
 beforeAll(async () => {
   manager = await import('../../agent/piAgentManager')
@@ -199,6 +202,9 @@ beforeAll(async () => {
   store = await import('../../agent/piSessionStore')
   timeline = await import('../../session/sessionTimeline')
   agentFiles = await import('../../persist/agentSessionFiles')
+  harnessTurns = await import('../../agent/harnessTurns')
+  agentState = await import('../../agent/piAgentState')
+  lifecycle = await import('../../agent/piSessionLifecycle')
   sessions.setSessionDeps({ isDemoMode: () => false })
   const fakeWindow = {
     isDestroyed: () => false,
@@ -1392,6 +1398,240 @@ describe('the Assistant preset in a Session', () => {
       const last = transcriptText(bodies.at(-1))
       expect(last).toContain('plum')
       expect(last).toContain('reply 2')
+    }, 30000)
+
+    it('drops the answers a shutdown-stranded rewind left in the saved view', async () => {
+      const session = await sessions.createSession()
+      const config = await assistantConfig(session.id)
+      await manager.startAgentTurn('t1', 'remember the word plum', config)
+      await manager.startAgentTurn('t2', 'and the word pear', config)
+      const tag = { agentTurn: { presetName: 'Assistant', harnessSessionId: config.sessionId } }
+      const otherTag = { agentTurn: { presetName: 'Assistant', harnessSessionId: 'other-harness' } }
+      await timeline.upsertTimelineMessages(session.id, [
+        { id: 'u1', role: 'user', parts: [], metadata: tag },
+        { id: 'a1', role: 'assistant', parts: [], metadata: { ...tag, harnessTurnId: 't1' } },
+        { id: 'u2', role: 'user', parts: [], metadata: tag },
+        { id: 'a2', role: 'assistant', parts: [], metadata: { ...tag, harnessTurnId: 't2' } },
+        {
+          id: 'a-other',
+          role: 'assistant',
+          parts: [],
+          metadata: { ...otherTag, harnessTurnId: 't-other' },
+        },
+      ] as never)
+      await agentFiles.saveAgentSession({
+        id: config.sessionId,
+        sessionRef: session.id,
+        workspaceDir: config.workspaceDir,
+        title: 'Fruit',
+        createdAt: 1,
+        updatedAt: 2,
+        presetName: 'Assistant',
+        messages: [
+          { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'name a fruit' }] },
+          {
+            id: 'a1',
+            role: 'assistant',
+            parts: [{ type: 'text', text: 'the plum answer' }],
+            metadata: { harnessTurnId: 't1' },
+          },
+          { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'and the word pear' }] },
+          {
+            id: 'a2',
+            role: 'assistant',
+            parts: [{ type: 'text', text: 'the pear answer' }],
+            metadata: { harnessTurnId: 't2' },
+          },
+        ],
+      })
+
+      // The unclean shutdown: the regenerate's rewind outlived it — the re-run
+      // had appended its turn marker, but never reached the finally that takes
+      // the replaced turn's answers out of the saved view.
+      harnessTurns.rewindHarnessTurn(agentState.active!.session, 't2')
+      harnessTurns.markHarnessTurn(agentState.active!.session, 'r1')
+      await lifecycle.endActiveSession()
+
+      // Reopening the Harness Session reconciles the saved view with the branch.
+      expect(await manager.startAgentTurn('t3', 'which words?', config)).toEqual({ success: true })
+      const ids = (await sessions.readSession(session.id)).timeline.map(
+        (message) => (message as { id: string }).id,
+      )
+      expect(ids).toEqual(['u1', 'a1', 'u2', 'a-other'])
+      const messages = await recordMessagesOf(config.sessionId)
+      expect(messages).not.toContain('the pear answer')
+      expect(messages).toContain('the plum answer')
+      expect(
+        (await history.readHistoryEntries(session.id)).map((entry) => entry.turnId),
+      ).not.toContain('t2')
+
+      // The latest live turn regenerates, which the stranded answers used to block.
+      expect(
+        await manager.startAgentTurn('t4', 'which words?', { ...config, rewindTurnId: 't3' }),
+      ).toEqual({ success: true })
+    }, 30000)
+
+    it('keeps the record when the Harness Session starts a fresh Pi file', async () => {
+      const session = await sessions.createSession()
+      const config = await assistantConfig(session.id)
+      await manager.startAgentTurn('t1', 'remember the word plum', config)
+      await seedStaleRecord(config, 'the pear answer', session.id)
+
+      store.clearPointer(config.sessionId)
+      await lifecycle.endActiveSession()
+
+      expect(await manager.startAgentTurn('t2', 'which words?', config)).toEqual({ success: true })
+      const messages = await recordMessagesOf(config.sessionId)
+      expect(messages).toContain('the pear answer')
+    }, 30000)
+
+    /**
+     * The unclean shutdown mid-regenerate the boot reconcile cleans: the rewind
+     * and the re-run's opening message are durable, the finally that drops the
+     * replaced turn's answers never ran, and the Pi file outlived the last
+     * record save.
+     */
+    async function seedStrandedRegenerate() {
+      const session = await sessions.createSession()
+      const config = await assistantConfig(session.id)
+      await manager.startAgentTurn('t1', 'remember the word plum', config)
+      await manager.startAgentTurn('t2', 'and the word pear', config)
+      const tag = { agentTurn: { presetName: 'Assistant', harnessSessionId: config.sessionId } }
+      const otherTag = { agentTurn: { presetName: 'Assistant', harnessSessionId: 'other-harness' } }
+      await timeline.upsertTimelineMessages(session.id, [
+        { id: 'u1', role: 'user', parts: [], metadata: tag },
+        { id: 'a1', role: 'assistant', parts: [], metadata: { ...tag, harnessTurnId: 't1' } },
+        { id: 'u2', role: 'user', parts: [], metadata: tag },
+        { id: 'a2', role: 'assistant', parts: [], metadata: { ...tag, harnessTurnId: 't2' } },
+        {
+          id: 'a-other',
+          role: 'assistant',
+          parts: [],
+          metadata: { ...otherTag, harnessTurnId: 't-other' },
+        },
+      ] as never)
+      await agentFiles.saveAgentSession({
+        id: config.sessionId,
+        sessionRef: session.id,
+        workspaceDir: config.workspaceDir,
+        title: 'Fruit',
+        createdAt: 1,
+        updatedAt: 2,
+        presetName: 'Assistant',
+        messages: [
+          { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'name a fruit' }] },
+          {
+            id: 'a1',
+            role: 'assistant',
+            parts: [{ type: 'text', text: 'the plum answer' }],
+            metadata: { harnessTurnId: 't1' },
+          },
+          { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'and the word pear' }] },
+          {
+            id: 'a2',
+            role: 'assistant',
+            parts: [{ type: 'text', text: 'the pear answer' }],
+            metadata: { harnessTurnId: 't2' },
+          },
+        ],
+      })
+      harnessTurns.rewindHarnessTurn(agentState.active!.session, 't2')
+      harnessTurns.markHarnessTurn(agentState.active!.session, 'r1')
+      agentState.active!.session.sessionManager.appendMessage({
+        role: 'user',
+        content: 'and the word pear',
+        timestamp: Date.now(),
+      })
+      await lifecycle.endActiveSession()
+      fs.utimesSync(
+        store.readSessionStore()[config.sessionId].sessionFilePath,
+        new Date(Date.now() + 60_000),
+        new Date(Date.now() + 60_000),
+      )
+      return { session, config }
+    }
+
+    it('cleans a stranded regenerate before the record loads, so the first Regenerate after a restart works', async () => {
+      const { session, config } = await seedStrandedRegenerate()
+
+      // The boot reconcile runs before the renderer loads its records, so the
+      // bootstrap payload carries no stale answer to offer Regenerate on, and
+      // the crashed re-run no longer blocks rewinding the turn beneath it.
+      await harnessTurns.reconcileStrandedRegenerates()
+      const messages = await recordMessagesOf(config.sessionId)
+      expect(messages).not.toContain('the pear answer')
+      expect(messages).toContain('the plum answer')
+      const ids = (await sessions.readSession(session.id)).timeline.map(
+        (message) => (message as { id: string }).id,
+      )
+      expect(ids).toEqual(['u1', 'a1', 'u2', 'a-other'])
+      expect(
+        (await history.readHistoryEntries(session.id)).map((entry) => entry.turnId),
+      ).not.toContain('t2')
+
+      // The first Regenerate after the restart, on the reply the cleaned view
+      // offers: no warm-up turn, no NOT_LATEST refusal.
+      expect(
+        await manager.startAgentTurn('t3', 'remember the word plum', {
+          ...config,
+          rewindTurnId: 't1',
+        }),
+      ).toEqual({ success: true })
+    }, 30000)
+
+    it('refuses a dead rewind id after the cleanup instead of resurrecting the turn', async () => {
+      const { config } = await seedStrandedRegenerate()
+
+      await harnessTurns.reconcileStrandedRegenerates()
+
+      // The cleaned view offers Regenerate on t1 only, so a rewind of t2 is
+      // unreachable from the UI: it must stay a clean refusal, not a way back.
+      expect(
+        await manager.startAgentTurn('t3', 'and the word pear', { ...config, rewindTurnId: 't2' }),
+      ).toEqual({ success: false, error: 'AGENT_REGENERATE_NOT_LATEST' })
+    }, 30000)
+
+    it("keeps an older session file's turns when the pointer moved on to a fresh file", async () => {
+      const session = await sessions.createSession()
+      const config = await assistantConfig(session.id)
+      await manager.startAgentTurn('t1', 'remember the word plum', config)
+      await agentFiles.saveAgentSession({
+        id: config.sessionId,
+        sessionRef: session.id,
+        workspaceDir: config.workspaceDir,
+        title: 'Fruit',
+        createdAt: 1,
+        updatedAt: 2,
+        presetName: 'Assistant',
+        messages: [
+          { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'name a fruit' }] },
+          {
+            id: 'a1',
+            role: 'assistant',
+            parts: [{ type: 'text', text: 'the plum answer' }],
+            metadata: { harnessTurnId: 't1' },
+          },
+        ],
+      })
+
+      store.clearPointer(config.sessionId)
+      await lifecycle.endActiveSession()
+      expect(await manager.startAgentTurn('t2', 'and the word pear', config)).toEqual({
+        success: true,
+      })
+      await lifecycle.endActiveSession()
+      // A crash mid-turn on the fresh branch, as the mtimes would read after one.
+      fs.utimesSync(
+        store.readSessionStore()[config.sessionId].sessionFilePath,
+        new Date(Date.now() + 60_000),
+        new Date(Date.now() + 60_000),
+      )
+
+      await harnessTurns.reconcileStrandedRegenerates()
+
+      // t1 belongs to the older session file: the fresh file never recorded it,
+      // so the boot reconcile leaves the record's claim alone.
+      expect(await recordMessagesOf(config.sessionId)).toContain('the plum answer')
     }, 30000)
 
     it('aborts a delete whose workspace restore fails, leaving the turn to delete again', async () => {

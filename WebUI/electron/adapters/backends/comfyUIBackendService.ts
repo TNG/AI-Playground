@@ -679,8 +679,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
 
   /**
    * Unpackaged runs (dev, e2e) must not adopt a checkout an earlier branch left at another ref:
-   * the setup check reports it as not installed, and set_up deletes it before installing at the
-   * expected ref. Only reads here — the check runs concurrently and must stay fast.
+   * the setup check reports it as not installed, and set_up moves it to the expected ref in place. Only reads here — the check runs concurrently and must stay fast.
    */
   private async staleDevCheckout(): Promise<{ current: string; expected: string } | null> {
     if (app.isPackaged) return null
@@ -1356,14 +1355,11 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
 
       const stale = await this.staleDevCheckout()
       if (stale) {
-        currentStep = 'remove stale comfyUI'
-        yield {
-          serviceName: this.name,
-          step: currentStep,
-          status: 'executing',
-          debugMessage: `removing the ComfyUI checkout at ${stale.current} to install ${stale.expected}`,
-        }
-        await this.removeServiceDirWithRetries('reinstall')
+        this.appLogger.info(
+          `Moving the ComfyUI checkout from ${stale.current} to ${stale.expected}`,
+          this.name,
+        )
+        this.revision = stale.expected
       }
 
       currentStep = 'install comfyUI'

@@ -74,6 +74,8 @@ export class ToolSettingsPage {
   private async expand(trigger: Locator, content: Locator): Promise<void> {
     if (await content.isVisible().catch(() => false)) return
     if (!(await trigger.isVisible().catch(() => false))) return
+    // Disabled while its tool is off; clicking would wait out the timeout.
+    if (await trigger.isDisabled()) return
     if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click()
     await content.waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {})
   }
@@ -113,6 +115,10 @@ export class ToolSettingsPage {
     if (!(await this.isAvailable())) return false
     const listed: string[] = []
     for (const toolName of WORKFLOW_TOOLS) {
+      const parent = this.toolToggle(toolName)
+      if ((await parent.isVisible().catch(() => false)) && (await parent.isEnabled())) {
+        await setRekaToggle(parent, true)
+      }
       const group = this.workflowGroup(toolName)
       await this.expand(
         this.region.getByRole('button', { name: `${toolName} workflows`, exact: true }),

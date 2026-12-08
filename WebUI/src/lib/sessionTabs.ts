@@ -21,6 +21,8 @@ export type SessionTabsInput = {
   presetKind: SessionTabsPresetKind
   /** A saved Agent is picked in the Session's prompt bar. */
   agentPicked: boolean
+  /** False drops the Agent Schedules tab (a full-mode feature). */
+  schedules: boolean
   landing: SessionTabLanding
   current: SessionTabId
 }
@@ -37,13 +39,17 @@ export type SessionTabsView = {
 }
 
 export function sessionTabs(input: SessionTabsInput): SessionTabsView {
-  const tabs: SessionTabId[] = ['viewport', 'inferencing', 'attributes', 'artifacts', 'schedules']
-  const shown: SessionTabId =
+  const all: SessionTabId[] = ['viewport', 'inferencing', 'attributes', 'artifacts', 'schedules']
+  const tabs = input.schedules ? all : all.filter((tab) => tab !== 'schedules')
+  const wanted: SessionTabId =
     input.landing === 'open-session'
       ? 'viewport'
       : input.landing === 'open-from-artifacts'
         ? 'artifacts'
         : input.current
+  // A dropped tab (Schedules without the Agent Maker) can be the remembered
+  // one; the Viewport is always there to fall back to.
+  const shown = tabs.includes(wanted) ? wanted : 'viewport'
   return {
     tabs,
     settings: input.presetKind === 'agent-maker' && input.agentPicked ? 'picked-agent' : 'session',

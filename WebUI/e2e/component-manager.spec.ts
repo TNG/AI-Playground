@@ -65,6 +65,7 @@ test('the Component Manager shows the machine as it is and toggles a Component',
 
     await expect(app.components.hardwareModeOption('AI PLAYGROUND essentials')).toBeVisible()
     await expect(app.components.hardwareModeOption('AI PLAYGROUND studio')).toBeVisible()
+    await expect(app.components.hardwareModeOption('AI PLAYGROUND Agent Box')).toBeVisible()
     await expect(app.components.hardwareModeDialog).toContainText('Supported hardware')
     await expect(app.components.hardwareModeDialog).toContainText(/Recommended|Experimental/)
     // Re-picking the current mode is not a change.
@@ -296,12 +297,14 @@ test('Channels and Hybrid Cloud setup open inside the Component Manager tab', as
 function modeOptionNameFor(rowText: string): string {
   if (/NVIDIA|CUDA/i.test(rowText)) return 'AI PLAYGROUND studio for NVIDIA CUDA'
   if (/essentials/i.test(rowText)) return 'AI PLAYGROUND essentials'
+  if (/agent box/i.test(rowText)) return 'AI PLAYGROUND Agent Box'
   return 'AI PLAYGROUND studio'
 }
 
 function modeLabelFor(optionName: string): RegExp {
   if (/essentials/.test(optionName)) return /essentials/i
   if (/NVIDIA/.test(optionName)) return /NVIDIA|CUDA/i
+  if (/Agent Box/.test(optionName)) return /Agent Box/i
   // The row's text content runs its parts together ("AI PLAYGROUNDstudio"), so no \b here.
   return /studio/i
 }

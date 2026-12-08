@@ -200,6 +200,31 @@ export class AppDriver {
   }
 
   /**
+   * The reduced modes (Essentials, Studio) ship no Agent Maker, so a suite that
+   * creates Agents needs the full Agent Box. Stages it through the wizard and
+   * applies it; a no-op when the header's Agent Library button is already there
+   * (the full modes, or no mode chosen yet). Deliberately does not touch the
+   * backends' install selection, so a configured Channels backend stays on.
+   */
+  async ensureAgentBoxMode(): Promise<void> {
+    const libraryButton = this.window
+      .getByRole('banner')
+      .getByRole('button', { name: 'Open the Agent Library', exact: true })
+    if (await libraryButton.isVisible().catch(() => false)) return
+
+    await test.step('Switch to the Agent Box mode for the Agent Maker', async () => {
+      await this.shell.openSetupWizard()
+      await this.wizard.expectVisible()
+      const staged = await this.wizard.selectHardwareMode('Agent Box')
+      expect(staged, 'the wizard should offer the Agent Box mode').toBe(true)
+      await this.wizard.continueOut()
+      await this.shell.expectRunning()
+      await this.shell.ensureSettingsClosed()
+      await expect(libraryButton).toBeVisible({ timeout: 30_000 })
+    })
+  }
+
+  /**
    * Switch to `mode` and select `preset`. Returns false when the preset isn't
    * offered in the current product mode — either the whole mode has no presets (its
    * prompt-area button is absent) or the preset card isn't in the grid. On success the

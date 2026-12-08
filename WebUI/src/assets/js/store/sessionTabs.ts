@@ -2,8 +2,10 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useAgentTasks } from '@/assets/js/store/agentTasks'
+import { useProductMode } from '@/assets/js/store/productMode'
 import { usePromptStore } from '@/assets/js/store/promptArea'
 import { useSessions } from '@/assets/js/store/sessions'
+import { agentMakerAvailable } from '@/lib/productModeFeatures'
 import {
   sessionTabs,
   sessionTabsPresetKind,
@@ -19,6 +21,7 @@ export const useSessionTabs = defineStore('sessionTabs', () => {
   const promptStore = usePromptStore()
   const agentMode = useAgentMode()
   const agentTasks = useAgentTasks()
+  const productMode = useProductMode()
 
   const current = ref<SessionTabId>('viewport')
   const artifactsScope = ref<ArtifactsScope>('this-session')
@@ -26,6 +29,7 @@ export const useSessionTabs = defineStore('sessionTabs', () => {
   const context = computed<Omit<SessionTabsInput, 'landing' | 'current'>>(() => ({
     presetKind: sessionTabsPresetKind(promptStore.getCurrentMode(), agentMode.activeAgentPreset),
     agentPicked: agentTasks.pickedAgent !== undefined,
+    schedules: agentMakerAvailable(productMode.productMode),
   }))
 
   const view = computed(() =>

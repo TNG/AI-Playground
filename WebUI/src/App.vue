@@ -19,7 +19,11 @@
         <span class="text-[#00c4fa]">AI</span>
         <span>PLAYGROUND</span>
         <span v-if="productModeStore.productMode" class="text-muted-foreground/60 font-medium">{{
-          productModeStore.productMode === 'essentials' ? 'essentials' : 'studio'
+          productModeStore.productMode === 'essentials'
+            ? 'essentials'
+            : productModeStore.productMode === 'agent-box'
+              ? 'agent box'
+              : 'studio'
         }}</span>
         <span v-if="platformTitle" class="text-sm font-normal">{{ platformTitle }}</span>
       </h1>
@@ -66,7 +70,12 @@
           </TooltipTrigger>
           <TooltipContent side="bottom">{{ languages.SETTINGS_TAB_MODEL_LIBRARY }}</TooltipContent>
         </Tooltip>
-        <Tooltip v-if="globalSetup.loadingState === 'running'">
+        <Tooltip
+          v-if="
+            globalSetup.loadingState === 'running' &&
+            agentMakerAvailable(productModeStore.productMode)
+          "
+        >
           <TooltipTrigger as-child>
             <button
               type="button"
@@ -354,6 +363,7 @@ import { useModePromptHandlers } from '@/lib/useModePromptHandlers'
 import { useSessions } from '@/assets/js/store/sessions'
 import { useSessionTabs } from '@/assets/js/store/sessionTabs'
 import { useSessionOverviews } from '@/lib/useSessionOverviews'
+import { agentMakerAvailable } from '@/lib/productModeFeatures'
 
 const theme = useTheme()
 

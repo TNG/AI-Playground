@@ -39,6 +39,7 @@ import { PathsManager } from './kernel/pathsManager'
 import {
   LocalSettingsSchema,
   resolveProductMode,
+  studioToAgentBoxUpgrade,
   type LocalSettings,
 } from './kernel/localSettings.ts'
 import { localConfigFile, writableConfigFile } from './kernel/userConfig.ts'
@@ -541,7 +542,7 @@ const ProductModeUiI18nSchema = z.object({
 })
 
 const ProductModeFileSchema = z.object({
-  mode: z.enum(['studio', 'essentials', 'nvidia']),
+  mode: z.enum(['studio', 'essentials', 'nvidia', 'agent-box']),
   priority: z.number(),
   recommendForIntelDeviceIds: z.array(z.string()).default([]),
   recommendForNvidia: z.boolean().default(false),
@@ -1021,6 +1022,15 @@ async function loadSettings() {
         PhisonSSDdetected: Boolean(settings.PhisonSSDdetected) || repoWantsPhison,
       })
     }
+  }
+
+  // One-shot upgrade: a saved "studio" meant the full feature set when it was
+  // chosen, which is what "agent-box" is now — keep those users on it.
+  const upgraded = studioToAgentBoxUpgrade(settings)
+  if (upgraded) {
+    settings = upgraded
+    persistLocalSettingsToDisk()
+    appLogger.info('migrated product mode studio -> agent-box', 'electron-backend')
   }
 
   demoModeConfig.applyEffectiveDemoConfig()

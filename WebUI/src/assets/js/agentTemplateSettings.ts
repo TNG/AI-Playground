@@ -5,6 +5,7 @@ import { useAgentMode } from '@/assets/js/store/agentMode'
 import { HARNESS_CHAT_PRESET, isHarnessChatPreset } from '@/lib/harnessChatPreset'
 import { usePresets, type ChatPreset } from '@/assets/js/store/presets'
 import { useBackendServices } from '@/assets/js/store/backendServices'
+import { useProductMode } from '@/assets/js/store/productMode'
 import { developerMode } from '@/assets/js/store/debugSettings'
 import { useAgentBackendItems } from '@/assets/js/agentBackendItems'
 import { useCapabilityCatalog } from '@/assets/js/capabilityCatalog'
@@ -19,6 +20,7 @@ import {
 } from '@/lib/agentHarness'
 import { agentSettingsSections } from '@/lib/agentSettingsSections'
 import { sessionSettingsToBag } from '@/lib/agentSessionSettings'
+import { hermesHarnessAvailable } from '@/lib/productModeFeatures'
 import { resolveSessionDevice } from '@/lib/deviceChoice'
 import { normalizeNumAssistantTokens } from '@/lib/ovmsMtp'
 import { contextSizeSettingSupported, isNpuDevice } from '@/lib/llmBackendChoices'
@@ -46,6 +48,7 @@ export function useTemplateSettingsBinding(source: TemplateSettingsSource) {
   const agentMode = useAgentMode()
   const presets = usePresets()
   const backendServices = useBackendServices()
+  const productMode = useProductMode()
 
   const edit = (change: AgentSessionSettings) => source.edit?.(change)
   const template = computed(() => source.template())
@@ -171,8 +174,9 @@ export function useTemplateSettingsBinding(source: TemplateSettingsSource) {
     setSystemPrompt: (systemPrompt: string) => edit({ systemPrompt }),
     harnessSupported: computed(
       () =>
-        (developerMode() && hermesInstalled(backendServices.info)) ||
-        template.value.harness === 'hermes',
+        hermesHarnessAvailable(productMode.productMode) &&
+        ((developerMode() && hermesInstalled(backendServices.info)) ||
+          template.value.harness === 'hermes'),
     ),
     harness: computed(() => sessionHarness(template.value)),
     harnessLocked: false,

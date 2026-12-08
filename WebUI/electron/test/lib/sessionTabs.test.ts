@@ -4,6 +4,7 @@ import { sessionTabs, sessionTabsPresetKind, type SessionTabsInput } from '@/lib
 const chatSession: SessionTabsInput = {
   presetKind: 'chat',
   agentPicked: false,
+  schedules: true,
   landing: 'keep',
   current: 'viewport',
 }
@@ -91,6 +92,11 @@ describe('sessionTabs', () => {
       expect(view.shown).toBe(current)
       expect(view.artifactsScope).toBeNull()
     }
+  })
+
+  it('drops the Agent Schedules tab when the mode offers no Agent Maker', () => {
+    const view = sessionTabs({ ...chatSession, schedules: false })
+    expect(view.tabs).toEqual(['viewport', 'inferencing', 'attributes', 'artifacts'])
   })
 })
 

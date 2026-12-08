@@ -407,7 +407,7 @@
     <WorkspaceChip />
     <div class="ml-auto flex flex-none items-center gap-2">
       <SessionReachabilityChip />
-      <SessionIncludedInOverviewsChip />
+      <SessionIncludedInOverviewsChip v-if="overviewsAvailable(productMode.productMode)" />
       <!-- Live GPU / RAM, gated on the same Metrics checkbox as the chat footer. -->
       <TooltipProvider v-if="textInference.metricsEnabled && computeChip" :delay-duration="0">
         <Tooltip>
@@ -538,6 +538,8 @@ import {
 } from '@/lib/promptBarModel'
 import { usePromptBarModel } from '@/lib/usePromptBarModel'
 import { usePromptBarAgentPick } from '@/lib/usePromptBarAgentPick'
+import { useProductMode } from '@/assets/js/store/productMode'
+import { overviewsAvailable } from '@/lib/productModeFeatures'
 
 const promptStore = usePromptStore()
 const textInference = useTextInference()
@@ -551,6 +553,7 @@ const computeMetrics = useComputeMetrics()
 const agentMode = useAgentMode()
 const agentTasks = useAgentTasks()
 const agentPick = usePromptBarAgentPick()
+const productMode = useProductMode()
 const { pickedAgentId, pickedPresetName } = agentPick
 
 const presetChipClass =

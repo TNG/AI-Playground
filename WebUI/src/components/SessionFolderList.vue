@@ -1,8 +1,8 @@
 <template>
   <section v-if="list" class="flex flex-col gap-2">
     <SettingsHeading>{{ languages.SESSION_FOLDERS }}</SettingsHeading>
-    <p class="text-xs text-muted-foreground">{{ languages.SESSION_FOLDERS_HINT }}</p>
-    <p v-if="agentMode.unsandboxed" class="text-xs text-warning">
+    <p id="session-folders-hint" class="text-xs text-muted-foreground">{{ foldersHint }}</p>
+    <p v-if="agentMode.unsandboxed && !hermes" class="text-xs text-warning">
       {{ languages.AGENT_SETTINGS_MOUNTED_FOLDERS_REAL_SHELL_NOTE }}
     </p>
     <div
@@ -11,7 +11,7 @@
       class="flex flex-col gap-2 rounded-sm border border-warning px-2 py-1.5"
     >
       <p class="text-xs text-warning">{{ missingText }}</p>
-      <div class="flex flex-wrap gap-2">
+      <div v-if="!hermesBound" class="flex flex-wrap gap-2">
         <WorkstationOnly v-slot="{ disabled }" :reason="languages.REMOTE_FOLDERS_ON_WORKSTATION">
           <Button
             variant="secondary"
@@ -65,8 +65,9 @@
                   variant="ghost"
                   size="icon"
                   class="h-8 w-8"
-                  :disabled="busy || demo || !!agentWorkspace"
+                  :disabled="busy || demo || !!agentWorkspace || hermesBound"
                   :aria-label="makeWorkspaceLabel(row.name)"
+                  :aria-describedby="hermes ? 'session-folders-hint' : undefined"
                   @click="star(row.folder.id, row.name)"
                 >
                   <StarOutlineIcon class="size-4" aria-hidden="true" />
@@ -79,9 +80,11 @@
                   ? languages.SESSION_FOLDER_DEMO_DISABLED
                   : agentWorkspace
                     ? agentWorkspace
-                    : busy
-                      ? languages.SESSION_FOLDER_MAKE_WORKSPACE_BUSY
-                      : languages.SESSION_FOLDER_MAKE_WORKSPACE
+                    : hermesBound
+                      ? boundReason
+                      : busy
+                        ? languages.SESSION_FOLDER_MAKE_WORKSPACE_BUSY
+                        : languages.SESSION_FOLDER_MAKE_WORKSPACE
               }}
             </TooltipContent>
           </Tooltip>
@@ -99,8 +102,9 @@
             }}
             <Switch
               :model-value="row.writable"
-              :disabled="row.workspace"
+              :disabled="row.workspace || hermes"
               :aria-label="allowChangesLabel(row.name)"
+              :aria-describedby="hermes ? 'session-folders-hint' : undefined"
               @update:model-value="(writable: boolean) => setWritable(row.folder.id, writable)"
             />
           </label>
@@ -131,8 +135,9 @@
                   variant="ghost"
                   size="icon"
                   class="h-8 w-8"
-                  :disabled="row.workspace || row.folder.appCreated"
+                  :disabled="row.workspace || row.folder.appCreated || hermesBound"
                   :aria-label="removeLabel(row.name)"
+                  :aria-describedby="hermes ? 'session-folders-hint' : undefined"
                   @click="remove(row.folder.id)"
                 >
                   <TrashIcon class="size-4" aria-hidden="true" />
@@ -145,20 +150,23 @@
                   ? languages.SESSION_FOLDER_WORKSPACE_LOCKED
                   : row.folder.appCreated
                     ? languages.SESSION_FOLDER_APP_CREATED_LOCKED
-                    : languages.AGENT_SETTINGS_MOUNTED_FOLDER_REMOVE
+                    : hermesBound
+                      ? boundReason
+                      : languages.AGENT_SETTINGS_MOUNTED_FOLDER_REMOVE
               }}
             </TooltipContent>
           </Tooltip>
         </li>
       </ul>
       <div>
-        <Tooltip :disabled="!demo && !remote">
+        <Tooltip :disabled="!demo && !remote && !hermesBound">
           <TooltipTrigger as-child>
             <span class="inline-flex">
               <Button
                 variant="secondary"
                 class="px-3 py-1.5 rounded text-sm"
-                :disabled="demo || remote"
+                :disabled="demo || remote || hermesBound"
+                :aria-describedby="hermes ? 'session-folders-hint' : undefined"
                 @click="add"
               >
                 <PlusIcon class="size-4" aria-hidden="true" />
@@ -170,7 +178,11 @@
             {{
               demo
                 ? languages.SESSION_FOLDER_DEMO_DISABLED
-                : languages.REMOTE_FOLDERS_ON_WORKSTATION
+                : remote
+                  ? languages.REMOTE_FOLDERS_ON_WORKSTATION
+                  : hermesBound
+                    ? boundReason
+                    : ''
             }}
           </TooltipContent>
         </Tooltip>
@@ -237,29 +249,42 @@ const rows = computed(() =>
   })),
 )
 
+const harness = computed(() => agentMode.harness)
+const hermes = computed(() => harness.value === 'hermes')
+const hermesBound = computed(() => hermes.value && agentMode.harnessLocked)
+const workspaceName = computed(() => rows.value.find((row) => row.workspace)?.name ?? '')
+const boundReason = computed(() =>
+  fillTemplate(languages.SESSION_FOLDERS_HERMES_BOUND, { folder: workspaceName.value }),
+)
+const foldersHint = computed(() => {
+  if (hermesBound.value) return boundReason.value
+  if (hermes.value) return languages.SESSION_FOLDERS_HERMES_PENDING
+  return languages.SESSION_FOLDERS_HINT
+})
+
 const refusalText = computed(() => mountedFolderRefusalText(refusal.value, languages))
 
 const missing = computed(() => sessions.openMissingWorkspace)
-const missingText = computed(() =>
-  missing.value
-    ? languages.SESSION_WORKSPACE_MISSING_TEXT.replace('{folder}', missing.value.name).replace(
-        '{path}',
-        missing.value.hostPath,
-      )
-    : '',
-)
+const missingText = computed(() => {
+  const gone = missing.value
+  if (!gone) return ''
+  const text = hermesBound.value
+    ? languages.SESSION_WORKSPACE_MISSING_HERMES
+    : languages.SESSION_WORKSPACE_MISSING_TEXT
+  return fillTemplate(text, { folder: gone.name, path: gone.hostPath })
+})
 
 async function locate(): Promise<void> {
   const id = sessionId.value
   refusal.value = undefined
-  if (!id) return
+  if (!id || hermesBound.value) return
   const located = await sessions.locateWorkspace(id)
   if (located !== 'located' && located !== 'cancelled') refusal.value = located
 }
 
 function startNew(): void {
   const id = sessionId.value
-  if (id) void sessions.startNewWorkspace(id)
+  if (id && !hermesBound.value) void sessions.startNewWorkspace(id)
 }
 
 function removeLabel(name: string): string {
@@ -272,7 +297,7 @@ function allowChangesLabel(name: string): string {
 
 async function add(): Promise<void> {
   const id = sessionId.value
-  if (!id) return
+  if (!id || hermesBound.value) return
   refusal.value = undefined
   try {
     const hostPath = await pickWorkstationFolder()
@@ -289,13 +314,14 @@ async function add(): Promise<void> {
 
 function setWritable(folderId: string, writable: boolean): void {
   const id = sessionId.value
-  if (id) void sessions.setFolderAccess(id, folderId, writable ? 'read-write' : 'read-only')
+  if (id && !hermes.value)
+    void sessions.setFolderAccess(id, folderId, writable ? 'read-write' : 'read-only')
 }
 
 function remove(folderId: string): void {
   const id = sessionId.value
   refusal.value = undefined
-  if (id) void sessions.removeFolder(id, folderId)
+  if (id && !hermesBound.value) void sessions.removeFolder(id, folderId)
 }
 
 function openLabel(name: string): string {
@@ -315,7 +341,7 @@ async function star(folderId: string, name: string): Promise<void> {
   const id = sessionId.value
   refusal.value = undefined
   starredNote.value = ''
-  if (!id) return
+  if (!id || hermesBound.value) return
   const starred = await sessions.starFolder(id, folderId)
   if (starred?.madeReadWrite) {
     starredNote.value = languages.SESSION_FOLDER_STARRED_READ_WRITE.replace('{folder}', name)

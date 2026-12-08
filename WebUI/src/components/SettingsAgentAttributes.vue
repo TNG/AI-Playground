@@ -31,6 +31,12 @@
           {{ languages.AGENT_SETTINGS_HARNESS_LOCKED }}
         </p>
         <template v-if="binding.harness === 'hermes'">
+          <p v-if="!template && !binding.harnessLocked" class="text-xs text-muted-foreground">
+            {{ languages.AGENT_SETTINGS_HARNESS_HERMES_FIRST_TURN }}
+          </p>
+          <p v-if="mountedFolderCount > 0" class="text-xs text-warning">
+            {{ languages.AGENT_SETTINGS_HARNESS_HERMES_FOLDERS }}
+          </p>
           <p v-if="hermesHasShell" class="text-xs text-warning">
             {{ languages.AGENT_SETTINGS_HARNESS_HERMES_UNSANDBOXED }}
           </p>
@@ -105,9 +111,6 @@
 
       <template v-else-if="!template">
         <SessionFolderList />
-        <p v-if="binding.harness === 'hermes'" class="text-xs text-muted-foreground">
-          {{ languages.AGENT_SETTINGS_HARNESS_HERMES_FOLDERS }}
-        </p>
       </template>
 
       <!-- Consent is stored per workspace folder, so it only ever affects the folder shown above. -->
@@ -287,6 +290,14 @@ const locked = computed(() => (props.template ? props.readOnly : panel.readOnly.
 const { problemClass, missingMcpServers, describeMissingMcpServer } = useSettingsProblemMarks(
   () => binding.value.problems,
 )
+
+// Hermes runs in one folder: Mounted Folders never reach it, whoever set them.
+const mountedFolderCount = computed(() => {
+  if (props.template) return props.template.folderOverrides?.folders?.length ?? 0
+  const list = sessions.openSession?.folderList
+  if (!list) return 0
+  return list.folders.filter((folder) => folder.id !== list.workspaceId && !folder.planned).length
+})
 
 // Game folders stay sandboxed: a game is plain HTML with no build step.
 const isManagedWorkspace = computed(() => agentMode.agentWorkspaceKind === 'games')

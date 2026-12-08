@@ -86,9 +86,15 @@ export function trackAgentTurnInSession(turn: AgentTurnInSession): {
   const workspace = path.resolve(turn.workspaceDir)
   const files: string[] = (turn.mediaFiles ?? []).map((file) => path.resolve(file))
   const prompt = recordedPrompt(turn)
-  const marked = markAssistantTurn(turn.sessionRef, turn.harnessSessionId, turn.harness).catch(
-    (error) => appLoggerInstance.warn(`agent turn's Harness not marked: ${error}`, 'sessions'),
-  )
+  const mark = () =>
+    markAssistantTurn(turn.sessionRef, turn.harnessSessionId, turn.harness).then(
+      () => true,
+      (error) => {
+        appLoggerInstance.warn(`agent turn's Harness not marked: ${error}`, 'sessions')
+        return false
+      },
+    )
+  const marked = mark()
   const stop = onGeneratedMedia((workspaceDir, relativePaths, sessionCopies) => {
     if (path.resolve(workspaceDir) !== workspace) return
     const saved =
@@ -102,7 +108,7 @@ export function trackAgentTurnInSession(turn: AgentTurnInSession): {
   return {
     settle: async (end) => {
       stop()
-      await marked
+      if (!(await marked)) await mark()
       try {
         const artifacts = await artifactsOf(turn.sessionRef, files)
         await settleTurn(

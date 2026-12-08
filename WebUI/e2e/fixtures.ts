@@ -5,13 +5,13 @@ import {
   type Page,
 } from '@playwright/test'
 import { execSync } from 'child_process'
-import os from 'os'
 import path from 'path'
 import fs from 'fs'
 import { getMainWindow } from './helpers'
 import { AppDriver } from './appDriver'
 import { watchAppErrors } from './appErrors'
 import { noteMainProcessOutput, resetMainProcessLog } from './mainProcessLog'
+import { E2E_USER_DATA_DIR } from './e2eUserDataDir'
 
 export const VITE_PORT = 25413
 export const VITE_URL = `http://127.0.0.1:${VITE_PORT}`
@@ -70,17 +70,7 @@ function ensureMainBuilt(): void {
   mainBuilt = true
 }
 
-/**
- * The tests' own userData, with their own preferences, Sessions and media inside it: they assume
- * a fresh app, so a dev session's settings (a backend switched off, a version override, media
- * delegation off) must not reach them. Named, so it can be inspected or deleted.
- */
-export const E2E_USER_DATA_DIR = path.join(
-  process.platform === 'win32'
-    ? (process.env.APPDATA ?? os.homedir())
-    : path.join(os.homedir(), '.config'),
-  'ai-playground-e2e',
-)
+export { E2E_USER_DATA_DIR } from './e2eUserDataDir'
 
 /** Best-effort removal of a stale Electron single-instance lock (POSIX only). */
 function cleanupSingletonLock(): void {

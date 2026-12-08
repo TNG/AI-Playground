@@ -12,8 +12,8 @@ itself is fixed. Settings show a single Workspace row (Choose folder… before t
 and a hint after), the Workspace chip only shows and opens it, and the store refuses a star move
 once the first turn has gone out. Mounted Folders added under Pi are kept, hidden, and return when
 the Session switches back before its first turn. An Agent on Hermes keeps its Workspace override,
-which never locks because each Agent Run is a fresh Harness Session, and loses its other-folders
-override.
+which never locks because each Agent Run is a fresh Harness Session. Its other-folders override is
+kept: under Hermes it is hidden and counted, and it returns when the Agent switches back to Pi.
 
 Hermes is handed the Workspace afresh on every turn, so the lock is not forced by Hermes: it exists
 because a moved star would leave every path in Hermes' transcript pointing into the old folder.

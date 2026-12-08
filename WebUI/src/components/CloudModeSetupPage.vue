@@ -159,7 +159,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -174,6 +174,7 @@ import {
   type CloudAuthStyle,
 } from '@/assets/js/store/cloudMode'
 import { useErrors } from '@/assets/js/store/errors'
+import { createAppError } from '@/assets/js/errors/appError'
 import * as toast from '@/assets/js/toast'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
 
@@ -195,13 +196,9 @@ const saving = ref(false)
 const justSaved = ref(false)
 const hasStoredKey = ref(false)
 
-const form = reactive({
-  name: '',
-  baseUrl: '',
-  apiKey: '',
-  authStyle: 'bearer' as CloudAuthStyle,
-  models: [] as string[],
-})
+// Store-held per-provider draft, so unsaved edits — a pasted API key included —
+// survive switching providers and App Settings closing mid-setup.
+const form = computed(() => cloudMode.setupDraft(selectedId.value))
 
 // One-shot "prefill from a known provider" selector. It isn't persisted — it
 // just stamps name/baseUrl/authStyle onto the form — so it resets per provider.
@@ -219,7 +216,7 @@ const authStyleItems = computed(() =>
   (Object.keys(AUTH_STYLE_LABELS) as CloudAuthStyle[]).map((value) => ({
     label: AUTH_STYLE_LABELS[value],
     value,
-    active: value === form.authStyle,
+    active: value === form.value.authStyle,
   })),
 )
 
@@ -227,24 +224,17 @@ function applyPreset(key: string) {
   const preset = CLOUD_PROVIDER_PRESETS.find((p) => p.key === key)
   if (!preset) return
   selectedPresetKey.value = key
-  form.name = preset.name
-  form.baseUrl = preset.baseUrl
-  form.authStyle = preset.authStyle
+  form.value.name = preset.name
+  form.value.baseUrl = preset.baseUrl
+  form.value.authStyle = preset.authStyle
   applyFormToStore()
 }
 
 function setAuthStyle(style: string) {
-  form.authStyle = style as CloudAuthStyle
+  form.value.authStyle = style as CloudAuthStyle
 }
 
-function loadForm(id: string) {
-  const provider = cloudMode.providers.find((p) => p.id === id)
-  if (!provider) return
-  form.name = provider.name
-  form.baseUrl = provider.baseUrl
-  form.authStyle = provider.authStyle ?? 'bearer'
-  form.apiKey = ''
-  form.models = [...provider.models]
+function resetTransientState() {
   hasStoredKey.value = !!cloudMode.activeProviderApiKey
   // The preset selector is a per-provider prefill helper — reset it on switch.
   selectedPresetKey.value = ''
@@ -261,7 +251,7 @@ async function selectProvider(id: string) {
   cloudMode.selectProvider(id)
   // Pull the key into the session cache so the placeholder reflects reality.
   await cloudMode.loadApiKey(id).catch(() => null)
-  loadForm(id)
+  resetTransientState()
 }
 
 /** Create a fresh provider, select it, and start editing a blank form. */
@@ -272,7 +262,7 @@ function addProvider() {
   cloudMode.addProvider({ id, name: 'New provider', baseUrl: '' })
   selectedId.value = id
   cloudMode.selectProvider(id)
-  loadForm(id)
+  resetTransientState()
 }
 
 /** Remove the selected provider (and its stored key), then select another. */
@@ -282,7 +272,7 @@ async function removeSelectedProvider() {
   const nextId = cloudMode.selectedProviderId
   selectedId.value = nextId
   await cloudMode.loadApiKey(nextId).catch(() => null)
-  loadForm(nextId)
+  resetTransientState()
 }
 
 /** Write the in-form name/baseURL back onto the selected provider. */
@@ -292,12 +282,24 @@ function applyFormToStore() {
   // form's copy would resurrect a stale list under the new URL. Mirror the
   // store's list back into the form afterwards so the UI reflects any drop.
   cloudMode.updateProvider(selectedId.value, {
-    name: form.name.trim() || 'Custom',
-    baseUrl: form.baseUrl.trim(),
-    authStyle: form.authStyle,
+    name: form.value.name.trim() || 'Custom',
+    baseUrl: form.value.baseUrl.trim(),
+    authStyle: form.value.authStyle,
   })
   const provider = cloudMode.providers.find((p) => p.id === selectedId.value)
-  if (provider) form.models = [...provider.models]
+  if (provider) form.value.models = [...provider.models]
+}
+
+function reportKeySaveFailure(technicalMessage: string | undefined): void {
+  errors.report(
+    createAppError({
+      category: 'inference',
+      code: 'cloud/save-api-key-failed',
+      surface: 'toast',
+      userMessage: 'Could not store the API key. It is kept in the form — try saving again.',
+      technicalMessage,
+    }),
+  )
 }
 
 async function fetchModels() {
@@ -307,13 +309,18 @@ async function fetchModels() {
   try {
     applyFormToStore()
     // Persist a freshly-entered key first so fetch can authenticate.
-    if (form.apiKey.trim()) {
-      await cloudMode.saveApiKey(selectedId.value, form.apiKey.trim())
-      hasStoredKey.value = true
-      form.apiKey = ''
+    if (form.value.apiKey.trim()) {
+      const saved = await cloudMode.saveApiKey(selectedId.value, form.value.apiKey.trim())
+      if (saved.success) {
+        hasStoredKey.value = true
+        form.value.apiKey = ''
+      } else {
+        // An older stored key may still authenticate, so fetch anyway.
+        reportKeySaveFailure(saved.error)
+      }
     }
     const models = await cloudMode.fetchModels(selectedId.value)
-    form.models = models
+    form.value.models = models
     fetchSuccess.value = models.length > 0
     if (!models.length) toast.warning?.('Provider returned no models.')
   } catch (e) {
@@ -331,22 +338,28 @@ async function fetchModels() {
   }
 }
 
-async function persist() {
+async function persist(): Promise<boolean> {
   saving.value = true
   try {
     applyFormToStore()
-    if (form.apiKey.trim()) {
-      await cloudMode.saveApiKey(selectedId.value, form.apiKey.trim())
-      hasStoredKey.value = true
-      form.apiKey = ''
+    if (form.value.apiKey.trim()) {
+      const saved = await cloudMode.saveApiKey(selectedId.value, form.value.apiKey.trim())
+      if (saved.success) {
+        hasStoredKey.value = true
+        form.value.apiKey = ''
+      } else {
+        reportKeySaveFailure(saved.error)
+        return false
+      }
     }
+    return true
   } finally {
     saving.value = false
   }
 }
 
 async function saveOnly() {
-  await persist()
+  if (!(await persist())) return
   justSaved.value = true
   toast.success('Provider saved.')
 }
@@ -361,15 +374,17 @@ watch(
   (id) => {
     if (id !== selectedId.value) {
       selectedId.value = id
-      loadForm(id)
+      resetTransientState()
     }
   },
 )
 
 onMounted(async () => {
+  // Every provider click in this page also moves the store's selection, so
+  // it already points at the provider last worked on — reopen on that one.
+  selectedId.value = cloudMode.selectedProviderId
   // Ensure the stored key (if any) is in the session cache so the placeholder
   // reflects reality after a restart.
-  await cloudMode.loadApiKey(selectedId.value).catch(() => null)
-  loadForm(selectedId.value)
+  hasStoredKey.value = !!(await cloudMode.loadApiKey(selectedId.value).catch(() => null))
 })
 </script>

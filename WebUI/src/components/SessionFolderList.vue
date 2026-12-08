@@ -247,7 +247,7 @@ import { fillTemplate } from '@/lib/fillTemplate'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
 import { folderBaseName, isWritable, type MountedFolderRefusal } from '@/lib/mountedFolders'
 import { pickWorkstationFolder, useRendersWorkstation } from '@/lib/thinClient'
-import { sessionHarnessOf } from '@/lib/agentHarness'
+import { NO_ASSISTANT_TURNS, sessionHarnessOf } from '@/lib/agentHarness'
 import { folderViewOf } from '@/lib/folderView'
 
 const languages = useI18N().state
@@ -281,7 +281,7 @@ const view = computed(() =>
       workspace: folder.id === list.value?.workspaceId,
       writable: isWritable(folder),
     })),
-    ...sessionHarnessOf(sessionSettings.settings),
+    ...sessionHarnessOf(sessionSettings.settings, sessions.openSession ?? NO_ASSISTANT_TURNS),
     mayChoose: true,
   }),
 )

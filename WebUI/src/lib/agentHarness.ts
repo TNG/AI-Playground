@@ -25,14 +25,36 @@ export function sessionHarness(
   return settings?.harness ?? preset?.harness ?? 'pi'
 }
 
-/** The Session's Harness is its Assistant bag's; sent with Hermes, it is locked (ADR-0018). */
-export function sessionHarnessOf(settings: SessionSettingsMap): {
-  harness: AgentHarness
-  locked: boolean
-} {
+/** What `sessionHarnessOf` needs of the Session beyond its settings. */
+export type SessionAssistantTurns = {
+  presetsUsed: readonly string[]
+  assistantHarness?: AgentHarness | 'none'
+}
+
+/** No open Session: nothing has run, so nothing is fixed. */
+export const NO_ASSISTANT_TURNS: SessionAssistantTurns = {
+  presetsUsed: [],
+  assistantHarness: 'none',
+}
+
+/**
+ * The Session's Harness, and whether its own Assistant turns have fixed it (ADR-0018): the
+ * Harness always, the Workspace only on Hermes. A Session from before the turns were marked
+ * counts a sent Assistant bag instead.
+ */
+export function sessionHarnessOf(
+  settings: SessionSettingsMap,
+  session: SessionAssistantTurns,
+): { harness: AgentHarness; locked: boolean; harnessLocked: boolean } {
   const bag = settings[HARNESS_CHAT_PRESET]?.bags[HARNESS_CHAT_PRESET]
-  const harness = bag?.values.harness === 'hermes' ? 'hermes' : 'pi'
-  return { harness, locked: harness === 'hermes' && bag?.fromDefaults === false }
+  const chosen: AgentHarness = bag?.values.harness === 'hermes' ? 'hermes' : 'pi'
+  const marked = session.assistantHarness
+  const legacy =
+    session.presetsUsed.includes(HARNESS_CHAT_PRESET) && bag?.fromDefaults === false
+      ? chosen
+      : undefined
+  const ran = marked === undefined ? legacy : marked === 'none' ? undefined : marked
+  return { harness: ran ?? chosen, locked: ran === 'hermes', harnessLocked: ran !== undefined }
 }
 
 export function hermesInstalled(

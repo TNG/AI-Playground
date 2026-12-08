@@ -134,6 +134,7 @@ export async function startHermesTurn(
         workspaceDir: config.workspaceDir,
         prompt,
         harnessSessionId: sessionId,
+        harness: 'hermes',
         turnId,
         ...(taskRun ? { taskRun } : {}),
       })

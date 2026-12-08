@@ -161,6 +161,8 @@ export const SessionFileSchema = z.object({
   settings: z.record(z.string(), z.unknown()).default({}),
   /** Harness Session id per agent preset. */
   harnessSessions: z.record(z.string(), z.string()).default({}),
+  /** The Harness its own Assistant turns ran on, `none` before the first; absent on older files. */
+  assistantHarness: z.enum(['none', 'pi', 'hermes']).optional(),
   /** Game folder per games preset (Game Agent, Quick Coder); other presets work in `files/`. */
   harnessWorkspaces: z.record(z.string(), z.string()).default({}),
   /** Harness Sessions a hand-over replaced; still the Session's, so deleted with it. */
@@ -208,6 +210,7 @@ export type SessionSummary = Pick<
   | 'createdAt'
   | 'updatedAt'
   | 'presetsUsed'
+  | 'assistantHarness'
   | 'pickedAgentId'
   | 'reachable'
   | 'includedInOverviews'

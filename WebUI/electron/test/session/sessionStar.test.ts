@@ -31,6 +31,7 @@ const { claimSessionTurn, releaseSessionTurn, resetSessionTurnsForTest } =
 const { sessionWorkspaceDir } = await import('../../session/sessionWorkspace')
 const { writePresetSettings } = await import('../../session/sessionSettings')
 const { HARNESS_CHAT_PRESET } = await import('@/lib/harnessChatPreset')
+const { harnessSessionFor, markAssistantTurn } = await import('../../session/sessionHarness')
 
 beforeAll(async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-session-star-')))
@@ -204,10 +205,14 @@ describe('starring a folder as the Workspace', () => {
   })
 })
 
-async function assistantOn(id: string, harness: 'pi' | 'hermes', sent: boolean): Promise<void> {
+/** The Assistant set to `harness`; `ran` sends its first turn in the Session's own Harness Session. */
+async function assistantOn(id: string, harness: 'pi' | 'hermes', ran: boolean): Promise<void> {
   await writePresetSettings(id, HARNESS_CHAT_PRESET, {
-    bags: { [HARNESS_CHAT_PRESET]: { values: { harness }, fromDefaults: !sent } },
+    bags: { [HARNESS_CHAT_PRESET]: { values: { harness }, fromDefaults: !ran } },
   })
+  if (!ran) return
+  const { harnessSessionId } = await harnessSessionFor(id, HARNESS_CHAT_PRESET)
+  await markAssistantTurn(id, harnessSessionId, harness)
 }
 
 describe('the Workspace of a Hermes Session', () => {
@@ -241,6 +246,28 @@ describe('the Workspace of a Hermes Session', () => {
     const list = await readSessionFolders(id)
     expect(list.folders.map((folder) => folder.id)).toContain(project.id)
     expect(list.workspaceId).toBe(workspace.id)
+  })
+
+  it('stays movable after an Agent Run, which runs in a Harness Session of its own', async () => {
+    const { id } = await createSession()
+    const project = await userFolder(id, 'Project')
+    await assistantOn(id, 'hermes', false)
+    await markAssistantTurn(id, 'aipg-agent-run-of-an-agent', 'hermes')
+
+    await starSessionFolder(id, project.id)
+
+    expect((await readSessionFolders(id)).workspaceId).toBe(project.id)
+  })
+
+  it('is movable in a new Session started with its settings', async () => {
+    const source = await createSession()
+    await assistantOn(source.id, 'hermes', true)
+
+    const { id } = await createSession(undefined, { settingsFrom: source.id })
+    const project = await userFolder(id, 'Project')
+    await starSessionFolder(id, project.id)
+
+    expect((await readSessionFolders(id)).workspaceId).toBe(project.id)
   })
 
   it('still says a running turn is why, while one is in flight', async () => {

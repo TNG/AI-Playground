@@ -31,4 +31,8 @@ because a moved star would leave every path in Hermes' transcript pointing into 
 ## Consequences
 
 A missing locked Workspace is replaced as ADR-0013 describes, even though Hermes' earlier paths then
-point nowhere. Changing folders on Hermes after the first turn means a new Session.
+point nowhere. Changing folders on Hermes after the first turn means a new Session. The lock follows
+the Session's own Assistant turns, recorded on the Session with the Harness they ran on, not its
+settings: a new Session started with another's settings carries them as the user's own but has run
+nothing, so its Harness and Workspace are still to choose. An Agent Run or Follow-up runs in a
+Harness Session of its own and locks neither.

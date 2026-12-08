@@ -3,7 +3,10 @@ import path from 'node:path'
 import { ensureSessionWorkspace, isInGamesLibrary } from './sessionWorkspace'
 import { getGamesDir } from '../persist/userDataPaths'
 import { listSessionFolders, readSessionFile } from '../persist/sessionFiles'
-import { mutateSession, onSessionDeleted } from './sessions'
+import { mutateSession, onSessionDeleted, sessionDocumentOf } from './sessions'
+import { emitSessionChanged } from '../kernel/kernelBus'
+import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
+import type { AgentHarness } from '@/lib/agentHarness'
 import type { HarnessGameWorkspace, HarnessSessionRef, SessionFile } from '@/types/sessionIpc'
 
 export function mintHarnessSessionId(): string {
@@ -110,4 +113,24 @@ export function cleanUpHarnessSessionsOnDelete(cleanup: HarnessCleanup): () => v
       await cleanup(harnessSessionId)
     }
   })
+}
+
+/**
+ * Records the Harness a turn of the Session's own Assistant Harness Session runs on, at the
+ * first one; an Agent Run or Follow-up runs in a Harness Session of its own and changes nothing.
+ */
+export async function markAssistantTurn(
+  sessionId: string,
+  harnessSessionId: string,
+  harness: AgentHarness,
+): Promise<void> {
+  let changed = false
+  const file = await mutateSession(sessionId, (current) => {
+    const own = current.harnessSessions[HARNESS_CHAT_PRESET] === harnessSessionId
+    const marked = current.assistantHarness !== undefined && current.assistantHarness !== 'none'
+    if (!own || marked) return current
+    changed = true
+    return { ...current, assistantHarness: harness }
+  })
+  if (changed) emitSessionChanged(sessionDocumentOf(file))
 }

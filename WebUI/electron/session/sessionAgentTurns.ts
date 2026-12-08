@@ -7,7 +7,9 @@ import { artifactReferenceOf } from './historyArtifacts'
 import { readSessionFolders } from './sessionFolders'
 import { settleTurn } from './sessionSettlement'
 import { mutateSession, sessionDocumentOf } from './sessions'
+import { markAssistantTurn } from './sessionHarness'
 import { afterTurn, autoTitle } from './sessionTitle'
+import type { AgentHarness } from '@/lib/agentHarness'
 import type { AgentFollowUpTag } from '@/types/agentSessionIpc'
 import type { ArtifactMediaType, HistoryArtifact, Summariser } from '@/types/sessionIpc'
 
@@ -37,6 +39,7 @@ export type AgentTurnInSession = {
   workspaceDir: string
   prompt: string
   harnessSessionId: string
+  harness: AgentHarness
   /** The harness turn, stamped on the entry so delete/regenerate can remove it. */
   turnId: string
   taskRun?: { taskName: string; input?: string }
@@ -83,6 +86,9 @@ export function trackAgentTurnInSession(turn: AgentTurnInSession): {
   const workspace = path.resolve(turn.workspaceDir)
   const files: string[] = (turn.mediaFiles ?? []).map((file) => path.resolve(file))
   const prompt = recordedPrompt(turn)
+  const marked = markAssistantTurn(turn.sessionRef, turn.harnessSessionId, turn.harness).catch(
+    (error) => appLoggerInstance.warn(`agent turn's Harness not marked: ${error}`, 'sessions'),
+  )
   const stop = onGeneratedMedia((workspaceDir, relativePaths, sessionCopies) => {
     if (path.resolve(workspaceDir) !== workspace) return
     const saved =
@@ -96,6 +102,7 @@ export function trackAgentTurnInSession(turn: AgentTurnInSession): {
   return {
     settle: async (end) => {
       stop()
+      await marked
       try {
         const artifacts = await artifactsOf(turn.sessionRef, files)
         await settleTurn(

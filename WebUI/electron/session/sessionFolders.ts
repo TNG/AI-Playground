@@ -204,7 +204,7 @@ export const HERMES_WORKSPACE_LOCKED_MESSAGE =
   'Hermes keeps the Workspace it started with. To work in another folder, start a new Session and choose it there before the first turn.'
 
 function hermesWorkspaceLocked(file: SessionFile): boolean {
-  return sessionHarnessOf(parseSessionSettings(file.settings)).locked
+  return sessionHarnessOf(parseSessionSettings(file.settings), file).locked
 }
 
 /** The file with `folderId` starred, and read-write, as the Workspace always is. */

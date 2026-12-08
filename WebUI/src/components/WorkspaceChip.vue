@@ -130,7 +130,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { sessionHarness, sessionHarnessOf } from '@/lib/agentHarness'
+import { NO_ASSISTANT_TURNS, sessionHarness, sessionHarnessOf } from '@/lib/agentHarness'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { useAgentLibraryEntry } from '@/lib/useAgentLibraryEntry'
 import { folderViewOf } from '@/lib/folderView'
@@ -170,7 +170,7 @@ const chip = computed(() =>
 const view = computed(() =>
   folderViewOf({
     folders: chip.value?.folders ?? [],
-    ...sessionHarnessOf(sessionSettings.settings),
+    ...sessionHarnessOf(sessionSettings.settings, sessions.openSession ?? NO_ASSISTANT_TURNS),
     agent: agentTasks.activeAgent
       ? { harness: sessionHarness(agentTasks.activeAgent.settingsTemplate) }
       : undefined,

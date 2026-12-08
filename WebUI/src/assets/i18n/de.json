@@ -496,6 +496,7 @@
   "PROMPT_BAR_SWITCHED_TO_PRESET": "Zu {preset} gewechselt",
   "PROMPT_BAR_SPEECH_BACKEND": "Sprache wird von {engine} verarbeitet.",
   "PROMPT_BAR_EXTERNAL_SPEECH_ENDPOINT": "Externer Endpunkt",
+  "PROMPT_BAR_DEVICE_HINT": "Wird beim nächsten Inferenzdurchlauf dieser Sitzung wirksam.",
   "PRESET_GATE_PHISON": "Installieren und aktivieren Sie den aiDAPTIV™-Build, um dieses Preset zu verwenden.",
   "ENHANCE_INPUT_IMAGE_REQUIRED": "Bitte legen Sie vor dem Erzeugen ein Eingabebild fest",
   "ENHANCE_UPSCALE": "Hochskalieren",

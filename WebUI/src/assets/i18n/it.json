@@ -496,6 +496,7 @@
   "PROMPT_BAR_SWITCHED_TO_PRESET": "Passato a {preset}",
   "PROMPT_BAR_SPEECH_BACKEND": "Il parlato è elaborato da {engine}.",
   "PROMPT_BAR_EXTERNAL_SPEECH_ENDPOINT": "Endpoint esterno",
+  "PROMPT_BAR_DEVICE_HINT": "Si applica alla prossima esecuzione dell'inferenza in questa sessione.",
   "PRESET_GATE_PHISON": "Installa e attiva la build aiDAPTIV™ per usare questo preset.",
   "ENHANCE_INPUT_IMAGE_REQUIRED": "Imposta l'immagine di input prima di generare",
   "ENHANCE_UPSCALE": "Upscale",

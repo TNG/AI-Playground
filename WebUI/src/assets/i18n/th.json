@@ -496,6 +496,7 @@
   "PROMPT_BAR_SWITCHED_TO_PRESET": "เปลี่ยนเป็น {preset} แล้ว",
   "PROMPT_BAR_SPEECH_BACKEND": "เสียงพูดประมวลผลโดย {engine}",
   "PROMPT_BAR_EXTERNAL_SPEECH_ENDPOINT": "ปลายทางภายนอก",
+  "PROMPT_BAR_DEVICE_HINT": "จะมีผลในครั้งถัดไปที่เซสชันนี้รันการอนุมาน",
   "PRESET_GATE_PHISON": "ติดตั้งและเปิดใช้งานบิลด์ aiDAPTIV™ เพื่อใช้พรีเซ็ตนี้",
   "ENHANCE_INPUT_IMAGE_REQUIRED": "โปรดตั้งค่าภาพต้นทางก่อนสร้าง",
   "ENHANCE_UPSCALE": "ขยายความละเอียด",

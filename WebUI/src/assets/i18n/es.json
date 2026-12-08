@@ -496,6 +496,7 @@
   "PROMPT_BAR_SWITCHED_TO_PRESET": "Cambiado a {preset}",
   "PROMPT_BAR_SPEECH_BACKEND": "La voz se procesa con {engine}.",
   "PROMPT_BAR_EXTERNAL_SPEECH_ENDPOINT": "Endpoint externo",
+  "PROMPT_BAR_DEVICE_HINT": "Se aplica la próxima vez que esta sesión ejecute una inferencia.",
   "PRESET_GATE_PHISON": "Instale y active la compilación aiDAPTIV™ para usar este preajuste.",
   "ENHANCE_INPUT_IMAGE_REQUIRED": "Configura la imagen de entrada antes de generar",
   "ENHANCE_UPSCALE": "Escalar",

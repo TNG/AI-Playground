@@ -81,7 +81,42 @@
           </TooltipContent>
         </Tooltip>
         <Tooltip v-if="deviceChip">
-          <TooltipTrigger as-child>
+          <!-- Tooltip and menu triggers can't share an element (see the backend chip). -->
+          <TooltipTrigger v-if="canSwitchDevice" as-child>
+            <span class="flex min-w-0 max-w-48">
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <button
+                    type="button"
+                    :class="[chipClass, switchableChipClass]"
+                    class="min-w-0 max-w-48"
+                    :aria-label="`Inference device: ${deviceChip.name}`"
+                  >
+                    <span class="truncate">{{ deviceChip.label }}</span>
+                    <ChevronDownIcon class="size-3 flex-none" aria-hidden="true" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" class="z-[40010] min-w-44">
+                  <DropdownMenuLabel class="text-xs">
+                    {{ languages.SETTINGS_INFERENCE_DEVICE }}
+                  </DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    :model-value="deviceTarget?.current?.id"
+                    @update:model-value="(value) => pickDevice(value as string)"
+                  >
+                    <DropdownMenuRadioItem
+                      v-for="item in deviceItems"
+                      :key="item.id"
+                      :value="item.id"
+                    >
+                      <span class="truncate">{{ item.label }}</span>
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </span>
+          </TooltipTrigger>
+          <TooltipTrigger v-else as-child>
             <button
               type="button"
               :class="chipClass"
@@ -97,6 +132,7 @@
           >
             <p class="text-sm font-semibold">{{ deviceChip.name }}</p>
             <p class="mt-1 text-xs text-muted-foreground">{{ deviceChip.categoryLabel }}</p>
+            <p class="mt-1 text-xs text-muted-foreground">{{ languages.PROMPT_BAR_DEVICE_HINT }}</p>
           </TooltipContent>
         </Tooltip>
         <template v-if="modelChip">
@@ -458,17 +494,15 @@ import {
   type LlmBackend,
 } from '@/assets/js/store/textInference'
 import { useCloudMode } from '@/assets/js/store/cloudMode'
-import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets.ts'
 import { AUDIO_CATEGORY, usePresets, type ChatPreset } from '@/assets/js/store/presets'
 import { useTextToSpeech } from '@/assets/js/store/textToSpeech'
-import { useSpeechToText } from '@/assets/js/store/speechToText'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useComputeMetrics } from '@/assets/js/store/computeMetrics'
 import { useAgentBackendItems } from '@/assets/js/agentBackendItems'
 import { useHarnessSwitch } from '@/assets/js/harnessSwitch'
-import { OVMS_STT_DEVICE_KEY, resolveSessionDevice } from '@/lib/deviceChoice'
+import { usePromptBarDevice } from '@/lib/usePromptBarDevice'
 import { Context } from '@/components/ui/context'
 import {
   DropdownMenu,
@@ -496,19 +530,22 @@ import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { isHarnessChatPreset } from '@/lib/harnessChatPreset'
 import type { AgentHarness } from '@/lib/agentHarness'
-import { type HeaderChip, type PresetGroupKind, type SpeechBackend } from '@/lib/promptBarModel'
+import {
+  type HeaderChip,
+  type PresetGroupKind,
+  classifyInferenceDevice,
+  type SpeechBackend,
+} from '@/lib/promptBarModel'
 import { usePromptBarModel } from '@/lib/usePromptBarModel'
 import { usePromptBarAgentPick } from '@/lib/usePromptBarAgentPick'
 
 const promptStore = usePromptStore()
 const textInference = useTextInference()
 const cloudMode = useCloudMode()
-const backendServices = useBackendServices()
 const openAiCompatibleChat = useOpenAiCompatibleChat()
 const imageGeneration = useImageGenerationPresets()
 const presetsStore = usePresets()
 const textToSpeech = useTextToSpeech()
-const speechToText = useSpeechToText()
 const languages = useI18N().state
 const computeMetrics = useComputeMetrics()
 const agentMode = useAgentMode()
@@ -561,31 +598,29 @@ const activePreset = computed(() =>
     : (imageGeneration.activePreset ?? null),
 )
 
-// The Session's pick applies at its next turn; the chip shows it now, falling back
-// to the machine selection when the Session never chose one.
-function selectedDevice(serviceName: BackendServiceName): InferenceDevice | undefined {
-  const info = backendServices.info.find((s) => s.serviceName === serviceName)
-  if (!info) return undefined
-  const preset = activePreset.value
-  if (preset && preset.type === 'comfy') {
-    return resolveSessionDevice(info.devices, imageGeneration.sessionDeviceChoice(serviceName))
-  }
-  if (preset?.sttPreset && speechToText.selectedSttEngine === 'whisper') {
-    return resolveSessionDevice(
-      info.sttDevices ?? [],
-      textInference.sessionDeviceChoice(OVMS_STT_DEVICE_KEY),
-    )
-  }
-  // An LLM preset's next send runs on the picked Agent's pick where it pinned one,
-  // else the Session's — the same device a run inherits.
-  if (preset?.type === 'chat' && !preset.sttPreset && !preset.ttsPreset) {
-    return resolveSessionDevice(info.devices, agentTasks.nextSendInference.deviceChoice)
-  }
-  return resolveSessionDevice(info.devices, textInference.sessionDeviceChoice(serviceName))
+// The device the chip shows and switches: the same target the active preset's
+// Inferencing tab offers. The Session's pick applies at its next turn / run /
+// use; the chip shows it now, falling back to the machine selection when the
+// Session never chose one.
+const { target: deviceTarget } = usePromptBarDevice(() => activePreset.value)
+
+const deviceItems = computed(() =>
+  (deviceTarget.value?.devices ?? []).map((device) => ({
+    id: device.id,
+    label: classifyInferenceDevice(device).label,
+  })),
+)
+
+function pickDevice(id: string) {
+  const target = deviceTarget.value
+  const device = target?.devices.find((d) => d.id === id)
+  if (!target || !device) return
+  target.pick(device)
 }
 
 // The service that runs the active preset: ComfyUI for media, the speech sidecars for
-// TTS / STT, the chat engine otherwise. Undefined for remote inference.
+// TTS / STT, the chat engine otherwise. Undefined for remote inference. Only the
+// backend chip's label still reads this; the device chip follows the target above.
 const activeService = computed<BackendServiceName | undefined>(() => {
   const preset = activePreset.value
   if (!preset) return undefined
@@ -621,7 +656,7 @@ const bar = usePromptBarModel({
         m.name === agentTasks.nextSendInference.model,
     ),
     speechBackend: speechBackend.value,
-    device: activeService.value ? selectedDevice(activeService.value) : undefined,
+    device: deviceTarget.value?.current,
   }),
   harness: () => (isHarnessChatPreset(activePreset.value?.name) ? agentMode.harness : undefined),
 })
@@ -786,6 +821,15 @@ const switchablePresetBackends = computed(() =>
 const canSwitchBackend = computed(
   () => canSwitchInference.value && switchablePresetBackends.value?.length !== 1,
 )
+// The device menu needs more than one device to offer. Chat picks follow the
+// model/backend gates (a picked Agent's template pins the device, a Task-locked
+// Session's settings are read-only); speech and media follow their settings tabs,
+// whose availability is already encoded by the target existing.
+const canSwitchDevice = computed(() => {
+  const target = deviceTarget.value
+  if (!target || target.devices.length <= 1) return false
+  return target.kind === 'chat' ? canSwitchInference.value : true
+})
 const harnessSwitch = useHarnessSwitch()
 const canSwitchHarness = computed(
   () => canSwitchInference.value && harnessSwitch.supported.value && !agentMode.harnessLocked,

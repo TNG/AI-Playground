@@ -496,6 +496,7 @@
   "PROMPT_BAR_SWITCHED_TO_PRESET": "Beralih ke {preset}",
   "PROMPT_BAR_SPEECH_BACKEND": "Ucapan diproses oleh {engine}.",
   "PROMPT_BAR_EXTERNAL_SPEECH_ENDPOINT": "Endpoint eksternal",
+  "PROMPT_BAR_DEVICE_HINT": "Berlaku saat inferensi berikutnya dijalankan di Sesi ini.",
   "PRESET_GATE_PHISON": "Instal dan aktifkan build aiDAPTIV™ untuk menggunakan preset ini.",
   "ENHANCE_INPUT_IMAGE_REQUIRED": "Silakan atur gambar masukan sebelum membuat",
   "ENHANCE_UPSCALE": "Perbesar",

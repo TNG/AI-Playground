@@ -133,7 +133,6 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
   const i18nState = i18n.state
 
   const activePreset = computed(() => {
-    console.log('### activePreset', presetsStore.activePresetWithVariant)
     if (presetsStore.activePresetWithVariant?.type === 'comfy')
       return presetsStore.activePresetWithVariant
     return null
@@ -214,7 +213,6 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
   }
 
   const backend = computed(() => {
-    console.log('### computing backend', activePreset.value?.backend)
     if (!activePreset.value) return 'comfyui' as const
     return activePreset.value.backend as 'comfyui'
   })

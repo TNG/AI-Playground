@@ -496,6 +496,7 @@
   "PROMPT_BAR_SWITCHED_TO_PRESET": "Đã chuyển sang {preset}",
   "PROMPT_BAR_SPEECH_BACKEND": "Giọng nói được xử lý bởi {engine}.",
   "PROMPT_BAR_EXTERNAL_SPEECH_ENDPOINT": "Endpoint bên ngoài",
+  "PROMPT_BAR_DEVICE_HINT": "Áp dụng vào lần chạy suy luận tiếp theo trong phiên này.",
   "PRESET_GATE_PHISON": "Cài đặt và kích hoạt bản dựng aiDAPTIV™ để sử dụng preset này.",
   "ENHANCE_INPUT_IMAGE_REQUIRED": "Vui lòng đặt ảnh đầu vào trước khi tạo",
   "ENHANCE_UPSCALE": "Nâng độ phân giải",

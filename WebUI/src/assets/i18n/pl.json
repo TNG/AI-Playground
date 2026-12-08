@@ -672,6 +672,7 @@
   "SETTINGS_REMOTE_KERNEL_HOST_ADDRESSES": "Dostępny pod adresem",
   "SETTINGS_REMOTE_KERNEL_CLIENT_HOST": "Adres stacji roboczej",
   "SETTINGS_REMOTE_KERNEL_SAVE_RESTART": "Zapisz i uruchom ponownie",
+  "SETTINGS_REMOTE_KERNEL_DISCARD": "Odrzuć zmiany",
   "SETTINGS_REMOTE_KERNEL_RESTART_NOTE": "Zmiany zostaną zastosowane po ponownym uruchomieniu.",
   "SETTINGS_REMOTE_KERNEL_STATUS_HOST": "Udostępniane na porcie {port}, połączono: {count}",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "Połączono z {hostname}",

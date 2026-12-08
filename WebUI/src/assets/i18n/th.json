@@ -672,6 +672,7 @@
   "SETTINGS_REMOTE_KERNEL_HOST_ADDRESSES": "เข้าถึงได้ที่",
   "SETTINGS_REMOTE_KERNEL_CLIENT_HOST": "ที่อยู่เวิร์กสเตชัน",
   "SETTINGS_REMOTE_KERNEL_SAVE_RESTART": "บันทึกและเริ่มใหม่",
+  "SETTINGS_REMOTE_KERNEL_DISCARD": "ละทิ้งการเปลี่ยนแปลง",
   "SETTINGS_REMOTE_KERNEL_RESTART_NOTE": "การเปลี่ยนแปลงจะมีผลหลังเริ่มใหม่",
   "SETTINGS_REMOTE_KERNEL_STATUS_HOST": "ให้บริการบนพอร์ต {port} เชื่อมต่ออยู่ {count} เครื่อง",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "เชื่อมต่อกับ {hostname} แล้ว",

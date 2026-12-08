@@ -672,6 +672,7 @@
   "SETTINGS_REMOTE_KERNEL_HOST_ADDRESSES": "Dapat dijangkau di",
   "SETTINGS_REMOTE_KERNEL_CLIENT_HOST": "Alamat workstation",
   "SETTINGS_REMOTE_KERNEL_SAVE_RESTART": "Simpan dan mulai ulang",
+  "SETTINGS_REMOTE_KERNEL_DISCARD": "Buang perubahan",
   "SETTINGS_REMOTE_KERNEL_RESTART_NOTE": "Perubahan berlaku setelah dimulai ulang.",
   "SETTINGS_REMOTE_KERNEL_STATUS_HOST": "Menyajikan di port {port}, {count} terhubung",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "Terhubung ke {hostname}",

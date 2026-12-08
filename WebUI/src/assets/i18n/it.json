@@ -672,6 +672,7 @@
   "SETTINGS_REMOTE_KERNEL_HOST_ADDRESSES": "Raggiungibile a",
   "SETTINGS_REMOTE_KERNEL_CLIENT_HOST": "Indirizzo della workstation",
   "SETTINGS_REMOTE_KERNEL_SAVE_RESTART": "Salva e riavvia",
+  "SETTINGS_REMOTE_KERNEL_DISCARD": "Scarta modifiche",
   "SETTINGS_REMOTE_KERNEL_RESTART_NOTE": "Le modifiche si applicano dopo un riavvio.",
   "SETTINGS_REMOTE_KERNEL_STATUS_HOST": "In servizio sulla porta {port}, {count} connessi",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "Connesso a {hostname}",

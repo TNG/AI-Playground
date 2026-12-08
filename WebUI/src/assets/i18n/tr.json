@@ -672,6 +672,7 @@
   "SETTINGS_REMOTE_KERNEL_HOST_ADDRESSES": "Erişim adresi",
   "SETTINGS_REMOTE_KERNEL_CLIENT_HOST": "İş istasyonu adresi",
   "SETTINGS_REMOTE_KERNEL_SAVE_RESTART": "Kaydet ve yeniden başlat",
+  "SETTINGS_REMOTE_KERNEL_DISCARD": "Değişiklikleri at",
   "SETTINGS_REMOTE_KERNEL_RESTART_NOTE": "Değişiklikler yeniden başlatmadan sonra uygulanır.",
   "SETTINGS_REMOTE_KERNEL_STATUS_HOST": "{port} bağlantı noktasında sunuluyor, {count} bağlı",
   "SETTINGS_REMOTE_KERNEL_STATUS_CONNECTED": "{hostname} ile bağlı",

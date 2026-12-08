@@ -233,6 +233,9 @@
       <Button size="sm" :disabled="!canSave" @click="saveAndRestart">
         {{ languages.SETTINGS_REMOTE_KERNEL_SAVE_RESTART }}
       </Button>
+      <Button variant="outline" size="sm" :disabled="!dirty" @click="discard">
+        {{ languages.SETTINGS_REMOTE_KERNEL_DISCARD }}
+      </Button>
       <span class="text-xs text-muted-foreground">
         {{ languages.SETTINGS_REMOTE_KERNEL_RESTART_NOTE }}
       </span>
@@ -242,8 +245,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useErrors } from '@/assets/js/store/errors'
+import { useRemoteKernelSetup } from '@/assets/js/store/remoteKernelSetup'
 import AppSettingsRow from '@/components/AppSettingsRow.vue'
 import SettingsHeading from '@/components/SettingsHeading.vue'
 import { Button } from '@/components/ui/button'
@@ -257,17 +262,12 @@ import {
   remoteKernelStatusLine,
   remoteKernelStatusTone,
 } from '@/lib/remoteKernelStatus'
-import type { DiscoveredHost, RemoteKernelMode, RemoteKernelStatus } from '@/types/remoteKernelIpc'
+import type { DiscoveredHost, RemoteKernelStatus } from '@/types/remoteKernelIpc'
 
 const languages = useI18N().state
 const errors = useErrors()
 
 const status = ref<RemoteKernelStatus | null>(null)
-const mode = ref<RemoteKernelMode>('off')
-const hostPort = ref(47800)
-const clientHost = ref('')
-const clientPort = ref(47800)
-const code = ref('')
 const pairing = ref(false)
 const pairOk = ref(false)
 const pairMessage = ref('')
@@ -275,6 +275,11 @@ const searching = ref(false)
 const searched = ref(false)
 const discovered = ref<DiscoveredHost[]>([])
 const now = ref(Date.now())
+
+// Setup drafts live in the store, so closing App Settings mid-setup — a typed
+// pairing code, an unsaved mode/port change — loses nothing.
+const setup = useRemoteKernelSetup()
+const { mode, hostPort, clientHost, clientPort, code } = storeToRefs(setup)
 
 const modeOptions = computed(() => [
   { value: 'off' as const, label: languages.SETTINGS_REMOTE_KERNEL_MODE_OFF },
@@ -300,6 +305,18 @@ const canSave = computed(() => {
   if (mode.value === 'host') return validPort(hostPort.value)
   if (mode.value === 'client') return !!status.value?.pairedHost
   return true
+})
+
+const dirty = computed(() => {
+  const s = status.value
+  if (!s) return false
+  return (
+    mode.value !== s.configuredMode ||
+    hostPort.value !== s.hostPort ||
+    clientHost.value !== '' ||
+    clientPort.value !== 47800 ||
+    code.value !== ''
+  )
 })
 
 function validPort(port: number): boolean {
@@ -342,10 +359,7 @@ let clock: ReturnType<typeof setInterval> | undefined
 onMounted(async () => {
   await refresh()
   const s = status.value
-  if (s) {
-    mode.value = s.configuredMode
-    hostPort.value = s.hostPort
-  }
+  if (s) setup.seedFrom({ mode: s.configuredMode, hostPort: s.hostPort })
   poll = setInterval(() => void refresh(), 2000)
   clock = setInterval(() => (now.value = Date.now()), 1000)
 })
@@ -437,5 +451,14 @@ async function saveAndRestart() {
   } catch (error) {
     reportFailure(error, 'settings/remote-kernel-save-failed')
   }
+}
+
+function discard() {
+  const s = status.value
+  if (!s) return
+  setup.discardChanges({ mode: s.configuredMode, hostPort: s.hostPort })
+  discovered.value = []
+  searched.value = false
+  pairMessage.value = ''
 }
 </script>

@@ -205,6 +205,7 @@ import { fillTemplate } from '@/lib/fillTemplate'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
 import { folderBaseName, isWritable, type MountedFolderRefusal } from '@/lib/mountedFolders'
 import { pickWorkstationFolder, useRendersWorkstation } from '@/lib/thinClient'
+import { folderViewOf } from '@/lib/workspaceChip'
 
 const languages = useI18N().state
 const remote = useRendersWorkstation()
@@ -228,13 +229,19 @@ const agentWorkspace = computed(() => {
   return fillTemplate(languages.SESSION_FOLDER_MAKE_WORKSPACE_AGENT, { agent: agent.name })
 })
 
-const rows = computed(() =>
-  (list.value?.folders ?? []).map((folder) => ({
-    folder,
-    name: folderBaseName(folder.hostPath) || folder.hostPath,
-    workspace: folder.id === list.value?.workspaceId,
-    writable: isWritable(folder),
-  })),
+const rows = computed(
+  () =>
+    folderViewOf({
+      folders: (list.value?.folders ?? []).map((folder) => ({
+        folder,
+        name: folderBaseName(folder.hostPath) || folder.hostPath,
+        workspace: folder.id === list.value?.workspaceId,
+        writable: isWritable(folder),
+      })),
+      harness: agentMode.harness,
+      locked: agentMode.harnessLocked,
+      surface: 'settings',
+    }).folders,
 )
 
 const refusalText = computed(() => mountedFolderRefusalText(refusal.value, languages))

@@ -1,6 +1,6 @@
 <template>
   <TooltipProvider v-if="chip" :delay-duration="200">
-    <DropdownMenu v-if="chip.folders.length > 1 || missing">
+    <DropdownMenu v-if="folders.length > 1 || missing">
       <DropdownMenuTrigger as-child>
         <button
           type="button"
@@ -15,7 +15,7 @@
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" class="z-[40010] min-w-48 max-w-96">
         <DropdownMenuLabel class="text-xs">{{ languages.SESSION_FOLDERS }}</DropdownMenuLabel>
-        <Tooltip v-for="folder in chip.folders" :key="folder.id">
+        <Tooltip v-for="folder in folders" :key="folder.id">
           <TooltipTrigger as-child>
             <!-- Focusable rather than `disabled`, so a missing folder's path still shows. -->
             <DropdownMenuItem
@@ -59,7 +59,7 @@
             </span>
           </TooltipContent>
         </Tooltip>
-        <template v-if="agent && chip.folders.some((folder) => folder.agentId)">
+        <template v-if="agent && folders.some((folder) => folder.agentId)">
           <DropdownMenuSeparator />
           <DropdownMenuItem class="gap-2" @select="manageAgents(agent.id)">
             <PencilSquareIcon class="size-4 flex-none" aria-hidden="true" />
@@ -75,7 +75,7 @@
           :class="[chipClass, 'text-muted-foreground']"
           :aria-label="label"
           :aria-disabled="remote || undefined"
-          @click="openFolder(chip.folders[0])"
+          @click="openFolder(folders[0])"
         >
           <FolderOpenIcon class="size-4 flex-none" aria-hidden="true" />
           <span class="hidden truncate @3xl:inline">{{ chip.name }}</span>
@@ -120,7 +120,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { useAgentLibraryEntry } from '@/lib/useAgentLibraryEntry'
-import { workspaceChipOf, type WorkspaceChipFolder } from '@/lib/workspaceChip'
+import { folderViewOf, workspaceChipOf, type WorkspaceChipFolder } from '@/lib/workspaceChip'
 import { useRendersWorkstation } from '@/lib/thinClient'
 
 const languages = useI18N().state
@@ -150,6 +150,16 @@ const chip = computed(() =>
     folderList: sessions.openSession?.folderList,
     agent: agent.value,
   }),
+)
+
+const folders = computed(
+  () =>
+    folderViewOf({
+      folders: chip.value?.folders ?? [],
+      harness: agentMode.harness,
+      locked: agentMode.harnessLocked,
+      surface: 'chip',
+    }).folders,
 )
 
 // The Workspace in effect: the Agent's own folder while it sets one, else the Session's.

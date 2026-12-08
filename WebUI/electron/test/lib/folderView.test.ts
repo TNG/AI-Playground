@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { folderViewOf, workspaceChipOf } from '@/lib/workspaceChip'
+import type { SessionFolderList } from '@/types/sessionIpc'
+
+const folderList: SessionFolderList = {
+  workspaceId: 'folder-project',
+  folders: [
+    {
+      id: 'folder-workspace',
+      hostPath: '/docs/AI-Playground/Sessions/2026-11-19 New session',
+      access: 'read-write',
+      slug: 'files',
+      appCreated: true,
+    },
+    { id: 'folder-project', hostPath: '/Users/me/Poster', access: 'read-write', slug: 'poster' },
+  ],
+}
+
+const papers = {
+  id: 'f1',
+  hostPath: '/Users/me/Papers',
+  slug: 'papers',
+  access: 'read-only' as const,
+}
+
+const settingsRows = [
+  { id: 'folder-workspace', workspace: false },
+  { id: 'folder-project', workspace: true },
+]
+
+function chipFolders(agent?: Parameters<typeof workspaceChipOf>[0]['agent']) {
+  return workspaceChipOf({ games: false, folderList, agent })?.folders ?? []
+}
+
+describe('the folder view', () => {
+  it('shows every folder of a Pi Session in Settings, in list order, with nothing hidden', () => {
+    expect(
+      folderViewOf({ folders: settingsRows, harness: 'pi', locked: false, surface: 'settings' }),
+    ).toEqual({ folders: settingsRows, choose: false, locked: false, hidden: 0 })
+  })
+
+  it("shows the chip's folders of a Pi Session, the Workspace first", () => {
+    const view = folderViewOf({
+      folders: chipFolders(),
+      harness: 'pi',
+      locked: true,
+      surface: 'chip',
+    })
+    expect(view.folders.map((folder) => [folder.name, folder.workspace])).toEqual([
+      ['Poster', true],
+      ['2026-11-19 New session', false],
+    ])
+    expect(view).toMatchObject({ choose: false, locked: false, hidden: 0 })
+  })
+
+  it("shows the picked Agent's own folders on a Pi Session", () => {
+    const agent = {
+      id: 'agent-1',
+      name: 'Researcher',
+      overrides: {
+        workspace: { id: 'w1', hostPath: '/Users/me/Site', slug: 'site' },
+        folders: [papers],
+      },
+    }
+    const view = folderViewOf({
+      folders: chipFolders(agent),
+      harness: 'pi',
+      locked: false,
+      surface: 'chip',
+    })
+    expect(view.folders.map((folder) => [folder.name, folder.workspace, folder.agentId])).toEqual([
+      ['Site', true, 'agent-1'],
+      ['Papers', false, 'agent-1'],
+    ])
+    expect(view.hidden).toBe(0)
+  })
+
+  it('shows a Hermes Session the same folders as Pi, before and after its first turn', () => {
+    for (const locked of [false, true]) {
+      for (const surface of ['settings', 'chip'] as const) {
+        expect(folderViewOf({ folders: settingsRows, harness: 'hermes', locked, surface })).toEqual(
+          { folders: settingsRows, choose: false, locked: false, hidden: 0 },
+        )
+      }
+    }
+  })
+})

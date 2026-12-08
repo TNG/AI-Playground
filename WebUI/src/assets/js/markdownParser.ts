@@ -18,13 +18,13 @@ const codeRenderer = (copyButton: boolean) => ({
       const language = hljs.getLanguage(lang) ? lang : 'plaintext'
       const highlighted = hljs.highlight(code, { language }).value
 
-      return `<div class=" rounded-md my-4 code-section">
+      return `<figure class="rounded-md my-4 code-section" aria-label="Code block">
         <div class="flex justify-between items-center sticky -top-4 text-white bg-gray-800 px-4 py-2 text-xs rounded-t-md">
           <span>${language.toUpperCase()}</span>
           ${copyButton ? copyButtonHtml(code) : ''}
         </div>
         <pre class="hljs"><code class="hljs">${highlighted}</code></pre>
-      </div>`
+      </figure>`
     },
   },
 })

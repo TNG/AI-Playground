@@ -273,9 +273,8 @@ export class MainPage {
    * holds that code. Skips the test when this desktop session has no usable clipboard.
    */
   async expectCodeBlockCopies(electronApp: ElectronApplication): Promise<void> {
-    const copyButton = this.assistantAnswer
-      .getByRole('button', { name: 'Copy', exact: true })
-      .first()
+    const codeBlock = this.assistantAnswer.getByRole('figure', { name: 'Code block' }).first()
+    const copyButton = codeBlock.getByRole('button', { name: 'Copy', exact: true })
     await expect(
       copyButton,
       'the answer should contain a code block with a Copy button',
@@ -292,7 +291,7 @@ export class MainPage {
 
     // The rendered answer drops the trailing spaces models leave on blank lines.
     const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
-    const answer = squash(await this.lastAssistantText())
+    const code = squash(await codeBlock.getByRole('code').innerText())
     // Windows drops a clipboard write while a clipboard watcher (KeePassXC, RDP) holds it.
     await expect(async () => {
       await copyButton.click()
@@ -300,7 +299,7 @@ export class MainPage {
       const copied = squash(await readClipboard())
       expect(copied, 'Copy should put the code on the clipboard').not.toEqual('')
       expect(copied).not.toEqual(sentinel)
-      expect(answer).toContain(copied)
+      expect(copied).toEqual(code)
     }).toPass({ timeout: 30_000 })
   }
 

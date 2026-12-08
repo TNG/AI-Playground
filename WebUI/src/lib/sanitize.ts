@@ -42,6 +42,7 @@ const MARKDOWN_CONFIG = {
     // Code blocks
     'pre',
     'code',
+    'figure',
     // Links and images
     'a',
     'img',

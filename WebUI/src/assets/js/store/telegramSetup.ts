@@ -1,3 +1,4 @@
+import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useChannels } from './channels'
 import { useErrors } from './errors'
@@ -5,7 +6,10 @@ import { useErrors } from './errors'
 const DETECT_POLL_INTERVAL_MS = 2000
 const DETECT_TIMEOUT_MS = 5000
 
-export function useTelegramSetup() {
+// Deliberately not persisted: a pasted-but-unsaved token should survive the
+// Component Manager unmounting when App Settings closes, but only in memory —
+// a saved token lives in safeStorage, never in a persisted store.
+export const useTelegramSetup = defineStore('telegramSetup', () => {
   const channelStore = useChannels()
   const errors = useErrors()
 
@@ -189,7 +193,6 @@ export function useTelegramSetup() {
   }
 
   return {
-    channelStore,
     tokenInput,
     showToken,
     detectedChatId,
@@ -205,4 +208,8 @@ export function useTelegramSetup() {
     clearConfig,
     syncSetupFieldsFromStore,
   }
+})
+
+if (import.meta.hot) {
+  import.meta.hot.accept(acceptHMRUpdate(useTelegramSetup, import.meta.hot))
 }

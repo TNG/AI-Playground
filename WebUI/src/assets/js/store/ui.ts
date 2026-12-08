@@ -2,6 +2,7 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import type { AgentLibraryTab } from '@/lib/agentLibraryPane'
+import type { ChannelKind } from '@/assets/js/store/channels/types'
 
 /** `sessionRef` narrows the Library to the Agents scheduled in that Session. */
 export type AgentLibraryView = { agentId?: string; sessionRef?: string; showTrialRun?: boolean }
@@ -117,6 +118,10 @@ export const useUIStore = defineStore('ui', () => {
   // Reopening without a named Agent returns to the last one worked on instead of the top of the list.
   const lastLibraryAgentId = ref<string | undefined>()
 
+  // Reopening Channels setup returns to the channel last worked on instead of
+  // re-picking the first unverified one.
+  const lastChannelsSetupTab = ref<ChannelKind | null>(null)
+
   // Each Agent's editor tab as it was last shown, so switching Agents restores their own.
   const libraryTabs = ref<Record<string, AgentLibraryTab>>({})
 
@@ -176,6 +181,7 @@ export const useUIStore = defineStore('ui', () => {
     frontmost,
     componentManagerShowing,
     componentManagerSubView,
+    lastChannelsSetupTab,
     openModelLibrary,
     toggleModelLibrary,
     openComponentManager,

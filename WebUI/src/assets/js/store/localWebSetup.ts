@@ -1,3 +1,4 @@
+import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useChannels } from './channels'
 import { useErrors } from './errors'
@@ -19,7 +20,10 @@ const MIN_PASSWORD_LEN = 4
  * server (`channel.test('local-web')`); on success we surface the LAN URLs the
  * served chat page is reachable at.
  */
-export function useLocalWebSetup() {
+// Deliberately not persisted: a typed-but-unsaved password should survive the
+// Component Manager unmounting when App Settings closes, but only in memory —
+// the saved password lives in safeStorage, never in a persisted store.
+export const useLocalWebSetup = defineStore('localWebSetup', () => {
   const channelStore = useChannels()
   const errors = useErrors()
   const dialogs = useDialogStore()
@@ -208,4 +212,8 @@ export function useLocalWebSetup() {
     refreshUrls,
     loadSavedIntoForm,
   }
+})
+
+if (import.meta.hot) {
+  import.meta.hot.accept(acceptHMRUpdate(useLocalWebSetup, import.meta.hot))
 }

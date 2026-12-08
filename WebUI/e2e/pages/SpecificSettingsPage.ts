@@ -322,33 +322,6 @@ export class SpecificSettingsPage {
   }
 
   /**
-   * Switch the Session's inference device to any other one. The device is a launch
-   * argument for both llama.cpp and OVMS, but since the pick is Session-owned it
-   * applies lazily: the serving backend relaunches on the new device at the Session's
-   * next turn, not at the switch. Callers that need the relaunch to have happened must
-   * run a turn (or otherwise trigger a model load) afterwards. Must be called with the
-   * Inferencing tab shown. Returns false — selection unchanged — when there is no
-   * device picker or no second device to move to.
-   */
-  async selectOtherDevice(): Promise<boolean> {
-    const trigger = this.deviceTrigger()
-    if (!(await trigger.isVisible().catch(() => false))) return false
-    const current = (await trigger.innerText()).trim()
-    const other = (await this.availableDevices()).find((device) => device !== current)
-    if (!other) return false
-    await trigger.click()
-    const menu = this.page.getByRole('menu')
-    await menu.getByRole('menuitem', { name: other, exact: true }).click()
-    await menu.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
-    await expect(trigger).toContainText(other, { timeout: 30_000 })
-    // `toContainText` alone would also pass if the trigger still showed the old
-    // device and `other` merely happened to be a substring of it. The caller uses
-    // the return value to claim the backend restarted, so only report a switch
-    // once the label it is showing is genuinely no longer the original one.
-    return (await trigger.innerText()).trim() !== current
-  }
-
-  /**
    * Create a custom ("designed") TTS voice from the Text-to-Speech preset's Attributes tab
    * (SettingsTtsAttributes.vue "Create a custom voice" form): fill the name + description, then
    * "Save & preview" — which synthesizes the voice's own introduction, plays it, and

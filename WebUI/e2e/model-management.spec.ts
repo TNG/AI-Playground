@@ -41,8 +41,8 @@ const TARGETS = {
      * The picker offers exactly one of these, decided by the inference device:
      * ModelSelector hides `npuSupport` models on GPU and everything else on NPU.
      * Qwen3.5-9B is the GPU OpenVINO model; `Qwen3-8B · int4-cw` is the NPU build
-     * Assistant switches to on the NPU. The unload step above may have switched devices,
-     * so the restore takes whichever of the two this device is listing.
+     * Assistant switches to on the NPU. Whichever of the two this machine's
+     * inference device lists, the restore takes that one.
      */
     presetDefaults: ['Qwen3.5-9B · int4', 'Qwen3-8B · int4-cw'],
   },
@@ -251,26 +251,6 @@ test('the model library lists, filters and round-trips a model through download,
     await app.main.assertWellFormedResponse()
   })
 
-  await test.step('Unload the model so its files can be deleted', async () => {
-    // The turn above left the model loaded in the backend, and a backend that still
-    // holds the weights open makes the delete below fail on Windows ("stop the backend
-    // and try again"). The device row is Session-owned now, so switching it does not
-    // restart the backend here — it relaunches on the new device at the Session's next
-    // turn. Best-effort belt-and-braces: the idle backend reset is what usually
-    // releases the files, a machine with a single device has nothing to switch to,
-    // and llama.cpp loads without mmap anyway, so the delete is asserted either way.
-    // The next spec's installAllBackends() re-pins every preset to the default GPU.
-    await app.settings.open()
-    const switched = await app.settings.selectOtherDevice()
-    await app.settings.close()
-    test.info().annotations.push({
-      type: 'model-unload',
-      description: switched
-        ? 'switched inference device to restart the backend'
-        : 'no second inference device — backend left running',
-    })
-  })
-
   await test.step('Deleting the model from the library reclaims it', async () => {
     await app.models.open()
     await app.models.search(target.label)
@@ -291,9 +271,8 @@ test('the model library lists, filters and round-trips a model through download,
     // own default explicitly, the way the Text-to-Speech flow
     // re-pins its voice, so a later spec is not left on the 4B this one downloaded.
     //
-    // Whichever build this device offers: the step above deliberately moved the
-    // inference device to unload the model, and on OpenVINO that decides which
-    // variant the picker lists at all (see TARGETS).
+    // Whichever build this machine offers: on OpenVINO the inference device decides
+    // which variant the picker lists at all (see TARGETS).
     await app.settings.open()
     const restored = await app.settings.selectFirstOfferedModel(target.presetDefaults)
     test.info().annotations.push({ type: 'preset-default-restored', description: restored })

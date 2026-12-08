@@ -438,6 +438,7 @@
   "SETTINGS_MODEL_HUGGINGFACE_MIRROR_URL": "Adres URL kopii lustrzanej",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFY": "Zweryfikuj kopię lustrzaną",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY": "Zastosuj i uruchom ponownie backendy",
+  "SETTINGS_MODEL_HUGGINGFACE_DISCARD": "Odrzuć zmiany",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_CONFIRM": "Zmiana ustawień HuggingFace wymaga ponownego uruchomienia backendu AI oraz backendu ComfyUI. Kontynuować?",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_SUCCESS": "Ustawienia zastosowane, a backendy uruchomione ponownie pomyślnie",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFICATION_SUCCESS": "✓ Kopia lustrzana jest dostępna",

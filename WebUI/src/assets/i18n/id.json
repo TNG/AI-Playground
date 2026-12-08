@@ -438,6 +438,7 @@
   "SETTINGS_MODEL_HUGGINGFACE_MIRROR_URL": "URL Mirror",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFY": "Verifikasi Mirror",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY": "Terapkan & Mulai Ulang Backend",
+  "SETTINGS_MODEL_HUGGINGFACE_DISCARD": "Buang perubahan",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_CONFIRM": "Mengubah pengaturan HuggingFace memerlukan memulai ulang backend AI dan backend ComfyUI. Lanjutkan?",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_SUCCESS": "Pengaturan diterapkan dan backend berhasil dimulai ulang",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFICATION_SUCCESS": "✓ Mirror dapat diakses",

@@ -41,6 +41,9 @@
         >
           {{ languages.SETTINGS_MODEL_HUGGINGFACE_APPLY }}
         </Button>
+        <Button variant="outline" size="sm" :disabled="!dirty" @click="discard">
+          {{ languages.SETTINGS_MODEL_HUGGINGFACE_DISCARD }}
+        </Button>
       </div>
       <div
         v-if="verificationMessage"
@@ -54,7 +57,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useModels } from '@/assets/js/store/models'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useDialogStore } from '@/assets/js/store/dialogs'
@@ -74,9 +77,22 @@ const errors = useErrors()
 const i18nState = useI18N().state
 const languages = i18nState
 
-const mirrorUrl = ref(models.hfEndpoint)
+// The mirror-URL draft lives in the models store (memory-only), so an unsaved
+// edit survives App Settings closing mid-setup.
+const mirrorUrl = computed({
+  get: () => models.seededMirrorUrl(),
+  set: (value: string) => models.setMirrorUrlDraft(value),
+})
+
+const dirty = computed(() => mirrorUrl.value !== models.hfEndpoint)
 const verificationMessage = ref('')
 const verificationSuccess = ref(false)
+
+function discard() {
+  models.discardMirrorUrlDraft()
+  verificationMessage.value = ''
+  verificationSuccess.value = false
+}
 
 function isValidUrl(url: string): boolean {
   try {

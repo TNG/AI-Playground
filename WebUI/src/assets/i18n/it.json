@@ -438,6 +438,7 @@
   "SETTINGS_MODEL_HUGGINGFACE_MIRROR_URL": "URL del mirror",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFY": "Verifica mirror",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY": "Applica e riavvia i backend",
+  "SETTINGS_MODEL_HUGGINGFACE_DISCARD": "Scarta modifiche",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_CONFIRM": "La modifica delle impostazioni HuggingFace richiede il riavvio del backend AI e del backend ComfyUI. Continuare?",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_SUCCESS": "Impostazioni applicate e backend riavviati correttamente",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFICATION_SUCCESS": "✓ Il mirror è accessibile",

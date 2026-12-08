@@ -438,6 +438,7 @@
   "SETTINGS_MODEL_HUGGINGFACE_MIRROR_URL": "URL máy chủ mirror",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFY": "Xác minh mirror",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY": "Áp dụng & khởi động lại backend",
+  "SETTINGS_MODEL_HUGGINGFACE_DISCARD": "Bỏ thay đổi",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_CONFIRM": "Thay đổi cài đặt HuggingFace yêu cầu khởi động lại backend AI và backend ComfyUI. Tiếp tục?",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_SUCCESS": "Đã áp dụng cài đặt và khởi động lại backend thành công",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFICATION_SUCCESS": "✓ Mirror có thể truy cập",

@@ -438,6 +438,7 @@
   "SETTINGS_MODEL_HUGGINGFACE_MIRROR_URL": "Yansı URL'si",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFY": "Yansıyı Doğrula",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY": "Uygula ve Arka Uçları Yeniden Başlat",
+  "SETTINGS_MODEL_HUGGINGFACE_DISCARD": "Değişiklikleri at",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_CONFIRM": "HuggingFace ayarlarını değiştirmek AI arka ucunun ve ComfyUI arka ucunun yeniden başlatılmasını gerektirir. Devam edilsin mi?",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_SUCCESS": "Ayarlar uygulandı ve arka uçlar başarıyla yeniden başlatıldı",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFICATION_SUCCESS": "✓ Yansıya erişilebilir",

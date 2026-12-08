@@ -438,6 +438,7 @@
   "SETTINGS_MODEL_HUGGINGFACE_MIRROR_URL": "URL มิเรอร์",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFY": "ตรวจสอบมิเรอร์",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY": "ใช้งานและเริ่มแบ็กเอนด์ใหม่",
+  "SETTINGS_MODEL_HUGGINGFACE_DISCARD": "ละทิ้งการเปลี่ยนแปลง",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_CONFIRM": "การเปลี่ยนการตั้งค่า HuggingFace จำเป็นต้องเริ่มแบ็กเอนด์ AI และแบ็กเอนด์ ComfyUI ใหม่ ดำเนินการต่อหรือไม่?",
   "SETTINGS_MODEL_HUGGINGFACE_APPLY_SUCCESS": "ใช้งานการตั้งค่าและเริ่มแบ็กเอนด์ใหม่สำเร็จ",
   "SETTINGS_MODEL_HUGGINGFACE_VERIFICATION_SUCCESS": "✓ เข้าถึงมิเรอร์ได้",

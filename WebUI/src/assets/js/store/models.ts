@@ -60,6 +60,27 @@ export const useModels = defineStore(
     const backendServices = useBackendServices()
     const modelPreferences = useModelPreferences()
 
+    // Memory-only: an unsaved mirror-URL edit must not outlive the app session
+    // (deliberately outside the persist pick), but does survive App Settings
+    // closing mid-setup. Seeded lazily because persistence patches state after
+    // this setup runs — an eager ref would capture the pre-hydration default.
+    const mirrorUrlDraft = ref<string | null>(null)
+
+    function seededMirrorUrl(): string {
+      if (mirrorUrlDraft.value === null) mirrorUrlDraft.value = hfEndpoint.value
+      return mirrorUrlDraft.value
+    }
+
+    function setMirrorUrlDraft(url: string) {
+      mirrorUrlDraft.value = url
+    }
+
+    /** Discard is an explicit re-seed: back to the applied endpoint, even after
+     *  the draft has drifted from it. */
+    function discardMirrorUrlDraft() {
+      mirrorUrlDraft.value = hfEndpoint.value
+    }
+
     // Store custom model metadata (for models not in models.json)
     const customModelMetadata = ref<Record<string, Partial<Model>>>({})
 
@@ -573,6 +594,9 @@ export const useModels = defineStore(
       hfEndpointIsValid: computed(() => isValidUrl(hfEndpoint.value)),
       verifyHfEndpoint,
       updateHfEndpoint,
+      seededMirrorUrl,
+      setMirrorUrlDraft,
+      discardMirrorUrlDraft,
       paths,
       customModelMetadata,
       addModel,

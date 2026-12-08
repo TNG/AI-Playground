@@ -1437,6 +1437,11 @@ export const useAgentMode = defineStore(
     const sessionInView = computed(() =>
       settingsShowing.value || libraryShowing.value ? null : sessionsStore.openSessionId,
     )
+    const windowVisible = ref(typeof document === 'undefined' || !document.hidden)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => (windowVisible.value = !document.hidden))
+    }
+    const onScreen = (sessionId: string): boolean => windowVisible.value && inView(sessionId)
     function inView(sessionId: string): boolean {
       if (settingsShowing.value) return false
       const showing = libraryShowing.value
@@ -1472,7 +1477,21 @@ export const useAgentMode = defineStore(
       },
       answerOrigin: (sessionId) => turnContexts[sessionId]?.answer,
       reachesChannels: (sessionId) => turnReachesChannels(sessionId),
-      onScreen: (sessionId) => document.visibilityState === 'visible' && inView(sessionId),
+      onScreen,
+      whenOffScreen: (sessionId, signal) =>
+        new Promise<void>((resolve) => {
+          if (signal.aborted) return
+          if (!onScreen(sessionId)) return resolve()
+          const stop = watch(
+            () => onScreen(sessionId),
+            (shown) => {
+              if (shown) return
+              stop()
+              resolve()
+            },
+          )
+          signal.addEventListener('abort', stop, { once: true })
+        }),
     })
 
     function turnReachesChannels(sessionId: string): boolean {

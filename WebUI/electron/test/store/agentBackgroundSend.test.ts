@@ -227,6 +227,7 @@ beforeEach(() => {
         deleteTurns,
         cancel,
         saveSession,
+        readSession: vi.fn(async (_id: string) => undefined),
         onExecuteTool: vi.fn((listener: typeof executeTool) => {
           executeTool = listener
           return () => {}
@@ -531,6 +532,9 @@ describe('regenerating the latest turn', () => {
     // renderer sends no delete of its own — main owns the file side.
     expect(restoreSpy).not.toHaveBeenCalled()
     expect(deleteTurns).not.toHaveBeenCalled()
+    // The settle's snapshot is the one write left that could put them back:
+    // it saves what the turn's own transcript holds, and that holds no plum.
+    expect(JSON.stringify(lastSaved(id)?.messages)).not.toContain('plum')
   })
 
   it('sends no deletion of its own when a regenerate replaces an answer: main owns the file', async () => {
@@ -576,6 +580,55 @@ describe('regenerating the latest turn', () => {
     await turnIdOf(0)
 
     expect(sentConfig(0)).not.toHaveProperty('rewindTurnId')
+  })
+})
+
+describe('a record another window stored mid-turn', () => {
+  /** The readSession mock as the vi.fn the window shim installs. */
+  const readSessionMock = () =>
+    window.electronAPI.agentMode.readSession as unknown as ReturnType<typeof vi.fn>
+
+  it('refreshes the panel copy but never the live transcript, whose copy is what gets saved', async () => {
+    const store = await readyStore()
+    const outcomes = recordOutcomes(store)
+    const diskRecord = {
+      id: 'session-open',
+      workspaceDir: '/work/open',
+      title: 'what I am doing',
+      createdAt: 1,
+      updatedAt: 99,
+      presetName: 'Agent',
+      settings: { backend: 'llamaCPP', model: 'Live-9B' },
+      messages: [
+        { id: 'open-u1', role: 'user', parts: [{ type: 'text', text: 'what I am doing' }] },
+        {
+          id: 'open-a1',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'the answer from disk' }],
+          metadata: { harnessTurnId: 'h1' },
+        },
+      ],
+    }
+
+    await store.sendToSession('session-open', 'name a fruit')
+    await turnIdOf(0)
+    readSessionMock().mockResolvedValueOnce(diskRecord)
+    pushEvent({ type: 'stored', kind: 'session', id: 'session-open' })
+
+    // The panel's copy takes what the file holds; the live transcript does
+    // not — a running turn owns its window's copy, which is why a stranded
+    // regenerate must be cleaned before the records load, never against a
+    // turn that is already running.
+    await vi.waitFor(() =>
+      expect(JSON.stringify(store.sessions['session-open'])).toContain('the answer from disk'),
+    )
+    expect(JSON.stringify(store.messages)).not.toContain('the answer from disk')
+
+    await finishTurn('session-open', 0, 'fresh plum')
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1))
+    const saved = JSON.stringify(lastSaved('session-open')?.messages)
+    expect(saved).toContain('fresh plum')
+    expect(saved).not.toContain('the answer from disk')
   })
 })
 

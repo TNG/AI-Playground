@@ -1485,7 +1485,13 @@ describe('the Assistant preset in a Session', () => {
       expect(messages).toContain('the pear answer')
     }, 30000)
 
-    it('cleans a stranded regenerate before the record loads, so the first Regenerate after a restart works', async () => {
+    /**
+     * The unclean shutdown mid-regenerate the boot reconcile cleans: the rewind
+     * and the re-run's opening message are durable, the finally that drops the
+     * replaced turn's answers never ran, and the Pi file outlived the last
+     * record save.
+     */
+    async function seedStrandedRegenerate() {
       const session = await sessions.createSession()
       const config = await assistantConfig(session.id)
       await manager.startAgentTurn('t1', 'remember the word plum', config)
@@ -1529,10 +1535,6 @@ describe('the Assistant preset in a Session', () => {
           },
         ],
       })
-
-      // The unclean shutdown mid-regenerate: the rewind and the re-run's
-      // opening message are durable, the finally that drops the replaced turn's
-      // answers never ran. The Pi file outlived the last record save.
       harnessTurns.rewindHarnessTurn(agentState.active!.session, 't2')
       harnessTurns.markHarnessTurn(agentState.active!.session, 'r1')
       agentState.active!.session.sessionManager.appendMessage({
@@ -1546,6 +1548,11 @@ describe('the Assistant preset in a Session', () => {
         new Date(Date.now() + 60_000),
         new Date(Date.now() + 60_000),
       )
+      return { session, config }
+    }
+
+    it('cleans a stranded regenerate before the record loads, so the first Regenerate after a restart works', async () => {
+      const { session, config } = await seedStrandedRegenerate()
 
       // The boot reconcile runs before the renderer loads its records, so the
       // bootstrap payload carries no stale answer to offer Regenerate on, and
@@ -1570,6 +1577,18 @@ describe('the Assistant preset in a Session', () => {
           rewindTurnId: 't1',
         }),
       ).toEqual({ success: true })
+    }, 30000)
+
+    it('refuses a dead rewind id after the cleanup instead of resurrecting the turn', async () => {
+      const { config } = await seedStrandedRegenerate()
+
+      await harnessTurns.reconcileStrandedRegenerates()
+
+      // The cleaned view offers Regenerate on t1 only, so a rewind of t2 is
+      // unreachable from the UI: it must stay a clean refusal, not a way back.
+      expect(
+        await manager.startAgentTurn('t3', 'and the word pear', { ...config, rewindTurnId: 't2' }),
+      ).toEqual({ success: false, error: 'AGENT_REGENERATE_NOT_LATEST' })
     }, 30000)
 
     it("keeps an older session file's turns when the pointer moved on to a fresh file", async () => {

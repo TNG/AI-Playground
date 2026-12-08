@@ -103,12 +103,7 @@
         </p>
       </section>
 
-      <template v-else-if="!template">
-        <SessionFolderList />
-        <p v-if="binding.harness === 'hermes'" class="text-xs text-muted-foreground">
-          {{ languages.AGENT_SETTINGS_HARNESS_HERMES_FOLDERS }}
-        </p>
-      </template>
+      <SessionFolderList v-else-if="!template" />
 
       <!-- Consent is stored per workspace folder, so it only ever affects the folder shown above. -->
       <section v-if="showShellOption" class="flex flex-col gap-2">

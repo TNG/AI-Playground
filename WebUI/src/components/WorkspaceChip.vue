@@ -10,6 +10,7 @@
           <ExclamationTriangleIcon v-if="missing" class="size-4 flex-none" aria-hidden="true" />
           <FolderOpenIcon v-else class="size-4 flex-none" aria-hidden="true" />
           <span class="hidden truncate @3xl:inline">{{ chip.name }}</span>
+          <LockClosedIcon v-if="locked" class="size-3.5 flex-none" aria-hidden="true" />
           <ChevronDownIcon class="size-3 flex-none" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
@@ -54,6 +55,9 @@
             <span v-if="folder.agentId && agent" class="block text-muted-foreground">
               {{ fillTemplate(languages.SESSION_FOLDER_SET_BY_AGENT, { agent: agent.name }) }}
             </span>
+            <span v-if="folder.workspace && locked" class="block text-muted-foreground">
+              {{ languages.SESSION_WORKSPACE_HERMES_LOCKED }}
+            </span>
             <span v-if="remote" class="block text-muted-foreground">
               {{ languages.REMOTE_OPENS_ON_WORKSTATION }}
             </span>
@@ -79,10 +83,14 @@
         >
           <FolderOpenIcon class="size-4 flex-none" aria-hidden="true" />
           <span class="hidden truncate @3xl:inline">{{ chip.name }}</span>
+          <LockClosedIcon v-if="locked" class="size-3.5 flex-none" aria-hidden="true" />
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" class="max-w-96 break-all">
         {{ chip.path }}
+        <span v-if="locked" class="block text-muted-foreground">
+          {{ languages.SESSION_WORKSPACE_HERMES_LOCKED }}
+        </span>
         <span v-if="remote" class="block text-muted-foreground">
           {{ languages.REMOTE_OPENS_ON_WORKSTATION }}
         </span>
@@ -152,15 +160,16 @@ const chip = computed(() =>
   }),
 )
 
-const folders = computed(
-  () =>
-    folderViewOf({
-      folders: chip.value?.folders ?? [],
-      harness: agentMode.harness,
-      locked: agentMode.harnessLocked,
-      surface: 'chip',
-    }).folders,
+const view = computed(() =>
+  folderViewOf({
+    folders: chip.value?.folders ?? [],
+    harness: agentMode.harness,
+    locked: agentMode.harnessLocked,
+    surface: 'chip',
+  }),
 )
+const folders = computed(() => view.value.folders)
+const locked = computed(() => view.value.locked)
 
 // The Workspace in effect: the Agent's own folder while it sets one, else the Session's.
 const missing = computed(() => {
@@ -169,12 +178,12 @@ const missing = computed(() => {
   return agentId ? !!agentTasks.missingAgentWorkspaces[agentId] : !!sessions.openMissingWorkspace
 })
 
-const label = computed(() =>
-  (missing.value
-    ? languages.SESSION_WORKSPACE_CHIP_MISSING
-    : languages.SESSION_WORKSPACE_CHIP
-  ).replace('{folder}', chip.value?.name ?? ''),
-)
+const label = computed(() => {
+  const named = (
+    missing.value ? languages.SESSION_WORKSPACE_CHIP_MISSING : languages.SESSION_WORKSPACE_CHIP
+  ).replace('{folder}', chip.value?.name ?? '')
+  return locked.value ? `${named}, ${languages.SESSION_WORKSPACE_LOCKED_LABEL}` : named
+})
 
 function isMissing(folder: WorkspaceChipFolder): boolean {
   return folder.workspace && missing.value

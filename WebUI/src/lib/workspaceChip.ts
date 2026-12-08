@@ -76,5 +76,14 @@ export function folderViewOf<F extends { workspace: boolean }>(input: {
   locked: boolean
   surface: FolderViewSurface
 }): FolderView<F> {
-  return { folders: [...input.folders], choose: false, locked: false, hidden: 0 }
+  if (input.harness !== 'hermes') {
+    return { folders: [...input.folders], choose: false, locked: false, hidden: 0 }
+  }
+  const folders = input.folders.filter((folder) => folder.workspace)
+  return {
+    folders,
+    choose: !input.locked && input.surface === 'settings',
+    locked: input.locked,
+    hidden: input.folders.length - folders.length,
+  }
 }

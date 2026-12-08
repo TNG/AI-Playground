@@ -75,13 +75,50 @@ describe('the folder view', () => {
     expect(view.hidden).toBe(0)
   })
 
-  it('shows a Hermes Session the same folders as Pi, before and after its first turn', () => {
-    for (const locked of [false, true]) {
-      for (const surface of ['settings', 'chip'] as const) {
-        expect(folderViewOf({ folders: settingsRows, harness: 'hermes', locked, surface })).toEqual(
-          { folders: settingsRows, choose: false, locked: false, hidden: 0 },
-        )
-      }
+  it('shows a Hermes Session only its Workspace, offering Choose folder… in Settings', () => {
+    expect(
+      folderViewOf({
+        folders: settingsRows,
+        harness: 'hermes',
+        locked: false,
+        surface: 'settings',
+      }),
+    ).toEqual({
+      folders: [{ id: 'folder-project', workspace: true }],
+      choose: true,
+      locked: false,
+      hidden: 1,
+    })
+  })
+
+  it('never offers choosing on the chip of a Hermes Session', () => {
+    const view = folderViewOf({
+      folders: chipFolders(),
+      harness: 'hermes',
+      locked: false,
+      surface: 'chip',
+    })
+    expect(view.folders.map((folder) => folder.name)).toEqual(['Poster'])
+    expect(view).toMatchObject({ choose: false, locked: false, hidden: 1 })
+  })
+
+  it('locks the Workspace of a Hermes Session after its first turn, on both surfaces', () => {
+    for (const surface of ['settings', 'chip'] as const) {
+      expect(
+        folderViewOf({ folders: settingsRows, harness: 'hermes', locked: true, surface }),
+      ).toEqual({
+        folders: [{ id: 'folder-project', workspace: true }],
+        choose: false,
+        locked: true,
+        hidden: 1,
+      })
     }
+  })
+
+  it('hides nothing on a Hermes Session whose only folder is the Workspace', () => {
+    const only = [{ id: 'folder-project', workspace: true }]
+    expect(
+      folderViewOf({ folders: only, harness: 'hermes', locked: false, surface: 'settings' }).hidden,
+    ).toBe(0)
   })
 })

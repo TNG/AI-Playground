@@ -268,6 +268,21 @@ export class MainPage {
     }
   }
 
+  /** The Copy button of every rendered code block in the last assistant answer. */
+  get codeBlockCopyButtons(): Locator {
+    return this.assistantAnswer.getByRole('button', { name: 'Copy', exact: true })
+  }
+
+  /** Click the last answer's first code-block Copy button and wait for the app's confirmation. */
+  async copyFirstCodeBlock(): Promise<void> {
+    await expect(
+      this.codeBlockCopyButtons.first(),
+      'the answer should contain a code block with a Copy button',
+    ).toBeVisible()
+    await this.codeBlockCopyButtons.first().click()
+    await expect(this.page.getByText('Copy Success').first()).toBeVisible()
+  }
+
   /** The "Source Docs" badge on the last assistant turn, shown when it searched documents. */
   get sourceDocsBadge(): Locator {
     return this.assistantResponses.last().getByRole('button', { name: 'Source Docs' })

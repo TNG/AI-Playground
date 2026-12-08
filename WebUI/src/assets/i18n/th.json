@@ -1262,6 +1262,7 @@
   "AGENT_SETTING_MCP_SERVER": "เซิร์ฟเวอร์ MCP",
   "AGENT_SETTING_EMBEDDING_MODEL": "โมเดลเอ็มเบดดิง",
   "AGENT_SETTING_VARIANT": "ตัวแปร",
+  "AGENT_SETTING_HARNESS": "ระบบเอเจนต์",
   "AGENT_SETTINGS_SELECT_BACKEND": "เลือกแบ็กเอนด์",
   "AGENT_SETTINGS_CONTEXT_HINT": "เซสชันเอเจนต์มักต้องใช้บริบท 32k ขึ้นไป",
   "AGENT_SETTINGS_SHARED_WITH_CHAT": "แบ็กเอนด์ อุปกรณ์/ผู้ให้บริการ โมเดล และขนาดบริบทใช้ร่วมกับพรีเซ็ต Assistant",

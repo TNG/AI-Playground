@@ -1262,6 +1262,7 @@
   "AGENT_SETTING_MCP_SERVER": "Server MCP",
   "AGENT_SETTING_EMBEDDING_MODEL": "Model embedding",
   "AGENT_SETTING_VARIANT": "Varian",
+  "AGENT_SETTING_HARNESS": "Sistem agen",
   "AGENT_SETTINGS_SELECT_BACKEND": "Pilih backend",
   "AGENT_SETTINGS_CONTEXT_HINT": "Sesi agentik biasanya memerlukan konteks 32k+.",
   "AGENT_SETTINGS_SHARED_WITH_CHAT": "Backend, perangkat/penyedia, model, dan ukuran konteks dibagikan dengan preset Assistant.",

@@ -12,6 +12,7 @@ import { useErrors } from './errors'
 import { useI18N } from './i18n'
 import { useChatAware } from './chatAware'
 import { useMcp } from './mcp'
+import { useProductMode } from './productMode'
 import { useSessions } from './sessions'
 import { unregisterAgentModeIpc } from './agentModeIpc'
 import { demoAwareStorage } from '../demoAwareStorage'
@@ -63,6 +64,7 @@ import { sessionHarness, type AgentHarness } from '@/lib/agentHarness'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { runPrompt, stepPrompts } from '@/lib/taskSteps'
 import { harnessInstructions } from '@/lib/presetPrompt'
+import { hermesHarnessAvailable } from '@/lib/productModeFeatures'
 import {
   describeSettingsProblems,
   sessionSettingsProblems,
@@ -216,6 +218,7 @@ export const useAgentMode = defineStore(
     const i18n = useI18N()
     const chatAware = useChatAware()
     const mcp = useMcp()
+    const productMode = useProductMode()
     const sessionsStore = useSessions()
     /** The Session each Harness Session of this app run belongs to. */
     const harnessSessionRefs: Record<string, string> = {}
@@ -404,6 +407,7 @@ export const useAgentMode = defineStore(
       return sessionSettingsProblems(settings, {
         ...textInference.settingsAvailability,
         mcpServerIds: mcp.serversLoaded ? mcp.allServers.map((server) => server.id) : null,
+        harnessAvailable: hermesHarnessAvailable(productMode.productMode),
       })
     }
 

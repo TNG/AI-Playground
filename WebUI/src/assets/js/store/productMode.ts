@@ -1,4 +1,5 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
+import { computed, ref } from 'vue'
 import { updateLocalSettingsReported } from '@/lib/localSettingsUpdate'
 
 export const useProductMode = defineStore('productMode', () => {

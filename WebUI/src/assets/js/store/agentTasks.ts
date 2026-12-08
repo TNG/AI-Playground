@@ -40,6 +40,7 @@ import { useErrors } from './errors'
 import { useI18N } from './i18n'
 import { useMcp } from './mcp'
 import { usePresets } from './presets'
+import { useProductMode } from './productMode'
 import { useSessions } from './sessions'
 import { useTextInference, type LlmBackend } from './textInference'
 import { useUIStore } from './ui'
@@ -66,6 +67,7 @@ import {
 } from '@/lib/agentComposer'
 import { latestTurnOf } from '@/lib/sessionTimeline'
 import { taskRunWorkItem } from '@/lib/inFlightWorkItem'
+import { agentMakerAvailable } from '@/lib/productModeFeatures'
 import {
   describeSettingsProblems,
   type SessionSettingsProblem,
@@ -253,6 +255,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
   const i18n = useI18N()
   const mcp = useMcp()
   const presets = usePresets()
+  const productMode = useProductMode()
   const sessionsStore = useSessions()
   const textInference = useTextInference()
   const ui = useUIStore()
@@ -700,6 +703,20 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     if ((sessionsStore.sessions[sessionRef]?.pickedAgentId ?? null) === agentId) return true
     return sessionsStore.pickAgent(sessionRef, agentId)
   }
+
+  // A reduced mode ships no Agent Maker, so a picked Agent cannot run there:
+  // clear the open Session's pick when the mode loses it (or a pick-carrying
+  // Session is opened in one), instead of letting a ghost template drive turns.
+  watch(
+    [() => productMode.productMode, () => sessionsStore.openSessionId],
+    ([mode, sessionRef]) => {
+      if (agentMakerAvailable(mode)) return
+      if (sessionRef && (sessionsStore.sessions[sessionRef]?.pickedAgentId ?? null) !== null) {
+        void sessionsStore.pickAgent(sessionRef, null)
+      }
+    },
+    { immediate: true },
+  )
 
   /** ▶ with an Agent picked: an Agent Run of it in the open Session, the prompt its Start Prompt. */
   async function runPickedAgent(prompt: string): Promise<RunTaskResult> {

@@ -6,6 +6,7 @@ import {
   listModeFor,
   presetToMode,
 } from '@/lib/presetModes'
+import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 import { usePresets, type Preset, type ChatPreset } from './presets'
 import { useTextInference } from './textInference'
 import { useImageGenerationPresets } from './imageGenerationPresets'
@@ -233,18 +234,28 @@ export const usePresetSwitching = defineStore('presetSwitching', () => {
   }
 
   /**
-   * Switch to the last-used preset for a given category/mode.
-   * Falls back to the first preset in that category if no last-used exists.
+   * Switch to the last-used preset for a given category/mode. The last-used name
+   * must still be in the catalog — a product-mode change can drop presets
+   * (agent presets in the reduced modes), and switching to a name that no longer
+   * exists would throw and leave the app on a vanished preset. Falls back to
+   * Assistant for the chat category (it ships in every mode), else the first
+   * preset in the category.
    */
   async function switchToLastUsedForCategory(
     categories: string[],
     presetType?: 'chat' | 'comfy',
     options: PresetSwitchOptions = {},
   ): Promise<{ success: boolean; error?: string }> {
-    // Try to find last-used preset
+    const inCatalog = (name: string) =>
+      presets.presets.some((p) => p.name === name && (!presetType || p.type === presetType))
+
     const lastUsed = presets.getLastUsedPreset(categories)
-    if (lastUsed) {
+    if (lastUsed && inCatalog(lastUsed)) {
       return switchPreset(lastUsed, options)
+    }
+
+    if (presetType === 'chat' && inCatalog(HARNESS_CHAT_PRESET)) {
+      return switchPreset(HARNESS_CHAT_PRESET, options)
     }
 
     // Fallback to first preset in category

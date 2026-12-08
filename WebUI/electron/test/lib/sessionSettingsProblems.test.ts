@@ -118,4 +118,20 @@ describe('sessionSettingsProblems', () => {
     })
     expect(sessionSettingsProblems(settings, unloaded)).toEqual([])
   })
+
+  it('names the Hermes harness when the product mode does not ship it', () => {
+    const settings = { harness: 'hermes' as const }
+    expect(sessionSettingsProblems(settings, available({ harnessAvailable: false }))).toEqual([
+      { field: 'harness', value: 'Hermes Agent' },
+    ])
+    expect(sessionSettingsProblems(settings, available({ harnessAvailable: true }))).toEqual([])
+    // Absent means "not assessed" — chat-preset bags never carry a harness.
+    expect(sessionSettingsProblems(settings, available())).toEqual([])
+  })
+
+  it('never names a harness for a Pi session, however unavailable Hermes is', () => {
+    expect(
+      sessionSettingsProblems({ harness: 'pi' }, available({ harnessAvailable: false })),
+    ).toEqual([])
+  })
 })

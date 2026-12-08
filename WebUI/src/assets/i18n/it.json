@@ -1262,6 +1262,7 @@
   "AGENT_SETTING_MCP_SERVER": "Server MCP",
   "AGENT_SETTING_EMBEDDING_MODEL": "Modello di embedding",
   "AGENT_SETTING_VARIANT": "Variante",
+  "AGENT_SETTING_HARNESS": "Sistema dell'agente",
   "AGENT_SETTINGS_SELECT_BACKEND": "Seleziona backend",
   "AGENT_SETTINGS_CONTEXT_HINT": "Le sessioni agentiche richiedono in genere un contesto di 32k+.",
   "AGENT_SETTINGS_SHARED_WITH_CHAT": "Backend, dispositivo/provider, modello e dimensione del contesto sono condivisi con il preset Assistant.",

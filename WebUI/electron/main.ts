@@ -163,6 +163,7 @@ import {
 } from './kernel/registries/channelHost'
 import { createComponentChanges } from './kernel/componentChanges'
 import type { HeldComponent } from '@/types/componentChange'
+import type { InFlightWorkItem } from '@/types/lifecycleIpc'
 import { openAgentTaskFolder } from './agent/agentTaskFolders.ts'
 import { setVerboseLogging as setVerboseAgentLogging } from './agent/piAgentLog.ts'
 import { setRagAccess } from './agent/ragAccess.ts'
@@ -695,6 +696,18 @@ function setWindowComponentHolds(holds: HeldComponent[]): void {
   publishComponentState()
 }
 
+/**
+ * The window's In-flight Work report arriving is the last thing that changes at
+ * the end of a run: main publishes its own view at turn end before the renderer
+ * settles and reports empty, so without a re-publish here the kernel's flag
+ * stays stuck on "work running" — the Hardware Mode change would stay blocked
+ * with nothing in flight.
+ */
+function setRendererWorkAndPublish(work: InFlightWorkItem[]): void {
+  inFlightWork.setRendererWork(work)
+  publishComponentState()
+}
+
 const closeCoordinator = createCloseCoordinator({
   listInFlightWork: inFlightWork.list,
   askWindow: (question) => askWindowToClose(win, question),
@@ -1061,7 +1074,7 @@ async function createWindow() {
   setWebBrowserMainWindow(win)
   setAgentModeMainWindow(win)
   setKernelEventWindow(win)
-  bindRendererWorkReset(win.webContents, inFlightWork.setRendererWork)
+  bindRendererWorkReset(win.webContents, setRendererWorkAndPublish)
   bindRendererWorkReset(win.webContents, () => setWindowComponentHolds([]))
   // The renderer that was asked a media request cannot answer from a new
   // window; settle its pendings so waiters fail instead of hanging. The same
@@ -1948,7 +1961,7 @@ function initEventHandle() {
 
   registerSendHandlers(
     buildLifecycleSendRegistry({
-      setRendererWork: inFlightWork.setRendererWork,
+      setRendererWork: setRendererWorkAndPublish,
       setRendererComponentHolds: setWindowComponentHolds,
       requestClose: () => void closeCoordinator.requestClose(),
       answerClose: handleCloseAnswer,

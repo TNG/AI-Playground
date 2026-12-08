@@ -1262,6 +1262,7 @@
   "AGENT_SETTING_MCP_SERVER": "Máy chủ MCP",
   "AGENT_SETTING_EMBEDDING_MODEL": "Mô hình embedding",
   "AGENT_SETTING_VARIANT": "Biến thể",
+  "AGENT_SETTING_HARNESS": "Hệ thống tác tử",
   "AGENT_SETTINGS_SELECT_BACKEND": "Chọn backend",
   "AGENT_SETTINGS_CONTEXT_HINT": "Các phiên tác tử thường cần ngữ cảnh 32k trở lên.",
   "AGENT_SETTINGS_SHARED_WITH_CHAT": "Backend, thiết bị/nhà cung cấp, mô hình và kích thước ngữ cảnh được dùng chung với cấu hình sẵn Assistant.",

@@ -1262,6 +1262,7 @@
   "AGENT_SETTING_MCP_SERVER": "MCP 伺服器",
   "AGENT_SETTING_EMBEDDING_MODEL": "嵌入模型",
   "AGENT_SETTING_VARIANT": "變體",
+  "AGENT_SETTING_HARNESS": "代理執行環境",
   "AGENT_SETTINGS_SELECT_BACKEND": "選擇後端",
   "AGENT_SETTINGS_CONTEXT_HINT": "代理工作階段通常需要 32k 以上的內容。",
   "AGENT_SETTINGS_SHARED_WITH_CHAT": "後端、裝置/供應商、模型和內容大小與 Assistant 預設集共用。",

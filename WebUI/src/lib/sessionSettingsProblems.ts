@@ -11,7 +11,14 @@ const SERVICE_OF: Record<LocalBackend, string> = {
 }
 
 export type SessionSettingsProblemField =
-  'backend' | 'model' | 'cloudProvider' | 'mcpServer' | 'embeddingModel' | 'device' | 'variant'
+  | 'backend'
+  | 'model'
+  | 'cloudProvider'
+  | 'mcpServer'
+  | 'embeddingModel'
+  | 'device'
+  | 'variant'
+  | 'harness'
 
 export type SessionSettingsProblem = { field: SessionSettingsProblemField; value: string }
 
@@ -24,6 +31,7 @@ export const PROBLEM_FIELD_LABEL_KEYS: Record<SessionSettingsProblemField, strin
   embeddingModel: 'AGENT_SETTING_EMBEDDING_MODEL',
   device: 'DEVICE',
   variant: 'AGENT_SETTING_VARIANT',
+  harness: 'AGENT_SETTING_HARNESS',
 }
 
 /** One problem as the user reads it, e.g. Model “Qwen3-9B” is no longer available. */
@@ -46,7 +54,11 @@ export function describeSettingsProblems(
   return problems.map((problem) => describeSettingsProblem(problem, labels)).join(' ')
 }
 
-/** What the app can serve right now. An empty list (or null) means "not loaded yet". */
+/**
+ * What the app can serve right now. An empty list (or null) means "not loaded yet".
+ * `harnessAvailable` is only assessed for Agent Sessions (the Hermes harness's
+ * product-mode gate); absent means "not assessed" and raises no problem.
+ */
 export type SessionSettingsAvailability = {
   models: readonly { name: string; type: string }[]
   embeddingModels: readonly { name: string; type: string }[]
@@ -59,6 +71,7 @@ export type SessionSettingsAvailability = {
   cloudProviderIds: readonly string[]
   mcpServerIds: readonly string[] | null
   embeddingBackend: LocalBackend
+  harnessAvailable?: boolean
 }
 
 /** The stored settings of a sent Agent Session that can no longer be used, one per field. */
@@ -95,6 +108,9 @@ export function sessionSettingsProblems(
   }
 
   const capabilities = settings.capabilities ?? []
+  if (settings.harness === 'hermes' && available.harnessAvailable === false) {
+    problems.push({ field: 'harness', value: 'Hermes Agent' })
+  }
   if (available.mcpServerIds) {
     for (const id of capabilities) {
       if (!id.startsWith(MCP_CAPABILITY_PREFIX)) continue

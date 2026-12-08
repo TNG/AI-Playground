@@ -1262,6 +1262,7 @@
   "AGENT_SETTING_MCP_SERVER": "MCP 서버",
   "AGENT_SETTING_EMBEDDING_MODEL": "임베딩 모델",
   "AGENT_SETTING_VARIANT": "변형",
+  "AGENT_SETTING_HARNESS": "에이전트 시스템",
   "AGENT_SETTINGS_SELECT_BACKEND": "백엔드 선택",
   "AGENT_SETTINGS_CONTEXT_HINT": "에이전트 세션에는 보통 32k 이상의 컨텍스트가 필요합니다.",
   "AGENT_SETTINGS_SHARED_WITH_CHAT": "백엔드, 장치/공급자, 모델 및 컨텍스트 크기는 Assistant 프리셋과 공유됩니다.",

@@ -1262,6 +1262,7 @@
   "AGENT_SETTING_MCP_SERVER": "MCP 服务器",
   "AGENT_SETTING_EMBEDDING_MODEL": "嵌入模型",
   "AGENT_SETTING_VARIANT": "变体",
+  "AGENT_SETTING_HARNESS": "智能体运行环境",
   "AGENT_SETTINGS_SELECT_BACKEND": "选择后端",
   "AGENT_SETTINGS_CONTEXT_HINT": "智能体会话通常需要 32k 以上的上下文。",
   "AGENT_SETTINGS_SHARED_WITH_CHAT": "后端、设备/提供商、模型和上下文大小与 Assistant 预设共享。",

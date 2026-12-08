@@ -1262,6 +1262,7 @@
   "AGENT_SETTING_MCP_SERVER": "MCP サーバー",
   "AGENT_SETTING_EMBEDDING_MODEL": "埋め込みモデル",
   "AGENT_SETTING_VARIANT": "バリアント",
+  "AGENT_SETTING_HARNESS": "エージェント基盤",
   "AGENT_SETTINGS_SELECT_BACKEND": "バックエンドを選択",
   "AGENT_SETTINGS_CONTEXT_HINT": "エージェントのセッションには通常 32k 以上のコンテキストが必要です。",
   "AGENT_SETTINGS_SHARED_WITH_CHAT": "バックエンド、デバイス/プロバイダー、モデル、コンテキストサイズは Assistant プリセットと共有されます。",

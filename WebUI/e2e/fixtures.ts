@@ -89,9 +89,31 @@ export type LaunchOptions = {
   userDataDir?: string
 }
 
+/**
+ * The suite's locators are English accessible names, so the app's language must not
+ * follow the OS locale: a German Windows machine renders "AI Playground Einrichtung"
+ * and every name-based locator misses. Pin English via the machine-level override in
+ * the launch's dev settings overlay (`ai-playground-local-settings.json`, main.ts).
+ * Idempotent; the app round-trips the key when it rewrites the file.
+ */
+function pinEnglishLocale(userDataDir: string): void {
+  const file = path.join(userDataDir, 'ai-playground-local-settings.json')
+  let settings: Record<string, unknown> = {}
+  try {
+    settings = JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    // absent or unreadable — start fresh; the app merges its defaults over it
+  }
+  if (settings.languageOverride === 'en-US') return
+  settings.languageOverride = 'en-US'
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(settings, null, 2))
+}
+
 async function launchOnce(options: LaunchOptions): Promise<ElectronApplication> {
   if (!options.userDataDir) cleanupSingletonLock()
   const userDataDir = options.userDataDir ?? E2E_USER_DATA_DIR
+  pinEnglishLocale(userDataDir)
   const app = await electron.launch({
     // On Linux the dev `node_modules/electron/dist/chrome-sandbox` helper isn't
     // setuid-root (only the packaged build fixes that, via after-pack.cjs), so the

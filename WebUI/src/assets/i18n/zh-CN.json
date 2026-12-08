@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "选择文件夹…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace 已锁定",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes 会保留它开始时使用的 Workspace。若要在其他文件夹中工作，请新建会话，并在第一轮之前在那里选择该文件夹。",
-  "SESSION_WORKSPACE_HERMES_KEPT": "为 AI Playground 智能体保留的其他文件夹：{count} 个。Hermes 无法使用它们。",
+  "SESSION_WORKSPACE_HERMES_KEPT": "为 AI Playground 智能体保留的其他文件夹：{count} 个。它们不会为 Hermes 挂载。",
   "SESSION_WORKSPACE_MISSING_TITLE": "Workspace 文件夹缺失",
   "SESSION_WORKSPACE_MISSING_TEXT": "Workspace 文件夹“{folder}”已不在 {path}。它可能已被重命名、删除,或位于未连接的驱动器上。在你选择结果的保存位置之前,不会保存任何内容。",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "{agent} 始终使用的文件夹“{folder}”已不在 {path}。它可能已被重命名、删除,或位于未连接的驱动器上。请找到它,或在智能体中更改该文件夹。",

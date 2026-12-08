@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "เลือกโฟลเดอร์…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace ถูกล็อก",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes จะใช้ Workspace ที่เริ่มต้นไว้ต่อไป หากต้องการทำงานในโฟลเดอร์อื่น ให้เริ่มเซสชันใหม่และเลือกโฟลเดอร์นั้นก่อนรอบแรก",
-  "SESSION_WORKSPACE_HERMES_KEPT": "โฟลเดอร์อื่นที่เก็บไว้สำหรับเอเจนต์ AI Playground: {count} Hermes ไม่สามารถใช้โฟลเดอร์เหล่านี้ได้",
+  "SESSION_WORKSPACE_HERMES_KEPT": "โฟลเดอร์อื่นที่เก็บไว้สำหรับเอเจนต์ AI Playground: {count} โฟลเดอร์เหล่านี้ไม่ได้ถูกเมานต์ให้ Hermes",
   "SESSION_WORKSPACE_MISSING_TITLE": "ไม่พบโฟลเดอร์ Workspace",
   "SESSION_WORKSPACE_MISSING_TEXT": "โฟลเดอร์ Workspace “{folder}” ไม่มีอยู่ที่ {path} แล้ว อาจถูกเปลี่ยนชื่อ ถูกลบ หรืออยู่บนไดรฟ์ที่ไม่ได้เชื่อมต่อ จะไม่มีการบันทึกใดๆ จนกว่าคุณจะเลือกตำแหน่งเก็บผลลัพธ์",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "โฟลเดอร์ “{folder}” ที่ {agent} ทำงานอยู่เสมอไม่มีอยู่ที่ {path} แล้ว อาจถูกเปลี่ยนชื่อ ถูกลบ หรืออยู่บนไดรฟ์ที่ไม่ได้เชื่อมต่อ ค้นหาโฟลเดอร์นั้น หรือเปลี่ยนโฟลเดอร์ในเอเจนต์",

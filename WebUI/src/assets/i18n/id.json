@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "Pilih folder…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace terkunci",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes tetap memakai Workspace tempat ia memulai. Untuk bekerja di folder lain, mulai Sesi baru dan pilih folder itu di sana sebelum giliran pertama.",
-  "SESSION_WORKSPACE_HERMES_KEPT": "Folder lain yang disimpan untuk agen AI Playground: {count}. Hermes tidak dapat menggunakannya.",
+  "SESSION_WORKSPACE_HERMES_KEPT": "Folder lain yang disimpan untuk agen AI Playground: {count}. Folder ini tidak dipasang untuk Hermes.",
   "SESSION_WORKSPACE_MISSING_TITLE": "Folder Workspace hilang",
   "SESSION_WORKSPACE_MISSING_TEXT": "Folder Workspace “{folder}” sudah tidak ada di {path}. Folder mungkin diganti nama, dihapus, atau berada di drive yang tidak tersambung. Tidak ada yang disimpan sampai Anda memilih tempat hasil disimpan.",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "Folder “{folder}” tempat {agent} selalu bekerja sudah tidak ada di {path}. Folder mungkin diganti nama, dihapus, atau berada di drive yang tidak tersambung. Temukan folder itu, atau ubah foldernya di Agen.",

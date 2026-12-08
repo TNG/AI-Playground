@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "フォルダーを選択…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace はロックされています",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes は開始時の Workspace を使い続けます。別のフォルダーで作業するには、新しいセッションを開始し、最初のターンの前にそこでフォルダーを選択してください。",
-  "SESSION_WORKSPACE_HERMES_KEPT": "AI Playground エージェント用に保持されているその他のフォルダー: {count}。Hermes はこれらを使用できません。",
+  "SESSION_WORKSPACE_HERMES_KEPT": "AI Playground エージェント用に保持されているその他のフォルダー: {count}。これらは Hermes 用にはマウントされません。",
   "SESSION_WORKSPACE_MISSING_TITLE": "Workspace フォルダーが見つかりません",
   "SESSION_WORKSPACE_MISSING_TEXT": "Workspace フォルダー「{folder}」は {path} にもうありません。名前が変更されたか、削除されたか、接続されていないドライブ上にある可能性があります。結果の保存先を選ぶまで何も保存されません。",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "{agent} が常に作業するフォルダー「{folder}」は {path} にもうありません。名前が変更されたか、削除されたか、接続されていないドライブ上にある可能性があります。フォルダーの場所を指定するか、エージェントでフォルダーを変更してください。",

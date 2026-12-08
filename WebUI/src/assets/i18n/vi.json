@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "Chọn thư mục…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace đã khóa",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes giữ Workspace mà nó đã bắt đầu. Để làm việc trong thư mục khác, hãy bắt đầu Phiên mới và chọn thư mục đó ở đó trước lượt đầu tiên.",
-  "SESSION_WORKSPACE_HERMES_KEPT": "Các thư mục khác được giữ cho tác tử AI Playground: {count}. Hermes không thể dùng chúng.",
+  "SESSION_WORKSPACE_HERMES_KEPT": "Các thư mục khác được giữ cho tác tử AI Playground: {count}. Chúng không được gắn cho Hermes.",
   "SESSION_WORKSPACE_MISSING_TITLE": "Thiếu thư mục Workspace",
   "SESSION_WORKSPACE_MISSING_TEXT": "Thư mục Workspace “{folder}” không còn ở {path}. Có thể thư mục đã được đổi tên, bị xóa hoặc nằm trên ổ chưa kết nối. Sẽ không có gì được lưu cho đến khi bạn chọn nơi lưu kết quả.",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "Thư mục “{folder}” mà {agent} luôn làm việc trong đó không còn ở {path}. Có thể thư mục đã được đổi tên, bị xóa hoặc nằm trên ổ chưa kết nối. Hãy tìm thư mục đó hoặc đổi thư mục trong tác tử.",

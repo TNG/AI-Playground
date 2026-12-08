@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "폴더 선택…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace 잠김",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes는 시작할 때의 Workspace를 계속 사용합니다. 다른 폴더에서 작업하려면 새 세션을 시작하고 첫 번째 턴 전에 그곳에서 폴더를 선택하세요.",
-  "SESSION_WORKSPACE_HERMES_KEPT": "AI Playground 에이전트용으로 유지된 다른 폴더: {count}개. Hermes는 이 폴더를 사용할 수 없습니다.",
+  "SESSION_WORKSPACE_HERMES_KEPT": "AI Playground 에이전트용으로 유지된 다른 폴더: {count}개. 이 폴더는 Hermes용으로 마운트되지 않습니다.",
   "SESSION_WORKSPACE_MISSING_TITLE": "Workspace 폴더 없음",
   "SESSION_WORKSPACE_MISSING_TEXT": "Workspace 폴더 “{folder}”이(가) 더 이상 {path}에 없습니다. 이름이 바뀌었거나 삭제되었거나 연결되지 않은 드라이브에 있을 수 있습니다. 결과를 저장할 위치를 선택할 때까지 아무것도 저장되지 않습니다.",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "{agent}이(가) 항상 작업하는 폴더 “{folder}”이(가) 더 이상 {path}에 없습니다. 이름이 바뀌었거나 삭제되었거나 연결되지 않은 드라이브에 있을 수 있습니다. 폴더를 찾거나 에이전트에서 폴더를 변경하세요.",

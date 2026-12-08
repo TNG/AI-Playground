@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "Klasör seç…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace kilitli",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes başladığı Workspace'i korur. Başka bir klasörde çalışmak için yeni bir Oturum başlatın ve ilk turdan önce klasörü orada seçin.",
-  "SESSION_WORKSPACE_HERMES_KEPT": "AI Playground ajanı için tutulan diğer klasörler: {count}. Hermes bunları kullanamaz.",
+  "SESSION_WORKSPACE_HERMES_KEPT": "AI Playground ajanı için tutulan diğer klasörler: {count}. Hermes için bağlanmazlar.",
   "SESSION_WORKSPACE_MISSING_TITLE": "Workspace klasörü eksik",
   "SESSION_WORKSPACE_MISSING_TEXT": "“{folder}” Workspace klasörü artık {path} konumunda yok. Yeniden adlandırılmış, silinmiş veya bağlı olmayan bir sürücüde olabilir. Sonuçların nereye gideceğini seçene kadar hiçbir şey kaydedilmez.",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "{agent} ajanının her zaman çalıştığı “{folder}” klasörü artık {path} konumunda yok. Yeniden adlandırılmış, silinmiş veya bağlı olmayan bir sürücüde olabilir. Klasörü bulun veya ajanda klasörü değiştirin.",

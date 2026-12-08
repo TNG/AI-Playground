@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "Choose folder…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace locked",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes keeps the Workspace it started with. To work in another folder, start a new Session and choose it there before the first turn.",
-  "SESSION_WORKSPACE_HERMES_KEPT": "Other folders kept for the AI Playground agent: {count}. Hermes can't use them.",
+  "SESSION_WORKSPACE_HERMES_KEPT": "Other folders kept for the AI Playground agent: {count}. They are not mounted for Hermes.",
   "SESSION_WORKSPACE_MISSING_TITLE": "Workspace folder missing",
   "SESSION_WORKSPACE_MISSING_TEXT": "The Workspace folder “{folder}” no longer exists at {path}. It may have been renamed, deleted, or be on a drive that is not connected. Nothing is saved until you choose where results go.",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "The folder “{folder}” that {agent} always works in no longer exists at {path}. It may have been renamed, deleted, or be on a drive that is not connected. Locate it, or change the folder in the Agent.",

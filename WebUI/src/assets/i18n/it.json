@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "Scegli cartella…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace bloccato",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes mantiene il Workspace con cui ha iniziato. Per lavorare in un'altra cartella, avvia una nuova sessione e sceglila lì prima del primo turno.",
-  "SESSION_WORKSPACE_HERMES_KEPT": "Altre cartelle conservate per l'agente di AI Playground: {count}. Hermes non può usarle.",
+  "SESSION_WORKSPACE_HERMES_KEPT": "Altre cartelle conservate per l'agente di AI Playground: {count}. Non vengono montate per Hermes.",
   "SESSION_WORKSPACE_MISSING_TITLE": "Cartella del Workspace mancante",
   "SESSION_WORKSPACE_MISSING_TEXT": "La cartella del Workspace “{folder}” non esiste più in {path}. Potrebbe essere stata rinominata, eliminata o trovarsi su un’unità non collegata. Non viene salvato nulla finché non scegli dove salvare i risultati.",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "La cartella “{folder}” in cui {agent} lavora sempre non esiste più in {path}. Potrebbe essere stata rinominata, eliminata o trovarsi su un’unità non collegata. Individuala oppure cambia la cartella nell’agente.",

@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "Ordner wählen…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace gesperrt",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes behält den Workspace, mit dem es gestartet ist. Um in einem anderen Ordner zu arbeiten, starte eine neue Sitzung und wähle ihn dort vor der ersten Runde.",
-  "SESSION_WORKSPACE_HERMES_KEPT": "Für den AI Playground-Agent behaltene weitere Ordner: {count}. Hermes kann sie nicht verwenden.",
+  "SESSION_WORKSPACE_HERMES_KEPT": "Für den AI Playground-Agent behaltene weitere Ordner: {count}. Für Hermes werden sie nicht eingebunden.",
   "SESSION_WORKSPACE_MISSING_TITLE": "Workspace-Ordner fehlt",
   "SESSION_WORKSPACE_MISSING_TEXT": "Den Workspace-Ordner „{folder}“ gibt es unter {path} nicht mehr. Er wurde vielleicht umbenannt, gelöscht oder liegt auf einem nicht verbundenen Laufwerk. Es wird nichts gespeichert, bis du festlegst, wohin Ergebnisse kommen.",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "Den Ordner „{folder}“, in dem {agent} immer arbeitet, gibt es unter {path} nicht mehr. Er wurde vielleicht umbenannt, gelöscht oder liegt auf einem nicht verbundenen Laufwerk. Suche ihn oder ändere den Ordner im Agenten.",

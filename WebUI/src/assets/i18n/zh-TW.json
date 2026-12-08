@@ -1516,7 +1516,7 @@
   "SESSION_WORKSPACE_CHOOSE": "選擇資料夾…",
   "SESSION_WORKSPACE_LOCKED_LABEL": "Workspace 已鎖定",
   "SESSION_WORKSPACE_HERMES_LOCKED": "Hermes 會保留它開始時使用的 Workspace。若要在其他資料夾中工作，請開始新的工作階段，並在第一輪之前在那裡選擇該資料夾。",
-  "SESSION_WORKSPACE_HERMES_KEPT": "為 AI Playground 代理保留的其他資料夾：{count} 個。Hermes 無法使用它們。",
+  "SESSION_WORKSPACE_HERMES_KEPT": "為 AI Playground 代理保留的其他資料夾：{count} 個。它們不會為 Hermes 掛載。",
   "SESSION_WORKSPACE_MISSING_TITLE": "Workspace 資料夾遺失",
   "SESSION_WORKSPACE_MISSING_TEXT": "Workspace 資料夾「{folder}」已不在 {path}。它可能已被重新命名、刪除,或位於未連接的磁碟機上。在你選擇結果的儲存位置之前,不會儲存任何內容。",
   "SESSION_WORKSPACE_AGENT_MISSING_TEXT": "{agent} 一律使用的資料夾「{folder}」已不在 {path}。它可能已被重新命名、刪除,或位於未連接的磁碟機上。請找到它,或在代理程式中變更該資料夾。",

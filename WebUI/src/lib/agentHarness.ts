@@ -1,9 +1,11 @@
+import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 import {
   enabledCapabilityIds,
   FILES_CAPABILITY_ID,
   HERMES_UNSUPPORTED_CAPABILITY_IDS,
 } from '@/types/agentCapabilities'
+import type { SessionSettingsMap } from '@/types/sessionSettings'
 
 export type AgentHarness = 'pi' | 'hermes'
 
@@ -21,6 +23,16 @@ export function sessionHarness(
   preset?: { harness?: AgentHarness } | null,
 ): AgentHarness {
   return settings?.harness ?? preset?.harness ?? 'pi'
+}
+
+/** The Session's Harness is its Assistant bag's; sent with Hermes, it is locked (ADR-0018). */
+export function sessionHarnessOf(settings: SessionSettingsMap): {
+  harness: AgentHarness
+  locked: boolean
+} {
+  const bag = settings[HARNESS_CHAT_PRESET]?.bags[HARNESS_CHAT_PRESET]
+  const harness = bag?.values.harness === 'hermes' ? 'hermes' : 'pi'
+  return { harness, locked: harness === 'hermes' && bag?.fromDefaults === false }
 }
 
 export function hermesInstalled(

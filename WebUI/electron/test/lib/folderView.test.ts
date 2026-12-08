@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { folderViewOf, workspaceChipOf } from '@/lib/workspaceChip'
+import { folderViewOf } from '@/lib/folderView'
+import { workspaceChipOf } from '@/lib/workspaceChip'
 import type { SessionFolderList } from '@/types/sessionIpc'
 
 const folderList: SessionFolderList = {
@@ -23,6 +24,15 @@ const papers = {
   access: 'read-only' as const,
 }
 
+const researcher = {
+  id: 'agent-1',
+  name: 'Researcher',
+  overrides: {
+    workspace: { id: 'w1', hostPath: '/Users/me/Site', slug: 'site' },
+    folders: [papers],
+  },
+}
+
 const settingsRows = [
   { id: 'folder-workspace', workspace: false },
   { id: 'folder-project', workspace: true },
@@ -32,42 +42,27 @@ function chipFolders(agent?: Parameters<typeof workspaceChipOf>[0]['agent']) {
   return workspaceChipOf({ games: false, folderList, agent })?.folders ?? []
 }
 
+const piControls = { choose: false, locked: false, hidden: 0, listsOthers: true }
+
 describe('the folder view', () => {
   it('shows every folder of a Pi Session in Settings, in list order, with nothing hidden', () => {
-    expect(
-      folderViewOf({ folders: settingsRows, harness: 'pi', locked: false, surface: 'settings' }),
-    ).toEqual({ folders: settingsRows, choose: false, locked: false, hidden: 0 })
+    expect(folderViewOf({ folders: settingsRows, harness: 'pi', mayChoose: true })).toEqual({
+      folders: settingsRows,
+      ...piControls,
+    })
   })
 
   it("shows the chip's folders of a Pi Session, the Workspace first", () => {
-    const view = folderViewOf({
-      folders: chipFolders(),
-      harness: 'pi',
-      locked: true,
-      surface: 'chip',
-    })
+    const view = folderViewOf({ folders: chipFolders(), harness: 'pi', locked: true })
     expect(view.folders.map((folder) => [folder.name, folder.workspace])).toEqual([
       ['Poster', true],
       ['2026-11-19 New session', false],
     ])
-    expect(view).toMatchObject({ choose: false, locked: false, hidden: 0 })
+    expect(view).toMatchObject(piControls)
   })
 
   it("shows the picked Agent's own folders on a Pi Session", () => {
-    const agent = {
-      id: 'agent-1',
-      name: 'Researcher',
-      overrides: {
-        workspace: { id: 'w1', hostPath: '/Users/me/Site', slug: 'site' },
-        folders: [papers],
-      },
-    }
-    const view = folderViewOf({
-      folders: chipFolders(agent),
-      harness: 'pi',
-      locked: false,
-      surface: 'chip',
-    })
+    const view = folderViewOf({ folders: chipFolders(researcher), harness: 'pi' })
     expect(view.folders.map((folder) => [folder.name, folder.workspace, folder.agentId])).toEqual([
       ['Site', true, 'agent-1'],
       ['Papers', false, 'agent-1'],
@@ -75,81 +70,59 @@ describe('the folder view', () => {
     expect(view.hidden).toBe(0)
   })
 
-  it('shows a Hermes Session only its Workspace, offering Choose folder… in Settings', () => {
-    expect(
-      folderViewOf({
-        folders: settingsRows,
-        harness: 'hermes',
-        locked: false,
-        surface: 'settings',
-      }),
-    ).toEqual({
+  it('shows a Hermes Session only its Workspace, offering Choose folder… where it may', () => {
+    expect(folderViewOf({ folders: settingsRows, harness: 'hermes', mayChoose: true })).toEqual({
       folders: [{ id: 'folder-project', workspace: true }],
       choose: true,
       locked: false,
       hidden: 1,
+      listsOthers: false,
     })
   })
 
-  it('never offers choosing on the chip of a Hermes Session', () => {
-    const view = folderViewOf({
-      folders: chipFolders(),
-      harness: 'hermes',
-      locked: false,
-      surface: 'chip',
-    })
+  it('never offers choosing where the surface may not choose', () => {
+    const view = folderViewOf({ folders: chipFolders(), harness: 'hermes' })
     expect(view.folders.map((folder) => folder.name)).toEqual(['Poster'])
-    expect(view).toMatchObject({ choose: false, locked: false, hidden: 1 })
+    expect(view).toMatchObject({ choose: false, locked: false, hidden: 1, listsOthers: false })
   })
 
-  it('locks the Workspace of a Hermes Session after its first turn, on both surfaces', () => {
-    for (const surface of ['settings', 'chip'] as const) {
+  it('locks the Workspace of a Hermes Session after its first turn, offering no choice', () => {
+    for (const mayChoose of [true, false]) {
       expect(
-        folderViewOf({ folders: settingsRows, harness: 'hermes', locked: true, surface }),
+        folderViewOf({ folders: settingsRows, harness: 'hermes', locked: true, mayChoose }),
       ).toEqual({
         folders: [{ id: 'folder-project', workspace: true }],
         choose: false,
         locked: true,
         hidden: 1,
+        listsOthers: false,
       })
     }
   })
 
   it('hides nothing on a Hermes Session whose only folder is the Workspace', () => {
     const only = [{ id: 'folder-project', workspace: true }]
-    expect(
-      folderViewOf({ folders: only, harness: 'hermes', locked: false, surface: 'settings' }).hidden,
-    ).toBe(0)
+    expect(folderViewOf({ folders: only, harness: 'hermes', mayChoose: true }).hidden).toBe(0)
   })
 
-  it("follows the picked Agent's Harness on the chip, never locked, whatever the Session's", () => {
-    const agent = {
-      id: 'agent-1',
-      name: 'Researcher',
-      overrides: {
-        workspace: { id: 'w1', hostPath: '/Users/me/Site', slug: 'site' },
-        folders: [papers],
-      },
-    }
+  it("follows the picked Agent's Harness, never locked, whatever the Session's", () => {
     const onPi = folderViewOf({
-      folders: chipFolders(agent),
+      folders: chipFolders(researcher),
       harness: 'hermes',
       locked: true,
-      surface: 'chip',
       agent: { harness: 'pi' },
     })
     expect(onPi.folders.map((folder) => folder.name)).toEqual(['Site', 'Papers'])
-    expect(onPi).toMatchObject({ choose: false, locked: false, hidden: 0 })
+    expect(onPi).toMatchObject(piControls)
 
     const onHermes = folderViewOf({
-      folders: chipFolders(agent),
+      folders: chipFolders(researcher),
       harness: 'pi',
       locked: true,
-      surface: 'chip',
       agent: { harness: 'hermes' },
     })
     expect(onHermes.folders.map((folder) => folder.name)).toEqual(['Site'])
-    expect(onHermes).toMatchObject({ choose: false, locked: false, hidden: 1 })
+    expect(onHermes).toMatchObject({ choose: false, locked: false, hidden: 1, listsOthers: false })
   })
 
   it("keeps an Agent's Workspace override under Hermes, hiding and counting its other folders", () => {
@@ -158,15 +131,13 @@ describe('the folder view', () => {
       { id: 'f1', workspace: false },
       { id: 'f2', workspace: false },
     ]
-    expect(
-      folderViewOf({
-        folders: rows,
-        harness: 'hermes',
-        locked: false,
-        surface: 'agent',
-        agent: { harness: 'hermes' },
-      }),
-    ).toEqual({ folders: [{ id: 'w1', workspace: true }], choose: false, locked: false, hidden: 2 })
+    expect(folderViewOf({ folders: rows, harness: 'hermes' })).toEqual({
+      folders: [{ id: 'w1', workspace: true }],
+      choose: false,
+      locked: false,
+      hidden: 2,
+      listsOthers: false,
+    })
   })
 
   it('shows every override of an Agent on Pi, with nothing hidden', () => {
@@ -174,14 +145,6 @@ describe('the folder view', () => {
       { id: 'w1', workspace: true },
       { id: 'f1', workspace: false },
     ]
-    expect(
-      folderViewOf({
-        folders: rows,
-        harness: 'pi',
-        locked: false,
-        surface: 'agent',
-        agent: { harness: 'pi' },
-      }),
-    ).toEqual({ folders: rows, choose: false, locked: false, hidden: 0 })
+    expect(folderViewOf({ folders: rows, harness: 'pi' })).toEqual({ folders: rows, ...piControls })
   })
 })

@@ -48,7 +48,7 @@
     <p v-if="view.hidden > 0" class="text-xs text-muted-foreground">
       {{ fillTemplate(languages.SESSION_WORKSPACE_HERMES_KEPT, { count: view.hidden }) }}
     </p>
-    <div v-if="harness !== 'hermes'" class="flex flex-col gap-2">
+    <div v-if="view.listsOthers" class="flex flex-col gap-2">
       <Label id="agent-other-folders-label" class="text-sm">
         {{ languages.AGENT_FOLDERS_OTHER }}
       </Label>
@@ -98,7 +98,7 @@ import {
   withWorkspace,
 } from '@/lib/agentFolderOverrides'
 import { fillTemplate } from '@/lib/fillTemplate'
-import { folderViewOf } from '@/lib/workspaceChip'
+import { folderViewOf } from '@/lib/folderView'
 import type { AgentHarness } from '@/lib/agentHarness'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
 import { mountedFolderRefusal, type MountedFolderRefusal } from '@/lib/mountedFolders'
@@ -155,13 +155,10 @@ const overridesFolders = computed(() => props.overrides.folders !== undefined)
 const view = computed(() =>
   folderViewOf({
     folders: [
-      ...(props.overrides.workspace ? [{ workspace: true }] : []),
-      ...(props.overrides.folders ?? []).map(() => ({ workspace: false })),
+      ...(props.overrides.workspace ? [{ ...props.overrides.workspace, workspace: true }] : []),
+      ...(props.overrides.folders ?? []).map((folder) => ({ ...folder, workspace: false })),
     ],
     harness: props.harness,
-    locked: false,
-    surface: 'agent',
-    agent: { harness: props.harness },
   }),
 )
 

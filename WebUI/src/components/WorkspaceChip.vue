@@ -117,6 +117,7 @@ import { useErrors } from '@/assets/js/store/errors'
 import { useI18N } from '@/assets/js/store/i18n'
 import { usePromptStore } from '@/assets/js/store/promptArea'
 import { useSessions } from '@/assets/js/store/sessions'
+import { useSessionSettings } from '@/assets/js/store/sessionSettings'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -126,15 +127,17 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { sessionHarness } from '@/lib/agentHarness'
+import { sessionHarness, sessionHarnessOf } from '@/lib/agentHarness'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { useAgentLibraryEntry } from '@/lib/useAgentLibraryEntry'
-import { folderViewOf, workspaceChipOf, type WorkspaceChipFolder } from '@/lib/workspaceChip'
+import { folderViewOf } from '@/lib/folderView'
+import { workspaceChipOf, type WorkspaceChipFolder } from '@/lib/workspaceChip'
 import { useRendersWorkstation } from '@/lib/thinClient'
 
 const languages = useI18N().state
 const remote = useRendersWorkstation()
 const sessions = useSessions()
+const sessionSettings = useSessionSettings()
 const agentMode = useAgentMode()
 const agentTasks = useAgentTasks()
 const demoMode = useDemoMode()
@@ -164,9 +167,7 @@ const chip = computed(() =>
 const view = computed(() =>
   folderViewOf({
     folders: chip.value?.folders ?? [],
-    harness: agentMode.harness,
-    locked: agentMode.harnessLocked,
-    surface: 'chip',
+    ...sessionHarnessOf(sessionSettings.settings),
     agent: agentTasks.activeAgent
       ? { harness: sessionHarness(agentTasks.activeAgent.settingsTemplate) }
       : undefined,

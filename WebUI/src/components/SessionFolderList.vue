@@ -1,7 +1,9 @@
 <template>
   <section v-if="list" class="flex flex-col gap-2">
     <SettingsHeading>{{ languages.SESSION_FOLDERS }}</SettingsHeading>
-    <p v-if="!hermes" class="text-xs text-muted-foreground">{{ languages.SESSION_FOLDERS_HINT }}</p>
+    <p v-if="view.listsOthers" class="text-xs text-muted-foreground">
+      {{ languages.SESSION_FOLDERS_HINT }}
+    </p>
     <p v-if="agentMode.unsandboxed" class="text-xs text-warning">
       {{ languages.AGENT_SETTINGS_MOUNTED_FOLDERS_REAL_SHELL_NOTE }}
     </p>
@@ -37,84 +39,7 @@
       </div>
     </div>
     <TooltipProvider :delay-duration="200">
-      <template v-if="hermes">
-        <div
-          v-for="row in view.folders"
-          :key="row.folder.id"
-          role="group"
-          :aria-label="languages.SESSION_FOLDER_WORKSPACE"
-          class="flex items-center gap-2 rounded-sm border border-border px-2 py-1.5"
-        >
-          <span class="flex h-8 w-8 flex-none items-center justify-center">
-            <LockClosedIcon
-              v-if="view.locked"
-              class="size-4 text-muted-foreground"
-              role="img"
-              :aria-label="languages.SESSION_WORKSPACE_LOCKED_LABEL"
-            />
-            <StarIcon
-              v-else
-              class="size-4 text-primary"
-              role="img"
-              :aria-label="languages.SESSION_FOLDER_WORKSPACE"
-            />
-          </span>
-          <span class="flex min-w-0 flex-1 flex-col">
-            <span class="text-sm text-foreground">{{ row.name }}</span>
-            <span class="text-xs text-muted-foreground break-all">{{ row.folder.hostPath }}</span>
-          </span>
-          <Tooltip v-if="view.choose" :disabled="!demo && !remote && !busy">
-            <TooltipTrigger as-child>
-              <span class="inline-flex">
-                <Button
-                  variant="secondary"
-                  class="px-3 py-1.5 rounded text-sm"
-                  :disabled="busy || demo || remote"
-                  @click="choose"
-                >
-                  {{ languages.SESSION_WORKSPACE_CHOOSE }}
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {{
-                demo
-                  ? languages.SESSION_FOLDER_DEMO_DISABLED
-                  : remote
-                    ? languages.REMOTE_FOLDERS_ON_WORKSTATION
-                    : languages.SESSION_FOLDER_MAKE_WORKSPACE_BUSY
-              }}
-            </TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="h-8 w-8"
-                  :disabled="remote"
-                  :aria-label="openLabel(row.name)"
-                  @click="open(row.folder.id)"
-                >
-                  <FolderOpenIcon class="size-4" aria-hidden="true" />
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {{ remote ? languages.REMOTE_OPENS_ON_WORKSTATION : languages.SESSION_FOLDER_OPEN }}
-            </TooltipContent>
-          </Tooltip>
-        </div>
-        <p v-if="view.locked" class="text-xs text-muted-foreground">
-          {{ languages.SESSION_WORKSPACE_HERMES_LOCKED }}
-        </p>
-        <p v-if="view.hidden > 0" class="text-xs text-muted-foreground">
-          {{ fillTemplate(languages.SESSION_WORKSPACE_HERMES_KEPT, { count: view.hidden }) }}
-        </p>
-      </template>
       <ul
-        v-else
         class="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] gap-y-1"
         :aria-label="languages.SESSION_FOLDERS"
       >
@@ -123,7 +48,14 @@
           :key="row.folder.id"
           class="col-span-full grid grid-cols-subgrid items-center gap-x-2 rounded-sm border border-border px-2 py-1.5"
         >
-          <Tooltip v-if="row.workspace">
+          <span v-if="view.locked" class="flex h-8 w-8 items-center justify-center">
+            <LockClosedIcon
+              class="size-4 text-muted-foreground"
+              role="img"
+              :aria-label="languages.SESSION_WORKSPACE_LOCKED_LABEL"
+            />
+          </span>
+          <Tooltip v-else-if="row.workspace" :disabled="!view.listsOthers">
             <TooltipTrigger as-child>
               <span class="flex h-8 w-8 items-center justify-center">
                 <StarIcon
@@ -167,6 +99,7 @@
             <span class="text-xs text-muted-foreground break-all">{{ row.folder.hostPath }}</span>
           </span>
           <label
+            v-if="view.listsOthers"
             class="flex items-center justify-end gap-1.5 text-xs text-muted-foreground whitespace-nowrap"
           >
             {{
@@ -181,6 +114,30 @@
               @update:model-value="(writable: boolean) => setWritable(row.folder.id, writable)"
             />
           </label>
+          <Tooltip v-else-if="view.choose" :disabled="!demo && !remote && !busy">
+            <TooltipTrigger as-child>
+              <span class="inline-flex">
+                <Button
+                  variant="secondary"
+                  class="px-3 py-1.5 rounded text-sm"
+                  :disabled="busy || demo || remote"
+                  @click="choose"
+                >
+                  {{ languages.SESSION_WORKSPACE_CHOOSE }}
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {{
+                demo
+                  ? languages.SESSION_FOLDER_DEMO_DISABLED
+                  : remote
+                    ? languages.REMOTE_FOLDERS_ON_WORKSTATION
+                    : languages.SESSION_FOLDER_MAKE_WORKSPACE_BUSY
+              }}
+            </TooltipContent>
+          </Tooltip>
+          <span v-else />
           <Tooltip>
             <TooltipTrigger as-child>
               <span>
@@ -200,7 +157,7 @@
               {{ remote ? languages.REMOTE_OPENS_ON_WORKSTATION : languages.SESSION_FOLDER_OPEN }}
             </TooltipContent>
           </Tooltip>
-          <Tooltip>
+          <Tooltip v-if="view.listsOthers">
             <TooltipTrigger as-child>
               <!-- A wrapper, so the tooltip still opens on the disabled Workspace button. -->
               <span>
@@ -228,7 +185,13 @@
           </Tooltip>
         </li>
       </ul>
-      <div v-if="!hermes">
+      <p v-if="view.locked" class="text-xs text-muted-foreground">
+        {{ languages.SESSION_WORKSPACE_HERMES_LOCKED }}
+      </p>
+      <p v-if="view.hidden > 0" class="text-xs text-muted-foreground">
+        {{ fillTemplate(languages.SESSION_WORKSPACE_HERMES_KEPT, { count: view.hidden }) }}
+      </p>
+      <div v-if="view.listsOthers">
         <Tooltip :disabled="!demo && !remote">
           <TooltipTrigger as-child>
             <span class="inline-flex">
@@ -274,6 +237,7 @@ import { useDemoMode } from '@/assets/js/store/demoMode'
 import { useErrors } from '@/assets/js/store/errors'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useSessions } from '@/assets/js/store/sessions'
+import { useSessionSettings } from '@/assets/js/store/sessionSettings'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -281,19 +245,16 @@ import SettingsHeading from '@/components/SettingsHeading.vue'
 import WorkstationOnly from '@/components/WorkstationOnly.vue'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
-import {
-  folderBaseName,
-  isWritable,
-  sameHostPath,
-  type MountedFolderRefusal,
-} from '@/lib/mountedFolders'
+import { folderBaseName, isWritable, type MountedFolderRefusal } from '@/lib/mountedFolders'
 import { pickWorkstationFolder, useRendersWorkstation } from '@/lib/thinClient'
-import { folderViewOf } from '@/lib/workspaceChip'
+import { sessionHarnessOf } from '@/lib/agentHarness'
+import { folderViewOf } from '@/lib/folderView'
 
 const languages = useI18N().state
 const remote = useRendersWorkstation()
 const errors = useErrors()
 const sessions = useSessions()
+const sessionSettings = useSessionSettings()
 const agentMode = useAgentMode()
 const agentTasks = useAgentTasks()
 const demoMode = useDemoMode()
@@ -320,13 +281,10 @@ const view = computed(() =>
       workspace: folder.id === list.value?.workspaceId,
       writable: isWritable(folder),
     })),
-    harness: agentMode.harness,
-    locked: agentMode.harnessLocked,
-    surface: 'settings',
+    ...sessionHarnessOf(sessionSettings.settings),
+    mayChoose: true,
   }),
 )
-
-const hermes = computed(() => agentMode.harness === 'hermes')
 
 const refusalText = computed(() => mountedFolderRefusalText(refusal.value, languages))
 
@@ -385,12 +343,7 @@ async function choose(): Promise<void> {
   starredNote.value = ''
   try {
     const hostPath = await pickWorkstationFolder()
-    if (!hostPath) return
-    const listed = () =>
-      list.value?.folders.find((folder) => sameHostPath(folder.hostPath, hostPath))
-    if (!listed()) refusal.value = await sessions.addFolder(id, hostPath)
-    const folder = listed()
-    if (!refusal.value && folder) await sessions.starFolder(id, folder.id)
+    if (hostPath) refusal.value = await sessions.chooseWorkspace(id, hostPath)
   } catch (error) {
     errors.report(error, {
       code: 'session-folders/choose-failed',

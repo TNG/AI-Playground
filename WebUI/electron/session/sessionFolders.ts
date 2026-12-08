@@ -21,7 +21,7 @@ import {
   workspaceEntryOf,
   type MountedFolderRefusal,
 } from '@/lib/mountedFolders'
-import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
+import { sessionHarnessOf } from '@/lib/agentHarness'
 import { parseSessionSettings } from '@/types/sessionSettings'
 import type { AgentWorkspaceEntry, MountedFolderAccess } from '@/types/agentSessionIpc'
 import type {
@@ -203,10 +203,8 @@ export const WORKSPACE_BUSY_MESSAGE =
 export const HERMES_WORKSPACE_LOCKED_MESSAGE =
   'Hermes keeps the Workspace it started with. To work in another folder, start a new Session and choose it there before the first turn.'
 
-/** The Harness lock's moment (ADR-0018): the Assistant bag has been sent with Hermes chosen. */
 function hermesWorkspaceLocked(file: SessionFile): boolean {
-  const bag = parseSessionSettings(file.settings)[HARNESS_CHAT_PRESET]?.bags[HARNESS_CHAT_PRESET]
-  return bag?.fromDefaults === false && bag.values.harness === 'hermes'
+  return sessionHarnessOf(parseSessionSettings(file.settings)).locked
 }
 
 /** The file with `folderId` starred, and read-write, as the Workspace always is. */

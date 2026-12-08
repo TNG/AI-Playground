@@ -118,6 +118,7 @@ import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import { useDemoMode } from '@/assets/js/store/demoMode'
 import { useErrors } from '@/assets/js/store/errors'
 import { useI18N } from '@/assets/js/store/i18n'
+import { usePresets } from '@/assets/js/store/presets'
 import { usePromptStore } from '@/assets/js/store/promptArea'
 import { useSessions } from '@/assets/js/store/sessions'
 import { useSessionSettings } from '@/assets/js/store/sessionSettings'
@@ -137,6 +138,8 @@ import {
   sessionHarnessOf,
 } from '@/lib/agentHarness'
 import { fillTemplate } from '@/lib/fillTemplate'
+import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
+import type { ChatPreset } from '@/lib/presetSchemas'
 import { useAgentLibraryEntry } from '@/lib/useAgentLibraryEntry'
 import { folderViewOf } from '@/lib/folderView'
 import { workspaceChipOf, type WorkspaceChipFolder } from '@/lib/workspaceChip'
@@ -151,6 +154,7 @@ const agentTasks = useAgentTasks()
 const demoMode = useDemoMode()
 const errors = useErrors()
 const promptStore = usePromptStore()
+const presets = usePresets()
 const { manageAgents } = useAgentLibraryEntry()
 
 const chipClass =
@@ -172,6 +176,12 @@ const chip = computed(() =>
   }),
 )
 
+// An Agent runs on Assistant, so its Harness falls back to that preset's, as the run's does.
+const assistantPreset = computed(() => {
+  const preset = presets.presets.find((entry) => entry.name === HARNESS_CHAT_PRESET)
+  return preset?.type === 'chat' ? (preset as ChatPreset) : undefined
+})
+
 const openTurns = computed(() => sessions.openSession ?? NO_ASSISTANT_TURNS)
 /** Until its settings are read, only a recorded Harness says what the folders look like. */
 const harnessKnown = computed(() => sessionSettings.ready || harnessRecorded(openTurns.value))
@@ -181,7 +191,7 @@ const view = computed(() =>
     folders: chip.value?.folders ?? [],
     ...sessionHarnessOf(sessionSettings.ready ? sessionSettings.settings : {}, openTurns.value),
     agent: agentTasks.activeAgent
-      ? { harness: sessionHarness(agentTasks.activeAgent.settingsTemplate) }
+      ? { harness: sessionHarness(agentTasks.activeAgent.settingsTemplate, assistantPreset.value) }
       : undefined,
   }),
 )

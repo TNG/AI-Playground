@@ -29,6 +29,8 @@ const { recordAudioTurn } = await import('../../session/sessionAudioTurn')
 const { claimSessionTurn, releaseSessionTurn, resetSessionTurnsForTest } =
   await import('../../session/sessionTurns')
 const { sessionWorkspaceDir } = await import('../../session/sessionWorkspace')
+const { writePresetSettings } = await import('../../session/sessionSettings')
+const { HARNESS_CHAT_PRESET } = await import('@/lib/harnessChatPreset')
 
 beforeAll(async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-session-star-')))
@@ -199,5 +201,66 @@ describe('starring a folder as the Workspace', () => {
     await generate(second.id, 'two.png')
 
     expect((await fs.readdir(a.hostPath)).sort()).toEqual(['one.png', 'two.png'])
+  })
+})
+
+async function assistantOn(id: string, harness: 'pi' | 'hermes', sent: boolean): Promise<void> {
+  await writePresetSettings(id, HARNESS_CHAT_PRESET, {
+    bags: { [HARNESS_CHAT_PRESET]: { values: { harness }, fromDefaults: !sent } },
+  })
+}
+
+describe('the Workspace of a Hermes Session', () => {
+  it('is refused a new star once its first turn has gone out', async () => {
+    const { id } = await createSession()
+    const workspace = await sessionWorkspaceEntry(id)
+    const project = await userFolder(id, 'Project')
+    await assistantOn(id, 'hermes', true)
+
+    await expect(starSessionFolder(id, project.id)).rejects.toThrow(/Hermes/)
+    expect((await readSessionFolders(id)).workspaceId).toBe(workspace.id)
+  })
+
+  it('can still be moved before the first turn', async () => {
+    const { id } = await createSession()
+    const project = await userFolder(id, 'Project')
+    await assistantOn(id, 'hermes', false)
+
+    await starSessionFolder(id, project.id)
+
+    expect((await readSessionFolders(id)).workspaceId).toBe(project.id)
+  })
+
+  it('takes new folders after the first turn without moving the star', async () => {
+    const { id } = await createSession()
+    const workspace = await sessionWorkspaceEntry(id)
+    await assistantOn(id, 'hermes', true)
+
+    const project = await userFolder(id, 'Project')
+
+    const list = await readSessionFolders(id)
+    expect(list.folders.map((folder) => folder.id)).toContain(project.id)
+    expect(list.workspaceId).toBe(workspace.id)
+  })
+
+  it('still says a running turn is why, while one is in flight', async () => {
+    const { id } = await createSession()
+    const project = await userFolder(id, 'Project')
+    await assistantOn(id, 'hermes', true)
+    claimSessionTurn(id, { turnId: 'run-1', kind: 'media', presetName: 'Dummy Image (test)' })
+
+    await expect(starSessionFolder(id, project.id)).rejects.toThrow(/running/i)
+  })
+})
+
+describe('the Workspace of a Pi Session', () => {
+  it('can be moved after the first turn', async () => {
+    const { id } = await createSession()
+    const project = await userFolder(id, 'Project')
+    await assistantOn(id, 'pi', true)
+
+    await starSessionFolder(id, project.id)
+
+    expect((await readSessionFolders(id)).workspaceId).toBe(project.id)
   })
 })

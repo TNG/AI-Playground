@@ -430,7 +430,8 @@ export const CHANNELS = {
   },
   /**
    * Star a listed folder as the Workspace (made read-write if it was not); refused while the
-   * Session has a turn in flight. Nothing already written moves. Pushes `session-changed`.
+   * Session has a turn in flight, and on a Hermes Session after its first turn (ADR-0018).
+   * Nothing already written moves. Pushes `session-changed`.
    */
   'sessions:starFolder': {
     kind: 'invoke',

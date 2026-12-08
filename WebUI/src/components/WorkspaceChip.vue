@@ -51,17 +51,17 @@
           </TooltipTrigger>
           <TooltipContent side="right" class="z-[40011] max-w-96 break-all">
             {{ folder.path }}
-            <span v-if="folder.agentId && agent" class="block text-muted-foreground">
+            <span v-if="folder.agentId && agent" class="block text-primary-foreground/80">
               {{ fillTemplate(languages.SESSION_FOLDER_SET_BY_AGENT, { agent: agent.name }) }}
             </span>
             <span
               v-if="folder.workspace && locked"
-              class="flex items-start gap-1.5 text-muted-foreground"
+              class="flex items-start gap-1.5 text-primary-foreground/80"
             >
               <LockClosedIcon class="mt-px size-3.5 flex-none" aria-hidden="true" />
               {{ languages.SESSION_WORKSPACE_HERMES_LOCKED }}
             </span>
-            <span v-if="remote" class="block text-muted-foreground">
+            <span v-if="remote" class="block text-primary-foreground/80">
               {{ languages.REMOTE_OPENS_ON_WORKSTATION }}
             </span>
           </TooltipContent>
@@ -90,11 +90,11 @@
       </TooltipTrigger>
       <TooltipContent side="top" class="max-w-96 break-all">
         {{ chip.path }}
-        <span v-if="locked" class="flex items-start gap-1.5 text-muted-foreground">
+        <span v-if="locked" class="flex items-start gap-1.5 text-primary-foreground/80">
           <LockClosedIcon class="mt-px size-3.5 flex-none" aria-hidden="true" />
           {{ languages.SESSION_WORKSPACE_HERMES_LOCKED }}
         </span>
-        <span v-if="remote" class="block text-muted-foreground">
+        <span v-if="remote" class="block text-primary-foreground/80">
           {{ languages.REMOTE_OPENS_ON_WORKSTATION }}
         </span>
       </TooltipContent>

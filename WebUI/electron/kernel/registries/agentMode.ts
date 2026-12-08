@@ -15,6 +15,7 @@ import type {
   startAgentTurn,
   submitAgentToolResult,
 } from '../../agent/piAgentManager'
+import type { reconcileStrandedRegenerates } from '../../agent/harnessTurns'
 import type { importAttachment } from '../../agent/workspaceAttachments'
 import type { attachmentsFolderFor } from '../../session/sessionAttachments'
 import type {
@@ -79,6 +80,7 @@ export type AgentModeDeps = {
   sessionFileBytes: ReturnType<typeof sessionFileBytesReader>
   openWorkspaceFolder: (dir: string) => Promise<void>
   bootstrapAgentSessions: typeof bootstrapAgentSessions
+  reconcileStrandedRegenerates: typeof reconcileStrandedRegenerates
   migrateLegacyAgentSessions: typeof migrateLegacyAgentSessions
   readAgentSession: typeof readAgentSession
   saveAgentSession: typeof saveAgentSession
@@ -114,6 +116,9 @@ export function buildAgentModeRegistry(deps: AgentModeDeps) {
     // `agentMode:deleteSession`, next to the Pi-side teardown.
     'agentMode:bootstrapSessions': async () => {
       try {
+        // Before the records load, not after: the stale answer the renderer
+        // would otherwise bootstrap is exactly the one Regenerate is offered on.
+        await deps.reconcileStrandedRegenerates()
         return await deps.bootstrapAgentSessions()
       } catch (e) {
         return { status: 'error' as const, error: ipcErrorText(e) }

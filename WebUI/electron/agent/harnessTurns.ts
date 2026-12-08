@@ -8,6 +8,7 @@ import { removeHistoryEntries } from '../session/sessionHistory.ts'
 import { sessionDocumentOf } from '../session/sessions.ts'
 import { readSessionFile } from '../persist/sessionFiles.ts'
 import {
+  agentSessionRecordMtime,
   readAgentSessionRecord,
   readAgentSessionSessionRef,
   removeAgentSessionMessagesOfTurn,
@@ -168,24 +169,57 @@ function claimedTurnIds(
   return ids
 }
 
+/** Marker ids of every turn this file ever opened, on or off the live branch. */
+function recordedTurnMarkers(manager: SessionManager): Set<string> {
+  const ids = new Set<string>()
+  for (const entry of manager.getEntries()) {
+    const id = turnMarkerId(entry)
+    if (id !== undefined) ids.add(id)
+  }
+  return ids
+}
+
+/** Best-effort journal restore: a locked path is logged and the journal kept. */
+async function restoreJournalOf(sessionId: string, turnId: string): Promise<void> {
+  try {
+    const report = await restoreTurnJournal(sessionId, turnId)
+    deleteTurnJournal(sessionId, turnId)
+    if (report?.unrestorable.length) {
+      logger.warn(
+        `journal restore of ${turnId} could not put back: ${report.unrestorable.join(', ')}`,
+        LOG_SOURCE,
+      )
+    }
+  } catch (error) {
+    logger.warn(`journal restore of ${turnId} failed; journal kept: ${error}`, LOG_SOURCE)
+  }
+}
+
 /**
  * After an unclean shutdown mid-regenerate, the saved record and timeline can
  * still show a turn the harness branch no longer contains: the rewind is
  * durable at turn start, while dropping the replaced turn's answers ran in the
  * turn's finally. Take what the view still claims of turns that are not live
  * on the reopened branch back out, so Regenerate is never offered on a turn
- * that cannot be rewound. Only a branch the pointer itself resumed counts: a
- * freshly minted session file shares no turns with the saved record.
+ * that cannot be rewound. Only turns this file itself recorded count — a
+ * claimed turn whose marker the file never held belongs to an older session
+ * file (a fresh one shares no turns with the saved record), and a view that
+ * claims it must keep it. With `dropUnclaimedLive`, the re-run the shutdown
+ * interrupted is taken off the branch too: it is live but claimed by no view —
+ * its answers never landed anywhere — and while it stays the latest live turn
+ * it blocks rewinding the turn beneath it. Returns the stale turns it took out.
  */
 export async function reconcileHarnessSessionRecord(
   sessionId: string,
   sessionFilePath: string | undefined,
   manager: SessionManager,
-): Promise<void> {
+  { dropUnclaimedLive = false }: { dropUnclaimedLive?: boolean } = {},
+): Promise<string[]> {
   try {
     const pointerPath = readSessionStore()[sessionId]?.sessionFilePath
-    if (!sessionFilePath || pointerPath !== sessionFilePath) return
+    if (!sessionFilePath || pointerPath !== sessionFilePath) return []
     const live = new Set(harnessTurnMarkers(manager))
+    const recorded = recordedTurnMarkers(manager)
     const sessionRef = await readAgentSessionSessionRef(sessionId)
     const claimed = new Set<string>()
     let timelineBefore: number | undefined
@@ -200,41 +234,81 @@ export async function reconcileHarnessSessionRecord(
     if (record) {
       for (const id of claimedTurnIds(record.messages, sessionId, false)) claimed.add(id)
     }
-    const stale = [...claimed].filter((id) => !live.has(id))
-    if (stale.length === 0) return
+    const stale = [...claimed].filter((id) => !live.has(id) && recorded.has(id))
+    if (stale.length === 0) return []
     logger.warn(`taking stale harness turns ${stale.join(', ')} out of the saved view`, LOG_SOURCE)
+    // The crashed re-run's journal restore runs first: it is the newest write,
+    // so it has to come off on top of the rewound turn's state. A host-shell
+    // turn's workspace cannot be rolled back, so it stays live entirely — an
+    // honest failed regenerate, not a half rollback.
+    const unclaimed = dropUnclaimedLive
+      ? harnessTurnMarkers(manager).filter(
+          (id) => !claimed.has(id) && !turnJournalHostShell(sessionId, id),
+        )
+      : []
+    for (const turnId of unclaimed) {
+      await restoreJournalOf(sessionId, turnId)
+    }
     for (const turnId of [...stale].reverse()) {
       // A host-shell turn's workspace cannot be rolled back.
       if (turnJournalHostShell(sessionId, turnId)) continue
-      try {
-        const report = await restoreTurnJournal(sessionId, turnId)
-        deleteTurnJournal(sessionId, turnId)
-        if (report?.unrestorable.length) {
-          logger.warn(
-            `journal restore of ${turnId} could not put back: ${report.unrestorable.join(', ')}`,
-            LOG_SOURCE,
-          )
-        }
-      } catch (error) {
-        logger.warn(`journal restore of ${turnId} failed; journal kept: ${error}`, LOG_SOURCE)
-      }
+      await restoreJournalOf(sessionId, turnId)
     }
     for (const turnId of stale) {
       await removeAgentSessionMessagesOfTurn(sessionId, turnId)
     }
+    let historyRemoved = 0
+    let timelineChanged = false
     if (sessionRef) {
-      await removeHistoryEntries(sessionRef, sessionId, new Set(stale))
+      historyRemoved += await removeHistoryEntries(sessionRef, sessionId, new Set(stale))
       let timelineAfter: readonly unknown[] | undefined
       for (const turnId of stale) {
         timelineAfter = await removeTimelineMessagesOfTurn(sessionRef, sessionId, turnId)
       }
-      if (timelineBefore !== undefined && timelineAfter?.length !== timelineBefore) {
-        const read = await readSessionFile(sessionRef)
-        if (read.status === 'ok') emitSessionChanged(sessionDocumentOf(read.file))
+      timelineChanged =
+        timelineAfter !== undefined &&
+        timelineBefore !== undefined &&
+        timelineAfter.length !== timelineBefore
+      if (unclaimed.length > 0) {
+        historyRemoved += await removeHistoryEntries(sessionRef, sessionId, new Set(unclaimed))
       }
     }
+    // The view hears about any change to the Session, not only a timeline one.
+    if ((historyRemoved > 0 || timelineChanged) && sessionRef) {
+      const read = await readSessionFile(sessionRef)
+      if (read.status === 'ok') emitSessionChanged(sessionDocumentOf(read.file))
+    }
+    if (unclaimed.length > 0) omitHarnessTurns(manager, new Set(unclaimed))
+    return stale
   } catch (error) {
     logger.warn(`harness session reconcile failed (${sessionId}): ${error}`, LOG_SOURCE)
+    return []
+  }
+}
+
+/**
+ * The load-time half of the stranded-regenerate fix: the renderer offers
+ * Regenerate from the record it bootstraps, so the reconcile has to run before
+ * that record is read — at turn start (the createSession call) it comes too
+ * late, and the stale answer it leaves is exactly what the user then clicks.
+ * Only a session whose Pi file is newer than its saved record can have
+ * diverged: a cleanly ended turn saves the record after the last Pi write.
+ */
+export async function reconcileStrandedRegenerates(): Promise<void> {
+  for (const [sessionId, pointer] of Object.entries(readSessionStore())) {
+    try {
+      // A session that is live again is the createSession reconcile's to own.
+      if (active?.sessionId === sessionId || agentTurns.has(sessionId)) continue
+      const file = pointer.sessionFilePath
+      if (!file || !fs.existsSync(file)) continue
+      const recordMtime = await agentSessionRecordMtime(sessionId)
+      if (recordMtime === undefined || recordMtime >= fs.statSync(file).mtimeMs) continue
+      const pi = await loadPi()
+      const manager = pi.SessionManager.open(file, piSessionDir())
+      await reconcileHarnessSessionRecord(sessionId, file, manager, { dropUnclaimedLive: true })
+    } catch (error) {
+      logger.warn(`boot reconcile of ${sessionId} failed: ${error}`, LOG_SOURCE)
+    }
   }
 }
 

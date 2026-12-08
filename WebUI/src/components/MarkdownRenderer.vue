@@ -13,7 +13,6 @@ const props = defineProps<{
 const errors = useErrors()
 const i18n = useI18N()
 
-const root = ref<HTMLElement | null>(null)
 const renderedHtml = ref('')
 
 let pendingContent: string | null = null
@@ -38,8 +37,7 @@ async function updateRenderedContent(content: string) {
       const nextContent = pendingContent
       pendingContent = null
 
-      renderedHtml.value = sanitizeMarkdown(parse(nextContent) as string)
-      nextTick(showCopyButtons)
+      renderedHtml.value = sanitizeMarkdown(parse(nextContent, { copyButtons: true }) as string)
 
       if (pendingContent !== null) {
         const sixtyFpsMax = new Promise((resolve) => setTimeout(resolve, 16))
@@ -63,10 +61,6 @@ function copyCode(e: MouseEvent) {
   copyToClipboard(base64ToString(code), i18n.state.COM_COPY_SUCCESS_TIP)
 }
 
-function showCopyButtons() {
-  root.value?.querySelectorAll('.copy-code').forEach((el) => el.classList.remove('hidden'))
-}
-
 watch(
   () => props.content,
   (newContent) => {
@@ -74,10 +68,8 @@ watch(
   },
   { immediate: true },
 )
-
-onMounted(showCopyButtons)
 </script>
 
 <template>
-  <div ref="root" class="markdown-content" @click="copyCode" v-html="renderedHtml"></div>
+  <div class="markdown-content" @click="copyCode" v-html="renderedHtml"></div>
 </template>

@@ -1,4 +1,4 @@
-import { type Locator, type Page, expect } from '@playwright/test'
+import { type ElectronApplication, type Locator, type Page, expect, test } from '@playwright/test'
 import { reportingAppErrors } from '../appErrors'
 
 /** Prompt-area mode labels (accessible names of the mode buttons). */
@@ -268,19 +268,40 @@ export class MainPage {
     }
   }
 
-  /** The Copy button of every rendered code block in the last assistant answer. */
-  get codeBlockCopyButtons(): Locator {
-    return this.assistantAnswer.getByRole('button', { name: 'Copy', exact: true })
-  }
-
-  /** Click the last answer's first code-block Copy button and wait for the app's confirmation. */
-  async copyFirstCodeBlock(): Promise<void> {
+  /**
+   * Click the last answer's first code-block Copy button and assert the system clipboard then
+   * holds that code. Skips the test when this desktop session has no usable clipboard.
+   */
+  async expectCodeBlockCopies(electronApp: ElectronApplication): Promise<void> {
+    const copyButton = this.assistantAnswer
+      .getByRole('button', { name: 'Copy', exact: true })
+      .first()
     await expect(
-      this.codeBlockCopyButtons.first(),
+      copyButton,
       'the answer should contain a code block with a Copy button',
     ).toBeVisible()
-    await this.codeBlockCopyButtons.first().click()
-    await expect(this.page.getByText('Copy Success').first()).toBeVisible()
+
+    const readClipboard = () => electronApp.evaluate(({ clipboard }) => clipboard.readText())
+    const sentinel = `aipg-e2e-${Date.now()}`
+    await electronApp.evaluate(({ clipboard }, text) => clipboard.writeText(text), sentinel)
+    // A locked or disconnected Windows session refuses every clipboard call, not just ours.
+    test.skip(
+      (await readClipboard()) !== sentinel,
+      'The system clipboard is unavailable in this desktop session',
+    )
+
+    // The rendered answer drops the trailing spaces models leave on blank lines.
+    const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
+    const answer = squash(await this.lastAssistantText())
+    // Windows drops a clipboard write while a clipboard watcher (KeePassXC, RDP) holds it.
+    await expect(async () => {
+      await copyButton.click()
+      await expect(this.page.getByText('Copy Success').first()).toBeVisible()
+      const copied = squash(await readClipboard())
+      expect(copied, 'Copy should put the code on the clipboard').not.toEqual('')
+      expect(copied).not.toEqual(sentinel)
+      expect(answer).toContain(copied)
+    }).toPass({ timeout: 30_000 })
   }
 
   /** The "Source Docs" badge on the last assistant turn, shown when it searched documents. */

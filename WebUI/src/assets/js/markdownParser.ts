@@ -10,7 +10,7 @@ const startMarker = '===ORIGINALCODE'
 const endMarker = 'ENDOFORIGINALCODE==='
 const replaceRegex = new RegExp(`${startMarker}(.*?)${endMarker}`, 'gs')
 
-const codeRenderer = {
+const codeRenderer = (copyButton: boolean) => ({
   renderer: {
     code(token: Tokens.Code) {
       const lang = token.lang || 'plaintext'
@@ -21,15 +21,18 @@ const codeRenderer = {
       return `<div class=" rounded-md my-4 code-section">
         <div class="flex justify-between items-center sticky -top-4 text-white bg-gray-800 px-4 py-2 text-xs rounded-t-md">
           <span>${language.toUpperCase()}</span>
-          <button class="hidden flex items-center justify-end copy-code" ${startMarker}${code}${endMarker}>
-            <span class="svg-icon i-copy w-4 h-4 mr-1 pointer-events-none"></span><span class="pointer-events-none">Copy</span>
-          </button>
+          ${copyButton ? copyButtonHtml(code) : ''}
         </div>
         <pre class="hljs"><code class="hljs">${highlighted}</code></pre>
       </div>`
     },
   },
-}
+})
+
+const copyButtonHtml = (code: string) =>
+  `<button class="flex items-center justify-end copy-code" ${startMarker}${code}${endMarker}>
+            <span class="svg-icon i-copy w-4 h-4 mr-1 pointer-events-none"></span><span class="pointer-events-none">Copy</span>
+          </button>`
 
 /**
  * Raw HTML the assistant emits is passed through unescaped when every tag in it
@@ -146,22 +149,26 @@ const rawAnchorIconFixer = (input: string) => {
   )
 }
 
-export const parser = new Marked({
-  pedantic: false,
-  gfm: true,
-  breaks: true,
-  async: false,
-})
-  .use(codeRenderer)
-  .use(htmlEscaper)
-  .use(linkRenderer)
-  .use({
-    hooks: {
-      postprocess: (html: string) => rawAnchorIconFixer(dataCodeFixer(html)),
-    },
+const codeParser = (copyButtons: boolean) =>
+  new Marked({
+    pedantic: false,
+    gfm: true,
+    breaks: true,
+    async: false,
   })
+    .use(codeRenderer(copyButtons))
+    .use(htmlEscaper)
+    .use(linkRenderer)
+    .use({
+      hooks: {
+        postprocess: (html: string) => rawAnchorIconFixer(dataCodeFixer(html)),
+      },
+    })
 
-export const plainParser = new Marked({
+const parser = codeParser(false)
+const copyableParser = codeParser(true)
+
+const plainParser = new Marked({
   pedantic: false,
   gfm: true,
   breaks: true,
@@ -175,9 +182,10 @@ export const plainParser = new Marked({
     },
   })
 
-export const parse = (input: string) => {
+/** `copyButtons` puts a Copy button on code blocks; only MarkdownRenderer handles its click. */
+export const parse = (input: string, { copyButtons = false } = {}) => {
   try {
-    return parser.parse(input)
+    return (copyButtons ? copyableParser : parser).parse(input)
   } catch (error) {
     console.error('error while parsing', { error, input })
   }

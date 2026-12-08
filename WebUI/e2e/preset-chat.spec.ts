@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { test } from './fixtures'
 
 // Assistant as a chat: plain text, reasoning, and a Session document the answer must come
 // from. aiDAPTIV™ is left out; media and speech have their own specs.
@@ -65,27 +65,8 @@ test.describe('Chat presets', () => {
       await app.installAllBackends()
       await app.runChatPreset({ preset, prompt, attach, doc })
       if (!copiesCode) return
-      await test.step('Copy the code block to the clipboard', async () => {
-        const readClipboard = () => electronApp.evaluate(({ clipboard }) => clipboard.readText())
-        const sentinel = `aipg-e2e-${Date.now()}`
-        await electronApp.evaluate(({ clipboard }, text) => clipboard.writeText(text), sentinel)
-        // A locked or disconnected Windows session refuses every clipboard call, not just ours.
-        test.skip(
-          (await readClipboard()) !== sentinel,
-          'The system clipboard is unavailable in this desktop session',
-        )
-        // The rendered answer drops the trailing spaces models leave on blank lines.
-        const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
-        const answer = squash(await app.main.lastAssistantText())
-        // Windows drops a clipboard write while a clipboard watcher (KeePassXC, RDP) holds it.
-        await expect(async () => {
-          await app.main.copyFirstCodeBlock()
-          const copied = squash(await readClipboard())
-          expect(copied, 'Copy should put the code on the clipboard').not.toEqual('')
-          expect(copied).not.toEqual(sentinel)
-          expect(answer).toContain(copied)
-        }).toPass({ timeout: 30_000 })
-      })
+      await test.step('Copy the code block to the clipboard', () =>
+        app.main.expectCodeBlockCopies(electronApp))
     })
   }
 })

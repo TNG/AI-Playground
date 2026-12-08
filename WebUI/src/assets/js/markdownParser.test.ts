@@ -171,3 +171,18 @@ describe('markdownParser raw HTML rendering', () => {
     expect(html).toContain('<a href="https://x.com" onclick="alert(1)">x')
   })
 })
+
+describe('markdownParser code blocks', () => {
+  const block = '```js\nconst a = 1\n```'
+
+  it('carries a Copy button with the encoded code only when asked', () => {
+    const html = parse(block, { copyButtons: true }) as string
+
+    expect(html).toContain('class="flex items-center justify-end copy-code"')
+    expect(html).toContain(`data-code="${btoa('const a = 1')}"`)
+  })
+
+  it('leaves the Copy button out by default', () => {
+    expect(render(block)).not.toContain('copy-code')
+  })
+})

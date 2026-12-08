@@ -61,6 +61,7 @@ import {
   clearQueue,
   fetchNodeTypes,
   getComfySocket,
+  hasPromptOf,
   interruptExecution,
   releaseComfySocket,
   submitPrompt,
@@ -342,9 +343,28 @@ function setPhase(
 function armIdleTimeout(run: ActiveRun): void {
   if (run.idleTimer) clearTimeout(run.idleTimer)
   run.idleTimer = setTimeout(() => {
-    appLogger.warn('Generation stalled (no progress for 5 minutes)', 'electron-backend')
-    failRun(run, 'Generation stalled (no progress for 5 minutes)', true)
+    // ComfyUI reports nothing while it loads weights or runs a step, and a video model's load
+    // plus first step outlasts the window; a prompt it still holds is work, not a stall.
+    void comfyStillHoldsPrompt(run).then((busy) => {
+      if (run.settled) return
+      if (busy) {
+        appLogger.info('ComfyUI is still working on this run; waiting', 'electron-backend')
+        armIdleTimeout(run)
+        return
+      }
+      appLogger.warn('Generation stalled (no progress for 5 minutes)', 'electron-backend')
+      failRun(run, 'Generation stalled (no progress for 5 minutes)', true)
+    })
   }, GENERATION_IDLE_TIMEOUT_MS)
+}
+
+async function comfyStillHoldsPrompt(run: ActiveRun): Promise<boolean> {
+  if (!run.comfyBaseUrl) return false
+  try {
+    return await hasPromptOf(run.comfyBaseUrl, clientDeps(), run.clientId)
+  } catch {
+    return false
+  }
 }
 
 function isDoneWithMedia(item: MediaItem): boolean {
@@ -759,6 +779,7 @@ function handleWebsocketMessage(run: ActiveRun, msg: unknown): void {
     appLogger.warn(`Unhandled ComfyUI message: ${error}`, 'electron-backend')
     return
   }
+  armIdleTimeout(run)
   switch (parsed.type) {
     case 'progress':
       setPhase(run, 'running', { current: parsed.data.value, max: parsed.data.max })
@@ -859,6 +880,7 @@ function handleWebsocketMessage(run: ActiveRun, msg: unknown): void {
 
 function handleBinaryPreview(run: ActiveRun, mime: string, bytes: ArrayBuffer): void {
   if (run.settled || activeRun !== run) return
+  armIdleTimeout(run)
   if (run.payload.showPreview === false) return
   const current = run.items[run.generateIdx]
   if (!current || current.state === 'done') return

@@ -17,6 +17,8 @@ WebUI/external/workflows_bak/
 # Snapshot of the model directories as first loaded, written at runtime so
 # "restore defaults" has a pristine copy to restore to (see PathsManager).
 WebUI/external/*.defaults.json
+WebUI/external/model_config.local.json
+WebUI/external/model_config.dev.json
 
 *.DS_Store
 *.pyc

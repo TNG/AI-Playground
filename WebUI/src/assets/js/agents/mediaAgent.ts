@@ -98,8 +98,11 @@ function buildMediaAgentTools(
   isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled,
   describeEveryPreset = false,
 ): ToolSet {
-  const described = describeEveryPreset
-    ? everyPresetListed(settings ?? storeMediaToolSettings(useTextInference()))
+  const own = describeEveryPreset ? (settings ?? storeMediaToolSettings(useTextInference())) : null
+  // Every specialist call builds a fresh prompt, so unlike the direct tools a switched-off preset
+  // can be named by its purpose alone: full entries for every preset outgrew an 8k window.
+  const described = own
+    ? { ...everyPresetListed(own), isWorkflowSwitchedOn: own.isWorkflowEnabled }
     : settings
   const tools: ToolSet = {}
   if (isToolEnabled('comfyUI') && getAvailableWorkflows(settings?.isWorkflowEnabled).length > 0) {

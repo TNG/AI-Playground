@@ -58,10 +58,15 @@ type MediaToolStore = {
   speakReplies: boolean
 }
 
+/** The toggles a media tool description is built from; absent `isWorkflowSwitchedOn` means all on. */
+export type WorkflowSettings = Pick<MediaToolSettings, 'isWorkflowEnabled' | 'defaultWorkflow'> & {
+  isWorkflowSwitchedOn?: (presetName: string) => boolean
+}
+
 /** Lists every Media Preset while defaults still resolve among the switched-on ones. */
 export function everyPresetListed(
   settings: Pick<MediaToolSettings, 'isWorkflowEnabled' | 'defaultWorkflow'>,
-): Pick<MediaToolSettings, 'isWorkflowEnabled' | 'defaultWorkflow'> {
+): WorkflowSettings {
   return {
     isWorkflowEnabled: () => true,
     defaultWorkflow: (slot, available) =>

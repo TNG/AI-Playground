@@ -31,3 +31,19 @@ export function writableConfigFile(fileName: string): string {
   }
   return target
 }
+
+/**
+ * A config file a developer edits locally, kept out of git so a checkout never resets it:
+ * created on first use from the first of `seeds` that exists, and left alone after that.
+ */
+export function localConfigFile(target: string, seeds: readonly string[]): string {
+  try {
+    if (!fs.existsSync(target)) {
+      const seed = seeds.find((candidate) => fs.existsSync(candidate))
+      if (seed) fs.copyFileSync(seed, target)
+    }
+  } catch (e) {
+    console.error(`[userConfig] failed to seed ${path.basename(target)}:`, e)
+  }
+  return target
+}

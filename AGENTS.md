@@ -139,6 +139,13 @@ starting fresh. The suite never runs the app in parallel: it is serial (`workers
 The lock is per userData folder, which is what `remote-kernel.spec.ts` relies on: it runs a
 workstation and a thin client side by side, each launched with `launchElectronApp({
 userDataDir })` on a seeded temp folder, and never uses the default one.
+Every other test runs on its own userData, `ai-playground-e2e` beside the app's
+(`E2E_USER_DATA_DIR` in `fixtures.ts`). Preferences, Sessions, media and games live in
+`Documents\AI-Playground`, not in userData, so the fixture also sets `AIPG_USER_DATA_ROOT`
+(`persist/userDataPaths.ts`) to an `AI-Playground` folder inside that userData. A dev
+session's settings — a backend switched off, a version override, media delegation off, a saved
+per-preset knob — therefore never reach a test. Delete that folder to start the suite from a
+clean slate.
 
 **Required before every e2e run — check nothing is already running, and close it if it is:**
 
@@ -856,7 +863,10 @@ modeled as an explicit FSM rather than loose flags.
 - **Watchdog**: a single stall owner — the main-process artifact runner's re-arming 5-minute idle
   watchdog (covers backend boot, installs, model load and execution). On stall the runner fails the
   run and cancels it; the renderer's projected `failed` phase settles the items. Model-consent waits
-  re-arm the watchdog through progress pings the renderer bridge sends.
+  re-arm the watchdog through progress pings the renderer bridge sends. Any recognised ComfyUI
+  message or preview frame re-arms it too, and when it expires the runner first asks `/queue`:
+  a prompt ComfyUI still holds for this run's client id is work, not a stall (loading a video
+  model with offloading plus its first step can be silent for longer than 5 minutes).
 - **Crash detection**: the main-process runner fails the run if the ComfyUI service leaves
   `running` unexpectedly (it subscribes before `start()`, so a fast start without a status event
   can't hang it either). The main-process `service.ts` also reports unexpected child exits.

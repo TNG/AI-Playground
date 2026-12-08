@@ -36,6 +36,29 @@ export function getSharedModelDir(type: string): string | undefined {
   return paths?.[type]
 }
 
+/**
+ * Where a backend finds a model type: the configured directory, else `fallback` (the stock
+ * layout) before main has created the manager. A hard-coded folder ignores a user's paths, so
+ * the model is downloaded to one directory and loaded from another.
+ */
+export function modelDirOrDefault(type: string, fallback: string): string {
+  return getSharedModelDir(type) ?? path.resolve(fallback)
+}
+
+const STOCK_MODEL_DIRS = {
+  ggufLLM: ['LLM', 'ggufLLM'],
+  openvinoLLM: ['LLM', 'openvino'],
+  embedding: ['LLM', 'embedding'],
+  STT: ['STT'],
+  TTS: ['TTS'],
+  'openvino-image': ['openvino-image'],
+} as const
+
+/** A backend's model directory for `type`, falling back to `<baseDir>/models/...` (stock layout). */
+export function backendModelDir(type: keyof typeof STOCK_MODEL_DIRS, baseDir: string): string {
+  return modelDirOrDefault(type, path.join(baseDir, 'models', ...STOCK_MODEL_DIRS[type]))
+}
+
 /** Every configured model directory, absolute; empty before main creates the manager. */
 export function getSharedModelPaths(): Record<string, string> {
   return { ...(sharedPathsManager?.modelPaths as Record<string, string> | undefined) }

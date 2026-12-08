@@ -44,7 +44,7 @@ test.describe('Hermes with AI Playground tools', { tag: '@hermes' }, () => {
     })
 
     await app.hermes.toolTurn(
-      'Use the media tool to generate an image of a lighthouse at dusk with the ' +
+      'Use the media tool to generate exactly one image of a lighthouse at dusk with the ' +
         '"Draft Image" preset.',
       { media: ['media'] },
       MainPage.IMAGE_TIMEOUT + 10 * 60_000,
@@ -60,7 +60,7 @@ test.describe('Hermes with AI Playground tools', { tag: '@hermes' }, () => {
     })
 
     await app.hermes.toolTurn(
-      'Use the generateImage tool with the "Draft Image" workflow to create an image of a ' +
+      'Use the generateImage tool with the "Draft Image" workflow to create exactly one image of a ' +
         'red bicycle. Tell me the path of the saved image.',
       { generateImage: ['generateImage'] },
       MainPage.IMAGE_TIMEOUT + 10 * 60_000,

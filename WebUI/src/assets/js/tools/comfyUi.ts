@@ -1,12 +1,14 @@
 import { z } from 'zod'
 import { repairWorkflowToolInput } from '@/lib/comfyToolRepair'
 import {
+  describeSwitchedOffWorkflows,
   describeWorkflowInputs,
+  splitBySwitch,
   dynamicInputsSchema,
   promptSelectableInputs,
   type PromptInputSummary,
 } from '@/lib/comfyPromptInputs'
-import type { MediaToolSettings } from '@/lib/mediaToolSettings'
+import type { MediaToolSettings, WorkflowSettings } from '@/lib/mediaToolSettings'
 import { usePresets, type Preset, type ComfyUiPreset } from '../store/presets'
 import { useTextInference } from '../store/textInference'
 import { DEV_PRESET_NAMES, dummyWorkflowsOnly } from '../store/devPresets'
@@ -14,7 +16,6 @@ import { DEFAULT_RESOLUTION_CONFIG, getResolutionsFromConfig } from '../store/im
 import { tool } from 'ai'
 
 /** The workflow toggles and defaults a tool definition is built from; the live store when absent. */
-export type WorkflowSettings = Pick<MediaToolSettings, 'isWorkflowEnabled' | 'defaultWorkflow'>
 
 /** `isEnabled` defaults to the chat store's per-workflow toggles. */
 export function getAvailableWorkflows(isEnabled?: (presetName: string) => boolean): Array<{
@@ -310,8 +311,12 @@ function getToolDefinition(settings?: WorkflowSettings) {
     })
     .join(', ')
 
+  const { described: describedWorkflows, switchedOff } = splitBySwitch(
+    availableWorkflows,
+    settings?.isWorkflowSwitchedOn,
+  )
   // Add preset-specific instructions with clear preset -> instruction mapping
-  const presetsWithInstructions = availableWorkflows.filter((w) => w.toolInstructions)
+  const presetsWithInstructions = describedWorkflows.filter((w) => w.toolInstructions)
 
   // Base description with prompt generation instructions
   let description =
@@ -345,7 +350,7 @@ function getToolDefinition(settings?: WorkflowSettings) {
     'CRITICAL: Do NOT include resolution, aspect ratio, dimensions, or size information in the prompt text itself. These should ONLY be passed as separate parameters (aspectRatio, megapixels, or resolution).\n\n'
   description +=
     'SETTINGS: When the user specifies concrete settings (steps, resolution, seed, negative prompt, batch size), pass them in the corresponding parameters — never bake them into the prompt text. A named workflow input (see WORKFLOW INPUTS) goes in dynamicInputs, keyed by its label.\n\n'
-  description += describeWorkflowInputs(availableWorkflows)
+  description += describeWorkflowInputs(describedWorkflows)
 
   // Add preset-specific instructions if available
   if (presetsWithInstructions.length > 0) {
@@ -355,6 +360,7 @@ function getToolDefinition(settings?: WorkflowSettings) {
     }
     description += '\n'
   }
+  description += describeSwitchedOffWorkflows(switchedOff)
 
   description += `Available workflows: ${workflowOptions}. `
   description += `WORKFLOW CHOICE: If the user names a specific workflow, you MUST use exactly that workflow — never substitute the default. Otherwise use '${defaultWorkflow}' (which will automatically use the "Fast" variant, equivalent to '${defaultWorkflowWithVariant}') unless the user explicitly requests higher quality, a different model, or a different media type.\n\n`

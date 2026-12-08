@@ -25,7 +25,7 @@ const PROMPTS = {
   haiku: 'Write a haiku about a friendly, goofy surfer-dude lizard.',
   // Pin the "Draft Image" preset (fast SD1.5, 512x512) so this cheap gate uses the
   // quickest image path rather than whatever preset the agent would otherwise pick.
-  toImage: `Now turn that haiku into an image using the "${IMAGE_PRESET}" preset.`,
+  toImage: `Now turn that haiku into exactly one image using the "${IMAGE_PRESET}" preset.`,
 }
 
 test.describe('Agentic smoke', () => {

@@ -5,6 +5,7 @@ import {
   type Page,
 } from '@playwright/test'
 import { execSync } from 'child_process'
+import os from 'os'
 import path from 'path'
 import fs from 'fs'
 import { getMainWindow } from './helpers'
@@ -17,7 +18,7 @@ export const VITE_URL = `http://127.0.0.1:${VITE_PORT}`
 export const WEBUI_DIR = path.resolve(__dirname, '..')
 
 /**
- * Build and return the compiled Electron main entry. We always rebuild rather
+ * Build the Electron main and preload into WebUI/dist. We always rebuild rather
  * than reuse whatever is on disk: a stale `dist/main/main.js` (e.g. built before a
  * dependency was dropped) is silently launched and dies at module load with no
  * window — surfacing only as "No Electron windows appeared". Rebuilding every run
@@ -31,12 +32,12 @@ export const WEBUI_DIR = path.resolve(__dirname, '..')
  * output back inside `WebUI/dist` (the same in-WebUI layout `npm run dev` emits) so
  * the external deps resolve from `WebUI/node_modules`.
  */
-let builtMainEntry: string | undefined
-function resolveMainEntry(): string {
+let mainBuilt = false
+function ensureMainBuilt(): void {
   // Build once per test-run process, not per test: launchElectronApp runs for
   // every spec, but the sources don't change mid-run, so one rebuild at the start
   // is enough to guarantee freshness.
-  if (builtMainEntry) return builtMainEntry
+  if (mainBuilt) return
 
   console.log('[e2e] Building Electron main + preload (`vite build --mode development`)...')
   execSync('npx vite build --mode development', {
@@ -66,17 +67,27 @@ function resolveMainEntry(): string {
   if (!fs.existsSync(path.join(distBase, 'preload', 'preload.js'))) {
     throw new Error(`[e2e] Built main but preload is missing next to ${built}`)
   }
-  builtMainEntry = built
-  return built
+  mainBuilt = true
 }
+
+/**
+ * The tests' own userData, with their own preferences, Sessions and media inside it: they assume
+ * a fresh app, so a dev session's settings (a backend switched off, a version override, media
+ * delegation off) must not reach them. Named, so it can be inspected or deleted.
+ */
+export const E2E_USER_DATA_DIR = path.join(
+  process.platform === 'win32'
+    ? (process.env.APPDATA ?? os.homedir())
+    : path.join(os.homedir(), '.config'),
+  'ai-playground-e2e',
+)
 
 /** Best-effort removal of a stale Electron single-instance lock (POSIX only). */
 function cleanupSingletonLock(): void {
   if (process.platform === 'win32') return // Windows uses a named mutex freed on exit
-  const home = process.env.HOME || ''
   for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
     try {
-      fs.unlinkSync(path.join(home, '.config', 'ai-playground', name))
+      fs.unlinkSync(path.join(E2E_USER_DATA_DIR, name))
     } catch {
       // not present
     }
@@ -84,12 +95,13 @@ function cleanupSingletonLock(): void {
 }
 
 export type LaunchOptions = {
-  /** A userData folder of its own; the single-instance lock is per folder, so it can run beside another. */
+  /** A userData folder instead of E2E_USER_DATA_DIR; the single-instance lock is per folder. */
   userDataDir?: string
 }
 
-async function launchOnce(mainPath: string, options: LaunchOptions): Promise<ElectronApplication> {
+async function launchOnce(options: LaunchOptions): Promise<ElectronApplication> {
   if (!options.userDataDir) cleanupSingletonLock()
+  const userDataDir = options.userDataDir ?? E2E_USER_DATA_DIR
   const app = await electron.launch({
     // On Linux the dev `node_modules/electron/dist/chrome-sandbox` helper isn't
     // setuid-root (only the packaged build fixes that, via after-pack.cjs), so the
@@ -97,8 +109,8 @@ async function launchOnce(mainPath: string, options: LaunchOptions): Promise<Ele
     // is too late. Pass it on argv so it takes effect at process launch.
     args: [
       ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
-      mainPath,
-      ...(options.userDataDir ? [`--user-data-dir=${options.userDataDir}`] : []),
+      WEBUI_DIR,
+      `--user-data-dir=${userDataDir}`,
     ],
     cwd: WEBUI_DIR,
     env: {
@@ -107,6 +119,9 @@ async function launchOnce(mainPath: string, options: LaunchOptions): Promise<Ele
       VITE_DEBUG_TOOLS: 'true',
       VITE_PLATFORM_TITLE: 'from Intel®',
       NODE_ENV: 'development',
+      // Preferences, Sessions and media live in Documents\AI-Playground, not in userData;
+      // userDataPaths.ts's USER_DATA_ROOT_ENV moves them beside this launch's userData.
+      AIPG_USER_DATA_ROOT: path.join(userDataDir, 'AI-Playground'),
       ...(process.platform === 'linux' ? { DISPLAY: process.env.DISPLAY || ':0' } : {}),
     },
     timeout: 60_000,
@@ -131,7 +146,7 @@ async function launchOnce(mainPath: string, options: LaunchOptions): Promise<Ele
 }
 
 export async function launchElectronApp(options: LaunchOptions = {}): Promise<ElectronApplication> {
-  const mainPath = resolveMainEntry()
+  ensureMainBuilt()
 
   // Launch, then confirm the renderer window actually appears. A previous test's
   // Electron (or its backend subprocesses) not being fully reaped can make the new
@@ -142,7 +157,7 @@ export async function launchElectronApp(options: LaunchOptions = {}): Promise<El
   const MAX_ATTEMPTS = 2
   let lastError: unknown
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const app = await launchOnce(mainPath, options)
+    const app = await launchOnce(options)
     try {
       await getMainWindow(app)
       return app

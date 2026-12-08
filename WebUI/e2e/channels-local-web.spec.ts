@@ -53,7 +53,7 @@ const MARKER_POLO = 'Quick question for fun — what is a nice thing about the s
 // The lizard image → edit → video flow, mirroring the desktop full-flow prompts.
 const MEDIA_PROMPTS = {
   generateImage:
-    'Generate an image of a lizard character, he is muscular fun and friendly and designed for an animated film. He is a surfer dude, and with a goofy but friendly vibe. Generate in 1:1 aspect ratio',
+    'Generate exactly one image of a lizard character, he is muscular fun and friendly and designed for an animated film. He is a surfer dude, and with a goofy but friendly vibe. Generate in 1:1 aspect ratio',
   editImage: 'Edit this image giving this character sunglasses and classic surfer hair',
   animateToVideo:
     'Lets bring this image to life. Animate this using LTX.2.3 i2v image to video. Have him waving hi and saying Hey Dudes, then jumping back into a cool pose that is consistent with his surfer, goofy character',

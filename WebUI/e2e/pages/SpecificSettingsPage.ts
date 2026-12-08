@@ -90,14 +90,27 @@ export class SpecificSettingsPage {
    * False when the preset fixes its steps.
    */
   async capInferenceSteps(max: number): Promise<boolean> {
-    const row = this.panel('Attributes').getByRole('group', { name: 'Steps', exact: true })
+    return this.capSlider('Steps', max)
+  }
+
+  /**
+   * Generate one image per run in the active ComfyUI preset's Attributes tab: a larger batch
+   * saved from a dev session would otherwise multiply every generation. False when the preset
+   * fixes its batch count.
+   */
+  async useSingleImageBatch(): Promise<boolean> {
+    return this.capSlider('Batch Count', 1)
+  }
+
+  /** Lower an Attributes slider that starts at 1 to at most `max`; false when it is fixed. */
+  private async capSlider(name: string, max: number): Promise<boolean> {
+    const row = this.panel('Attributes').getByRole('group', { name, exact: true })
     if (!(await row.isVisible())) return false
     const slider = row.getByRole('slider')
     if ((await slider.getAttribute('aria-disabled')) === 'true' || (await slider.isDisabled())) {
       return false
     }
-    const current = Number(await slider.getAttribute('aria-valuenow'))
-    if (current <= max) return true
+    if (Number(await slider.getAttribute('aria-valuenow')) <= max) return true
     await slider.focus()
     await this.page.keyboard.press('Home')
     for (let step = 1; step < max; step++) await this.page.keyboard.press('ArrowRight')

@@ -2144,7 +2144,7 @@ export class OpenVINOBackendService implements ApiService {
         await this.stopOvmsLlmServer()
       }
 
-      await this.startOvmsImageServer(modelName, effectiveResolution)
+      await this.startOvmsImageServer(modelName, effectiveResolution, selectedDevice)
       this.appLogger.info(`Image server started successfully for model: ${modelName}`, this.name)
     } catch (error) {
       this.appLogger.error(
@@ -2810,10 +2810,11 @@ export class OpenVINOBackendService implements ApiService {
 
   private async startOvmsImageServer(
     modelRepoId: string,
-    resolution?: string,
+    resolution: string | undefined,
+    deviceId: string,
   ): Promise<OvmsServerProcess> {
     try {
-      const selectedDevice = this.effectiveDeviceId()
+      const selectedDevice = deviceId
       const port = await getPort({ port: portNumbers(29300, 29399) })
 
       this.appLogger.info(

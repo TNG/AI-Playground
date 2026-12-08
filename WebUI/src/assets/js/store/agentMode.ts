@@ -1007,6 +1007,8 @@ export const useAgentMode = defineStore(
     /** Fixed by the Session's own Assistant turns, not by settings copied in as sent. */
     const harnessLocked = computed(() => {
       if (!sessionOwnsSettings()) return sessionSent.value
+      // Main marks the Harness when the turn is queued; until that reaches here, the turn holds it.
+      if (processing.value) return true
       const stored = settingsPort.value?.read(agentPresetName.value)
       const bags: Record<string, SessionSettingsBag> = stored
         ? { [HARNESS_CHAT_PRESET]: { values: stored.settings, fromDefaults: !stored.sent } }

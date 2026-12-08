@@ -1,5 +1,5 @@
 <template>
-  <TooltipProvider v-if="chip" :delay-duration="200">
+  <TooltipProvider v-if="chip && harnessKnown" :delay-duration="200">
     <DropdownMenu v-if="folders.length > 1 || missing">
       <DropdownMenuTrigger as-child>
         <button
@@ -130,7 +130,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { NO_ASSISTANT_TURNS, sessionHarness, sessionHarnessOf } from '@/lib/agentHarness'
+import {
+  NO_ASSISTANT_TURNS,
+  harnessRecorded,
+  sessionHarness,
+  sessionHarnessOf,
+} from '@/lib/agentHarness'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { useAgentLibraryEntry } from '@/lib/useAgentLibraryEntry'
 import { folderViewOf } from '@/lib/folderView'
@@ -167,10 +172,14 @@ const chip = computed(() =>
   }),
 )
 
+const openTurns = computed(() => sessions.openSession ?? NO_ASSISTANT_TURNS)
+/** Until its settings are read, only a recorded Harness says what the folders look like. */
+const harnessKnown = computed(() => sessionSettings.ready || harnessRecorded(openTurns.value))
+
 const view = computed(() =>
   folderViewOf({
     folders: chip.value?.folders ?? [],
-    ...sessionHarnessOf(sessionSettings.settings, sessions.openSession ?? NO_ASSISTANT_TURNS),
+    ...sessionHarnessOf(sessionSettings.ready ? sessionSettings.settings : {}, openTurns.value),
     agent: agentTasks.activeAgent
       ? { harness: sessionHarness(agentTasks.activeAgent.settingsTemplate) }
       : undefined,

@@ -1,5 +1,5 @@
 <template>
-  <section v-if="list" class="flex flex-col gap-2">
+  <section v-if="list && harnessKnown" class="flex flex-col gap-2">
     <SettingsHeading>{{ languages.SESSION_FOLDERS }}</SettingsHeading>
     <p v-if="view.listsOthers" class="text-xs text-muted-foreground">
       {{ languages.SESSION_FOLDERS_HINT }}
@@ -247,7 +247,7 @@ import { fillTemplate } from '@/lib/fillTemplate'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
 import { folderBaseName, isWritable, type MountedFolderRefusal } from '@/lib/mountedFolders'
 import { pickWorkstationFolder, useRendersWorkstation } from '@/lib/thinClient'
-import { NO_ASSISTANT_TURNS, sessionHarnessOf } from '@/lib/agentHarness'
+import { NO_ASSISTANT_TURNS, harnessRecorded, sessionHarnessOf } from '@/lib/agentHarness'
 import { folderViewOf } from '@/lib/folderView'
 
 const languages = useI18N().state
@@ -273,6 +273,10 @@ const agentWorkspace = computed(() => {
   return fillTemplate(languages.SESSION_FOLDER_MAKE_WORKSPACE_AGENT, { agent: agent.name })
 })
 
+const openTurns = computed(() => sessions.openSession ?? NO_ASSISTANT_TURNS)
+/** Until its settings are read, only a recorded Harness says what the folders look like. */
+const harnessKnown = computed(() => sessionSettings.ready || harnessRecorded(openTurns.value))
+
 const view = computed(() =>
   folderViewOf({
     folders: (list.value?.folders ?? []).map((folder) => ({
@@ -281,7 +285,7 @@ const view = computed(() =>
       workspace: folder.id === list.value?.workspaceId,
       writable: isWritable(folder),
     })),
-    ...sessionHarnessOf(sessionSettings.settings, sessions.openSession ?? NO_ASSISTANT_TURNS),
+    ...sessionHarnessOf(sessionSettings.ready ? sessionSettings.settings : {}, openTurns.value),
     mayChoose: true,
   }),
 )

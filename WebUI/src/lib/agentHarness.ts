@@ -31,6 +31,11 @@ export type SessionAssistantTurns = {
   assistantHarness?: AgentHarness | 'none'
 }
 
+/** The Session's own turns name its Harness, so its settings are not needed to resolve it. */
+export function harnessRecorded(session: SessionAssistantTurns): boolean {
+  return session.assistantHarness === 'pi' || session.assistantHarness === 'hermes'
+}
+
 /** No open Session: nothing has run, so nothing is fixed. */
 export const NO_ASSISTANT_TURNS: SessionAssistantTurns = {
   presetsUsed: [],

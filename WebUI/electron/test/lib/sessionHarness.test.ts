@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sessionHarnessOf } from '@/lib/agentHarness'
+import { harnessRecorded, sessionHarnessOf } from '@/lib/agentHarness'
 
 function assistant(values: Record<string, unknown>, fromDefaults: boolean) {
   return { Assistant: { bags: { Assistant: { values, fromDefaults } } } }
@@ -84,5 +84,16 @@ describe("a Session's Harness", () => {
       locked: false,
       harnessLocked: false,
     })
+  })
+})
+
+describe("whether a Session's Harness is recorded", () => {
+  it('is, once its own Assistant turn ran', () => {
+    expect(harnessRecorded({ presetsUsed: ['Assistant'], assistantHarness: 'hermes' })).toBe(true)
+  })
+
+  it('is not before its first turn, nor on a Session from before turns were marked', () => {
+    expect(harnessRecorded(fresh)).toBe(false)
+    expect(harnessRecorded({ presetsUsed: ['Assistant'] })).toBe(false)
   })
 })

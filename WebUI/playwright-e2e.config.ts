@@ -9,6 +9,8 @@ import { defineConfig } from '@playwright/test'
 // Python env setup), which can take several minutes.
 export default defineConfig({
   testDir: './e2e',
+  // Delete the Sessions the run created — see e2e/globalTeardown.ts for why.
+  globalTeardown: './e2e/globalTeardown.ts',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,

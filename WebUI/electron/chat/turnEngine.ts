@@ -33,6 +33,7 @@ import {
   type ChatTurnRequest,
   type ChatTurnSubmitResult,
   type MediaAgentCatalog,
+  type SessionDeviceChoice,
   type WorkflowRepairData,
 } from '@/types/chatIpc'
 import {
@@ -51,6 +52,7 @@ import {
 } from './chatReadiness'
 import { retrieveRagForTurn } from './ragRetrieval'
 import { executeChatComfyTool } from './chatComfyTool'
+import { sessionDeviceFromTrace } from '../artifact/mediaDeviceGate.ts'
 import { executeChatMcpTool, isChatMcpTool } from './chatMcpTool'
 import { executeChatMediaTool } from './chatMediaTool'
 import { executeChatScreenshotTool } from './chatScreenshotTool'
@@ -583,6 +585,8 @@ type BuildToolSetOptions = {
   readMediaAsDataUri?: (url: string) => Promise<string>
   /** The window `captureScreenshot` is bound to, shipped on the turn. */
   screenshotWindow?: { id: string; name: string }
+  /** The turn's local GPU; the media-device consent gate asks when ComfyUI can't use it. */
+  sessionDevice?: SessionDeviceChoice
   /** Conversation title for the TTS file name; the thread's own title lives renderer-side. */
   conversationLabel?: string
   /** The turn's messages with their attachments intact — what `transcribeAudio` reads. */
@@ -673,6 +677,7 @@ async function dispatchChatToolBody(
       defaultWorkflow: ctx.defaultWorkflow,
       allowedWorkflows: ctx.allowedWorkflows,
       readMediaAsDataUri: options.readMediaAsDataUri,
+      sessionDevice: options.sessionDevice,
     })
   }
   if (isChatMcpTool(spec.name)) {
@@ -966,6 +971,7 @@ async function runChatTurn(request: ChatTurnRequest, turn: ActiveChatTurn): Prom
       screenshotWindow: request.screenshotWindow,
       conversationLabel: request.conversationLabel,
       attachmentMessages: messagesWithAttachments,
+      sessionDevice: sessionDeviceFromTrace(request.model.trace),
       onExecute: (toolCallId, work) => {
         pendingToolExecutes.set(toolCallId, work)
       },

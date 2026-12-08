@@ -1,4 +1,5 @@
-import { serializeSession } from '../persist/sessionFiles'
+import { listSessionFolders, serializeSession } from '../persist/sessionFiles'
+import { appLoggerInstance } from '../observability/logger'
 import { mutateSession, readSession } from './sessions'
 import {
   parseSelectedPreset,
@@ -11,6 +12,7 @@ import {
   type SessionSettingsBag,
   type SessionSettingsMap,
 } from '@/types/sessionSettings'
+import type { DeviceChoice } from '@/types/chatIpc'
 
 /**
  * Session Settings (ADR-0004). The Default Settings stay in the renderer's
@@ -79,4 +81,80 @@ export async function presetSettingsFor(
     return { ...file, settings: { ...file.settings, [presetName]: next } }
   })
   return bag!
+}
+
+function plainRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
+/** A bag's device map with the named services' picks replaced; undefined when the map
+ *  holds none of them. Chat and agent bags keep theirs in `values.devices`, ComfyUI
+ *  bags in `values.settings.devices`. */
+function rewrittenDevices(
+  devices: unknown,
+  picks: Record<string, DeviceChoice>,
+): Record<string, unknown> | undefined {
+  const map = plainRecord(devices)
+  if (!map) return undefined
+  if (!Object.keys(picks).some((service) => service in map)) return undefined
+  const next: Record<string, unknown> = { ...map }
+  for (const [service, choice] of Object.entries(picks)) {
+    if (service in next) next[service] = choice
+  }
+  return next
+}
+
+function bagWithRewrittenPicks(
+  bag: SessionSettingsBag,
+  picks: Record<string, DeviceChoice>,
+): SessionSettingsBag {
+  const devices = rewrittenDevices(bag.values.devices, picks)
+  const settings = plainRecord(bag.values.settings)
+  const comfyDevices = settings ? rewrittenDevices(settings.devices, picks) : undefined
+  if (!devices && !comfyDevices) return bag
+  const values: Record<string, unknown> = { ...bag.values }
+  if (devices) values.devices = devices
+  if (comfyDevices) values.settings = { ...settings, devices: comfyDevices }
+  return { ...bag, values }
+}
+
+/**
+ * The default-GPU override: replace the named services' picks in every Session's
+ * stored bags, keeping every other pick and every bag without one untouched.
+ * A Session whose file cannot be read or written is skipped, not fatal.
+ */
+export async function rewriteSessionDevicePicks(
+  picks: Record<string, DeviceChoice>,
+): Promise<void> {
+  if (Object.keys(picks).length === 0) return
+  for (const { id } of await listSessionFolders()) {
+    try {
+      await mutateSession(id, (file) => {
+        const settings = { ...file.settings }
+        let changed = false
+        for (const [presetName, entry] of Object.entries(parseSessionSettings(file.settings))) {
+          let entryChanged = false
+          const bags = { ...entry.bags }
+          for (const [key, bag] of Object.entries(entry.bags)) {
+            const next = bagWithRewrittenPicks(bag, picks)
+            if (next === bag) continue
+            bags[key] = next
+            entryChanged = true
+          }
+          if (!entryChanged) continue
+          settings[presetName] = PresetSessionSettingsSchema.parse({ ...entry, bags })
+          changed = true
+        }
+        if (!changed) return file
+        return { ...file, settings }
+      })
+    } catch (error) {
+      appLoggerInstance.warn(
+        `default-GPU override skipped session ${id}: ${String(error)}`,
+        'sessions',
+      )
+    }
+  }
 }

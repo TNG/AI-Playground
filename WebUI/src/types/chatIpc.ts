@@ -17,6 +17,17 @@ export type ChatBackend = z.infer<typeof ChatBackendSchema>
 export const ChatEmbeddingServiceSchema = z.enum(['llamacpp-backend', 'openvino-backend'])
 
 /**
+ * A device a Session's turn runs on: the selector id plus the stable vendor
+ * uuid for re-resolving across driver/enumeration changes. Absent means the
+ * machine-level selection applies.
+ */
+export const DeviceChoiceSchema = z.object({
+  id: z.string(),
+  uuid: z.string().nullable().optional(),
+})
+export type DeviceChoice = z.infer<typeof DeviceChoiceSchema>
+
+/**
  * Document ids + query for kernel RAG retrieval after GPU admit (step 9).
  * The renderer does not precompute context; main reads the kernel-owned
  * document file, embeds, and augments the system prompt.
@@ -66,6 +77,8 @@ export const ChatModelConfigSchema = z.object({
       embeddingModelName: z.string().optional(),
       contextSize: z.number().optional(),
       modelArgs: z.string().optional(),
+      /** The Session's device: a launch-time override of the machine selection. */
+      device: DeviceChoiceSchema.optional(),
     })
     .optional(),
   /** Sampling the publisher recommends + user settings (`textInference.samplingRequestBody`). */
@@ -221,6 +234,18 @@ export type ChatCancelTurnRequest = z.infer<typeof ChatCancelTurnRequestSchema>
 
 // ── Nested media specialist run (in-process) ─────────────────────────────────
 
+/**
+ * The GPU the session's chat/agent turn runs on, for the media-device consent
+ * gate: names don't cross stacks as ids, so the gate matches by name (uuid when
+ * both sides have one). Absent for a cloud turn — nothing to compare then.
+ */
+export const SessionDeviceChoiceSchema = z.object({
+  id: z.string().optional(),
+  name: z.string(),
+  uuid: z.string().nullable().optional(),
+})
+export type SessionDeviceChoice = z.infer<typeof SessionDeviceChoiceSchema>
+
 export const MediaAgentRunRequestSchema = z.object({
   runKey: z.string().min(1),
   /** Nesting key for the GPU window: the parent chat conversation or agent session. */
@@ -234,6 +259,8 @@ export const MediaAgentRunRequestSchema = z.object({
   /** Developer setting: skip the GPU swap around in-process media calls. */
   keepModelsLoaded: z.boolean().optional(),
   model: ChatModelConfigSchema,
+  /** The parent turn's device; absent falls back to `model.trace` (chat turns). */
+  sessionDevice: SessionDeviceChoiceSchema.optional(),
 })
 export type MediaAgentRunRequest = z.infer<typeof MediaAgentRunRequestSchema>
 

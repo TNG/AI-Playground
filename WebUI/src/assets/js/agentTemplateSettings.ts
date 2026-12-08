@@ -19,6 +19,7 @@ import {
 } from '@/lib/agentHarness'
 import { agentSettingsSections } from '@/lib/agentSettingsSections'
 import { sessionSettingsToBag } from '@/lib/agentSessionSettings'
+import { resolveSessionDevice } from '@/lib/deviceChoice'
 import { normalizeNumAssistantTokens } from '@/lib/ovmsMtp'
 import { contextSizeSettingSupported, isNpuDevice } from '@/lib/llmBackendChoices'
 import { templateMediaToolSettings } from '@/lib/mediaToolSettings'
@@ -26,6 +27,7 @@ import { catalogModelToolUse, gateCapabilityCatalog } from '@/lib/modelToolUse'
 import type { SessionSettingsProblem } from '@/lib/sessionSettingsProblems'
 import { PLANNING_PHASE_CAPABILITY_IDS } from '@/types/agentCapabilities'
 import type { AgentFolderOverrides, AgentSessionSettings } from '@/types/agentSessionIpc'
+import type { DeviceChoice } from '@/types/chatIpc'
 
 export type TemplateSettingsSource = {
   template: () => AgentSessionSettings
@@ -143,6 +145,25 @@ export function useTemplateSettingsBinding(source: TemplateSettingsSource) {
     setMtpDraftTokens: (numAssistantTokens: number) => edit({ numAssistantTokens }),
     metricsEnabled: computed(() => bag.value.metricsEnabled === true),
     setMetricsEnabled: (metricsEnabled: boolean) => edit({ metricsEnabled }),
+    // The template's own device picks, keyed by service; absent = "same as the
+    // session" — a run inherits the device of the Session it runs in.
+    sessionDeviceDisplayId: (serviceName: string) => {
+      const info = backendServices.info.find((s) => s.serviceName === serviceName)
+      const device = resolveSessionDevice(
+        info?.devices ?? [],
+        template.value.devices?.[serviceName],
+      )
+      return device?.id
+    },
+    sessionDeviceChoice: (serviceName: string) => template.value.devices?.[serviceName],
+    setSessionDevice: (serviceName: string, choice: DeviceChoice) => {
+      edit({ devices: { ...(template.value.devices ?? {}), [serviceName]: choice } })
+    },
+    clearSessionDevice: (serviceName: string) => {
+      const next = { ...(template.value.devices ?? {}) }
+      delete next[serviceName]
+      edit({ devices: next })
+    },
     systemPrompt: computed(
       () => resolved.value.systemPrompt ?? agentPreset.value?.systemPrompt ?? '',
     ),

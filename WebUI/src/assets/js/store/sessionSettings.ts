@@ -272,6 +272,10 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
       if (!preset || !stored) return
       setBag(preset.name, settingsKey, { ...stored, values: clone(values) })
     },
+    sent: (settingsKey) => {
+      const preset = comfyPresetFor(settingsKey)
+      return preset ? bagOf(preset.name, settingsKey)?.fromDefaults === false : false
+    },
   })
 
   // The Agent preset's settings keep ADR-0001's shape and rules in the agent store; only
@@ -422,6 +426,14 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
     { immediate: true, flush: 'sync' },
   )
 
+  /** Re-read the open Session's settings from disk and re-apply them, for a change
+   *  main made to the stored bags (the default-GPU override rewrites the device
+   *  picks of every Session). No-op when no Session is open. */
+  function reloadFromDisk(): void {
+    if (loadedSessionId.value === null) return
+    loading.value = load(loadedSessionId.value)
+  }
+
   /** The active preset's bag in the open Session, with its preset and key. */
   function activeBag(): {
     preset: Preset
@@ -460,11 +472,15 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
   function saveAsDefault(): boolean {
     const active = activeBag()
     if (!active?.bag) return false
-    const values = clone(active.bag.values)
+    // The device is a Session Setting only: the Default Settings never pin one,
+    // so a new Session keeps inheriting the machine selection.
+    const { devices: _devices, ...values } = clone(active.bag.values)
     if (active.preset.type === 'chat') {
       textInference.settingsPerPreset = { ...textInference.settingsPerPreset, [active.key]: values }
     } else {
-      const comfy = comfyValues(active.bag)
+      const comfy = comfyValues({ ...active.bag, values })
+      // Same rule on the ComfyUI side: the device map lives in `settings`.
+      delete comfy.settings.devices
       imageGeneration.settingsPerPreset = {
         ...imageGeneration.settingsPerPreset,
         [active.key]: comfy.settings,
@@ -528,6 +544,7 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
     whenWritten,
     selectedPresetOf,
     reloadPreset,
+    reloadFromDisk,
   }
 })
 

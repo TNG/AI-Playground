@@ -197,6 +197,7 @@ import { ingestDocument, retrieveChunks } from './rag/langchainCalls.ts'
 import { handleChatAnswer, rejectAllChatAsks } from './chat/chatAsk.ts'
 import type { ArtifactMissingModel } from '@/types/mediaRequests'
 import type { IpcOkWith } from '@/types/ipcChannels'
+import type { DeviceChoice } from '@/lib/deviceChoice'
 import {
   cancelActiveArtifactRun,
   setArtifactRunnerDeps,
@@ -216,6 +217,7 @@ import {
   submitArtifactRun,
 } from './kernel/orchestrator'
 import { setMediaCatalogProvider } from './agent/capabilities/mediaDirect'
+import { setMediaDeviceStatusProvider } from './artifact/mediaDeviceGate'
 import { chatInferenceStreamsActive } from './chat/chatModelMain'
 import {
   ensureChatBackendReady,
@@ -360,6 +362,7 @@ import { setAppMediaPathResolver } from './agent/piCustomTools'
 import {
   readSelectedPreset,
   readSessionSettings,
+  rewriteSessionDevicePicks,
   writePresetSettings,
   writeSelectedPreset,
 } from './session/sessionSettings'
@@ -1737,6 +1740,15 @@ function wireArtifactRunner(settings: LocalSettings): void {
   // runner trusts (bundle + user presets, dummies behind the debug gate).
   setMediaCatalogProvider(() => getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()))
 
+  // The media-device consent gate reads ComfyUI's live device list: the card
+  // asks only when the session's GPU is one this build of ComfyUI cannot use.
+  setMediaDeviceStatusProvider(() => {
+    const service = serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | null
+    const devices = service?.devices ?? []
+    if (devices.length === 0) return null
+    return { devices, effectiveName: (devices.find((d) => d.selected) ?? devices[0])?.name }
+  })
+
   setArtifactRunnerDeps({
     getComfyService: comfyService,
     onServiceStatusChange: (cb) =>
@@ -1762,8 +1774,8 @@ function wireArtifactRunner(settings: LocalSettings): void {
         throw error
       }
     },
-    ensureOvmsImageReady: (modelId, keepModelsLoaded, resolution) =>
-      ensureOvmsImageServerReady('openvino-backend', modelId, keepModelsLoaded, resolution),
+    ensureOvmsImageReady: (modelId, keepModelsLoaded, resolution, device) =>
+      ensureOvmsImageServerReady('openvino-backend', modelId, keepModelsLoaded, resolution, device),
     readMediaAsDataUri: readAipgMediaAsDataUri,
     getPlatform: () => process.platform,
     devPresetsEnabled: () => isDeveloperMode(),
@@ -1873,6 +1885,7 @@ async function ensureOvmsImageServerReady(
   modelName: string,
   keepModelsLoaded?: boolean,
   resolution?: string,
+  device?: DeviceChoice,
 ): Promise<IpcOkWith<{ url: string }>> {
   if (!serviceRegistry) {
     return { success: false, error: 'Service registry not ready' }
@@ -1884,7 +1897,7 @@ async function ensureOvmsImageServerReady(
 
   if ('startImageServer' in service && typeof service.startImageServer === 'function') {
     try {
-      await service.startImageServer(modelName, keepModelsLoaded, resolution)
+      await service.startImageServer(modelName, keepModelsLoaded, resolution, device)
       const url =
         'getImageServerUrl' in service && typeof service.getImageServerUrl === 'function'
           ? service.getImageServerUrl()
@@ -2168,6 +2181,7 @@ function initEventHandle() {
       deleteArtifact,
       readSessionSettings,
       writePresetSettings,
+      rewriteSessionDevicePicks,
       readSelectedPreset,
       writeSelectedPreset,
       lastTurnPreset,

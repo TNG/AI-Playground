@@ -24,9 +24,9 @@
       ></drop-down-new>
     </div>
 
-    <!-- OpenVINO (OVMS) Whisper: pick the model, and (when installed) the device.
-         OVMS takes the model per server launch, so switching restarts it on the
-         next transcription. -->
+    <!-- OpenVINO (OVMS) Whisper: pick the model. OVMS takes the model per server
+         launch, so switching restarts it on the next transcription. The device
+         row moved to the Session area — see SettingsAudioInferencing. -->
     <template v-if="speechToText.selectedSttEngine === 'whisper'">
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
         <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
@@ -37,22 +37,10 @@
           @change="(v) => (speechToText.selectedOvmsModel = v as WhisperOvmsModel)"
         ></drop-down-new>
       </div>
-      <!-- Hardware: which accelerator the Whisper model loads on. -->
-      <div
-        v-if="openVinoSetUp && sttDevices.length > 0"
-        class="grid grid-cols-[120px_1fr] items-center gap-4"
-      >
-        <Label class="whitespace-nowrap">{{ languages.SETTINGS_INFERENCE_DEVICE }}</Label>
-        <drop-down-new
-          title="STT Device"
-          :value="selectedSttDevice?.id"
-          :items="sttDeviceItems"
-          @change="selectSttDevice"
-        ></drop-down-new>
-      </div>
     </template>
 
-    <!-- Standalone (torch) Whisper: pick the model, and (when installed) the device. -->
+    <!-- Standalone (torch) Whisper: pick the model. The device row moved to the
+         Session area — see SettingsAudioInferencing. -->
     <template v-if="speechToText.selectedSttEngine === 'standalone'">
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
         <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
@@ -63,14 +51,7 @@
           @change="(v) => (speechToText.selectedStandaloneModel = v as WhisperStandaloneModel)"
         ></drop-down-new>
       </div>
-      <div
-        v-if="speechToText.isStandaloneAvailable"
-        class="grid grid-cols-[120px_1fr] items-center gap-4"
-      >
-        <Label class="whitespace-nowrap">{{ languages.SETTINGS_INFERENCE_DEVICE }}</Label>
-        <device-selector backend="whisper-backend" name-only></device-selector>
-      </div>
-      <p v-else class="text-xs text-warning">
+      <p v-if="!speechToText.isStandaloneAvailable" class="text-xs text-warning">
         Install the standalone Whisper backend from Settings → Installation Management to use this
         engine.
       </p>
@@ -101,7 +82,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import DropDownNew from '@/components/DropDownNew.vue'
-import DeviceSelector from '@/components/DeviceSelector.vue'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useSpeechToText } from '@/assets/js/store/speechToText'
 import type { SttEngine } from '@/assets/js/store/speechToText'
@@ -191,24 +171,4 @@ const ovmsModelItems = computed(() =>
 
 // Note: keeping the selected engine valid for the current mode/flags is handled in
 // the speechToText store (preferredSttEngine), so it applies to every consumer.
-
-// STT device selection (Whisper loads on a dedicated OVMS device list, distinct
-// from the LLM device list DeviceSelector uses).
-const sttDevices = computed(
-  () => backendServices.info.find((bs) => bs.serviceName === 'openvino-backend')?.sttDevices ?? [],
-)
-const selectedSttDevice = computed(
-  () => sttDevices.value.find((d: InferenceDevice) => d.selected) ?? sttDevices.value[0],
-)
-const sttDeviceItems = computed(() =>
-  sttDevices.value.map((d: InferenceDevice) => ({
-    label: `${d.id}: ${d.name}`,
-    value: d.id,
-    active: true,
-  })),
-)
-
-async function selectSttDevice(deviceId: string) {
-  await backendServices.selectSttDevice('openvino-backend', deviceId)
-}
 </script>

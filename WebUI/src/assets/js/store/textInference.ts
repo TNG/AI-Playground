@@ -1,11 +1,12 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { demoAwareStorage } from '../demoAwareStorage'
 import {
   makeFileBackedPreference,
   type FileBackedPreferencesApi,
 } from '@/lib/fileBackedPreferences'
-import { useBackendServices, type BackendServiceName } from './backendServices'
+import { useBackendServices } from './backendServices'
 import { useModels } from './models'
 import type { EmbedInquiry, IndexedDocument } from '@/types/rag'
 import {
@@ -82,6 +83,14 @@ import {
 } from '@/lib/llmBackendChoices'
 import { modelSupportsThinkingToggle as supportsThinkingToggleFor } from '@/lib/llmModelChoices'
 import { sessionIdOfChatKey } from '@/lib/sessionChat'
+import { coerceDeviceMap, OVMS_STT_DEVICE_KEY, resolveSessionDevice } from '@/lib/deviceChoice'
+import {
+  getStoredPreferredDevice,
+  hydrateStoredPreferredDevice,
+  preferredDeviceKey,
+  seededDevicePicks,
+} from '@/lib/preferredDevice'
+import type { DeviceChoice } from '@/types/chatIpc'
 
 const LlmBackendSchema = z.enum(llmBackendTypes)
 export type LlmBackend = z.infer<typeof LlmBackendSchema>
@@ -430,13 +439,53 @@ export const useTextInference = defineStore(
       return newEmbeddingModels
     })
 
-    const runningOnOpenvinoNpu = computed(() =>
-      isNpuDevice(
-        backendServices.info
-          .find((s) => s.serviceName === backendToService[backend.value])
-          ?.devices.find((d) => d.selected)?.id,
-      ),
-    )
+    const runningOnOpenvinoNpu = computed(() => isNpuDevice(selectedDeviceFor('openVINO')?.id))
+
+    /**
+     * The Session's own inference devices, keyed by backend service name (the
+     * whisper sub-list under `OVMS_STT_DEVICE_KEY`). Absent entries inherit the
+     * machine selection, which stays what a new Session starts with.
+     */
+    const sessionDevices = ref<Record<string, DeviceChoice>>({})
+
+    function setSessionDevice(serviceName: string, choice: DeviceChoice): void {
+      sessionDevices.value = { ...sessionDevices.value, [serviceName]: choice }
+    }
+
+    /** The Session's stored choice for a service, when it made one. */
+    function sessionDeviceChoice(serviceName: string): DeviceChoice | undefined {
+      return sessionDevices.value[serviceName]
+    }
+
+    /** What a bound dropdown shows: the Session's pick, else the machine selection. */
+    function sessionDeviceDisplayId(serviceName: string): string | undefined {
+      const info = backendServices.info.find((s) => s.serviceName === serviceName)
+      const device = resolveSessionDevice(info?.devices ?? [], sessionDevices.value[serviceName])
+      return device?.id
+    }
+
+    /** The same for the OpenVINO whisper sub-list, which keeps its own devices. */
+    function sessionSttDeviceDisplayId(): string | undefined {
+      const info = backendServices.info.find((s) => s.serviceName === 'openvino-backend')
+      const device = resolveSessionDevice(
+        info?.sttDevices ?? [],
+        sessionDevices.value[OVMS_STT_DEVICE_KEY],
+      )
+      return device?.id
+    }
+
+    /** The choice a turn's readiness ships, verified against the live device list. */
+    function readinessDeviceChoice(serviceName: string): DeviceChoice | undefined {
+      const info = backendServices.info.find((s) => s.serviceName === serviceName)
+      const choice = sessionDevices.value[serviceName]
+      if (!info || !choice) return undefined
+      const device = resolveSessionDevice(info.devices, choice)
+      // Fall back to the machine selection when the Session's device is gone,
+      // so the turn launches instead of failing on a vanished id.
+      return device && (device.id === choice.id || device.uuid === choice.uuid)
+        ? { id: device.id, uuid: device.uuid }
+        : undefined
+    }
 
     const selectModel = (backend: LlmBackend, modelName: string) => {
       selectedModels.value[backend] = modelName
@@ -465,11 +514,13 @@ export const useTextInference = defineStore(
 
     // Get the selected device for a backend, defaulting to the active one. The
     // vRAM estimator asks about `llamaCPP` whatever is active, because it only
-    // ever judges GGUF models.
+    // ever judges GGUF models. A Session-owned device wins over the machine's.
     const selectedDeviceFor = (which: LlmBackend = backend.value): InferenceDevice | undefined => {
-      const serviceName = backendToService[which] as BackendServiceName
+      const serviceName = backendToService[which]
+      if (!serviceName) return undefined
       const serviceInfo = backendServices.info.find((s) => s.serviceName === serviceName)
-      return serviceInfo?.devices.find((d) => d.selected)
+      if (!serviceInfo) return undefined
+      return resolveSessionDevice(serviceInfo.devices, sessionDevices.value[serviceName])
     }
 
     const selectedDevice = (): InferenceDevice | undefined => selectedDeviceFor()
@@ -983,6 +1034,9 @@ export const useTextInference = defineStore(
       // The old global tool map is not a section field; seed it into the
       // hydrated per-preset settings from the leftover captured at setup.
       migrateGlobalToolEnablement(settingsPrefs.legacyRaw)
+      // A first-use bag's device seed reads the stored default GPU
+      // synchronously, so hydrate it before the first settings load below.
+      await hydrateStoredPreferredDevice()
       // The catalog-ready watch can fire before this hydrate (preset files
       // load during conversations/media init) and would otherwise apply
       // defaults from an empty map, then never reload.
@@ -1349,7 +1403,7 @@ export const useTextInference = defineStore(
             // in the main process from the catalog's `enableMtp` flag.
             backend.value === 'llamaCPP' ? activeLlmModel.value?.llamaCppArgs : undefined,
             skipGpuAdmissionFromKeepModelsLoaded(developerSettings.keepModelsLoaded),
-            options,
+            { ...options, device: readinessDeviceChoice(serviceName) },
           )
           if (backend.value === 'openVINO') notifyOvmsMtpStale()
         } catch (error) {
@@ -1484,6 +1538,54 @@ export const useTextInference = defineStore(
       return preset.toolsEnabledByDefault ?? preset.requiresToolCalling === true
     }
 
+    /** Local services the active chat preset can run on — the seed's targets. */
+    function presetDeviceServices(): BackendServiceName[] {
+      const preset = activePreset.value
+      if (!preset?.backends) return []
+      return [...new Set(preset.backends.flatMap((b) => backendToService[b] ?? []))]
+    }
+
+    function serviceDevices(serviceName: string): readonly InferenceDevice[] {
+      return backendServices.info.find((s) => s.serviceName === serviceName)?.devices ?? []
+    }
+
+    // A first-use bag may seed before a service's device list arrives. Detection is
+    // fired and the missing picks land when the lists do — same settings still
+    // active, still unpinned, and only where no pick was made since.
+    let pendingDeviceSeed: { settingsKey: string; services: BackendServiceName[] } | null = null
+
+    function armPendingDeviceSeed(
+      services: readonly BackendServiceName[],
+      pref: PreferredDevice | null,
+      settingsKey: string,
+    ): void {
+      pendingDeviceSeed = null
+      if (!pref) return
+      const missing = services.filter((s) => serviceDevices(s).length === 0)
+      if (missing.length === 0) return
+      pendingDeviceSeed = { settingsKey, services: missing }
+      for (const serviceName of missing) {
+        void backendServices.detectDevices(serviceName).then(settlePendingDeviceSeed, () => {})
+      }
+    }
+
+    function settlePendingDeviceSeed(): void {
+      const pending = pendingDeviceSeed
+      if (!pending) return
+      pendingDeviceSeed = null
+      if (getSettingsKey() !== pending.settingsKey) return
+      const binding = activeSettingsBinding()
+      if (!binding || binding.pinned()) return
+      const picks = seededDevicePicks(pending.services, getStoredPreferredDevice(), serviceDevices)
+      for (const serviceName of Object.keys(picks)) {
+        if (sessionDevices.value[serviceName] === undefined) continue
+        delete picks[serviceName]
+      }
+      if (Object.keys(picks).length === 0) return
+      console.log('Seeding late device picks', pending.settingsKey, picks)
+      sessionDevices.value = { ...sessionDevices.value, ...picks }
+    }
+
     // Load saved settings for the active preset
     function loadSettingsForActivePreset() {
       console.log('Loading settings for active preset', activePreset.value)
@@ -1499,15 +1601,47 @@ export const useTextInference = defineStore(
       const binding = activeSettingsBinding()
       const sessionSettings = binding?.load(defaultSettings, embeddingBackend.value) ?? null
       const savedSettings = sessionSettings ?? defaultSettings
+
+      // The device is a Session Setting: restore the Session's own picks, or
+      // fall back to the machine selection (an empty map, including when no
+      // Session holds this preset's settings). Any service the Session never
+      // chose — a bag this load creates, or a stored one whose `devices` map
+      // lacks the entry (main mints new records with `settings: {}`, and a "+"
+      // copy carries the source's) — starts on the stored default GPU where it
+      // differs from the machine selection. A sent Session never re-seeds: it
+      // keeps whatever it ran on.
+      const pinned = binding !== null && sessionSettings !== null && binding.pinned()
+      let restoredDevices = coerceDeviceMap(savedSettings.devices)
+      let seededIntoBag = false
+      if (!pinned) {
+        const missing = presetDeviceServices().filter((s) => restoredDevices[s] === undefined)
+        const pref = getStoredPreferredDevice()
+        const picks = seededDevicePicks(missing, pref, serviceDevices)
+        if (Object.keys(picks).length > 0) {
+          console.log(
+            'Seeding device picks for new session',
+            settingsKey,
+            sessionSettings === null ? '(first use)' : '(bag had no device entry)',
+            'preferred:',
+            pref ? preferredDeviceKey(pref) : null,
+            'picks:',
+            picks,
+          )
+          restoredDevices = { ...restoredDevices, ...picks }
+          seededIntoBag = true
+        }
+        armPendingDeviceSeed(missing, pref, settingsKey)
+      }
+      sessionDevices.value = restoredDevices
       // A sent session's stored backend is applied as-is; an unusable one blocks Send instead.
-      const pinned = sessionSettings !== null && binding !== null && binding.pinned()
       const pinnedBackend = pinned ? (savedSettings.backend as LlmBackend | undefined) : undefined
       console.log('Loading settings for preset', settingsKey, savedSettings)
       const preset = activePreset.value
 
       // Backend and preferred model go through the shared silent repair: an unavailable
       // choice is replaced rather than restored. A preset with no saved backend never
-      // inherits the previously active preset's backend. The device is a Machine Setting.
+      // inherits the previously active preset's backend. The device is a Session
+      // Setting, restored above from the same bag.
       const repaired = repairChatSettings(
         { backend: savedSettings.backend as LlmBackend | undefined },
         {
@@ -1519,11 +1653,7 @@ export const useTextInference = defineStore(
             return info?.status === 'running'
           }),
           models: llmModels.value,
-          onNpu: isNpuDevice(
-            backendServices.info
-              .find((s) => s.serviceName === backendToService.openVINO)
-              ?.devices.find((d) => d.selected)?.id,
-          ),
+          onNpu: isNpuDevice(selectedDeviceFor('openVINO')?.id),
         },
       )
       if (repaired.backend) backend.value = repaired.backend
@@ -1749,9 +1879,11 @@ export const useTextInference = defineStore(
         cloudMode.selectProvider(sessionProvider)
       }
 
-      // A session with no settings of its own (a Draft Session) takes the repaired defaults.
+      // A session with no settings of its own (a Draft Session) takes the repaired
+      // defaults, and a load that seeded device picks into an existing bag writes
+      // them back so they survive without re-seeding on every load.
       const repairedFromDefaults = !pinned && binding === presetSessionBinding
-      if (binding && (!sessionSettings || repairedFromDefaults)) {
+      if (binding && (!sessionSettings || seededIntoBag || repairedFromDefaults)) {
         binding.save(sessionSettingsBag(), embeddingBackend.value, true)
       }
       if (pinned) binding.loaded(sessionSettingsBag(), embeddingBackend.value)
@@ -1925,9 +2057,13 @@ export const useTextInference = defineStore(
     }
     let sessionSettingsBinding: SessionSettingsBinding | null = null
 
-    /** The live bag plus the cloud provider, which only a session stores. */
+    /** The live bag plus the session-owned values that never touch the preset defaults. */
     function sessionSettingsBag(): SettingsBag {
-      return { ...currentSettingsBag(), cloudProviderId: cloudMode.selectedProviderId }
+      return {
+        ...currentSettingsBag(),
+        cloudProviderId: cloudMode.selectedProviderId,
+        devices: { ...sessionDevices.value },
+      }
     }
 
     const sessionSettingsBindingRef = shallowRef<SessionSettingsBinding | null>(null)
@@ -2050,6 +2186,7 @@ export const useTextInference = defineStore(
         numAssistantTokens,
         ragMode,
         stashedStandardContextSize,
+        sessionDevices,
         () => cloudMode.selectedProviderId,
       ],
       () => {
@@ -2281,6 +2418,14 @@ export const useTextInference = defineStore(
       getCurrentDeviceId,
       getCurrentDeviceName,
       getDeviceNameForBackend,
+
+      // Session-owned devices (per backend service)
+      sessionDevices,
+      setSessionDevice,
+      sessionDeviceChoice,
+      sessionDeviceDisplayId,
+      sessionSttDeviceDisplayId,
+      readinessDeviceChoice,
 
       // Thinking toggle support
       thinkingEnabled,

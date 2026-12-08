@@ -48,6 +48,15 @@ export type ChatAskBody =
   | { kind: 'channel-voice-reply'; channel: ChannelKind; text: string; replyTo?: string }
   /** The `.glb` travels as bytes: a workspace file is under no root the window can load. */
   | { kind: 'render-3d-thumbnail'; modelBase64: string }
+  /**
+   * An in-chat media run would move to a GPU the session's selected GPU can't
+   * serve (ComfyUI has no device for it). The card asks before the run starts;
+   * `remember` (per app run) suppresses further asks for the same device pair.
+   */
+  | { kind: 'confirm-media-device'; sessionDeviceName: string; mediaDeviceName: string }
+
+/** The `confirm-media-device` answer: proceed, and whether to stop asking for this pair. */
+export type MediaDeviceConsentAnswer = { proceed: boolean; remember?: boolean }
 
 /** A rendered 3D screenshot: JPEG bytes, base64 without a data-URI prefix. */
 export type Render3dThumbnailResult = { base64: string; mime: 'image/jpeg' }

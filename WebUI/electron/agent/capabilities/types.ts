@@ -2,6 +2,7 @@ import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-age
 import type { SessionMediaTarget, SkillSource } from '../piCustomTools.ts'
 import type { PlanningEnd } from '../planningPhase.ts'
 import type { AgentToolSpec } from '@/types/agentIpc'
+import type { SessionDeviceChoice } from '@/types/chatIpc'
 import type { ResolvedMountedFolder } from '@/lib/mountedFolders'
 import type { ModelToolUse } from '@/lib/modelToolUse'
 import type { OverviewChrome } from '@/types/overviewChrome'
@@ -55,6 +56,8 @@ export type CapabilityHost = {
   responseLocale?: string
   /** The Overview chrome, resolved by the renderer for its own locale. */
   overviewChrome?: OverviewChrome
+  /** The turn's local GPU; the media-device consent gate asks when ComfyUI can't use it. */
+  sessionDevice?: SessionDeviceChoice
 }
 
 /** A slash command a capability offers, runnable as a prompt of its own. */

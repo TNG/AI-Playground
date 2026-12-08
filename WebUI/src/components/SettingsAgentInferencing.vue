@@ -62,6 +62,30 @@
         <CapabilityIcons v-if="binding.currentModel" :model="binding.currentModel" />
       </div>
     </SettingsRow>
+    <!-- A Session-owned pick: it applies at the Session's next turn, not machine-wide.
+         A Settings Template owns its pick too; unpinned, a run uses the device of the
+         Session it runs in. -->
+    <SettingsRow
+      v-if="binding.backend !== 'cloud'"
+      role="group"
+      :aria-label="languages.DEVICE"
+      :label="languages.DEVICE"
+    >
+      <DeviceSelector
+        :backend="deviceServiceName"
+        :model-value="deviceRowValue"
+        :unpinned-item="unpinnedDeviceItem"
+        @update:model-value="
+          (_id: string, device: InferenceDevice | undefined) =>
+            device &&
+            binding.setSessionDevice(deviceServiceName, {
+              id: device.id,
+              uuid: device.uuid,
+            })
+        "
+        @unpin="binding.clearSessionDevice?.(deviceServiceName)"
+      />
+    </SettingsRow>
     <SettingsRow
       v-if="binding.contextSizeSupported"
       :label="languages.ANSWER_CONTEXT_SIZE"
@@ -204,12 +228,6 @@
       {{ languages.AGENT_SETTINGS_NEXT_TURN }}
     </p>
 
-    <template v-if="!template && binding.backend !== 'cloud'" #machine>
-      <SettingsRow role="group" :aria-label="languages.DEVICE" :label="languages.DEVICE">
-        <DeviceSelector :backend="deviceServiceName" />
-      </SettingsRow>
-    </template>
-
     <template v-if="!template" #reset-fallback>
       <AgentPresetDefaultsActions @reset="template || panel.refreshCapabilityCatalog()" />
     </template>
@@ -220,7 +238,7 @@
 import { computed } from 'vue'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
-import { backendToService, useTextInference } from '@/assets/js/store/textInference'
+import { backendToService } from '@/assets/js/store/textInference'
 import { useI18N } from '@/assets/js/store/i18n'
 import { usePresets } from '@/assets/js/store/presets'
 import AgentPresetDefaultsActions from '@/components/AgentPresetDefaultsActions.vue'
@@ -241,7 +259,6 @@ import { OVMS_MTP_ASSISTANT_TOKENS_MAX, OVMS_MTP_ASSISTANT_TOKENS_MIN } from '@/
 import { reasoningEfforts } from '@/types/shared'
 
 const languages = useI18N().state
-const textInference = useTextInference()
 const presetsStore = usePresets()
 
 const props = defineProps<{
@@ -290,8 +307,25 @@ function setMtpDraftTokens(event: Event): void {
   if (value !== undefined) binding.value.setMtpDraftTokens(value)
 }
 
-// Only rendered for local backends, so the fallback is inert.
+// Only rendered for local backends, so the fallback is inert. The binding's own
+// backend — a template may sit on one the live chat controls do not.
 const deviceServiceName = computed(
-  () => backendToService[textInference.backend] ?? 'llamacpp-backend',
+  () => backendToService[binding.value.backend] ?? 'llamacpp-backend',
+)
+
+// A template can sit unpinned: its runs use the device of the Session they run
+// in. The sentinel id can never match a real device id, so the dropdown shows
+// the "same as the session" item as the active one.
+const SAME_AS_SESSION = '__same-as-session__'
+const canUnpin = computed(() => binding.value.clearSessionDevice !== undefined)
+const unpinnedDeviceItem = computed(() =>
+  canUnpin.value
+    ? { id: SAME_AS_SESSION, label: languages.AGENT_DEVICE_SAME_AS_SESSION }
+    : undefined,
+)
+const deviceRowValue = computed(() =>
+  canUnpin.value && !binding.value.sessionDeviceChoice(deviceServiceName.value)
+    ? SAME_AS_SESSION
+    : binding.value.sessionDeviceDisplayId(deviceServiceName.value),
 )
 </script>

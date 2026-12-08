@@ -45,6 +45,13 @@ import {
 import type { MediaRerun, TurnDeletion, TurnRemoval } from '@/lib/turnTypes'
 import type { Preset } from './presets'
 import {
+  coerceDeviceMap,
+  displayDeviceId,
+  resolveSessionDevice,
+  type DeviceChoice,
+} from '@/lib/deviceChoice'
+import { getStoredPreferredDevice, seededDevicePicks } from '@/lib/preferredDevice'
+import {
   getDemoModeInputImage,
   getDemoModeSketchInputImage,
   getDemoModeUpscaleInputImage,
@@ -126,7 +133,6 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
   const i18nState = i18n.state
 
   const activePreset = computed(() => {
-    console.log('### activePreset', presetsStore.activePresetWithVariant)
     if (presetsStore.activePresetWithVariant?.type === 'comfy')
       return presetsStore.activePresetWithVariant
     return null
@@ -207,7 +213,6 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
   }
 
   const backend = computed(() => {
-    console.log('### computing backend', activePreset.value?.backend)
     if (!activePreset.value) return 'comfyui' as const
     return activePreset.value.backend as 'comfyui'
   })
@@ -310,6 +315,7 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     use: (settingsKey: string, defaults: ComfySettingsValues) => ComfySettingsValues | null
     peek: (settingsKey: string) => ComfySettingsValues | null
     write: (settingsKey: string, values: ComfySettingsValues) => void
+    sent: (settingsKey: string) => boolean
   }
   const sessionBinding = shallowRef<ComfySessionBinding | null>(null)
 
@@ -321,6 +327,45 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     return {
       settings: { ...settingsPerPreset.value[settingsKey] },
       inputs: { ...comfyInputsPerPreset.value[settingsKey] },
+    }
+  }
+
+  /**
+   * The defaults a first-use bag starts from, with the stored default GPU seeded into
+   * `settings.devices` where it differs from the machine selection — the same rule a
+   * chat bag's first use seeds under. Only a bag this call creates takes them (a
+   * stored bag ignores the defaults), and the Default Settings never carry a pick.
+   */
+  function seededDefaultsFor(settingsKey: string): ComfySettingsValues {
+    const defaults = defaultsFor(settingsKey)
+    const picks = seededDevicePicks(
+      ['comfyui-backend'],
+      getStoredPreferredDevice(),
+      (serviceName) =>
+        backendServices.info.find((s) => s.serviceName === serviceName)?.devices ?? [],
+    )
+    if (Object.keys(picks).length === 0) return defaults
+    return { ...defaults, settings: { ...defaults.settings, devices: picks } }
+  }
+
+  /**
+   * A stored bag that never chose a device — a `settings: {}` record main mints,
+   * a "+" copy — takes the default GPU under the same rule a first-use bag seeds.
+   * A sent Session keeps whatever it ran on.
+   */
+  function seedStoredComfyDevicePick(settingsKey: string, effective: ComfySettingsValues): void {
+    if (sessionBinding.value?.sent(settingsKey)) return
+    const devices = coerceDeviceMap(effective.settings?.devices)
+    if (devices['comfyui-backend'] !== undefined) return
+    const picks = seededDevicePicks(
+      ['comfyui-backend'],
+      getStoredPreferredDevice(),
+      (serviceName) =>
+        backendServices.info.find((s) => s.serviceName === serviceName)?.devices ?? [],
+    )
+    const pick = picks['comfyui-backend']
+    if (pick) {
+      patchSaved(settingsKey, 'settings', { devices: { ...devices, 'comfyui-backend': pick } })
     }
   }
 
@@ -467,6 +512,49 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
 
   // Note: Preset/variant changes are now handled by the orchestrator (usePresetSwitching),
   // which calls loadSettingsForActivePreset() explicitly. No watcher needed.
+
+  /** The Session's device pick for a service, when the open Session holds this preset's settings. */
+  function sessionDeviceChoice(serviceName: string): DeviceChoice | undefined {
+    const settingsKey = getSettingsKey()
+    if (!settingsKey) return undefined
+    return coerceDeviceMap(savedSettingsFor(settingsKey)?.devices)[serviceName]
+  }
+
+  /** What a bound dropdown shows: the Session's pick, else the machine selection. */
+  function sessionDeviceDisplayId(serviceName: string): string | undefined {
+    const info = backendServices.info.find((s) => s.serviceName === serviceName)
+    return displayDeviceId(info?.devices ?? [], sessionDeviceChoice(serviceName))
+  }
+
+  /**
+   * A Session-owned device pick. Only written while the open Session holds this
+   * preset's settings — never into the Default Settings.
+   */
+  function setSessionDevice(serviceName: string, choice: DeviceChoice): void {
+    const settingsKey = getSettingsKey()
+    if (!settingsKey || !sessionBinding.value?.peek(settingsKey)) return
+    const devices = coerceDeviceMap(savedSettingsFor(settingsKey)?.devices)
+    patchSaved(settingsKey, 'settings', { devices: { ...devices, [serviceName]: choice } })
+  }
+
+  /**
+   * The verified device picks a run ships: entries whose stored choice still
+   * resolves to a live device. Absent when the Session never picked one.
+   */
+  function runDeviceChoicesFor(settingsKey?: string): Record<string, DeviceChoice> | undefined {
+    const key = settingsKey ?? getSettingsKey()
+    if (!key) return undefined
+    const stored = coerceDeviceMap(savedSettingsFor(key)?.devices)
+    const verified: Record<string, DeviceChoice> = {}
+    for (const [serviceName, choice] of Object.entries(stored)) {
+      const info = backendServices.info.find((s) => s.serviceName === serviceName)
+      const device = info ? resolveSessionDevice(info.devices, choice) : undefined
+      if (device && (device.id === choice.id || device.uuid === choice.uuid)) {
+        verified[serviceName] = { id: device.id, uuid: device.uuid }
+      }
+    }
+    return Object.keys(verified).length > 0 ? verified : undefined
+  }
 
   function applyReferenceUrl(imageUrl: string) {
     const inputs = comfyInputs.value.filter((input) => input.type === 'image')
@@ -744,7 +832,10 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     if (!activePreset.value) return
 
     const settingsKey = getSettingsKey()
-    if (settingsKey) sessionBinding.value?.use(settingsKey, defaultsFor(settingsKey))
+    if (settingsKey) {
+      const effective = sessionBinding.value?.use(settingsKey, seededDefaultsFor(settingsKey))
+      if (effective) seedStoredComfyDevicePick(settingsKey, effective)
+    }
     loadingSettings = true
     console.log(
       '### loadSettingsForActivePreset',
@@ -1343,6 +1434,10 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     bindSessionSettings,
     defaultsFor,
     savedInputsFor,
+    sessionDeviceChoice,
+    sessionDeviceDisplayId,
+    setSessionDevice,
+    runDeviceChoicesFor,
     resetActivePresetSettings,
     getMissingModels,
     getMissingModelsFor,

@@ -13,6 +13,7 @@ import { gateCatalogForHarness } from '@/lib/agentHarness'
 import { agentSettingsSections } from '@/lib/agentSettingsSections'
 import { storeMediaToolSettings } from '@/lib/mediaToolSettings'
 import { catalogModelToolUse, gateCapabilityCatalog } from '@/lib/modelToolUse'
+import type { DeviceChoice } from '@/types/chatIpc'
 import type { ReasoningEffort } from '@/types/shared'
 
 /** The active Agent Preset's settings as both settings tabs read and write them. */
@@ -112,6 +113,11 @@ export function useAgentSettingsPanel() {
     setMetricsEnabled: (enabled: boolean) => {
       textInference.metricsEnabled = enabled
     },
+    sessionDeviceDisplayId: (serviceName: string) =>
+      textInference.sessionDeviceDisplayId(serviceName),
+    sessionDeviceChoice: (serviceName: string) => textInference.sessionDeviceChoice(serviceName),
+    setSessionDevice: (serviceName: string, choice: DeviceChoice) =>
+      textInference.setSessionDevice(serviceName, choice),
     systemPrompt: computed(() => textInference.systemPrompt),
     presetSystemPrompt: computed(() => agentMode.activeAgentPreset?.systemPrompt ?? ''),
     setSystemPrompt: (prompt: string) => {

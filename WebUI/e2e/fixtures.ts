@@ -5,13 +5,13 @@ import {
   type Page,
 } from '@playwright/test'
 import { execSync } from 'child_process'
-import os from 'os'
 import path from 'path'
 import fs from 'fs'
 import { getMainWindow } from './helpers'
 import { AppDriver } from './appDriver'
 import { watchAppErrors } from './appErrors'
 import { noteMainProcessOutput, resetMainProcessLog } from './mainProcessLog'
+import { E2E_USER_DATA_DIR } from './e2eUserDataDir'
 
 export const VITE_PORT = 25413
 export const VITE_URL = `http://127.0.0.1:${VITE_PORT}`
@@ -70,17 +70,7 @@ function ensureMainBuilt(): void {
   mainBuilt = true
 }
 
-/**
- * The tests' own userData, with their own preferences, Sessions and media inside it: they assume
- * a fresh app, so a dev session's settings (a backend switched off, a version override, media
- * delegation off) must not reach them. Named, so it can be inspected or deleted.
- */
-export const E2E_USER_DATA_DIR = path.join(
-  process.platform === 'win32'
-    ? (process.env.APPDATA ?? os.homedir())
-    : path.join(os.homedir(), '.config'),
-  'ai-playground-e2e',
-)
+export { E2E_USER_DATA_DIR } from './e2eUserDataDir'
 
 /** Best-effort removal of a stale Electron single-instance lock (POSIX only). */
 function cleanupSingletonLock(): void {
@@ -99,9 +89,31 @@ export type LaunchOptions = {
   userDataDir?: string
 }
 
+/**
+ * The suite's locators are English accessible names, so the app's language must not
+ * follow the OS locale: a German Windows machine renders "AI Playground Einrichtung"
+ * and every name-based locator misses. Pin English via the machine-level override in
+ * the launch's dev settings overlay (`ai-playground-local-settings.json`, main.ts).
+ * Idempotent; the app round-trips the key when it rewrites the file.
+ */
+function pinEnglishLocale(userDataDir: string): void {
+  const file = path.join(userDataDir, 'ai-playground-local-settings.json')
+  let settings: Record<string, unknown> = {}
+  try {
+    settings = JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    // absent or unreadable — start fresh; the app merges its defaults over it
+  }
+  if (settings.languageOverride === 'en-US') return
+  settings.languageOverride = 'en-US'
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(settings, null, 2))
+}
+
 async function launchOnce(options: LaunchOptions): Promise<ElectronApplication> {
   if (!options.userDataDir) cleanupSingletonLock()
   const userDataDir = options.userDataDir ?? E2E_USER_DATA_DIR
+  pinEnglishLocale(userDataDir)
   const app = await electron.launch({
     // On Linux the dev `node_modules/electron/dist/chrome-sandbox` helper isn't
     // setuid-root (only the packaged build fixes that, via after-pack.cjs), so the

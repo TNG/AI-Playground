@@ -33,6 +33,7 @@ import {
 import type { ArtifactPhase, ArtifactRunOwner, ArtifactRunTag } from '@/types/kernelEvents'
 import type { MediaItem } from '@/types/mediaItem'
 import type { ArtifactRunMode, ArtifactRunResult } from '@/types/artifactIpc'
+import type { DeviceChoice } from '@/lib/deviceChoice'
 import type { Summariser } from '@/types/sessionIpc'
 import type { IpcOkWith } from '@/types/ipcChannels'
 import {
@@ -134,6 +135,8 @@ export type ArtifactRunPayload = {
   activityId?: string
   /** The Session a panel run belongs to: its outputs and History Entry settle there. */
   sessionId?: string
+  /** The Session's device picks by backend service; absent = machine selection. */
+  devices?: Record<string, DeviceChoice>
   /** The renderer-resolved local model and reply language for that Session's summary. */
   summariser?: Summariser
 }
@@ -148,6 +151,8 @@ export type RunnerComfyService = {
   baseUrl: string
   start(): Promise<string>
   stop(): Promise<string>
+  /** Apply a Session's device for this run; may stop a server on another device. */
+  applySessionDevice(device?: DeviceChoice): Promise<void>
   getLoopbackAuthToken(): string
   serviceDir: string
   getTorchBackendEnv(): Record<string, string>
@@ -177,6 +182,7 @@ export type ArtifactRunnerDeps = {
     modelId: string,
     keepModelsLoaded: boolean,
     resolution: string,
+    device?: DeviceChoice,
   ): Promise<IpcOkWith<{ url: string }>>
   readMediaAsDataUri(url: string): Promise<string | null>
   getPlatform(): NodeJS.Platform
@@ -735,6 +741,9 @@ function solidViewPng(): Blob {
 async function startBackendAndWait(run: ActiveRun): Promise<string | null> {
   const service = runnerDeps!.getComfyService()
   if (!service) throw new Error('ComfyUI backend service not found')
+  // The Session's device pick applies at its next run: a server already
+  // running on another device is stopped here and restarted on the pick.
+  await service.applySessionDevice(run.payload.devices?.['comfyui-backend'])
   if (service.currentStatus === 'running') return service.baseUrl
 
   // Subscribe before start(): a start() that reaches 'running' without a
@@ -993,6 +1002,7 @@ async function driveRun(run: ActiveRun, deps: ArtifactRunnerDeps): Promise<void>
       modelId,
       run.payload.keepModelsLoaded ?? false,
       `${run.payload.params.width}x${run.payload.params.height}`,
+      run.payload.devices?.['openvino-backend'],
     )
     if (!result.success) {
       failRun(run, `Failed to start OVMS image server: ${result.error}`, false)

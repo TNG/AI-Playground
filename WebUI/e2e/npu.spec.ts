@@ -11,7 +11,8 @@ test.describe('NPU', { tag: '@openvino' }, () => {
   skipOpenVinoOnNvidia('The NPU haiku')
 
   test('Assistant composes a haiku on the NPU (OpenVINO)', async ({ app }) => {
-    // Install + backend restart on device switch + a text turn exceed the default timeout.
+    // Install + the backend relaunching onto the NPU at the Session's next turn + the
+    // text turn itself exceed the default timeout.
     test.setTimeout(30 * 60_000)
 
     await app.installAllBackends()

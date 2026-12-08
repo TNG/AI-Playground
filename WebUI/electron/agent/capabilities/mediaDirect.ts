@@ -81,6 +81,7 @@ async function runDirectTool(
     // key the nested run waits for that occupancy to clear and deadlocks.
     conversationKey: host.sessionId,
     keepModelsLoaded: host.keepModelsLoaded,
+    ...(host.sessionDevice ? { sessionDevice: host.sessionDevice } : {}),
     signal,
   })
 }

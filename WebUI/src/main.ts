@@ -11,6 +11,7 @@ import { useConversations } from './assets/js/store/conversations'
 import { useSessions } from './assets/js/store/sessions'
 import { useSessionChat } from './assets/js/store/sessionChat'
 import { useSessionSettings } from './assets/js/store/sessionSettings'
+import { useSetupWizard } from './assets/js/store/setupWizard'
 import { useSessionLifecycle } from './assets/js/store/sessionLifecycle'
 import { useSessionDefaultInputs } from './assets/js/store/sessionDefaultInputs'
 import { useAgentMode } from './assets/js/store/agentMode'
@@ -189,6 +190,12 @@ await migrateHomeAgentThreads({
 // Binds every other preset's settings to the open Session once the Default Settings
 // they copy from have hydrated (ADR-0004).
 await useSessionSettings().whenLoaded()
+// The default-GPU override rewrites the stored picks of every Session main-side;
+// this refreshes the open Session's in-memory copies. Wired here because the
+// sessionSettings store cannot import the wizard store (presetSwitching closes
+// that cycle), so the composition root hands the callback across.
+const sessionSettingsStore = useSessionSettings()
+useSetupWizard().afterDeviceRewrite = () => sessionSettingsStore.reloadFromDisk()
 // Hydrate opened a Session without going through openSession.
 useAgentMode().reloadOpenSessionSettings()
 await useSessionLifecycle().restoreOpenSessionPreset()

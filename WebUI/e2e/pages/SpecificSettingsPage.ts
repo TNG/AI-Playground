@@ -261,8 +261,10 @@ export class SpecificSettingsPage {
 
   /**
    * The chat "Device" (inference hardware) picker trigger — a DropDownNew button in the
-   * "Device" label row (SettingsChatInferencing.vue). Shown for local backends; Cloud Mode swaps
-   * it for a Provider picker, so it's absent there.
+   * "Device" label row (SettingsChatInferencing.vue). The row is Session-owned: it shows
+   * this Session's pick, falling back to the machine's selection, and the pick applies
+   * lazily at the Session's next turn. Shown for local backends; Cloud Mode swaps it for
+   * a Provider picker, so it's absent there.
    */
   private deviceTrigger(): Locator {
     return this.panel().getByRole('group', { name: 'Device', exact: true }).getByRole('button')
@@ -291,9 +293,10 @@ export class SpecificSettingsPage {
   /**
    * Select the first chat inference device whose label contains `substring`
    * (case-insensitive) — e.g. "NPU". Must be called with the Inferencing tab shown.
-   * Switching device restarts the backend, so callers should let the app settle (and
-   * resolve any model-download dialog) before sending. Returns false — selection
-   * unchanged — when no device matches or no device picker is shown.
+   * The pick applies at the Session's next turn: the backend relaunches on that device
+   * while the turn's model loads, so callers should resolve any model-download dialog
+   * at the send, not here. Returns false — selection unchanged — when no device matches
+   * or no device picker is shown.
    */
   async selectDeviceContaining(substring: string): Promise<boolean> {
     const trigger = this.deviceTrigger()
@@ -316,33 +319,6 @@ export class SpecificSettingsPage {
     // restart) lands.
     await expect(trigger).toContainText(new RegExp(substring, 'i'), { timeout: 30_000 })
     return true
-  }
-
-  /**
-   * Switch to any inference device other than the one in use, which restarts the
-   * serving backend (the device is a launch argument for both llama.cpp and OVMS).
-   * That restart is the only way a test can get a model *unloaded*: nothing in the UI
-   * stops a backend, and weights a running backend still holds open cannot be deleted
-   * from disk on Windows. Must be called with the Inferencing tab shown. Returns false
-   * — selection unchanged — when there is no device picker or no second device to move
-   * to.
-   */
-  async selectOtherDevice(): Promise<boolean> {
-    const trigger = this.deviceTrigger()
-    if (!(await trigger.isVisible().catch(() => false))) return false
-    const current = (await trigger.innerText()).trim()
-    const other = (await this.availableDevices()).find((device) => device !== current)
-    if (!other) return false
-    await trigger.click()
-    const menu = this.page.getByRole('menu')
-    await menu.getByRole('menuitem', { name: other, exact: true }).click()
-    await menu.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
-    await expect(trigger).toContainText(other, { timeout: 30_000 })
-    // `toContainText` alone would also pass if the trigger still showed the old
-    // device and `other` merely happened to be a substring of it. The caller uses
-    // the return value to claim the backend restarted, so only report a switch
-    // once the label it is showing is genuinely no longer the original one.
-    return (await trigger.innerText()).trim() !== current
   }
 
   /**

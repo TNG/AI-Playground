@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { getStoredPreferredDevice, setStoredPreferredDevice } from '@/lib/preferredDevice'
 
 // The preset a reopened Session starts on (ADR-0004): the prompt bar's own pick outranks
 // the last turn's, and boot or the delete fallback restores it the way an explicit open does.
@@ -14,6 +15,7 @@ const sessionsMock = vi.hoisted(() => ({
   open: vi.fn(),
   remove: vi.fn(),
   pickAgent: vi.fn(),
+  create: vi.fn(),
 }))
 
 const sessionSettingsMock = vi.hoisted(() => ({
@@ -33,6 +35,7 @@ const presetsMock = vi.hoisted(() => ({
 }))
 
 const switchingMock = vi.hoisted(() => ({ switchPreset: vi.fn(), isSwitching: false }))
+const promptBarSwitchTo = vi.hoisted(() => vi.fn(async () => {}))
 
 vi.mock('@/assets/js/store/sessions', () => ({ useSessions: () => sessionsMock }))
 vi.mock('@/assets/js/store/sessionSettings', () => ({
@@ -52,7 +55,10 @@ vi.mock('@/assets/js/store/sessionFiles', () => ({
 }))
 vi.mock('@/assets/js/store/sessionTabs', () => ({ useSessionTabs: () => ({ land: vi.fn() }) }))
 vi.mock('@/lib/usePromptBarPresetSwitch', () => ({
-  usePromptBarPresetSwitch: () => ({ gateOf: () => ({ enabled: true }), switchTo: vi.fn() }),
+  usePromptBarPresetSwitch: () => ({
+    gateOf: () => ({ enabled: true }),
+    switchTo: promptBarSwitchTo,
+  }),
 }))
 vi.mock('@/assets/js/models/modelDownloadQueue', () => ({
   modelDownloads: () => ({ snapshot: () => null }),
@@ -66,6 +72,10 @@ beforeEach(() => {
   sessionsMock.openSessionId = 's1'
   sessionsMock.lastOpenedPreset = null
   sessionsMock.sessions = { s1: {} }
+  sessionsMock.create.mockImplementation(async () => {
+    sessionsMock.openSessionId = 's-new'
+    return 's-new'
+  })
   sessionsMock.open.mockImplementation(async (id: string) => {
     sessionsMock.openSessionId = id
     return sessionsMock.lastOpenedPreset
@@ -78,6 +88,11 @@ beforeEach(() => {
   presetsMock.activePresetName = 'Assistant'
   presetsMock.activeVariantName = {}
   switchingMock.switchPreset.mockResolvedValue({ success: true })
+  setStoredPreferredDevice(null)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('the preset a reopened Session starts on', () => {
@@ -177,5 +192,43 @@ describe('the preset a reopened Session starts on', () => {
       variant: undefined,
       skipMemoryAlert: true,
     })
+  })
+})
+
+describe('a new Session reading the persisted default GPU', () => {
+  const b580: PreferredDevice = { name: 'Intel Arc B580', gpuDeviceId: null, uuid: 'uuid-b580' }
+  const stale: PreferredDevice = { name: 'Intel Arc A770', gpuDeviceId: null, uuid: 'uuid-a770' }
+
+  it('re-reads the stored preference before the preset switch seeds from it', async () => {
+    vi.stubGlobal('window', {
+      electronAPI: { getLocalSettings: vi.fn(async () => ({ preferredDevice: b580 })) },
+    })
+    setStoredPreferredDevice(stale)
+    const seenAtSwitch: (PreferredDevice | null)[] = []
+    promptBarSwitchTo.mockImplementation(async () => {
+      seenAtSwitch.push(getStoredPreferredDevice())
+    })
+    const lifecycle = useSessionLifecycle()
+
+    await lifecycle.newSession()
+
+    expect(seenAtSwitch).toEqual([b580])
+    expect(getStoredPreferredDevice()).toBe(b580)
+  })
+
+  it('still switches presets when the read fails', async () => {
+    vi.stubGlobal('window', {
+      electronAPI: {
+        getLocalSettings: vi.fn(async () => {
+          throw new Error('settings unreadable')
+        }),
+      },
+    })
+    const lifecycle = useSessionLifecycle()
+
+    await lifecycle.newSession()
+
+    expect(promptBarSwitchTo).toHaveBeenCalledWith('Assistant', { announce: false })
+    expect(getStoredPreferredDevice()).toBeNull()
   })
 })

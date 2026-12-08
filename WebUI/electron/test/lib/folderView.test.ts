@@ -121,4 +121,67 @@ describe('the folder view', () => {
       folderViewOf({ folders: only, harness: 'hermes', locked: false, surface: 'settings' }).hidden,
     ).toBe(0)
   })
+
+  it("follows the picked Agent's Harness on the chip, never locked, whatever the Session's", () => {
+    const agent = {
+      id: 'agent-1',
+      name: 'Researcher',
+      overrides: {
+        workspace: { id: 'w1', hostPath: '/Users/me/Site', slug: 'site' },
+        folders: [papers],
+      },
+    }
+    const onPi = folderViewOf({
+      folders: chipFolders(agent),
+      harness: 'hermes',
+      locked: true,
+      surface: 'chip',
+      agent: { harness: 'pi' },
+    })
+    expect(onPi.folders.map((folder) => folder.name)).toEqual(['Site', 'Papers'])
+    expect(onPi).toMatchObject({ choose: false, locked: false, hidden: 0 })
+
+    const onHermes = folderViewOf({
+      folders: chipFolders(agent),
+      harness: 'pi',
+      locked: true,
+      surface: 'chip',
+      agent: { harness: 'hermes' },
+    })
+    expect(onHermes.folders.map((folder) => folder.name)).toEqual(['Site'])
+    expect(onHermes).toMatchObject({ choose: false, locked: false, hidden: 1 })
+  })
+
+  it("keeps an Agent's Workspace override under Hermes, hiding and counting its other folders", () => {
+    const rows = [
+      { id: 'w1', workspace: true },
+      { id: 'f1', workspace: false },
+      { id: 'f2', workspace: false },
+    ]
+    expect(
+      folderViewOf({
+        folders: rows,
+        harness: 'hermes',
+        locked: false,
+        surface: 'agent',
+        agent: { harness: 'hermes' },
+      }),
+    ).toEqual({ folders: [{ id: 'w1', workspace: true }], choose: false, locked: false, hidden: 2 })
+  })
+
+  it('shows every override of an Agent on Pi, with nothing hidden', () => {
+    const rows = [
+      { id: 'w1', workspace: true },
+      { id: 'f1', workspace: false },
+    ]
+    expect(
+      folderViewOf({
+        folders: rows,
+        harness: 'pi',
+        locked: false,
+        surface: 'agent',
+        agent: { harness: 'pi' },
+      }),
+    ).toEqual({ folders: rows, choose: false, locked: false, hidden: 0 })
+  })
 })

@@ -56,7 +56,7 @@ export function workspaceChipOf(input: {
   }
 }
 
-export type FolderViewSurface = 'settings' | 'chip'
+export type FolderViewSurface = 'settings' | 'chip' | 'agent'
 
 export type FolderView<F> = {
   folders: F[]
@@ -75,15 +75,19 @@ export function folderViewOf<F extends { workspace: boolean }>(input: {
   /** The Harness lock: the Session's first turn has gone out. */
   locked: boolean
   surface: FolderViewSurface
+  /** The Agent whose Run uses these folders: a fresh Harness Session on its own Harness. */
+  agent?: { harness: AgentHarness }
 }): FolderView<F> {
-  if (input.harness !== 'hermes') {
+  const harness = input.agent?.harness ?? input.harness
+  if (harness !== 'hermes') {
     return { folders: [...input.folders], choose: false, locked: false, hidden: 0 }
   }
+  const locked = !input.agent && input.locked
   const folders = input.folders.filter((folder) => folder.workspace)
   return {
     folders,
-    choose: !input.locked && input.surface === 'settings',
-    locked: input.locked,
+    choose: !locked && input.surface === 'settings',
+    locked,
     hidden: input.folders.length - folders.length,
   }
 }

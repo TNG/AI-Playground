@@ -126,6 +126,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { sessionHarness } from '@/lib/agentHarness'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { useAgentLibraryEntry } from '@/lib/useAgentLibraryEntry'
 import { folderViewOf, workspaceChipOf, type WorkspaceChipFolder } from '@/lib/workspaceChip'
@@ -166,6 +167,9 @@ const view = computed(() =>
     harness: agentMode.harness,
     locked: agentMode.harnessLocked,
     surface: 'chip',
+    agent: agentTasks.activeAgent
+      ? { harness: sessionHarness(agentTasks.activeAgent.settingsTemplate) }
+      : undefined,
   }),
 )
 const folders = computed(() => view.value.folders)

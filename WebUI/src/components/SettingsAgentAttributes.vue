@@ -142,6 +142,7 @@
       <AgentFolderOverrides
         v-if="template"
         :overrides="binding.folderOverrides ?? {}"
+        :harness="binding.harness"
         @change="(overrides) => binding.setFolderOverrides?.(overrides)"
       />
 

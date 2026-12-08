@@ -10,7 +10,6 @@
           <ExclamationTriangleIcon v-if="missing" class="size-4 flex-none" aria-hidden="true" />
           <FolderOpenIcon v-else class="size-4 flex-none" aria-hidden="true" />
           <span class="hidden truncate @3xl:inline">{{ chip.name }}</span>
-          <LockClosedIcon v-if="locked" class="size-3.5 flex-none" aria-hidden="true" />
           <ChevronDownIcon class="size-3 flex-none" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
@@ -55,7 +54,11 @@
             <span v-if="folder.agentId && agent" class="block text-muted-foreground">
               {{ fillTemplate(languages.SESSION_FOLDER_SET_BY_AGENT, { agent: agent.name }) }}
             </span>
-            <span v-if="folder.workspace && locked" class="block text-muted-foreground">
+            <span
+              v-if="folder.workspace && locked"
+              class="flex items-start gap-1.5 text-muted-foreground"
+            >
+              <LockClosedIcon class="mt-px size-3.5 flex-none" aria-hidden="true" />
               {{ languages.SESSION_WORKSPACE_HERMES_LOCKED }}
             </span>
             <span v-if="remote" class="block text-muted-foreground">
@@ -83,12 +86,12 @@
         >
           <FolderOpenIcon class="size-4 flex-none" aria-hidden="true" />
           <span class="hidden truncate @3xl:inline">{{ chip.name }}</span>
-          <LockClosedIcon v-if="locked" class="size-3.5 flex-none" aria-hidden="true" />
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" class="max-w-96 break-all">
         {{ chip.path }}
-        <span v-if="locked" class="block text-muted-foreground">
+        <span v-if="locked" class="flex items-start gap-1.5 text-muted-foreground">
+          <LockClosedIcon class="mt-px size-3.5 flex-none" aria-hidden="true" />
           {{ languages.SESSION_WORKSPACE_HERMES_LOCKED }}
         </span>
         <span v-if="remote" class="block text-muted-foreground">

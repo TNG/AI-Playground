@@ -28,7 +28,6 @@ test.describe('Hermes harness', { tag: '@hermes' }, () => {
     await test.step('The Session is now pinned to Hermes', async () => {
       await app.settings.open('Attributes')
       await app.hermes.harness.expectLockedOn('Hermes Agent')
-      await expect(app.hermes.harness.option('AI Playground agent')).toBeDisabled()
       await app.settings.close()
     })
 

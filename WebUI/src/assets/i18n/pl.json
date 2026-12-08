@@ -1459,6 +1459,7 @@
   "AGENT_SETTINGS_HARNESS_HERMES": "Hermes Agent (podgląd)",
   "AGENT_SETTINGS_HARNESS_HERMES_HINT": "Hermes Agent od Nous Research, działający na wybranym tu modelu. Narzędzia AI Playground docierają do niego przez połączenie lokalne.",
   "AGENT_SETTINGS_HARNESS_LOCKED": "Ta sesja została już uruchomiona z tym harnessem. Rozpocznij nową sesję, aby użyć drugiego.",
+  "AGENT_SETTINGS_HARNESS_LOCKED_LABEL": "Harness zablokowany",
   "AGENT_SETTINGS_HARNESS_HERMES_UNSANDBOXED": "Narzędzia plików i terminala Hermes działają bezpośrednio na tym komputerze w folderze sesji, bez piaskownicy wbudowanego agenta.",
   "AGENT_SETTINGS_HARNESS_HERMES_CONTEXT": "Hermes oczekuje kontekstu co najmniej {tokens} tokenów; długie sesje mogą go przekroczyć.",
   "AGENT_HARNESS_CAPABILITY_UNSUPPORTED": "Niedostępne w Hermes Agent.",

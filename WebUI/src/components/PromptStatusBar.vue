@@ -266,8 +266,9 @@
             <p class="mt-1 text-xs text-muted-foreground">{{ harnessChip.description }}</p>
             <p
               v-if="harnessSwitch.supported.value && agentMode.harnessLocked"
-              class="mt-1 text-xs italic text-muted-foreground"
+              class="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground"
             >
+              <LockClosedIcon class="mt-px size-3.5 flex-none" aria-hidden="true" />
               {{ languages.AGENT_SETTINGS_HARNESS_LOCKED }}
             </p>
           </TooltipContent>
@@ -481,6 +482,7 @@
 import { ref, computed, watch } from 'vue'
 import {
   ChevronDownIcon,
+  LockClosedIcon,
   MagnifyingGlassPlusIcon,
   MagnifyingGlassMinusIcon,
 } from '@heroicons/vue/24/outline'

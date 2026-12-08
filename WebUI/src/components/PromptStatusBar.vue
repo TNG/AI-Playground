@@ -88,8 +88,8 @@
                 <DropdownMenuTrigger as-child>
                   <button
                     type="button"
-                    :class="[chipClass, switchableChipClass]"
-                    class="min-w-0 max-w-48"
+                    :class="chipClass"
+                    class="min-w-0 max-w-48 cursor-pointer hover:bg-muted hover:text-foreground"
                     :aria-label="`Inference device: ${deviceChip.name}`"
                   >
                     <span class="truncate">{{ deviceChip.label }}</span>

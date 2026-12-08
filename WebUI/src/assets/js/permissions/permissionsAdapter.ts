@@ -4,8 +4,10 @@ import {
   isAgentSessionTurn,
   sessionAnswerOrigin,
   sessionLabel,
+  sessionOnScreen,
   sessionTurnReachesChannels,
   whenSessionInView,
+  whenSessionOffScreen,
   whenSessionTurnEnds,
 } from './sessionPromptPort'
 import { createCancellation, extractMessage, isCancellation } from '../errors/appError'
@@ -22,6 +24,7 @@ import {
 import { channelQuestionTemplates } from '@/lib/channelQuestionWording'
 import type { PermissionsPromptPayload, PermissionsPromptResponse } from '@/types/permissionsIpc'
 import { answerDownloadSession } from './answerDownloadKey'
+import type { AgentAnswerOrigin } from '@/types/agentIpc'
 
 /**
  * Renderer half of the Permissions prompt adapter (step 13). Main owns grant
@@ -78,7 +81,13 @@ function untilAborted(signal: AbortSignal): Promise<{ side: 'aborted' }> {
 }
 
 type DownloadAnswer =
-  { kind: 'yes'; accepted: DownloadModelParam[]; fromChannel: boolean } | { kind: 'joined' }
+  | {
+      kind: 'yes'
+      accepted: DownloadModelParam[]
+      fromChannel: boolean
+      question: DownloadChannelQuestion | null
+    }
+  | { kind: 'joined' }
 
 /**
  * The first answer, from the modal or a Channel Question, wins (docs/adr/0010).
@@ -89,10 +98,13 @@ async function askDownloadQuestion(args: {
   models: DownloadModelParam[]
   alreadyDownloading: DownloadModelParam[]
   conversationKey: string
-  question: DownloadChannelQuestion | null
+  label: string
   waiter: ModelDownloadWaiter
 }): Promise<DownloadAnswer> {
-  const { models, question, waiter } = args
+  const { models, conversationKey, waiter } = args
+  const ask = (asking: ChannelAsk | null) =>
+    asking && channelQuestionFor(models, args.label, args.alreadyDownloading, asking)
+  let question = ask(channelAskNow(conversationKey))
   const desktop = desktopQuestion(models, args.conversationKey, {
     mode: 'ask',
     alreadyDownloading: args.alreadyDownloading,
@@ -106,9 +118,17 @@ async function askDownloadQuestion(args: {
     (accepted) => ({ side: 'desktop' as const, accepted }),
     (error: unknown) => ({ side: 'desktop' as const, error }),
   )
-  const fromChannel = question
-    ? question.answer.then((answer) => ({ side: 'channel' as const, answer }))
-    : never
+  // Raised late when the user leaves a Session they were watching while its dialog is open.
+  const leftScreen = new AbortController()
+  const channelQuestion = question
+    ? Promise.resolve(question)
+    : whenSessionOffScreen(conversationKey, leftScreen.signal).then(() => {
+        question = ask(channelAskNow(conversationKey))
+        return question
+      })
+  const fromChannel = channelQuestion.then((asked) =>
+    asked ? asked.answer.then((answer) => ({ side: 'channel' as const, answer })) : never,
+  )
   const ended = waiter.settled.then((outcome) => ({ side: 'ended' as const, outcome }))
   try {
     const winner = await Promise.race([fromDesktop, fromChannel, joined, ended])
@@ -130,29 +150,40 @@ async function askDownloadQuestion(args: {
           question?.retire(shownAndDeclined ? 'declined-in-app' : 'closed')
           throw winner.error
         }
-        return { kind: 'yes', accepted: winner.accepted, fromChannel: false }
+        return { kind: 'yes', accepted: winner.accepted, fromChannel: false, question }
       case 'channel':
         desktop.dismiss()
         if (!winner.answer) throw declined('Download declined in a Channel')
-        return { kind: 'yes', accepted: models, fromChannel: true }
+        return { kind: 'yes', accepted: models, fromChannel: true, question }
     }
   } finally {
+    leftScreen.abort()
     stopHolding()
   }
 }
 
+type ChannelAsk = { conversationKey: string; answer?: AgentAnswerOrigin }
+
+/** Always for a turn a Channel Answer started; a Reachable Session's only while off screen. */
+function channelAskNow(conversationKey: string): ChannelAsk | null {
+  const answer = sessionAnswerOrigin(conversationKey)
+  if (answer) return { conversationKey, answer }
+  if (answerDownloadSession(conversationKey) !== null) return { conversationKey }
+  const reaches =
+    isAgentSessionTurn(conversationKey) &&
+    sessionTurnReachesChannels(conversationKey) &&
+    !sessionOnScreen(conversationKey)
+  return reaches ? { conversationKey } : null
+}
+
 function channelQuestionFor(
   models: DownloadModelParam[],
-  conversationKey: string,
   label: string,
   alreadyDownloading: DownloadModelParam[],
+  { conversationKey, answer }: ChannelAsk,
 ): DownloadChannelQuestion | null {
-  const forAnswer = answerDownloadSession(conversationKey) !== null
-  const reaches = isAgentSessionTurn(conversationKey) && sessionTurnReachesChannels(conversationKey)
-  if (!forAnswer && !reaches) return null
   const port = remoteTurnPort()
   if (!port.canAskChannelQuestion()) return null
-  const answer = sessionAnswerOrigin(conversationKey)
   return port.askDownloadQuestion(models, {
     label,
     conversationKey,
@@ -189,20 +220,15 @@ async function turnDownload(args: {
       waiter.start(uncovered, args.label)
     } else if (uncovered.length > 0) {
       const alreadyDownloading = waitedOn(args.models, uncovered)
-      const question = channelQuestionFor(
-        uncovered,
-        conversationKey,
-        args.label,
-        alreadyDownloading,
-      )
       const answer = await askDownloadQuestion({
         models: uncovered,
         alreadyDownloading,
         conversationKey,
-        question,
+        label: args.label,
         waiter,
       })
       if (answer.kind === 'yes') {
+        const { question } = answer
         const started = waiter.start(answer.accepted, args.label)
         if (started) question?.follow(started, { answeredInApp: !answer.fromChannel })
         else if (!answer.fromChannel) question?.retire('answered-in-app')

@@ -18,6 +18,7 @@ import { serializeToolSet } from '@/lib/chatToolRegistry'
 import type { ChatTurnRequest } from '@/types/chatIpc'
 import { withResponseLanguageAtStart } from '@/lib/responseLanguage'
 import { useTextInference } from './textInference'
+import { usePromptStore } from './promptArea'
 import { useMcp } from './mcp'
 import { useConversations } from './conversations'
 import { usePresets } from './presets'
@@ -110,6 +111,7 @@ export const useOpenAiCompatibleChat = defineStore(
   'openAiCompatibleChat',
   () => {
     const textInference = useTextInference()
+    const promptArea = usePromptStore()
     const conversations = useConversations()
     const mcp = useMcp()
     const presets = usePresets()
@@ -763,8 +765,12 @@ export const useOpenAiCompatibleChat = defineStore(
           })
         } catch (error) {
           // The user cancelling a required model download is not a failure — abort
-          // the turn quietly, keeping their prompt/attachments for a retry.
-          if (isCancellation(error)) return
+          // the turn quietly, keeping their prompt/attachments for a retry. The
+          // busy flip already cleared the composer, so put the text back.
+          if (isCancellation(error)) {
+            if (!sideChannel) promptArea.injectPromptText(question)
+            return
+          }
           throw errors.report(error, {
             category: 'inference',
             code: 'inference/preparation-failed',

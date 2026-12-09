@@ -1260,6 +1260,7 @@
   "AGENT_REGENERATE_NO_PROMPT": "La risposta da rigenerare non ha un prompt.",
   "AGENT_DELETE_TURN_FAILED": "Impossibile eliminare il messaggio: {error}",
   "AGENT_TURN_EDIT_HOST_SHELL": "Questa risposta è stata eseguita con la shell di sistema reale, quindi non può essere eliminata né rigenerata.",
+  "AGENT_TURN_MODEL_DOWNLOAD_DECLINED": "Il download del modello è stato rifiutato. Invia di nuovo il prompt per riprovare oppure scegli un modello già scaricato.",
   "AGENT_TURN_RESTORE_UNRESTORABLE": "Il turno è stato eliminato, ma questi file non hanno potuto essere ripristinati: {files}",
   "AGENT_ATTACH_FAILED": "Impossibile allegare {file}.",
   "AGENT_DOCUMENT_REMOVE": "Rimuovi {file}",

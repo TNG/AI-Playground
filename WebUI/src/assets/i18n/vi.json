@@ -267,6 +267,7 @@
   "SESSION_TURN_METRIC_TOKENS": "{count} token",
   "SESSION_TURN_METRIC_TOKENS_PER_SECOND": "{rate} token/giây",
   "SESSION_TURN_METRIC_FIRST_TOKEN": "Thời gian token đầu tiên: {ms} ms",
+  "SESSION_TURN_METRIC_PROMPT_CACHE": "{count} token lời nhắc từ bộ nhớ đệm",
   "SESSION_TURN_METRIC_VRAM_PEAK": "Đỉnh vRAM {size}",
   "SESSION_TURN_METRIC_RAM_PEAK": "Đỉnh RAM {size}",
   "SESSION_TURN_METRIC_GPU_ENERGY": "Năng lượng GPU {energy}",

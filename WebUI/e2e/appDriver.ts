@@ -1,4 +1,5 @@
 import { type Page, test, expect } from '@playwright/test'
+import { promises as fs } from 'fs'
 import path from 'path'
 import { SetupWizardPage } from './pages/SetupWizardPage'
 import { onNvidiaMachine } from './hardware'
@@ -21,6 +22,7 @@ import { HermesDriver } from './hermesDriver'
 import { AgentLibraryPage } from './pages/AgentLibraryPage'
 import { BACKENDS, BACKEND_DISPLAY_NAMES } from './backends'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
+import { DEV_KM_PRESET_NAME } from '@/lib/devKmPreset'
 
 const FIXTURES_DIR = path.join(__dirname, 'fixtures')
 /** A real 768x512 PNG used as the input for edit / image-to-video / reference presets. */
@@ -274,6 +276,102 @@ export class AppDriver {
         ).toBeVisible()
       }
     })
+  }
+
+  /**
+   * aiDAPTIV's Phison KM retrieval with no Phison SSD: the developer test preset runs it on the
+   * standard llama.cpp build with a small model. Checks the context-size floor, that an uploaded
+   * document is grouped and pre-read before a question may go, that the answer comes from it,
+   * and that the question's first model call found the pre-read prompt in the server's cache.
+   */
+  async runPhisonKmPreset(opts: {
+    question: string
+    answer: string
+    /** Below this many cached prompt tokens the pre-read prefix was not reused. */
+    minCachedTokens: number
+  }): Promise<void> {
+    const available = await test.step(`Select preset "${DEV_KM_PRESET_NAME}"`, () =>
+      this.selectModeAndPreset('Assistant', DEV_KM_PRESET_NAME))
+    test.skip(!available, `Preset "${DEV_KM_PRESET_NAME}" is not offered (developer mode off?)`)
+
+    await test.step('KM holds the context size at its 16384 floor', async () => {
+      await expect(this.settings.kmContextFloorHint).toBeVisible()
+      await expect(this.settings.contextSizeInput).toHaveValue(/^16,?384$/)
+      // The cache hit is read off the answer's metrics line.
+      await this.settings.showMetrics()
+    })
+
+    await test.step('KM is the retrieval mode, over an empty document list', async () => {
+      await this.settings.open('Attributes')
+      await expect(this.settings.retrievalMode('aiDAPTIV KV Cache')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      await this.settings.clearPresetDocuments()
+    })
+    await this.settings.close()
+
+    // A document the list has never seen: one pre-read on an earlier run is marked warmed and
+    // skipped, though this run's server holds none of it. Padded to a few thousand tokens:
+    // llama-server picks the warmed slot only when the shared prefix is a tenth of the prompt,
+    // and the agent's own prompt is a couple of thousand tokens.
+    const document = test.info().outputPath('km-document.txt')
+    const padding = Array.from(
+      { length: 150 },
+      (_, i) =>
+        `Ledger entry ${i + 1}: the archive of building ${(i * 7) % 31} holds ${i * 13 + 5} ` +
+        `boxes of records from year ${1900 + i}, filed by clerk number ${(i * 11) % 97}.`,
+    ).join('\n')
+    await fs.writeFile(
+      document,
+      `${await fs.readFile(FIXTURE_DOC, 'utf-8')}\n${padding}\nRun ${Date.now()}\n`,
+    )
+
+    await test.step('Upload a document: it is grouped and pre-read while questions wait', async () => {
+      await this.main.attachChatFile(document)
+      await this.waitForDocumentsPreRead()
+    })
+
+    await test.step('Ask about the document', async () => {
+      await this.main.sendPrompt(opts.question)
+      await this.resolveDownloadsOrSkip(`the "${DEV_KM_PRESET_NAME}" model`)
+      await this.main.waitForAssistantAnswer()
+      expect(await this.main.lastAssistantText()).toContain(opts.answer)
+      await expect(this.main.sourceDocsBadge).toBeVisible()
+    })
+
+    await test.step('The question reused the pre-read prompt from the cache', async () => {
+      expect(
+        await this.main.lastTurnPromptCacheTokens(),
+        'the first model call should start with the prompt the warmup prefilled',
+      ).toBeGreaterThanOrEqual(opts.minCachedTokens)
+    })
+  }
+
+  /**
+   * Confirms the model downloads the pre-read asks for, then waits for the pre-read notice to
+   * come and go. Polled briefly: the "pre-read" toast fades within seconds.
+   */
+  private async waitForDocumentsPreRead(timeout = MainPage.TEXT_TIMEOUT): Promise<void> {
+    const deadline = Date.now() + timeout
+    let sawNotice = false
+    for (;;) {
+      if (await this.downloads.dialog.isVisible().catch(() => false)) {
+        const outcome = await this.downloads.resolve()
+        test.skip(outcome === 'blocked', 'Skipping: a model is gated / unavailable here')
+      }
+      const notice = await this.main.documentPreReading.isVisible().catch(() => false)
+      if (notice && !sawNotice) {
+        await expect(this.main.sendButton, 'a question must wait for the pre-read').toBeDisabled()
+        sawNotice = true
+      }
+      expect(await this.main.documentPreReadFailed.isVisible().catch(() => false)).toBe(false)
+      if (await this.main.documentsPreRead.isVisible().catch(() => false)) break
+      if (sawNotice && !notice) break
+      expect(Date.now(), 'the documents were not pre-read in time').toBeLessThan(deadline)
+      await this.main.pause(500)
+    }
+    expect(sawNotice, 'the upload should show the pre-read notice').toBe(true)
   }
 
   /**

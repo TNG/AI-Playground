@@ -267,6 +267,7 @@
   "SESSION_TURN_METRIC_TOKENS": "{count} トークン",
   "SESSION_TURN_METRIC_TOKENS_PER_SECOND": "{rate} トークン/秒",
   "SESSION_TURN_METRIC_FIRST_TOKEN": "最初のトークンまで: {ms} ms",
+  "SESSION_TURN_METRIC_PROMPT_CACHE": "キャッシュから {count} プロンプトトークン",
   "SESSION_TURN_METRIC_VRAM_PEAK": "vRAM ピーク {size}",
   "SESSION_TURN_METRIC_RAM_PEAK": "RAM ピーク {size}",
   "SESSION_TURN_METRIC_GPU_ENERGY": "GPU 消費電力量 {energy}",

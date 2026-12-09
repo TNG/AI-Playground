@@ -267,6 +267,7 @@
   "SESSION_TURN_METRIC_TOKENS": "{count} 個權杖",
   "SESSION_TURN_METRIC_TOKENS_PER_SECOND": "{rate} 權杖/秒",
   "SESSION_TURN_METRIC_FIRST_TOKEN": "首個權杖時間：{ms} 毫秒",
+  "SESSION_TURN_METRIC_PROMPT_CACHE": "{count} 個提示詞權杖來自快取",
   "SESSION_TURN_METRIC_VRAM_PEAK": "vRAM 峰值 {size}",
   "SESSION_TURN_METRIC_RAM_PEAK": "RAM 峰值 {size}",
   "SESSION_TURN_METRIC_GPU_ENERGY": "GPU 能耗 {energy}",

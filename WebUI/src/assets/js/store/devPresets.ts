@@ -11,13 +11,14 @@ import type { Preset } from './presets'
 import { useDeveloperSettings } from './developerSettings'
 import { developerMode } from './debugSettings'
 import { devPresets } from '@/lib/devPresetWorkflows'
+import { devKmPreset } from '@/lib/devKmPreset'
 
 export { buildDummyGlb, devPresets, DEV_PRESET_NAMES } from '@/lib/devPresetWorkflows'
 
-/** Appends the dev-only dummy presets to a freshly loaded preset list. */
+/** Appends the dev-only presets to a freshly loaded preset list. */
 export function withDevPresets(presets: Preset[]): Preset[] {
   if (!developerMode()) return presets
-  return [...presets, ...devPresets]
+  return [...presets, ...devPresets, devKmPreset]
 }
 
 /**

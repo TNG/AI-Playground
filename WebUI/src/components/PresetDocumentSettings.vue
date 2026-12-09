@@ -1,9 +1,14 @@
 <template>
   <SettingsRow v-if="showRetrievalModeToggle" :label="languages.RAG_RETRIEVAL_MODE">
     <div class="flex flex-col gap-1">
-      <div class="inline-flex w-fit overflow-hidden rounded-md border border-border">
+      <div
+        role="group"
+        :aria-label="languages.RAG_RETRIEVAL_MODE"
+        class="inline-flex w-fit overflow-hidden rounded-md border border-border"
+      >
         <button
           type="button"
+          :aria-pressed="effectiveRagMode === 'standard'"
           class="h-[30px] px-3 text-sm transition-colors"
           :class="
             effectiveRagMode === 'standard'
@@ -16,6 +21,7 @@
         </button>
         <button
           type="button"
+          :aria-pressed="effectiveRagMode === 'phisonKm'"
           :disabled="disableRetrievalModeToggle"
           class="h-[30px] border-l border-border px-3 text-sm transition-colors"
           :class="[

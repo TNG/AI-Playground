@@ -267,6 +267,7 @@
   "SESSION_TURN_METRIC_TOKENS": "{count} โทเค็น",
   "SESSION_TURN_METRIC_TOKENS_PER_SECOND": "{rate} โทเค็น/วินาที",
   "SESSION_TURN_METRIC_FIRST_TOKEN": "เวลาโทเค็นแรก: {ms} มิลลิวินาที",
+  "SESSION_TURN_METRIC_PROMPT_CACHE": "โทเค็นพรอมต์ {count} รายการจากแคช",
   "SESSION_TURN_METRIC_VRAM_PEAK": "vRAM สูงสุด {size}",
   "SESSION_TURN_METRIC_RAM_PEAK": "RAM สูงสุด {size}",
   "SESSION_TURN_METRIC_GPU_ENERGY": "พลังงาน GPU {energy}",

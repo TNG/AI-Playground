@@ -267,6 +267,7 @@
   "SESSION_TURN_METRIC_TOKENS": "{count} token",
   "SESSION_TURN_METRIC_TOKENS_PER_SECOND": "{rate} token/sn",
   "SESSION_TURN_METRIC_FIRST_TOKEN": "İlk token süresi: {ms} ms",
+  "SESSION_TURN_METRIC_PROMPT_CACHE": "Önbellekten {count} istem tokeni",
   "SESSION_TURN_METRIC_VRAM_PEAK": "{size} vRAM zirvesi",
   "SESSION_TURN_METRIC_RAM_PEAK": "{size} RAM zirvesi",
   "SESSION_TURN_METRIC_GPU_ENERGY": "{energy} GPU enerjisi",

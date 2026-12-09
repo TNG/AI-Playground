@@ -267,6 +267,7 @@
   "SESSION_TURN_METRIC_TOKENS": "{count} 个令牌",
   "SESSION_TURN_METRIC_TOKENS_PER_SECOND": "{rate} 令牌/秒",
   "SESSION_TURN_METRIC_FIRST_TOKEN": "首令牌时间：{ms} 毫秒",
+  "SESSION_TURN_METRIC_PROMPT_CACHE": "{count} 个提示词令牌来自缓存",
   "SESSION_TURN_METRIC_VRAM_PEAK": "vRAM 峰值 {size}",
   "SESSION_TURN_METRIC_RAM_PEAK": "RAM 峰值 {size}",
   "SESSION_TURN_METRIC_GPU_ENERGY": "GPU 能耗 {energy}",

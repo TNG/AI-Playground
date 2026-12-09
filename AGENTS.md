@@ -652,8 +652,19 @@ the system prompt of every request the turn makes, never into the session's reco
 a changed system prompt into a message further down. Under Phison KM the whole merged group leads
 the prompt (`phisonKmContextPrefix`), byte-identical to what the warmup prefilled
 (`electron/chat/phisonKmWarmup.ts`), so the KV cache is reused; the warmup's
-`chat_template_kwargs` come from the same `chatTemplateKwargs()` the agent turn sends. Its sources
-ride the reply's metadata as Source Docs (`ragSource`).
+`chat_template_kwargs` come from the same `chatTemplateKwargs()` the agent turn sends. A KM turn
+offers **no tools**: Qwen3.5's template renders the tool list ahead of the system text and gpt-oss
+flags tools in its header, so a warmup sent at upload time, which cannot know the turn's tools,
+would share almost nothing with the question. Its sources ride the reply's metadata as Source
+Docs (`ragSource`), and an answer's metrics line names its first call's cache hits.
+
+**Testing KM without a Phison SSD.** In developer mode the prompt bar offers `aiDAPTIV (test)`
+(`src/lib/devKmPreset.ts`): KM on the standard llama.cpp build with Qwen3.5-4B, the build gate
+lifted for that preset alone (`simulatesPhison` in `phisonKmRag.ts`). `e2e/phison-km.spec.ts`
+drives it — context floor, upload → pre-read with Send held, an answer with Source Docs, and the
+question's first call reusing the pre-read prefix. llama-server picks the warmed slot only when the
+shared prefix is a tenth of the prompt, so a tiny document is not reused even when it matches.
+It cannot cover aiDAPTIV's own build, its SSD offload, or its speed.
 
 ### Model catalog (`WebUI/external/models.json`)
 

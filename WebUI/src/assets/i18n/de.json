@@ -267,6 +267,7 @@
   "SESSION_TURN_METRIC_TOKENS": "{count} Tokens",
   "SESSION_TURN_METRIC_TOKENS_PER_SECOND": "{rate} Tokens/s",
   "SESSION_TURN_METRIC_FIRST_TOKEN": "Zeit bis zum 1. Token: {ms} ms",
+  "SESSION_TURN_METRIC_PROMPT_CACHE": "{count} Prompt-Tokens aus dem Cache",
   "SESSION_TURN_METRIC_VRAM_PEAK": "{size} vRAM-Spitze",
   "SESSION_TURN_METRIC_RAM_PEAK": "{size} RAM-Spitze",
   "SESSION_TURN_METRIC_GPU_ENERGY": "{energy} GPU-Energie",

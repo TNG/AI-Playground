@@ -267,6 +267,7 @@
   "SESSION_TURN_METRIC_TOKENS": "{count}개 토큰",
   "SESSION_TURN_METRIC_TOKENS_PER_SECOND": "{rate} 토큰/초",
   "SESSION_TURN_METRIC_FIRST_TOKEN": "첫 토큰 시간: {ms}ms",
+  "SESSION_TURN_METRIC_PROMPT_CACHE": "캐시에서 프롬프트 토큰 {count}개",
   "SESSION_TURN_METRIC_VRAM_PEAK": "vRAM 최대 {size}",
   "SESSION_TURN_METRIC_RAM_PEAK": "RAM 최대 {size}",
   "SESSION_TURN_METRIC_GPU_ENERGY": "GPU 에너지 {energy}",

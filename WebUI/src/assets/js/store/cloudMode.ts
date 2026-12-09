@@ -1,6 +1,7 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { createAppError } from '../errors/appError'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
+import type { CloudThinkingOffToggles } from '@/lib/cloudReasoning'
 import { makeFileBackedPreference } from '@/lib/fileBackedPreferences'
 
 /**
@@ -146,6 +147,14 @@ export type CloudProvider = {
   // How the API key is attached upstream. Absent = 'bearer' (the default and
   // the scheme every shipped preset uses).
   authStyle?: CloudAuthStyle
+  /**
+   * The checkbox bundle every model of this provider is switched off with:
+   * one flag per off-shape, an absent key meaning ON — nothing stored is the
+   * default "send every shape" (lib/cloudReasoning). A model's own
+   * Edit-Capabilities word always wins over the bundle. Only consulted for the
+   * disable, never the ask.
+   */
+  thinkingOffToggles?: CloudThinkingOffToggles
   // Per-model capabilities parsed from the provider's /v1/models response. A
   // model missing from this map is assumed fully capable (ASSUME_ALL_CAPABILITIES).
   modelCapabilities?: Record<string, CloudModelCapabilities>
@@ -160,6 +169,9 @@ export type CloudSetupDraft = {
   baseUrl: string
   apiKey: string
   authStyle: CloudAuthStyle
+  // Only the OFFs are stored: an absent key means ON, so an untouched draft (or
+  // a provider saved before this existed) sends every shape — the default.
+  thinkingOffToggles: CloudThinkingOffToggles
 }
 
 /** A positive integer token count, or undefined for anything else. */
@@ -282,6 +294,7 @@ export const useCloudMode = defineStore('cloudMode', () => {
         baseUrl: provider?.baseUrl ?? '',
         apiKey: '',
         authStyle: provider?.authStyle ?? 'bearer',
+        thinkingOffToggles: { ...(provider?.thinkingOffToggles ?? {}) },
       }
       setupDrafts.value[id] = draft
     }
@@ -403,6 +416,16 @@ export const useCloudMode = defineStore('cloudMode', () => {
       provider.authStyle ?? 'bearer',
     )
     if (!result.success) {
+      if ('missingKey' in result) {
+        throw createAppError({
+          category: 'inference',
+          code: 'cloud/fetch-models-missing-key',
+          surface: 'inline',
+          userMessage: 'No API key is stored for this provider. Enter an API key and fetch again.',
+          technicalMessage: `GET ${base}/v1/models refused: no key stored for ${id}`,
+          context: { providerId: id, upstream: base },
+        })
+      }
       if (typeof result.status === 'number') {
         const snippet = (result.body ?? '').trim().slice(0, 300)
         throw createAppError({

@@ -1,6 +1,10 @@
 import z from 'zod'
 import { ChannelKindSchema } from '@/assets/js/store/channels/types'
-import { ChatModelConfigSchema, MediaAgentCatalogSchema } from './chatIpc'
+import {
+  ChatModelConfigSchema,
+  CloudThinkingOffSelectionSchema,
+  MediaAgentCatalogSchema,
+} from './chatIpc'
 import {
   AgentFolderOverridesSchema,
   AgentFollowUpTagSchema,
@@ -84,6 +88,34 @@ const CloudModelConfigSchema = z.object({
    * loose a signal to put request parameters on.
    */
   reasoningAdvertised: z.boolean().optional(),
+  /**
+   * The user's thinking toggle for this model (agentSettingsPanel). Absent — a
+   * session stored before the toggle existed — keeps the automatic behaviour
+   * (ask when `reasoningAdvertised` or a GLM id); `true` asks even when nothing
+   * was advertised (a manual capability override), `false` never asks.
+   */
+  reasoningEnabled: z.boolean().optional(),
+  /**
+   * The renderer's strict gate: the provider advertised reasoning, the id is a
+   * GLM's, or the user overrode the capability. A toggled-off model that passes
+   * this gate has something to disable — the turn then sends the dialect's
+   * explicit off parameter, since a hybrid model left untold thinks by default
+   * (see piCloudReasoning's off body).
+   */
+  reasoningCapable: z.boolean().optional(),
+  /**
+   * How a toggled-off turn switches this model's thinking off: the model's own
+   * Edit-Capabilities word as one mechanism, or a checkbox bundle where an
+   * absent shape means ON. Absent on a known provider (nothing stored) falls
+   * back to the auto dialect's single shape. See lib/cloudReasoning.
+   */
+  thinkingOff: CloudThinkingOffSelectionSchema.optional(),
+  /**
+   * The ask direction's learned state: this provider rejected the model's
+   * thinking-on request, so the session never asks (registered without
+   * reasoning) rather than fail each turn. Never affects the off direction.
+   */
+  thinkingAskRejected: z.boolean().optional(),
   temperature: z.number().optional(),
   maxOutputTokens: z.number().int().positive().optional(),
 })

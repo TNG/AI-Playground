@@ -78,7 +78,11 @@ export function useAgentSettingsPanel() {
       textInference.contextSize = contextSize
       textInference.markContextSizeEdited()
     },
-    thinkingToggleSupported: computed(() => textInference.modelSupportsThinkingToggle),
+    // A local template toggle or a cloud model past the strict reasoning gate:
+    // the same checkbox asks either to think.
+    thinkingToggleSupported: computed(
+      () => textInference.modelSupportsThinkingToggle || textInference.modelSupportsCloudReasoning,
+    ),
     thinkingEnabled: computed(() => textInference.thinkingEnabled),
     setThinkingEnabled: (enabled: boolean) => {
       textInference.thinkingEnabled = enabled

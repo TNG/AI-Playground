@@ -3,6 +3,7 @@ import { safeStorage } from 'electron'
 import type { CloudProviderInvokeName, InvokeHandlerMap } from '../ipcRegistries'
 import { ipcFail } from '../typedIpc'
 import { fetchCloudUpstream } from '../../adapters/cloudUpstream'
+import { appLoggerInstance } from '../../observability/logger'
 
 /**
  * The provider-key file helpers the cloudProvider handlers close over.
@@ -36,6 +37,12 @@ export function buildCloudProviderRegistry(deps: CloudProviderDeps) {
         fs.writeFileSync(deps.cloudProviderKeyPath(providerId), JSON.stringify(blob), 'utf-8')
         return { success: true as const }
       } catch (e) {
+        // The renderer surfaces this to the user, but a save failure that
+        // nobody is watching must still reach the main log.
+        appLoggerInstance.error(
+          `saveKey(${providerId}) failed: ${e instanceof Error ? e.message : String(e)}`,
+          'cloud-upstream',
+        )
         return ipcFail(e)
       }
     },
@@ -53,6 +60,11 @@ export function buildCloudProviderRegistry(deps: CloudProviderDeps) {
 
     'cloudProvider:listModels': async (_event, providerId, baseUrl, authStyle) => {
       try {
+        // Without a key the request would go out header-less and surface as a
+        // confusing upstream 401 — report the real problem instead.
+        if (!deps.readCloudProviderKey(providerId)) {
+          return { success: false as const, error: 'missing-key', missingKey: true as const }
+        }
         const response = await fetchCloudUpstream({
           providerId,
           baseUrl,
@@ -78,6 +90,20 @@ export function buildCloudProviderRegistry(deps: CloudProviderDeps) {
         const data = (parsed as { data?: unknown }).data
         if (!Array.isArray(data)) {
           return { success: false as const, error: 'invalid json', body }
+        }
+        // One line per model, raw as the provider declares it: the catalog is
+        // the one place a server says which request parameters it reads
+        // (supported_parameters, reasoning, …), so a thinking switch that
+        // ignores the toggle can be diagnosed straight from the app log.
+        for (const entry of data) {
+          let text: string
+          try {
+            text = JSON.stringify(entry)
+          } catch {
+            text = String(entry)
+          }
+          if (text.length > 500) text = `${text.slice(0, 500)}…`
+          appLoggerInstance.info(`model entry: ${text}`, 'cloud-upstream')
         }
         return { success: true as const, data: data as Record<string, unknown>[] }
       } catch (e) {

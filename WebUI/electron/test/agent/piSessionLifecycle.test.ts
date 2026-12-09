@@ -243,6 +243,18 @@ function configFor(overrides: Partial<AgentModeTurnConfig> = {}): AgentModeTurnC
 
 type Manager = typeof import('../../agent/piAgentManager')
 
+/** What the next request would carry, read off the live sampling extension. */
+function samplingOnTheWire(): Record<string, unknown> {
+  const factory = resourceLoaderOptions.at(-1)?.extensionFactories?.at(-1)
+  let onRequest: ((event: { payload: unknown }) => unknown) | undefined
+  factory?.({
+    on: (name: string, handler: (event: { payload: unknown }) => unknown) => {
+      if (name === 'before_provider_request') onRequest = handler
+    },
+  })
+  return (onRequest?.({ payload: {} }) ?? {}) as Record<string, unknown>
+}
+
 async function loadManager(): Promise<Manager> {
   const manager = await import('../../agent/piAgentManager')
   const { setKernelEventWindow } = await import('../../kernel/kernelBus')
@@ -786,18 +798,6 @@ describe('capability wiring', () => {
     const HANDOFF = 'The plan is approved — build it.'
 
     const planningManager = () => managerWith({ planHandoff: HANDOFF, planningEnd: 'first-write' })
-
-    /** What the next request would carry, read off the live sampling extension. */
-    function samplingOnTheWire(): Record<string, unknown> {
-      const factory = resourceLoaderOptions.at(-1)?.extensionFactories?.at(-1)
-      let onRequest: ((event: { payload: unknown }) => unknown) | undefined
-      factory?.({
-        on: (name: string, handler: (event: { payload: unknown }) => unknown) => {
-          if (name === 'before_provider_request') onRequest = handler
-        },
-      })
-      return (onRequest?.({ payload: {} }) ?? {}) as Record<string, unknown>
-    }
 
     function thinkingConfig(): AgentModeTurnConfig {
       return configFor({
@@ -1415,11 +1415,131 @@ describe('turn streaming', () => {
       expect(model.compat).toMatchObject({ thinkingFormat: 'openai' })
     })
 
+    // A DeepSeek resale asks in DeepSeek's thinking format from the model id,
+    // whoever fronts the API — the GLM id rule's twin.
+    it('registers a gateway DeepSeek in the deepseek thinking format', async () => {
+      const modelConfig = cloudConfig({
+        model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+        upstreamBaseUrl: 'https://api.trustedtokens.eu/v1',
+        reasoningEnabled: true,
+      })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(true)
+      expect(model.compat).toMatchObject({
+        thinkingFormat: 'deepseek',
+        supportsDeveloperRole: false,
+      })
+    })
+
     // Local backends already emit `reasoning_content` of their own accord, and
     // are driven by `chat_template_kwargs` instead of Pi's thinking parameters.
     it('leaves a local model alone', async () => {
       const model = await registeredModel(configFor())
       expect(model.reasoning).toBe(false)
+    })
+
+    // `reasoning: false` only stops the ask — a hybrid model left untold thinks
+    // by default, so the toggled-off turn puts the dialect's disable on every
+    // request through the sampling bag instead.
+    it('switches a toggled-off GLM off explicitly on the wire', async () => {
+      const modelConfig = cloudConfig({ reasoningEnabled: false, reasoningCapable: true })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(false)
+      expect(samplingOnTheWire().thinking).toEqual({ type: 'disabled' })
+    })
+
+    // An ordinary model has no thinking default to switch off: off stays
+    // silent, so no provider is handed a parameter it never modeled.
+    it('sends nothing off the wire for a model nothing made capable', async () => {
+      const manager = await loadManager()
+      const modelConfig = cloudConfig({
+        model: 'gpt-4o',
+        upstreamBaseUrl: 'https://api.openai.com',
+        reasoningEnabled: false,
+      })
+      await manager.startAgentTurn('t1', 'hello', configFor({ modelConfig }))
+      expect(samplingOnTheWire()).toEqual({})
+    })
+
+    // A self-hosted server speaks neither Pi's formats nor the commercial
+    // parameters: the registration stays quiet (no z.ai compat for its GLM),
+    // and the whole switch — on and off, the same kwarg the local backends
+    // send — rides the sampling bag.
+    it('registers a self-hosted GLM without a compat format and switches it off in the bag', async () => {
+      const modelConfig = cloudConfig({
+        upstreamBaseUrl: 'http://192.168.1.10:8080/v1',
+        reasoningEnabled: false,
+        reasoningCapable: true,
+      })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(false)
+      expect(model.compat).toBeUndefined()
+      expect(samplingOnTheWire().chat_template_kwargs).toEqual({ enable_thinking: false })
+    })
+
+    it('switches a self-hosted model on through the same bag kwarg', async () => {
+      const modelConfig = cloudConfig({
+        upstreamBaseUrl: 'http://192.168.1.10:8080/v1',
+        reasoningEnabled: true,
+      })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(false)
+      expect(model.compat).toBeUndefined()
+      expect(samplingOnTheWire().chat_template_kwargs).toEqual({ enable_thinking: true })
+    })
+
+    // The provider's checkbox bundle: every enabled shape at once, minus the
+    // ones its setup form unchecked — the same union a chat turn of the same
+    // model would put on the wire.
+    it('rides the provider bundle in the bag, minus unchecked shapes', async () => {
+      const modelConfig = cloudConfig({
+        reasoningEnabled: false,
+        reasoningCapable: true,
+        thinkingOff: {
+          kind: 'toggles',
+          toggles: { reasoningEffort: false, thinkingBudget: false },
+        },
+      })
+      await registeredModel(configFor({ modelConfig }))
+      const bag = samplingOnTheWire()
+      expect(bag.chat_template_kwargs).toEqual({ enable_thinking: false })
+      expect(bag.thinking).toEqual({ type: 'disabled' })
+      expect(bag.reasoning).toEqual({ enabled: false })
+      expect(bag.enable_thinking).toBe(false)
+      expect(bag).not.toHaveProperty('reasoning_effort')
+      expect(bag).not.toHaveProperty('thinking_budget')
+    })
+
+    // The ask direction's learned state (a server that rejected the ask): the
+    // session never asks again — registered without reasoning — and a
+    // self-hosted switch rides nothing rather than send a disable nobody chose.
+    it('never asks a model whose ask the server rejected', async () => {
+      const modelConfig = cloudConfig({ thinkingAskRejected: true })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(false)
+      expect(model.compat).toBeUndefined()
+    })
+
+    it('sends no switch parameter for a self-hosted model whose ask was rejected', async () => {
+      const modelConfig = cloudConfig({
+        upstreamBaseUrl: 'http://192.168.1.10:8080/v1',
+        reasoningEnabled: true,
+        thinkingAskRejected: true,
+      })
+      await registeredModel(configFor({ modelConfig }))
+      expect(samplingOnTheWire()).toEqual({})
+    })
+
+    // The two directions are remembered separately: a rejected ask never
+    // strips the explicit off a toggled-off turn still needs.
+    it('keeps the off parameters flowing when only the ask was rejected', async () => {
+      const modelConfig = cloudConfig({
+        reasoningEnabled: false,
+        reasoningCapable: true,
+        thinkingAskRejected: true,
+      })
+      await registeredModel(configFor({ modelConfig }))
+      expect(samplingOnTheWire().thinking).toEqual({ type: 'disabled' })
     })
   })
 

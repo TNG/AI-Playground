@@ -7,6 +7,7 @@
 //
 // Imported by the Electron main process too (`electron/kernel/pathsManager.ts` uses
 // MODEL_SCAN_TARGETS), so this file must stay free of Vue/Pinia imports.
+import type { CloudThinkingOffMechanism, CloudThinkingOffToggles } from '@/lib/cloudReasoning'
 import type { InferenceDefaults } from '@/types/shared'
 
 /** What the model is for. Drives the use-case filter in the management view. */
@@ -76,6 +77,27 @@ export type ModelCapabilityValues = {
    * Hiding it everywhere else is `requiresPhison`, not this flag.
    */
   largeMoe?: boolean
+  /**
+   * Cloud models only: which request parameter switches this model's thinking
+   * off when the auto-detected dialect (lib/cloudReasoning) doesn't reach the
+   * server it actually runs on — a custom gateway the known URLs don't match.
+   * Absent means auto.
+   */
+  thinkingOffParam?: CloudThinkingOffMechanism
+  /**
+   * Cloud models only: this model's own thinking-off checkbox bundle, winning
+   * over the provider's. Where the write-back of what the server rejected
+   * lands (a 400 that named the parameter), so the learned state is visible
+   * and undoable here — see lib/cloudReasoning's staged retry.
+   */
+  thinkingOffToggles?: CloudThinkingOffToggles
+  /**
+   * Cloud models only: the ask direction's learned state — this provider
+   * rejected the model's thinking-on request, so an on-turn asks for nothing
+   * rather than fail. Kept separate from the off fields so a rejected
+   * off-bundle never strips the ask.
+   */
+  thinkingAskRejected?: boolean
 }
 
 /**
@@ -94,6 +116,9 @@ export const CAPABILITY_KEYS = [
   'supportsCoding',
   'supportsAgentic',
   'largeMoe',
+  'thinkingOffParam',
+  'thinkingOffToggles',
+  'thinkingAskRejected',
 ] as const satisfies readonly (keyof ModelCapabilityValues)[]
 
 /** Capability keys the edit dialog exposes as checkboxes, in display order. */

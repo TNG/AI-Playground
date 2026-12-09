@@ -159,6 +159,8 @@ export type IpcStatusError = { status: 'error'; error: string }
 export type CloudModelListResult =
   | { success: true; data: Record<string, unknown>[] }
   | { success: false; error: string; status?: number; body?: string }
+  /** No stored key for the provider — the request was never sent. */
+  | { success: false; error: 'missing-key'; missingKey: true }
 
 // Structural mirrors of the Electron dialog option/result shapes the rows below
 // carry — stated literally so this file never imports from the 'electron' package.

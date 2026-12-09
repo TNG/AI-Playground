@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { storedSessionInference, type StoredInferenceCatalog } from '@/lib/storedSessionInference'
+import { resolveThinkingOffSelection } from '@/lib/cloudReasoning'
 
 // What a turn runs on when it is built from an Agent Session's stored settings
 // rather than from the live panel controls: the same model, backend, window and
@@ -217,6 +218,114 @@ describe('storedSessionInference', () => {
     expect(cloud.activeProviderBaseUrl).toBe('https://other.example')
     expect(cloud.activeProviderAuthStyle).toBe('x-api-key')
     expect(cloud.capabilitiesFor('big-model').reasoningAdvertised).toBe(true)
+  })
+
+  it('gates a cloud session’s reasoning on the provider’s word, the id, or an override', () => {
+    const providers = [
+      {
+        id: 'custom',
+        baseUrl: 'https://custom.example',
+        models: ['big-model', 'plain-model', 'zai-org/GLM-5.3-Flash', 'overridden-model'],
+        capabilitiesFor: (name: string) => ({
+          supportsVision: false,
+          reasoningAdvertised: name === 'big-model',
+          overrideReasoning: name === 'overridden-model',
+        }),
+      },
+    ]
+    const resolve = (model: string, thinkingEnabled?: boolean) =>
+      storedSessionInference(
+        {
+          backend: 'cloud',
+          selectedModels: { cloud: model },
+          ...(thinkingEnabled === undefined ? {} : { thinkingEnabled }),
+        },
+        catalog({ cloudProviders: providers }),
+      ).inference
+
+    // The strict gate: never the assumed `supportsReasoning` a silent
+    // provider falls back to.
+    expect(resolve('big-model').modelSupportsCloudReasoning).toBe(true)
+    expect(resolve('zai-org/GLM-5.3-Flash').modelSupportsCloudReasoning).toBe(true)
+    expect(resolve('overridden-model').modelSupportsCloudReasoning).toBe(true)
+    expect(resolve('plain-model').modelSupportsCloudReasoning).toBe(false)
+
+    // The stored thinking toggle has the final say over a capable model.
+    expect(resolve('big-model').cloudReasoningActive).toBe(true)
+    expect(resolve('big-model', false).cloudReasoningActive).toBe(false)
+    expect(resolve('plain-model', true).cloudReasoningActive).toBe(false)
+  })
+
+  // A Channel turn run on stored settings must switch a custom gateway's
+  // thinking off the same way an interactive one does: the Edit-Capabilities
+  // mechanism rides the provider's capabilitiesFor, like the override tick.
+  it('carries the thinking-off mechanism override onto the stored inference', () => {
+    const providers = [
+      {
+        id: 'custom',
+        baseUrl: 'https://gateway.example',
+        models: ['Qwen3.6-35B-A3B-FP8', 'plain-model'],
+        capabilitiesFor: (name: string) => ({
+          supportsVision: false,
+          reasoningAdvertised: false,
+          ...(name === 'Qwen3.6-35B-A3B-FP8'
+            ? {
+                overrideReasoning: true,
+                thinkingOff: { kind: 'mechanism', mechanism: 'template' } as const,
+              }
+            : {}),
+        }),
+      },
+    ]
+    const resolve = (model: string) =>
+      storedSessionInference(
+        { backend: 'cloud', selectedModels: { cloud: model } },
+        catalog({ cloudProviders: providers }),
+      ).inference
+
+    expect(resolve('Qwen3.6-35B-A3B-FP8').cloudThinkingOff).toEqual({
+      kind: 'mechanism',
+      mechanism: 'template',
+    })
+    expect(resolve('plain-model').cloudThinkingOff).toBeUndefined()
+  })
+
+  // The provider's checkbox bundle fills every model without its own word —
+  // one setting covers a whole broker, unchecked shapes dropped. The catalog
+  // closure is built the way textInference's inferenceForSettings builds it
+  // (resolveThinkingOffSelection with the provider's toggles), so a Channel
+  // turn resolves the same way an interactive one does.
+  it('fills the thinking-off selection from the provider toggles, per-model word winning', () => {
+    const providers = [
+      {
+        id: 'broker',
+        baseUrl: 'https://api.broker.eu',
+        thinkingOffToggles: { reasoningEffort: false },
+        models: ['tng-internal/zai-org/GLM-5.3-long-context', 'pinned-model'],
+        capabilitiesFor: (name: string) => ({
+          supportsVision: false,
+          reasoningAdvertised: false,
+          thinkingOff: resolveThinkingOffSelection(
+            name === 'pinned-model' ? ('zai' as const) : undefined,
+            { reasoningEffort: false },
+          ),
+        }),
+      },
+    ]
+    const resolve = (model: string) =>
+      storedSessionInference(
+        { backend: 'cloud', cloudProviderId: 'broker', selectedModels: { cloud: model } },
+        catalog({ cloudProviders: providers }),
+      ).inference
+
+    expect(resolve('tng-internal/zai-org/GLM-5.3-long-context').cloudThinkingOff).toEqual({
+      kind: 'toggles',
+      toggles: { reasoningEffort: false },
+    })
+    expect(resolve('pinned-model').cloudThinkingOff).toEqual({
+      kind: 'mechanism',
+      mechanism: 'zai',
+    })
   })
 
   it('carries the stored tool toggles', () => {

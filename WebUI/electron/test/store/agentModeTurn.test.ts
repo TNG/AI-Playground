@@ -325,6 +325,83 @@ describe('buildTurnConfig readiness (step 15)', () => {
     expect(gameCloud).not.toHaveProperty('maxOutputTokens')
   })
 
+  // The user's thinking toggle crosses to main as `reasoningEnabled`; an
+  // absent field (a session stored before the toggle) falls back to the
+  // provider's own word in piCloudReasoning.
+  it("ships the user's cloud thinking toggle on the model config", async () => {
+    const turn = (cloudReasoningActive: boolean, modelSupportsCloudReasoning = true) =>
+      buildTurnConfig({
+        sessionId: 'aipg-agent-1',
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: 'Be helpful.',
+        capabilities: [],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        textInference: localInference({
+          backend: 'cloud',
+          activeModel: 'gpt-test',
+          localBackendUrl: null,
+          cloudReasoningActive,
+          modelSupportsCloudReasoning,
+        }) as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderBaseUrl: 'https://api.example.test',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+      })
+    expect((await turn(true)).modelConfig).toMatchObject({
+      reasoningEnabled: true,
+      reasoningCapable: true,
+    })
+    // Off is distinguishable from not-capable: the off turn still names the
+    // gate, so main can send the dialect's explicit disable.
+    expect((await turn(false)).modelConfig).toMatchObject({
+      reasoningEnabled: false,
+      reasoningCapable: true,
+    })
+    expect((await turn(false, false)).modelConfig).toMatchObject({ reasoningCapable: false })
+  })
+
+  // The resolved off-selection: a custom gateway reads none of the auto
+  // dialects, so the model's own word (or the provider's checkbox bundle) has
+  // to cross to main for piCloudReasoning's off body.
+  it('ships the resolved thinking-off selection on the cloud model config', async () => {
+    const turn = (cloudThinkingOff?: { kind: 'mechanism'; mechanism: string }) =>
+      buildTurnConfig({
+        sessionId: 'aipg-agent-1',
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: 'Be helpful.',
+        capabilities: [],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        textInference: localInference({
+          backend: 'cloud',
+          activeModel: 'Qwen3.6-35B-A3B-FP8',
+          localBackendUrl: null,
+          cloudReasoningActive: false,
+          modelSupportsCloudReasoning: true,
+          ...(cloudThinkingOff ? { cloudThinkingOff } : {}),
+        }) as never,
+        cloudMode: {
+          selectedProviderId: 'gateway',
+          activeProviderBaseUrl: 'https://gateway.example.test',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+      })
+    expect((await turn({ kind: 'mechanism', mechanism: 'template' })).modelConfig).toMatchObject({
+      reasoningEnabled: false,
+      reasoningCapable: true,
+      thinkingOff: { kind: 'mechanism', mechanism: 'template' },
+    })
+    // Absent selection stays absent: main falls back to the auto dialect.
+    expect((await turn()).modelConfig).not.toHaveProperty('thinkingOff')
+  })
+
   it('names the Session the turn belongs to, so main files its History Entry there', async () => {
     const config = await buildTurnConfig({
       sessionId: 'aipg-agent-1',

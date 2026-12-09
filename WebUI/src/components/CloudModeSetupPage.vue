@@ -107,6 +107,25 @@
             />
           </div>
           <div class="flex flex-col gap-1.5">
+            <Label>{{ languages.CLOUD_PROVIDER_THINKING_OFF }}</Label>
+            <div class="grid grid-cols-2 gap-x-4 gap-y-1.5">
+              <label
+                v-for="shape in CLOUD_THINKING_OFF_SHAPES"
+                :key="shape"
+                class="flex cursor-pointer items-center gap-2 text-sm"
+              >
+                <Checkbox
+                  :model-value="form.thinkingOffToggles[shape] !== false"
+                  @update:model-value="setThinkingOffToggle(shape, $event)"
+                />
+                <span>{{ languages[CLOUD_THINKING_OFF_LABEL_KEYS[shape]] }}</span>
+              </label>
+            </div>
+            <span class="text-xs text-muted-foreground">
+              {{ languages.CLOUD_PROVIDER_THINKING_OFF_HINT }}
+            </span>
+          </div>
+          <div class="flex flex-col gap-1.5">
             <Label>API Key</Label>
             <Input
               v-model="form.apiKey"
@@ -161,6 +180,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from 'vue'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import SetupSidebarTile from '@/components/SetupSidebarTile.vue'
@@ -173,6 +193,11 @@ import {
   CLOUD_PROVIDER_PRESETS,
   type CloudAuthStyle,
 } from '@/assets/js/store/cloudMode'
+import {
+  CLOUD_THINKING_OFF_LABEL_KEYS,
+  CLOUD_THINKING_OFF_SHAPES,
+  type CloudThinkingOffShape,
+} from '@/lib/cloudReasoning'
 import { useErrors } from '@/assets/js/store/errors'
 import { createAppError } from '@/assets/js/errors/appError'
 import * as toast from '@/assets/js/toast'
@@ -241,6 +266,13 @@ function setAuthStyle(style: string) {
   form.value.authStyle = style as CloudAuthStyle
 }
 
+// Checking a shape back on removes its entry entirely — default-on leaves no
+// trace in storage, so an all-on provider stores nothing at all.
+function setThinkingOffToggle(shape: CloudThinkingOffShape, on: boolean | string): void {
+  if (on === true) delete form.value.thinkingOffToggles[shape]
+  else form.value.thinkingOffToggles[shape] = false
+}
+
 function resetTransientState() {
   hasStoredKey.value = !!cloudMode.activeProviderApiKey
   // The preset selector is a per-provider prefill helper — reset it on switch.
@@ -290,6 +322,12 @@ function applyFormToStore() {
     name: form.value.name.trim() || 'Custom',
     baseUrl: form.value.baseUrl.trim(),
     authStyle: form.value.authStyle,
+    // Always sent, even as undefined: the patch merge keeps absent keys, so an
+    // all-on form must explicitly clear a provider's previous OFFs.
+    thinkingOffToggles:
+      Object.keys(form.value.thinkingOffToggles).length > 0
+        ? { ...form.value.thinkingOffToggles }
+        : undefined,
   })
 }
 
@@ -319,13 +357,28 @@ async function fetchModels() {
     // Persist a freshly-entered key first so fetch can authenticate.
     const pastedKey = draft.apiKey.trim()
     if (pastedKey) {
+      // Captured before the first await: after it, hasStoredKey tracks whoever
+      // is selected, not necessarily this provider.
+      const hadStoredKey = hasStoredKey.value
       const saved = await cloudMode.saveApiKey(id, pastedKey)
       if (saved.success) {
+        // Don't clobber a key retyped while the save was in flight.
         if (draft.apiKey.trim() === pastedKey) draft.apiKey = ''
         if (selectedId.value === id) hasStoredKey.value = true
-      } else {
+      } else if (hadStoredKey) {
         // An older stored key may still authenticate, so fetch anyway.
         reportKeySaveFailure(saved.error)
+      } else {
+        // No stored fallback key: a keyless fetch would only surface as an
+        // upstream 401, so stop here and keep the typed key for retry.
+        throw createAppError({
+          category: 'setup',
+          code: 'cloud/save-key-failed',
+          surface: 'inline',
+          userMessage: `The API key could not be saved: ${saved.error ?? 'unknown error'}`,
+          technicalMessage: `saveKey(${id}) failed: ${saved.error}`,
+          context: { providerId: id },
+        })
       }
     }
     const models = await cloudMode.fetchModels(id)
@@ -380,7 +433,7 @@ async function saveOnly() {
 }
 
 async function saveAndDone() {
-  await persist()
+  if (!(await persist())) return
   emit('done')
 }
 

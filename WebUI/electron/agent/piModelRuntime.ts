@@ -4,6 +4,7 @@ import { loadPi } from './piRuntime.ts'
 import { piAgentDir } from './piSessionStore.ts'
 import { localBaseUrl } from './piLocalEndpoint.ts'
 import { observeAgentModelCalls, trackAgentModelCalls } from './piCallTiming.ts'
+import { observeAgentCloudRecovery } from './piCloudRecovery.ts'
 import { cloudReasoningRegistration } from './piCloudReasoning.ts'
 import { type InferenceTraceContext } from '../observability/laminarAttributes.ts'
 import type { AgentModeModelConfig } from '@/types/agentIpc'
@@ -89,6 +90,7 @@ export async function registerModel(
     await runtime.setRuntimeApiKey(LOCAL_PROVIDER, 'unused')
     observeAgentModelCalls(() => localBaseUrl(config))
     trackAgentModelCalls(() => localBaseUrl(config))
+    observeAgentCloudRecovery(null)
     return { provider: LOCAL_PROVIDER, modelId: config.model }
   }
 
@@ -117,12 +119,25 @@ export async function registerModel(
           model: config.model,
           upstreamBaseUrl: config.upstreamBaseUrl,
           reasoningAdvertised: config.reasoningAdvertised,
+          reasoningEnabled: config.reasoningEnabled,
+          reasoningCapable: config.reasoningCapable,
+          thinkingOff: config.thinkingOff,
+          thinkingAskRejected: config.thinkingAskRejected,
         }),
       },
     ],
   })
   await runtime.setRuntimeApiKey(CLOUD_PROVIDER, apiKey)
   observeAgentModelCalls(() => apiBase)
+  // The staged thinking-parameter retry (cloudThinkingRecovery) for this
+  // session's requests — per request, so a config change re-points it. The
+  // user's own off word is exempt (wordOff), as in chat.
+  observeAgentCloudRecovery(() => ({
+    apiBase,
+    providerId: config.providerId,
+    modelId: config.model,
+    wordOff: config.thinkingOff?.kind === 'mechanism',
+  }))
   return { provider: CLOUD_PROVIDER, modelId: config.model }
 }
 

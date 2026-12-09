@@ -199,6 +199,17 @@ export async function buildTurnConfig(options: {
         authStyle: cloudMode.activeProviderAuthStyle,
         supportsVision: textInference.modelSupportsVision,
         reasoningAdvertised: cloudMode.capabilitiesFor(model).reasoningAdvertised,
+        // The user's thinking toggle. Absent (a session stored before the
+        // toggle) falls back to the provider's own word in piCloudReasoning.
+        reasoningEnabled: textInference.cloudReasoningActive,
+        // The strict gate as the renderer resolved it (advertised / GLM id /
+        // capability override): a `reasoningEnabled: false` turn on a model this
+        // flag still passes has a hybrid reasoner to switch off explicitly.
+        reasoningCapable: textInference.modelSupportsCloudReasoning,
+        ...(textInference.cloudThinkingOff ? { thinkingOff: textInference.cloudThinkingOff } : {}),
+        // The ask direction's learned state (a server that rejected the
+        // thinking-on request): never consulted for the off.
+        ...(textInference.cloudThinkingAskRejected ? { thinkingAskRejected: true } : {}),
         contextWindow: textInference.maxContextSizeFromModel
           ? textInference.effectiveContextWindow
           : undefined,

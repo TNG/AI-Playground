@@ -13,6 +13,7 @@ import type {
   KernelActivity,
   KernelActivityEvent,
   KernelAgentToolImageEvent,
+  KernelCloudThinkingLearnedEvent,
   KernelErrorEvent,
   KernelEvent,
   KernelEventPayload,
@@ -459,6 +460,16 @@ export function emitError(error: KernelErrorEvent['error']): void {
 
 export function emitFailure(input: CreateAppErrorInput): void {
   emitError(serializeAppError(createAppError(input)))
+}
+
+export function emitCloudThinkingLearned(
+  input: Omit<KernelCloudThinkingLearnedEvent, 'type'>,
+): void {
+  emit({ type: 'cloud-thinking-learned', ...input }, { kind: 'global' })
+}
+
+export function emitCloudThinkingIgnored(input: { providerId: string; modelId: string }): void {
+  emit({ type: 'cloud-thinking-ignored', ...input }, { kind: 'global' })
 }
 
 export function emitStored(

@@ -37,6 +37,8 @@ vi.mock('../../agent/piCustomTools.ts', async (importOriginal) => {
 const { buildDelegatedMediaTool } = await import('../../agent/capabilities/mediaDelegation.ts')
 const { holdMediaSpecialist, releaseMediaSpecialist } =
   await import('../../agent/capabilities/mediaSpecialistCatalog.ts')
+const { ownedMediaSource, turnMediaSource } =
+  await import('../../agent/capabilities/mediaTurnSource.ts')
 
 const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-delegation-'))
 
@@ -66,6 +68,7 @@ function hostWith(overrides: Record<string, unknown> = {}) {
     toolSpecs: [MEDIA_SPEC],
     agentDir: workspaceDir,
     keepModelsLoaded: false,
+    media: turnMediaSource('session-1'),
     ...overrides,
   }
 }
@@ -419,5 +422,79 @@ describe('mediaDelegation (in-process media tool)', () => {
       tool.execute('call-1', { request: 'x' }, new AbortController().signal),
     ).rejects.toThrow(/not configured/)
     expect(runMediaAgentInMainMock).not.toHaveBeenCalled()
+  })
+})
+
+// The Hermes dashboard runs the tool between AIPG turns, so its specialist comes with its tools.
+describe('mediaDelegation with a specialist the toolset owns', () => {
+  type Execute = { execute: (id: string, p: unknown, s: AbortSignal) => Promise<unknown> }
+  const dashboardSource = () =>
+    ownedMediaSource({
+      sessionId: 'session-1',
+      workspaceDir,
+      harness: 'hermes',
+      modelConfig: {
+        source: 'local',
+        model: 'dashboard-model',
+        backend: 'llamaCPP',
+        baseUrl: 'http://127.0.0.1:39101',
+      },
+      toolSpecs: [MEDIA_SPEC],
+      mediaAgent: { ...MEDIA_AGENT, system: 'Dashboard specialist.' },
+    })
+
+  beforeEach(() => {
+    runMediaAgentInMainMock.mockReset().mockResolvedValue(specialistResult())
+    saveMediaMock.mockReset().mockImplementation(async (result) => result)
+  })
+  afterEach(() => releaseMediaSpecialist('session-1'))
+
+  it('runs with no AIPG turn holding a specialist', async () => {
+    const host = hostWith({ media: dashboardSource() })
+    const tool = (await buildDelegatedMediaTool(host, MEDIA_SPEC)) as unknown as Execute
+
+    await tool.execute('call-1', { request: 'a dog' }, new AbortController().signal)
+
+    expect(runMediaAgentInMainMock).toHaveBeenCalledWith(
+      expect.objectContaining({ system: 'Dashboard specialist.', request: 'a dog' }),
+      expect.anything(),
+    )
+    expect(runMediaAgentInMainMock.mock.calls[0][0]).not.toHaveProperty('enableGate')
+  })
+
+  it('keeps its own specialist while, and after, an AIPG turn of the Session holds one', async () => {
+    const tool = (await buildDelegatedMediaTool(
+      hostWith({ media: dashboardSource() }),
+      MEDIA_SPEC,
+    )) as unknown as Execute
+    holdMediaSpecialist('session-1', 'turn-1', {
+      catalog: MEDIA_AGENT,
+      chatModel: CHAT_MODEL,
+      keepModelsLoaded: false,
+    })
+    await tool.execute('call-1', { request: 'x' }, new AbortController().signal)
+    releaseMediaSpecialist('session-1', 'turn-1')
+    await tool.execute('call-2', { request: 'y' }, new AbortController().signal)
+
+    const systems = runMediaAgentInMainMock.mock.calls.map(
+      ([request]) => (request as { system: string }).system,
+    )
+    expect(systems).toEqual(['Dashboard specialist.', 'Dashboard specialist.'])
+  })
+
+  it('fails clearly when the dashboard toolset was built without a catalog', async () => {
+    const source = ownedMediaSource({
+      sessionId: 'session-1',
+      workspaceDir,
+      modelConfig: { source: 'local', model: 'm', backend: 'llamaCPP', baseUrl: 'http://x' },
+    })
+    const tool = (await buildDelegatedMediaTool(
+      hostWith({ media: source }),
+      MEDIA_SPEC,
+    )) as unknown as Execute
+
+    await expect(
+      tool.execute('call-1', { request: 'x' }, new AbortController().signal),
+    ).rejects.toThrow(/not configured/)
   })
 })

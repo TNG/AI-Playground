@@ -9,6 +9,7 @@ import {
   SWITCHED_OFF_MEDIA_PRESET_NOTE as SWITCHED_OFF_NOTE,
 } from '@/types/agentCapabilities'
 import type { ArtifactRunResult } from '../../artifact/runner'
+import type { MediaTurnSource } from '../../agent/capabilities/mediaTurnSource'
 
 // An Enable Request for a switched-off Media Preset, asked by the Media Specialist's run when it
 // reaches that preset: the `media` tool, the specialist runner and the in-process Comfy run are
@@ -56,6 +57,8 @@ const { setMediaCatalogProvider } = await import('../../artifact/inProcessComfy'
 const { buildDelegatedMediaTool } = await import('../../agent/capabilities/mediaDelegation')
 const { holdMediaSpecialist, releaseMediaSpecialist, mediaSpecialistOf } =
   await import('../../agent/capabilities/mediaSpecialistCatalog')
+const { ownedMediaSource, turnMediaSource } =
+  await import('../../agent/capabilities/mediaTurnSource')
 
 const SESSION = 'aipg-agent-s1-Assistant'
 
@@ -152,7 +155,7 @@ function scriptedSpecialist(workflows: (string | null)[]): Seen[] {
   return seen
 }
 
-async function mediaTool() {
+async function mediaTool(media: MediaTurnSource = turnMediaSource(SESSION)) {
   const spec = { name: 'media', description: 'media', inputSchema: { type: 'object' } }
   const tool = await buildDelegatedMediaTool(
     {
@@ -161,6 +164,7 @@ async function mediaTool() {
       toolSpecs: [spec],
       agentDir: os.tmpdir(),
       keepModelsLoaded: false,
+      media,
     },
     spec,
   )
@@ -210,6 +214,23 @@ beforeEach(() => {
 afterEach(() => releaseMediaSpecialist(SESSION))
 
 describe('Enable Request for a named Media Preset', () => {
+  it('never offers a switched-off Media Preset on a toolset that asks nothing', async () => {
+    releaseMediaSpecialist(SESSION)
+    const source = ownedMediaSource({
+      sessionId: SESSION,
+      workspaceDir: os.tmpdir(),
+      modelConfig: { source: 'local', model: 'm', backend: 'llamaCPP', baseUrl: 'http://x' },
+      mediaAgent: structuredClone(CATALOG),
+    })
+    const seen = scriptedSpecialist([])
+
+    await (await mediaTool(source)).execute('m1', { request: 'a castle with Fancy' }, signal)
+
+    expect(seen[0].workflowEnum).toEqual(['Draft Image'])
+    expect(seen[0].system).not.toContain(SWITCHED_OFF_NOTE)
+    expect(executeToolInRenderer).not.toHaveBeenCalled()
+  })
+
   it('lists the switched-off Media Preset to the Media Specialist, marked as such', async () => {
     const seen = scriptedSpecialist([])
     await (await mediaTool()).execute('m1', { request: 'a castle' }, signal)

@@ -17,7 +17,8 @@ import type { HermesDashboardPhase, HermesIdleTargetRequest } from '@/types/agen
 import { startHermesLlmProxy, type HermesLlmProxy } from './hermesLlmProxy.ts'
 import { startAipgMcpServer, type AipgMcpServer } from './aipgMcpServer.ts'
 import { storedAttachmentsFolder } from '../piSessionLifecycle.ts'
-import { aipgToolsFor } from './hermesAipgTools.ts'
+import { aipgToolsFor, withoutSwitchedOffMedia } from './hermesAipgTools.ts'
+import { ownedMediaSource } from '../capabilities/mediaTurnSource.ts'
 import { onGeneratedMedia } from '../generatedMedia.ts'
 import { agentTurns } from '../piAgentState.ts'
 import {
@@ -267,7 +268,13 @@ async function serveIdleTools(mcp: AipgMcpServer, request: HermesIdleTargetReque
   try {
     const workspaceDir = fs.realpathSync(path.resolve(request.workspaceDir))
     const attachments = await storedAttachmentsFolder(request, workspaceDir)
-    const { tools } = await aipgToolsFor(request, workspaceDir, attachments)
+    const config = withoutSwitchedOffMedia(request)
+    const { tools } = await aipgToolsFor(
+      config,
+      workspaceDir,
+      attachments,
+      ownedMediaSource(config),
+    )
     if (build !== idleToolsBuild) return
     const { sessionId } = request
     setDashboardToolNames(

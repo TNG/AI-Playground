@@ -1163,7 +1163,10 @@ export const useAgentMode = defineStore(
       return { synthesize: synthesizeToolAvailable(), transcribe: transcriptionAvailable() }
     }
 
-    function liveTurnConfig(sessionId: string, options: { quiet?: boolean } = {}) {
+    function liveTurnConfig(
+      sessionId: string,
+      options: { quiet?: boolean; enableRequests?: boolean } = {},
+    ) {
       return buildTurnConfig({
         sessionId,
         sessionRef: sessionRefOf(sessionId),
@@ -1189,6 +1192,7 @@ export const useAgentMode = defineStore(
         ...(options.quiet ? {} : { notifyUnverifiedAgentic }),
         speech: speechReadiness(),
         answer: turnContexts[sessionId]?.answer,
+        ...(options.enableRequests === false ? { enableRequests: false } : {}),
       })
     }
 
@@ -1197,7 +1201,8 @@ export const useAgentMode = defineStore(
       if (!sessionScoped.value || harness.value !== 'hermes') return null
       const sessionId = openSessionId.value
       try {
-        return await liveTurnConfig(sessionId, { quiet: true })
+        // The dashboard has nobody to ask an Enable Request, so switched-off presets stay unlisted.
+        return await liveTurnConfig(sessionId, { quiet: true, enableRequests: false })
       } catch {
         // No backend is up yet; the dashboard keeps the model the last turn ran.
         return null

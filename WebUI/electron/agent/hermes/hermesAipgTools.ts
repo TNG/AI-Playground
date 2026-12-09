@@ -5,6 +5,7 @@ import { SANDBOX_ATTACHMENTS_DIR, type AttachmentsFolder } from '../workspaceAtt
 import { piAgentDir } from '../piSessionStore.ts'
 import { resolveCapabilities } from '../capabilities/index.ts'
 import type { CapabilityHost } from '../capabilities/types.ts'
+import type { MediaTurnSource } from '../capabilities/mediaTurnSource.ts'
 import type { SkillSource } from '../piCustomTools.ts'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
 import { enabledCapabilityIds } from '@/types/agentCapabilities'
@@ -20,11 +21,23 @@ export type AipgTurnTools = {
   documentSearch: boolean
 }
 
+/** Leaves out what only an Enable Request could switch on: the dashboard has nobody to ask. */
+export function withoutSwitchedOffMedia(config: AgentModeTurnConfig): AgentModeTurnConfig {
+  if (!config.toolSpecs) return config
+  return {
+    ...config,
+    toolSpecs: config.toolSpecs
+      .filter((spec) => !spec.switchedOffTool)
+      .map(({ switchedOffWorkflows: _off, ...spec }) => spec),
+  }
+}
+
 /** The enabled capabilities Hermes can carry, built as the Pi definitions an agent session would get. */
 export async function aipgToolsFor(
   config: AgentModeTurnConfig,
   workspaceDir: string,
   attachments: AttachmentsFolder,
+  media: MediaTurnSource,
 ): Promise<AipgTurnTools> {
   const local = config.modelConfig.source === 'local' ? config.modelConfig : {}
   const host: CapabilityHost = {
@@ -39,6 +52,7 @@ export async function aipgToolsFor(
     contextWindow: config.modelConfig.contextWindow,
     supportsVision: config.modelConfig.supportsVision === true,
     keepModelsLoaded: config.keepModelsLoaded ?? false,
+    media,
     sessionMedia: sessionMediaOf(config.sessionRef, workspaceDir),
     ...(config.modelConfig.source === 'local' && config.modelConfig.deviceName
       ? {

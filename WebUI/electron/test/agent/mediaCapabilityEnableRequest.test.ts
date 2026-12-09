@@ -61,6 +61,7 @@ const { holdMediaSpecialist, releaseMediaSpecialist } =
 const { holdDirectMediaTurn, releaseDirectMediaTurn } =
   await import('../../agent/capabilities/directMediaTurn.ts')
 const { ENABLE_REQUEST_TOOL } = await import('@/types/agentCapabilities')
+const { turnMediaSource } = await import('../../agent/capabilities/mediaTurnSource')
 
 type Host = Parameters<typeof resolveCapabilities>[0]
 type RendererCall = { toolName: string; input: Record<string, unknown> }
@@ -204,6 +205,7 @@ afterEach(() => {
 function hostWith(toolSpecs: AgentToolSpec[]): Host {
   return {
     sessionId: SESSION_ID,
+    media: turnMediaSource(SESSION_ID),
     workspaceDir: fs.mkdtempSync(path.join(tempRoot, 'ws-')),
     agentDir: path.join(tempRoot, 'agent'),
     toolSpecs,

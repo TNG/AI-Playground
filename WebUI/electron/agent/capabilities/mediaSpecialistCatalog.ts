@@ -22,9 +22,10 @@ export function mediaSpecialistSetup(config: AgentModeTurnConfig): MediaSpeciali
   }
 }
 
-type Held = MediaSpecialistSetup & { enableGate: EnableGate }
+/** No `enableGate` where nobody can be asked: the specialist is then offered only what is on. */
+export type MediaSpecialist = MediaSpecialistSetup & { enableGate?: EnableGate }
 
-const held = createTurnHold<Held>()
+const held = createTurnHold<MediaSpecialist>()
 
 export function holdMediaSpecialist(
   sessionId: string,
@@ -92,7 +93,7 @@ export function withMediaToolOn(catalog: MediaAgentCatalog, tool: string): Media
   return { ...catalog, repairData: { ...repairData, [tool]: on } }
 }
 
-export function mediaSpecialistOf(sessionId: string): Held | null {
+export function mediaSpecialistOf(sessionId: string): MediaSpecialist | null {
   return held.of(sessionId)
 }
 

@@ -52,6 +52,7 @@ const { setKernelEventWindow, resetKernelBusForTest, onKernelEvent } =
 const { buildDelegatedMediaTool } = await import('../../agent/capabilities/mediaDelegation')
 const { holdMediaSpecialist, releaseMediaSpecialist, replaceMediaSpecialistCatalog } =
   await import('../../agent/capabilities/mediaSpecialistCatalog')
+const { turnMediaSource } = await import('../../agent/capabilities/mediaTurnSource')
 
 type SentPayload = Record<string, unknown>
 
@@ -475,6 +476,7 @@ describe('Media Specialist catalog per Session', () => {
     const tool = await buildDelegatedMediaTool(
       {
         sessionId,
+        media: turnMediaSource(sessionId),
         workspaceDir: os.tmpdir(),
         toolSpecs: [MEDIA_SPEC],
         agentDir: os.tmpdir(),

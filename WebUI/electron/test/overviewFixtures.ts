@@ -102,6 +102,7 @@ export function hostFor(options: {
   const sessionRef = options.sessionRef === undefined ? 'reporting-session' : options.sessionRef
   return {
     sessionId: 'harness-1',
+    media: { specialist: () => null, directMedia: () => null },
     ...(sessionRef ? { sessionRef } : {}),
     workspaceDir: options.workspaceDir,
     agentDir: options.agentDir ?? options.workspaceDir,

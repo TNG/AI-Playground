@@ -4,6 +4,7 @@ import { setToolBridgeWindow, submitAgentToolResult } from './piCustomTools.ts'
 import { listCapabilities, type CapabilityInfo } from './capabilities/index.ts'
 import type { AgentToolSpec } from '@/types/agentIpc'
 import { piAgentDir } from './piSessionStore.ts'
+import { noMediaSource } from './capabilities/mediaTurnSource.ts'
 import { setMainWin } from './piAgentState.ts'
 import {
   cancelAgentTurn,
@@ -76,6 +77,7 @@ export function listAgentCapabilities(options: {
       toolSpecs: options.toolSpecs ?? [],
       agentDir: piAgentDir(),
       keepModelsLoaded: false,
+      media: noMediaSource,
       ...(options.embeddingModel ? { embeddingModel: options.embeddingModel } : {}),
     },
     options.mcpServerIds ?? [],

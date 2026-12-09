@@ -7,7 +7,6 @@ import {
 } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
 import type { AgentToolSpec, CapabilityHost } from './types.ts'
-import { mediaSpecialistOf } from './mediaSpecialistCatalog.ts'
 import {
   condenseMediaAgentRun,
   slimCondensedMedia,
@@ -20,7 +19,7 @@ import {
 // language and a media specialist (nested AI SDK run in
 // electron/chat/mediaAgentRunner.ts) picks workflows and parameters and can
 // chain steps. Inner Comfy tools run in-process against the Artifact runner; the
-// catalog is the Session's own for its Turn (mediaSpecialistCatalog.ts).
+// catalog comes from the host's media source (mediaTurnSource.ts).
 
 function sourceImageFromInput(value: unknown): string | undefined {
   return typeof value === 'string' && value.startsWith('data:image/') ? value : undefined
@@ -47,9 +46,9 @@ export async function buildDelegatedMediaTool(
           dispatchInput[key] = workspaceFileToDataUri(host, value)
         }
       }
-      const specialist = mediaSpecialistOf(host.sessionId)
+      const specialist = host.media.specialist()
       if (!specialist) {
-        throw new Error('Media specialist is not configured for this turn')
+        throw new Error('Media specialist is not configured for these tools')
       }
       const request = String(dispatchInput.request ?? '')
       const { runMediaAgentInMain } = await import('../../chat/mediaAgentRunner.ts')
@@ -68,7 +67,7 @@ export async function buildDelegatedMediaTool(
           repairData: specialist.catalog.repairData,
           keepModelsLoaded: specialist.keepModelsLoaded,
           declinedWorkflows,
-          enableGate: specialist.enableGate,
+          ...(specialist.enableGate ? { enableGate: specialist.enableGate } : {}),
           // The specialist's own model config has no trace; the parent turn's device is what the gate needs.
           ...(host.sessionDevice ? { sessionDevice: host.sessionDevice } : {}),
         },

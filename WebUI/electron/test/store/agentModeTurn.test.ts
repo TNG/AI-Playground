@@ -84,8 +84,9 @@ function localInference(overrides: Record<string, unknown> = {}) {
 }
 
 describe('buildTurnConfig media specialist', () => {
-  const turn = (tools?: ToolsForTurn, capabilities: string[] = []) =>
+  const turn = (tools?: ToolsForTurn, capabilities: string[] = [], enableRequests?: boolean) =>
     buildTurnConfig({
+      ...(enableRequests === undefined ? {} : { enableRequests }),
       sessionId: 'aipg-agent-1',
       workspaceDir: '/tmp/ws',
       presetName: 'Agent',
@@ -122,6 +123,16 @@ describe('buildTurnConfig media specialist', () => {
     toolSpecsMock.mockReturnValueOnce([{ name: 'media' }])
     await turn()
     expect(serializeInnerMock).toHaveBeenLastCalledWith(undefined, { offerSwitchedOff: true })
+  })
+
+  it('offers nothing switched off when nobody can answer an Enable Request', async () => {
+    toolSpecsMock.mockReturnValueOnce([{ name: 'media' }])
+    await turn(undefined, ['media'], false)
+
+    expect(toolSpecsMock).toHaveBeenLastCalledWith(undefined, undefined, {
+      offerSwitchedOff: false,
+    })
+    expect(serializeInnerMock).toHaveBeenLastCalledWith(undefined, { offerSwitchedOff: false })
   })
 
   it.each(['game-studio', 'game-studio-quick'])(

@@ -568,7 +568,9 @@ describe('mediaDirect (in-process generateImage / editImage)', () => {
 
     expect(output).toMatchObject({
       success: false,
-      message: "Workflow 'Edit By Prompt' is not enabled for this agent. Enabled: Draft Image",
+      message: expect.stringMatching(
+        /^Workflow 'Edit By Prompt' is not enabled for this agent\. Enabled: Draft Image\. .*switch it on in AI Playground/,
+      ),
       images: [],
     })
     expect(submitArtifactRunMock).not.toHaveBeenCalled()

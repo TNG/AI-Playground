@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ New Session",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 Now in {title}. Tap an agent to run it there.",
   "CHANNEL_AGENTS_NONE": "No agent can be started from a Channel yet. Turn on \"Can be started from a Channel\" for an agent in the Agent Library on your computer.",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "Agents aren't included in this edition. Choose Agent Box on your computer to make and start them.",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ No agent \"{name}\" can be started from here.",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ “{name}” did not start in {title}: {reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "Fix this in AI Playground on your computer.",

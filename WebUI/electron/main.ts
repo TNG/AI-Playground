@@ -658,6 +658,7 @@ let channelBackend: ChannelBackend | null = null
 const channelsKernel = createChannelsKernel({
   backend: () => channelBackend,
   window: getKernelEventWindow,
+  productMode: () => settings.productMode,
 })
 
 const inFlightWork = createInFlightWork({

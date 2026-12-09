@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ 새 세션",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 이제 {title}에 있습니다. 에이전트를 탭하면 이 세션에서 실행합니다.",
   "CHANNEL_AGENTS_NONE": "아직 채널에서 시작할 수 있는 에이전트가 없습니다. 컴퓨터의 에이전트 라이브러리에서 에이전트의 \"채널에서 시작 가능\"을 켜세요.",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "이 에디션에는 에이전트가 포함되어 있지 않습니다. 만들고 시작하려면 컴퓨터에서 Agent Box를 선택하세요.",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ 여기서 시작할 수 있는 에이전트 \"{name}\"이(가) 없습니다.",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ {title}에서 “{name}”을(를) 시작하지 못했습니다: {reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "컴퓨터의 AI Playground에서 해결하세요.",

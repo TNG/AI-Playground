@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ Yeni oturum",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 Artık {title} içindesiniz. Orada çalıştırmak için bir ajana dokunun.",
   "CHANNEL_AGENTS_NONE": "Henüz hiçbir ajan bir kanaldan başlatılamıyor. Bilgisayarınızdaki Ajan Kitaplığı’nda bir ajan için \"Bir kanaldan başlatılabilir\" seçeneğini açın.",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "Bu sürümde ajanlar yer almıyor. Oluşturmak ve başlatmak için bilgisayarınızda Agent Box’ı seçin.",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ Buradan başlatılabilecek \"{name}\" adlı bir ajan yok.",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ “{name}”, {title} içinde başlatılamadı: {reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "Bunu bilgisayarınızdaki AI Playground’da düzeltin.",

@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ 新的工作階段",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 已切換到 {title}。點選一個代理程式即可在這裡執行。",
   "CHANNEL_AGENTS_NONE": "目前還沒有可從頻道啟動的代理程式。請在電腦上的代理程式庫中為某個代理程式開啟「可從頻道啟動」。",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "此版本不包含代理程式。請在電腦上選擇 Agent Box 來建立和啟動代理程式。",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ 沒有可從這裡啟動的代理程式「{name}」。",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ 「{name}」未在 {title} 中啟動：{reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "請在電腦上的 AI Playground 中解決此問題。",

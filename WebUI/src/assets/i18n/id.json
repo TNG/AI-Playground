@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ Sesi baru",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 Sekarang di {title}. Ketuk agen untuk menjalankannya di sana.",
   "CHANNEL_AGENTS_NONE": "Belum ada agen yang dapat dimulai dari Saluran. Aktifkan \"Dapat dimulai dari Saluran\" untuk agen di Pustaka Agen pada komputer Anda.",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "Agen tidak disertakan dalam edisi ini. Pilih Agent Box di komputer Anda untuk membuat dan menjalankannya.",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ Tidak ada agen \"{name}\" yang dapat dimulai dari sini.",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ “{name}” tidak dimulai di {title}: {reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "Perbaiki ini di AI Playground pada komputer Anda.",

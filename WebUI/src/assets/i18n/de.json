@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ Neue Sitzung",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 Jetzt in {title}. Tippe auf einen Agenten, um ihn dort auszuführen.",
   "CHANNEL_AGENTS_NONE": "Noch kann kein Agent über einen Kanal gestartet werden. Aktiviere an deinem Computer „Kann über einen Kanal gestartet werden“ für einen Agenten in der Agentenbibliothek.",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "Agenten sind in dieser Edition nicht enthalten. Wähle auf deinem Computer Agent Box, um sie zu erstellen und zu starten.",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ Kein Agent „{name}“ kann von hier gestartet werden.",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ „{name}“ wurde in {title} nicht gestartet: {reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "Behebe das in AI Playground an deinem Computer.",

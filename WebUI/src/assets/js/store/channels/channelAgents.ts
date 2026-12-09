@@ -3,7 +3,7 @@ import { fillTemplate } from '@/lib/fillTemplate'
 import type { AgentAnswerOrigin } from '@/types/agentIpc'
 import type { ChannelAdapter } from './adapter'
 import type { InboundChannelMessage, StartableAgent } from './answerRouter'
-import type { ChannelCallback, ChannelCommand } from './channelCommands'
+import type { ChannelCallback, ChannelCommand, ChannelCommandContext } from './channelCommands'
 import { inboundOrigin } from './channelInbound'
 import { NEW_SESSION, type StartPromptSession } from './startPromptRequests'
 import type { InboundMeta, KeyboardButton } from './types'
@@ -21,6 +21,8 @@ export const PROMPT_AGENT_HERE_CALLBACK = 'promptAgentIn:'
 type AgentList = { pick: string; start: string; prompt: string }
 
 export type ChannelAgentDeps = {
+  /** False in a mode that ships no Agent Maker: Agents can then not be started from a Channel. */
+  available: () => boolean
   listStartable: () => Promise<StartableAgent[]>
   /** A saved Agent's name, startable or not; null once it is deleted. */
   agentName: (agentId: string) => string | null
@@ -209,41 +211,76 @@ export function createChannelAgents(deps: ChannelAgentDeps) {
     await deps.askForPrompt(adapter, here ? { sessionRef: here } : NEW_SESSION, agent, meta)
   }
 
+  /** Every entry point behind one gate: a reduced mode moves no Session and starts nothing. */
+  function refuseUnlessAvailable(
+    adapter: ChannelAdapter,
+    meta?: InboundMeta,
+  ): Promise<void> | null {
+    if (deps.available()) return null
+    return tell(adapter, copy().agentsNotAvailable, meta)
+  }
+
+  function gatedCommand(run: (context: ChannelCommandContext) => Promise<void>) {
+    return async (context: ChannelCommandContext) => {
+      const refused = refuseUnlessAvailable(context.adapter, context.meta)
+      if (refused) return refused
+      await run(context)
+    }
+  }
+
+  function gatedCallback(
+    run: (context: Omit<ChannelCommandContext, 'args'>, value: string) => Promise<void>,
+  ) {
+    return async (context: Omit<ChannelCommandContext, 'args'>, value: string) => {
+      const refused = refuseUnlessAvailable(context.adapter, context.meta)
+      if (refused) return refused
+      await run(context, value)
+    }
+  }
+
   const commands: ChannelCommand[] = [
     {
       name: 'agents',
       usage: '/agents [name]',
       describe: (wording) => wording.helpAgents,
-      run: ({ adapter, msg, meta, args }) => startByName(adapter, msg, args, meta),
+      available: deps.available,
+      run: gatedCommand(({ adapter, msg, meta, args }) => startByName(adapter, msg, args, meta)),
     },
     {
       name: 'agentsin',
       usage: '/agentsin',
       describe: (wording) => wording.helpAgentsIn,
-      run: ({ adapter, meta }) => pickSession(adapter, meta),
+      available: deps.available,
+      run: gatedCommand(({ adapter, meta }) => pickSession(adapter, meta)),
     },
   ]
 
   const callbacks: ChannelCallback[] = [
     {
       prefix: START_AGENT_CALLBACK,
-      run: ({ adapter, msg, meta }, agentId) => startByName(adapter, msg, agentId, meta, true),
+      run: gatedCallback(({ adapter, msg, meta }, agentId) =>
+        startByName(adapter, msg, agentId, meta, true),
+      ),
     },
     {
       prefix: PROMPT_AGENT_CALLBACK,
-      run: ({ adapter, meta }, agentId) => askForPromptById(adapter, agentId, meta),
+      run: gatedCallback(({ adapter, meta }, agentId) => askForPromptById(adapter, agentId, meta)),
     },
     {
       prefix: PICK_SESSION_CALLBACK,
-      run: ({ adapter, meta }, sessionRef) => pickedSession(adapter, sessionRef, meta),
+      run: gatedCallback(({ adapter, meta }, sessionRef) =>
+        pickedSession(adapter, sessionRef, meta),
+      ),
     },
     {
       prefix: START_AGENT_HERE_CALLBACK,
-      run: ({ adapter, msg, meta }, agentId) => startHere(adapter, msg, agentId, meta),
+      run: gatedCallback(({ adapter, msg, meta }, agentId) =>
+        startHere(adapter, msg, agentId, meta),
+      ),
     },
     {
       prefix: PROMPT_AGENT_HERE_CALLBACK,
-      run: ({ adapter, meta }, agentId) => askForPromptHere(adapter, agentId, meta),
+      run: gatedCallback(({ adapter, meta }, agentId) => askForPromptHere(adapter, agentId, meta)),
     },
   ]
 

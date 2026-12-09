@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ เซสชันใหม่",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 ตอนนี้อยู่ใน {title} แตะเอเจนต์เพื่อเรียกใช้ที่นั่น",
   "CHANNEL_AGENTS_NONE": "ยังไม่มีเอเจนต์ที่เริ่มจากช่องทางได้ เปิด \"เริ่มจากช่องทางได้\" ให้เอเจนต์ในคลังเอเจนต์บนคอมพิวเตอร์ของคุณ",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "ฉบับนี้ไม่รวมเอเจนต์ เลือก Agent Box บนคอมพิวเตอร์ของคุณเพื่อสร้างและเริ่มใช้เอเจนต์",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ ไม่มีเอเจนต์ \"{name}\" ที่เริ่มจากที่นี่ได้",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ “{name}” ไม่ได้เริ่มใน {title}: {reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "แก้ไขปัญหานี้ใน AI Playground บนคอมพิวเตอร์ของคุณ",

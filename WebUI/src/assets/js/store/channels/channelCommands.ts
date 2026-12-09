@@ -21,6 +21,8 @@ export type ChannelCommand = {
   /** How `/help` shows it, e.g. `/load <n>`. */
   usage: string
   describe: (copy: AnswerRouterCopy) => string
+  /** False in a mode that does not offer the command: `/help` then omits it. */
+  available?: () => boolean
   run: (context: ChannelCommandContext) => Promise<void>
 }
 
@@ -45,7 +47,9 @@ export function helpText(
   copy: AnswerRouterCopy,
   answering: string | null,
 ): string {
-  const lines = commands.map((command) => `\`${command.usage}\` — ${command.describe(copy)}`)
+  const lines = commands
+    .filter((command) => command.available?.() !== false)
+    .map((command) => `\`${command.usage}\` — ${command.describe(copy)}`)
   return [`**${copy.helpTitle}**`, ...lines, '', copy.helpPlain, ...(answering ? [answering] : [])]
     .join('\n')
     .trim()

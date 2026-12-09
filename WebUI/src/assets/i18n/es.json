@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ Nueva sesión",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 Ahora en {title}. Toca un agente para ejecutarlo allí.",
   "CHANNEL_AGENTS_NONE": "Aún no se puede iniciar ningún agente desde un canal. Activa «Se puede iniciar desde un canal» para un agente en la biblioteca de agentes de tu ordenador.",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "Los agentes no se incluyen en esta edición. Elige Agent Box en tu ordenador para crearlos e iniciarlos.",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ Ningún agente «{name}» se puede iniciar desde aquí.",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ «{name}» no se inició en {title}: {reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "Corrígelo en AI Playground en tu ordenador.",

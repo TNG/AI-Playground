@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ Nuova sessione",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 Ora sei in {title}. Tocca un agente per eseguirlo lì.",
   "CHANNEL_AGENTS_NONE": "Nessun agente può ancora essere avviato da un canale. Attiva «Avviabile da un canale» per un agente nella libreria agenti sul tuo computer.",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "Gli agenti non sono inclusi in questa edizione. Scegli Agent Box sul tuo computer per crearli e avviarli.",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ Nessun agente «{name}» può essere avviato da qui.",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ “{name}” non è stato avviato in {title}: {reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "Correggilo in AI Playground sul tuo computer.",

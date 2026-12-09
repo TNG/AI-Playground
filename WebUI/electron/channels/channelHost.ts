@@ -21,6 +21,8 @@ export type ChannelHostDeps = {
   poll: (kind: ChannelKind) => Promise<ChannelInboundMessage[]>
   state: ChannelStateHost
   windowPort: WindowPort
+  /** False in a mode that ships no Agent Maker: `/agents` then refuses instead of listing. */
+  agentMakerAvailable?: () => boolean
   readPointers: () => Promise<Pointers>
   writePointers: (pointers: Pointers) => Promise<void>
   publishQueues: (queues: ChannelQueuesState) => void
@@ -66,6 +68,7 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
     questions: deps.windowPort.questions,
     speech: deps.windowPort.speech,
     downloadQuestionChannels: activeKinds,
+    agentMakerAvailable: deps.agentMakerAvailable,
     copy: () => deps.windowPort.copy() ?? answerRouterCopy(),
     pointers: {
       get: (kind) => pointers[kind] ?? null,

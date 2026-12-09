@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ Phiên mới",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 Đang ở {title}. Chạm vào một tác tử để chạy nó ở đó.",
   "CHANNEL_AGENTS_NONE": "Chưa có tác tử nào có thể khởi chạy từ kênh. Hãy bật \"Có thể khởi chạy từ kênh\" cho một tác tử trong Thư viện tác tử trên máy tính.",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "Các tác tử không có trong phiên bản này. Chọn Agent Box trên máy tính của bạn để tạo và khởi chạy chúng.",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ Không có tác tử \"{name}\" nào có thể khởi chạy từ đây.",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ “{name}” chưa được khởi chạy trong {title}: {reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "Hãy khắc phục điều này trong AI Playground trên máy tính.",

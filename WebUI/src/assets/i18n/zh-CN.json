@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ 新会话",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 已切换到 {title}。点击一个智能体即可在这里运行。",
   "CHANNEL_AGENTS_NONE": "目前还没有可从渠道启动的智能体。请在电脑上的智能体库中为某个智能体开启“可从渠道启动”。",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "此版本不包含智能体。请在电脑上选择 Agent Box 来创建和启动智能体。",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ 没有可从这里启动的智能体“{name}”。",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ “{name}”未在 {title} 中启动：{reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "请在电脑上的 AI Playground 中解决此问题。",

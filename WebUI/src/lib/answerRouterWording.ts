@@ -93,6 +93,8 @@ export type AnswerRouterCopy = {
   /** Above the `/agents` buttons */
   agentsPick: string
   agentsNone: string
+  /** A mode that ships no Agent Maker: Agents can not be started from a Channel at all */
+  agentsNotAvailable: string
   /** `{name}`, what the user asked `/agents` for */
   agentNotFound: string
   /** An Agent that can no longer be started from a Channel, its name unknown */
@@ -194,6 +196,7 @@ const KEYS: Record<Exclude<keyof AnswerRouterCopy, 'ordinal'>, string> = {
   sessionNotCreated: 'CHANNEL_SESSION_NOT_CREATED',
   agentsPick: 'CHANNEL_AGENTS_PICK',
   agentsNone: 'CHANNEL_AGENTS_NONE',
+  agentsNotAvailable: 'CHANNEL_AGENTS_NOT_AVAILABLE',
   agentNotFound: 'CHANNEL_AGENT_NOT_FOUND',
   agentNotStartable: 'AGENT_TASK_NOT_STARTABLE_FROM_CHANNEL',
   agentNotStarted: 'CHANNEL_AGENT_NOT_STARTED',

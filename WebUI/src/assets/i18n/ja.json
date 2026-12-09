@@ -1173,6 +1173,7 @@
   "CHANNEL_AGENTSIN_NEW_SESSION": "＋ 新しいセッション",
   "CHANNEL_AGENTSIN_AGENTS_PICK": "📂 {title} に切り替えました。エージェントをタップするとここで実行します。",
   "CHANNEL_AGENTS_NONE": "チャネルから開始できるエージェントはまだありません。コンピューターのエージェントライブラリで、エージェントの「チャネルから開始可能」をオンにしてください。",
+  "CHANNEL_AGENTS_NOT_AVAILABLE": "このエディションにはエージェントが含まれていません。作成して開始するには、コンピューターで Agent Box を選択してください。",
   "CHANNEL_AGENT_NOT_FOUND": "⚠️ ここから開始できるエージェント「{name}」はありません。",
   "CHANNEL_AGENT_NOT_STARTED": "⚠️ 「{name}」は {title} で開始されませんでした: {reason}",
   "CHANNEL_AGENT_FIX_ON_DESKTOP": "コンピューターの AI Playground で修正してください。",

@@ -4,6 +4,7 @@
     <p v-if="view.listsOthers" class="text-xs text-muted-foreground">
       {{ languages.SESSION_FOLDERS_HINT }}
     </p>
+    <p v-else class="text-xs text-warning">{{ languages.SESSION_WORKSPACE_HERMES_UNSANDBOXED }}</p>
     <p v-if="agentMode.unsandboxed" class="text-xs text-warning">
       {{ languages.AGENT_SETTINGS_MOUNTED_FOLDERS_REAL_SHELL_NOTE }}
     </p>
@@ -189,7 +190,9 @@
         {{ languages.SESSION_WORKSPACE_HERMES_LOCKED }}
       </p>
       <p v-if="view.hidden > 0" class="text-xs text-muted-foreground">
-        {{ fillTemplate(languages.SESSION_WORKSPACE_HERMES_KEPT, { count: view.hidden }) }}
+        {{
+          fillTemplate(languages.SESSION_WORKSPACE_HERMES_KEPT_UNTIL_TURN, { count: view.hidden })
+        }}
       </p>
       <div v-if="view.listsOthers">
         <Tooltip :disabled="!demo && !remote">

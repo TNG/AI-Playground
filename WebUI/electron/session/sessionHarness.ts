@@ -4,6 +4,8 @@ import { ensureSessionWorkspace, isInGamesLibrary } from './sessionWorkspace'
 import { getGamesDir } from '../persist/userDataPaths'
 import { listSessionFolders, readSessionFile } from '../persist/sessionFiles'
 import { mutateSession, onSessionDeleted, sessionDocumentOf } from './sessions'
+import { detachFolder } from './sessionFolders'
+import { sessionFolderListOf, withSessionFolderList } from './sessionFolderList'
 import { emitSessionChanged } from '../kernel/kernelBus'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 import type { AgentHarness } from '@/lib/agentHarness'
@@ -118,6 +120,7 @@ export function cleanUpHarnessSessionsOnDelete(cleanup: HarnessCleanup): () => v
 /**
  * Records the Harness a turn of the Session's own Assistant Harness Session runs on, at the
  * first one; an Agent Run or Follow-up runs in a Harness Session of its own and changes nothing.
+ * A Session fixed on Hermes keeps only its Workspace, so Agents in it inherit nothing else.
  */
 export async function markAssistantTurn(
   sessionId: string,
@@ -130,7 +133,17 @@ export async function markAssistantTurn(
     const marked = current.assistantHarness !== undefined && current.assistantHarness !== 'none'
     if (!own || marked) return current
     changed = true
-    return { ...current, assistantHarness: harness }
+    const recorded = { ...current, assistantHarness: harness }
+    return harness === 'hermes' ? onlyWorkspace(recorded) : recorded
   })
   if (changed) emitSessionChanged(sessionDocumentOf(file))
+}
+
+function onlyWorkspace(file: SessionFile): SessionFile {
+  let listed = withSessionFolderList(file)
+  for (const entry of sessionFolderListOf(listed).folders) {
+    const list = sessionFolderListOf(listed)
+    if (entry.id !== list.workspaceId) listed = detachFolder(listed, list, entry)
+  }
+  return listed
 }

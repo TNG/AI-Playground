@@ -2,6 +2,9 @@
   <section class="flex flex-col gap-2">
     <SettingsHeading>{{ languages.AGENT_FOLDERS }}</SettingsHeading>
     <p class="text-xs text-muted-foreground">{{ languages.AGENT_FOLDERS_HINT }}</p>
+    <p v-if="!view.listsOthers" class="text-xs text-warning">
+      {{ languages.SESSION_WORKSPACE_HERMES_UNSANDBOXED }}
+    </p>
     <div class="flex flex-col gap-2">
       <Label id="agent-workspace-label" class="text-sm">
         {{ languages.AGENT_FOLDERS_WORKSPACE }}

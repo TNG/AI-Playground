@@ -63,8 +63,9 @@ A Session that is neither pinned nor in a Session Group, listed by when it was l
 **Harness**:
 The agent engine an Assistant Session's turns or an Agent's runs work on: the built-in AI
 Playground agent (Pi) or Hermes Agent. A Session picks it before its first turn and keeps it
-after; so, under Hermes, does its Workspace. Hermes reaches only the Workspace, none of the other
-Mounted Folders.
+after; so, under Hermes, does its Workspace. Hermes works in the Workspace and is shown none of the
+other Mounted Folders, which its first turn takes off the Session's list; it is not sandboxed, so
+the Workspace is where it starts, not a limit on what it can reach.
 _Avoid_: engine, backend, runtime
 
 **Harness Session**:

@@ -219,8 +219,8 @@ describe('the Workspace of a Hermes Session', () => {
   it('is refused a new star once its first turn has gone out', async () => {
     const { id } = await createSession()
     const workspace = await sessionWorkspaceEntry(id)
-    const project = await userFolder(id, 'Project')
     await assistantOn(id, 'hermes', true)
+    const project = await userFolder(id, 'Project')
 
     await expect(starSessionFolder(id, project.id)).rejects.toThrow(/Hermes/)
     expect((await readSessionFolders(id)).workspaceId).toBe(workspace.id)
@@ -246,6 +246,34 @@ describe('the Workspace of a Hermes Session', () => {
     const list = await readSessionFolders(id)
     expect(list.folders.map((folder) => folder.id)).toContain(project.id)
     expect(list.workspaceId).toBe(workspace.id)
+  })
+
+  it('replaces the Workspace before the first turn instead of keeping the old one listed', async () => {
+    const { id } = await createSession()
+    const first = await userFolder(id, 'First')
+    await assistantOn(id, 'hermes', false)
+    await starSessionFolder(id, first.id)
+    const second = await userFolder(id, 'Second')
+
+    await starSessionFolder(id, second.id)
+
+    const list = await readSessionFolders(id)
+    expect(list.folders.map((folder) => folder.id)).toEqual([second.id])
+    expect(list.detached?.map((folder) => folder.id)).toContain(first.id)
+  })
+
+  it('keeps only its Workspace once its first turn has gone out', async () => {
+    const { id } = await createSession()
+    const workspace = await sessionWorkspaceEntry(id)
+    const project = await userFolder(id, 'Project')
+    await assistantOn(id, 'hermes', false)
+    expect((await readSessionFolders(id)).folders).toHaveLength(2)
+
+    await assistantOn(id, 'hermes', true)
+
+    const list = await readSessionFolders(id)
+    expect(list.folders.map((folder) => folder.id)).toEqual([workspace.id])
+    expect(list.detached?.map((folder) => folder.id)).toContain(project.id)
   })
 
   it('stays movable after an Agent Run, which runs in a Harness Session of its own', async () => {
@@ -281,6 +309,18 @@ describe('the Workspace of a Hermes Session', () => {
 })
 
 describe('the Workspace of a Pi Session', () => {
+  it('keeps its other folders, and the old Workspace, listed', async () => {
+    const { id } = await createSession()
+    const workspace = await sessionWorkspaceEntry(id)
+    const project = await userFolder(id, 'Project')
+    await assistantOn(id, 'pi', true)
+
+    await starSessionFolder(id, project.id)
+
+    const ids = (await readSessionFolders(id)).folders.map((folder) => folder.id)
+    expect(ids).toEqual(expect.arrayContaining([workspace.id, project.id]))
+  })
+
   it('can be moved after the first turn', async () => {
     const { id } = await createSession()
     const project = await userFolder(id, 'Project')

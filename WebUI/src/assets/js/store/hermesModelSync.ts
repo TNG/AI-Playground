@@ -65,6 +65,12 @@ export const useHermesModelSync = defineStore('hermesModelSync', () => {
         cloudMode.selectedProviderId,
         agentMode.workspaceDir,
         [...agentMode.capabilities].join(','),
+        // The dashboard's tools are built from these switches; a stale build would skip their gates.
+        textInference.aipgToolsEnabled,
+        textInference.toolDelegationEnabled,
+        textInference.builtinToolEnablement,
+        textInference.builtinToolPresetEnablement,
+        textInference.builtinToolDefaultPresets,
       ],
       () => void sendIdleTarget(),
       { immediate: true },

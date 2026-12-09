@@ -61,7 +61,6 @@ import {
   TrashIcon,
 } from '@heroicons/vue/24/outline'
 import { useI18N } from '@/assets/js/store/i18n'
-import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { useDialogStore } from '@/assets/js/store/dialogs'
 import { useMessageHiding } from '@/assets/js/store/messageHiding'
 import { useSessions } from '@/assets/js/store/sessions'
@@ -75,16 +74,15 @@ import {
   speakingMessageId,
   stopSpeaking,
 } from '@/assets/js/speech/speechIO'
-import { CHAT_ENERGY_ESTIMATES_ENABLED, estimateConversationEnergy } from '@/lib/chatEnergy'
+import { CHAT_ENERGY_ESTIMATES_ENABLED } from '@/lib/chatEnergy'
 import { copyToClipboard } from '@/lib/chatMessageText'
-import { formatEnergyWh, formatMib, formatUsd } from '@/lib/computeMetricsFormat'
+import { formatEnergyWh, formatMib } from '@/lib/computeMetricsFormat'
 import { fillTemplate } from '@/lib/fillTemplate'
 import type { TurnFooter } from '@/lib/turnTypes'
 import { useTurnActions } from '@/lib/useTurnActions'
 
 const props = defineProps<{ footer: TurnFooter }>()
 
-const openAiCompatibleChat = useOpenAiCompatibleChat()
 const { blocked: actionsBlocked, regenerate, remove } = useTurnActions(() => props.footer)
 const sessions = useSessions()
 const messageHiding = useMessageHiding()
@@ -97,20 +95,12 @@ const shownActions = computed(() =>
   props.footer.actions.filter((action) => action !== 'speak' || speakRepliesAvailable()),
 )
 const metricsShown = computed(() => textInference.metricsEnabled)
-const newestAnswer = computed(
-  () => props.footer.actions.includes('regenerate') && !props.footer.rerun,
-)
-const conversationEnergy = computed(() =>
-  estimateConversationEnergy(openAiCompatibleChat.messages ?? []),
-)
 
 const speakingThis = computed(() => speakingMessageId.value === props.footer.messageId)
 const startingSpeech = computed(
   () => preparingSpeech.value && speakingThis.value && !isSpeaking.value,
 )
-const speakBlocked = computed(
-  () => openAiCompatibleChat.processing || (preparingSpeech.value && !speakingThis.value),
-)
+const speakBlocked = computed(() => preparingSpeech.value && !speakingThis.value)
 
 const speakLabel = computed(() => {
   if (startingSpeech.value) return languages.SESSION_TURN_SPEECH_STARTING
@@ -139,13 +129,6 @@ const metricLines = computed(() => {
   if (CHAT_ENERGY_ESTIMATES_ENABLED && wattHours != null) {
     lines.push(
       fillTemplate(languages.SESSION_TURN_METRIC_GPU_ENERGY, { energy: formatEnergyWh(wattHours) }),
-    )
-  }
-  if (CHAT_ENERGY_ESTIMATES_ENABLED && newestAnswer.value && conversationEnergy.value) {
-    lines.push(
-      fillTemplate(languages.SESSION_TURN_METRIC_COST_ESTIMATE, {
-        cost: formatUsd(conversationEnergy.value.costPerMillionOutputTokensUsd),
-      }),
     )
   }
   return lines

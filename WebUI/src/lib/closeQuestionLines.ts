@@ -10,8 +10,6 @@ function itemLabel(item: InFlightWorkItem, t: Strings): string {
   switch (item.kind) {
     case 'agent-turn':
       return named(item.name, 'CLOSE_ITEM_AGENT', 'CLOSE_ITEM_AGENT_UNNAMED')
-    case 'chat-turn':
-      return named(item.name, 'CLOSE_ITEM_CHAT', 'CLOSE_ITEM_CHAT_UNNAMED')
     case 'media-run':
       return item.mode === 'video'
         ? t.CLOSE_ITEM_VIDEO

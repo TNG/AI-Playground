@@ -25,17 +25,6 @@ export async function moveGeneratedIntoFolder(
   return name
 }
 
-export async function copyIntoFolder(
-  dir: string,
-  source: string,
-  reserved?: ReservedNames,
-): Promise<string | null> {
-  if (!(await fs.stat(source)).isFile()) return null
-  const name = await freeName(dir, path.basename(source), reserved)
-  await fs.copyFile(source, path.join(dir, name))
-  return name
-}
-
 /** Writes new bytes into `dir` under a free name; that name. */
 export async function writeNewFile(
   dir: string,

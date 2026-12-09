@@ -42,9 +42,9 @@ function chatPreset(fields: Partial<ChatPreset> = {}): Preset {
 }
 
 describe('presetToMode', () => {
-  it('sends a plain chat preset to chat mode', () => {
-    expect(presetToMode(chatPreset())).toBe('chat')
-    expect(presetToMode(chatPreset({ ttsPreset: true }))).toBe('chat')
+  it('sends a plain chat preset to agent mode, since every conversational preset runs on Pi', () => {
+    expect(presetToMode(chatPreset())).toBe('agent')
+    expect(presetToMode(chatPreset({ ttsPreset: true }))).toBe('agent')
   })
 
   it('sends an agent-backed chat preset to agent mode', () => {

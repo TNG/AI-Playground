@@ -12,7 +12,6 @@ export type InFlightWorkState =
 /** `taskId` / `sessionId` let main merge a run with its marker and its open agent turn. */
 export type InFlightWorkItem =
   | { kind: 'agent-turn'; name?: string; state: InFlightWorkState }
-  | { kind: 'chat-turn'; name?: string; state: InFlightWorkState }
   | { kind: 'media-run'; mode: ArtifactRunMode; state: InFlightWorkState }
   | { kind: 'channel-queue'; channel: ChannelKind; state: { status: 'queued'; count: number } }
   | { kind: 'task-run'; taskId: string; sessionId?: string; name?: string; state: TaskRunWorkState }
@@ -28,9 +27,6 @@ export type InFlightWorkItem =
 export type TaskRunWorkState = { status: 'running' } | { status: 'starting' }
 
 export type InFlightWorkKind = InFlightWorkItem['kind']
-
-/** A chat turn the turn engine holds open. */
-export type OpenChatTurn = { conversationKey: string; title?: string }
 
 /** An artifact run the orchestrator has not settled: executing once admitted, else waiting. */
 export type OpenArtifactRun = { mode: ArtifactRunMode; executing: boolean }

@@ -22,7 +22,6 @@ vi.mock('../../observability/logger.ts', () => ({
 vi.mock('../../chat/chatModelMain', () => ({ createMainChatModel: vi.fn() }))
 
 vi.mock('../../observability/laminar', () => ({
-  noteLlamaCppChatTimings: vi.fn(),
   noteMainChatTurnContext: vi.fn(),
   markDelegatedMediaRun: vi.fn(),
 }))

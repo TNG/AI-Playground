@@ -8,7 +8,6 @@ import {
   RESPONSE_LANGUAGE_NAMES,
   responseLanguageInstruction,
   withResponseLanguage,
-  withResponseLanguageAtStart,
 } from './responseLanguage'
 
 const i18nDir = path.resolve(fileURLToPath(import.meta.url), '../../assets/i18n')
@@ -76,22 +75,5 @@ describe('isConversationStart', () => {
     expect(isConversationStart([{ role: 'user' }, { role: 'assistant' }, { role: 'user' }])).toBe(
       false,
     )
-  })
-})
-
-describe('withResponseLanguageAtStart', () => {
-  const base = 'You are a helpful assistant.'
-
-  it('stamps the clause on the opening turn only', () => {
-    expect(
-      withResponseLanguageAtStart(base, { locale: 'ja', chatAware: true }, [{ role: 'user' }]),
-    ).toBe(withResponseLanguage(base, { locale: 'ja', chatAware: true }))
-    expect(
-      withResponseLanguageAtStart(base, { locale: 'ja', chatAware: true }, [
-        { role: 'user' },
-        { role: 'assistant' },
-        { role: 'user' },
-      ]),
-    ).toBe(base)
   })
 })

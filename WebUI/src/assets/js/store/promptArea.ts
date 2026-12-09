@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import type { FileUIPart } from 'ai'
 import { MODE_TO_CATEGORIES, MODE_TO_PRESET_TYPE } from '@/lib/presetModes'
 import { usePresetSwitching } from './presetSwitching'
 import { useBackendServices } from './backendServices'
@@ -13,6 +14,8 @@ export const usePromptStore = defineStore('prompt', () => {
   const currentMode = ref<ModeType>('chat')
   const promptSubmitted = ref(false)
   const injectedPromptText = ref<string | null>(null)
+  /** Audio attached for the Speech to Text preset to transcribe. */
+  const fileInput = ref<FileUIPart[]>([])
 
   const submitCallbacks = ref<Partial<Record<ModeType, (prompt: string) => void>>>({})
   const cancelCallbacks = ref<Partial<Record<ModeType, () => void>>>({})
@@ -159,6 +162,7 @@ export const usePromptStore = defineStore('prompt', () => {
     currentMode,
     promptSubmitted,
     injectedPromptText,
+    fileInput,
     getCurrentMode,
     setCurrentMode,
     ensureModeAvailable,

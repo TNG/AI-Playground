@@ -141,7 +141,6 @@ function fakeWindow(): void {
           services: [],
           agentTurns: [],
           activeArtifactRun: null,
-          chatTurns: [],
           activities: [],
           inferenceProfile: null,
         },

@@ -3,7 +3,6 @@ import path from 'node:path'
 import { appLoggerInstance } from '../observability/logger'
 import { getConversationsDemoDir, getConversationsDir } from './userDataPaths.ts'
 import { completeOrphanedToolParts, sanitizeBulkyToolOutputs } from '@/lib/toolMessageSanitize'
-import { restoreMissingHistory } from '@/lib/threadHistoryMerge'
 import { titleFromMessages } from '@/lib/conversationTitle'
 import {
   assertSafeFileId,
@@ -150,8 +149,6 @@ function sanitizeMessages(messages: unknown[]): unknown[] {
   return sanitizeBulkyToolOutputs(completeOrphanedToolParts(messages as never)) as unknown[]
 }
 
-type MessageWithId = { id: string }
-
 type HydratedThread = {
   id: string
   meta: ConversationThreadMeta | null
@@ -286,29 +283,6 @@ async function writeThread(request: ConversationSaveRequest): Promise<void> {
 export async function saveConversation(request: ConversationSaveRequest): Promise<void> {
   assertSafeFileId(request.id, 'conversation')
   return serialize(request.id, () => writeThread(request)).then(() => {
-    emitStored('conversation', request.id)
-  })
-}
-
-/**
- * The chat engine's write. Same upsert, except that a turn can only append to
- * the thread or truncate it from the end — so a list starting at a message the
- * file holds in the middle is a renderer that lost its history, and the prefix
- * it dropped is put back instead of overwriting the thread with it. Read and
- * write share the thread's chain, so a concurrent save cannot land between.
- */
-export async function saveChatTurnConversation(request: ConversationSaveRequest): Promise<void> {
-  assertSafeFileId(request.id, 'conversation')
-  return serialize(request.id, async () => {
-    const stored = threadDocFromRead(await readJson(threadFile(request.id), 'conversations'))
-    await writeThread({
-      ...request,
-      messages: restoreMissingHistory(
-        (stored?.messages ?? []) as MessageWithId[],
-        request.messages as MessageWithId[],
-      ),
-    })
-  }).then(() => {
     emitStored('conversation', request.id)
   })
 }

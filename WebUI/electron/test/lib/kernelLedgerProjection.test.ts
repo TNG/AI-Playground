@@ -22,7 +22,6 @@ function emptySnapshot(overrides: Partial<KernelSnapshot['state']> = {}): Kernel
       services: [],
       agentTurns: [],
       activeArtifactRun: null,
-      chatTurns: [],
       activities: [],
       inferenceProfile: null,
       ...overrides,

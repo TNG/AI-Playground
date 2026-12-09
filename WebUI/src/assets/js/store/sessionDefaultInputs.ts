@@ -6,7 +6,7 @@ import { useSessions } from '@/assets/js/store/sessions'
 import { useSessionSettings } from '@/assets/js/store/sessionSettings'
 import { usePresets, type ChatPreset } from '@/assets/js/store/presets'
 import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets'
-import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
+import { usePromptStore } from '@/assets/js/store/promptArea'
 import {
   audioMediaType,
   decideDefaultInput,
@@ -37,7 +37,7 @@ export const useSessionDefaultInputs = defineStore('sessionDefaultInputs', () =>
   const sessionSettings = useSessionSettings()
   const presets = usePresets()
   const imageGeneration = useImageGenerationPresets()
-  const chat = useOpenAiCompatibleChat()
+  const promptStore = usePromptStore()
 
   const states = new Map<string, DefaultInputState>()
   const newestKnown = new Map<string, string | null>()
@@ -86,14 +86,19 @@ export const useSessionDefaultInputs = defineStore('sessionDefaultInputs', () =>
     }
     const previous = autoAttached
     autoAttached = part
-    chat.fileInput = [...chat.fileInput.filter((existing) => existing.url !== previous?.url), part]
+    promptStore.fileInput = [
+      ...promptStore.fileInput.filter((existing) => existing.url !== previous?.url),
+      part,
+    ]
   }
 
   function detachAudio(): void {
     const previous = autoAttached
     if (!previous) return
     autoAttached = null
-    chat.fileInput = chat.fileInput.filter((existing) => existing.url !== previous.url)
+    promptStore.fileInput = promptStore.fileInput.filter(
+      (existing) => existing.url !== previous.url,
+    )
   }
 
   function apply(t: Target, artifact: NewestArtifact): boolean {
@@ -151,7 +156,7 @@ export const useSessionDefaultInputs = defineStore('sessionDefaultInputs', () =>
   )
 
   watch(
-    () => chat.fileInput,
+    () => promptStore.fileInput,
     (parts) => {
       if (!autoAttached || parts.some((part) => part.url === autoAttached?.url)) return
       autoAttached = null

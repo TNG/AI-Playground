@@ -158,32 +158,9 @@ drained); after it ComfyUI is freed and the chat backend restarted.
   kernel `activity` events → `kernelLedgerProjection` — one sink regardless of process.
 - The generation FSM is bridged to one `generation` activity by `comfyUiPresets`, nested under
   `generationParentActivityId` — the chat line shows generation progress without a second model.
-- The chat store's `processing` watch calls `endScope` on chat `inference`/`tools` activities when a
-  turn ends — stop or stream errors can skip `onFinish`.
-- Consumers exclude `generation` (`ChatActivityIndicator.vue`, `SessionTimeline.vue`) — the inline
+- Consumers exclude `generation` (`SessionTimeline.vue`) — the inline
   artifact card already draws it; the parent "Generating image…" line stays.
 - New labels go in `en-US.json` as `COM_ACTIVITY_*` (and every locale, per the i18n rule).
-
-### A chat turn, end to end
-
-```mermaid
-flowchart TD
-  submit["User submits prompt"] --> consent["checkModelAvailability()"]
-  consent -->|"begin"| backend["activity: backend prep (backend)"]
-  consent --> extras["buildTurnExtras()"]
-  extras -->|"track"| tools["activity: Preparing tools (tools)"]
-  consent -->|"begin if rag"| ragAct["activity: Searching documents (rag)"]
-  extras --> send["chat:submitTurn"]
-  send --> engine["turnEngine (main): GPU admit, then RAG"]
-  engine -->|"chat-rag ends rag activity"| stream["streamText in main"]
-  stream -->|"begin on start chunk"| think["activity: Processing prompt (inference)"]
-  think -->|"first token / tool call clears"| respond["model streams response"]
-  respond -->|"tool call"| toolexec["tool body in main"]
-  toolexec -->|"kernel activity event"| toolAct["activity: Running tool / Generating image (tools)"]
-  toolAct -->|"parentId"| genAct["activity: generation phases (generation)"]
-  toolexec -->|"tool result re-arms as 'Processing results'"| think
-  respond --> done["turn ends: activity cleared; endScope safety net"]
-```
 
 ## Permissions (consent)
 

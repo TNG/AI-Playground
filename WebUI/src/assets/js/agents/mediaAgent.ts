@@ -13,7 +13,7 @@ import {
   getAvailableEditWorkflows,
 } from '../tools/comfyUiImageEdit'
 import { useTextInference } from '../store/textInference'
-import { serializeToolSet } from '@/lib/chatToolRegistry'
+import { serializeToolSet } from '@/lib/toolSpecs'
 import type { ChatToolSpec, MediaAgentCatalog, WorkflowRepairData } from '@/types/chatIpc'
 import {
   everyPresetListed,

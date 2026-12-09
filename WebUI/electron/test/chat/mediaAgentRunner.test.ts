@@ -27,7 +27,6 @@ vi.mock('../../adapters/mcp/mcpManager', () => ({
 }))
 
 vi.mock('../../observability/laminar', () => ({
-  noteLlamaCppChatTimings: vi.fn(),
   noteMainChatTurnContext: vi.fn(),
   markDelegatedMediaRun: vi.fn(),
 }))

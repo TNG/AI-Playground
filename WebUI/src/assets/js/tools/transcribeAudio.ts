@@ -1,9 +1,8 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 
-// Schema + description only: the body runs in main (`chat/chatSpeechTools.ts`),
-// which finds the attachment on the turn's own messages and asks this side only
-// to decode and transcribe it.
+// Schema + description only: the body runs in main (`agent/capabilities/mediaSpeech.ts`),
+// which asks this side only to decode and transcribe the file.
 
 const TranscribeAudioOutputSchema = z.object({
   ok: z.boolean(),

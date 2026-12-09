@@ -24,8 +24,6 @@
           :text="mergedReasoningText(message)"
           :startedAt="reasoningStartedAtFor(message)"
           :finishedAt="reasoningFinishedAtFor(message)"
-          :streaming="last && openAiCompatibleChat.reasoningInProgress"
-          :liveStartedAt="openAiCompatibleChat.reasoningStartedAt"
         />
 
         <!-- Text part -->
@@ -206,32 +204,17 @@
         </template>
       </template>
     </template>
-
-    <!-- In a Session timeline both live in the Turn; this is the view of a chat with no Session open. -->
-    <ChatActivityIndicator
-      v-if="!section && last && hasActivity && !messageHasLiveMedia(message)"
-      :conversation-key="conversationKey"
-    />
-    <ChatConfirmation
-      v-if="!section && last && hasConfirmation"
-      :conversation-key="conversationKey"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { type DynamicToolUIPart, isToolUIPart, type ToolUIPart } from 'ai'
-import { useActivities } from '@/assets/js/store/activities'
 import { useArtifactRuns } from '@/assets/js/store/artifactRuns'
-import { useConfirmations } from '@/assets/js/store/confirmations'
 import { useI18N } from '@/assets/js/store/i18n'
-import { useOpenAiCompatibleChat, type AipgUiMessage } from '@/assets/js/store/openAiCompatibleChat'
 import { useSessions } from '@/assets/js/store/sessions'
 import { useTextInference } from '@/assets/js/store/textInference'
 import AudioArtifactCard from '@/components/AudioArtifactCard.vue'
-import ChatActivityIndicator from '@/components/ChatActivityIndicator.vue'
-import ChatConfirmation from '@/components/ChatConfirmation.vue'
 import ChatMcpToolDisplay from '@/components/ChatMcpToolDisplay.vue'
 import ChatReasoningDisplay from '@/components/ChatReasoningDisplay.vue'
 import ChatToolDisplay from '@/components/ChatToolDisplay.vue'
@@ -242,6 +225,7 @@ import TurnFailureLine from '@/components/TurnFailureLine.vue'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 import MediaAgentTimeline from '@/components/MediaAgentTimeline.vue'
 import { aipgTools, type AipgTools } from '@/assets/js/tools/tools'
+import type { AipgUiMessage } from '@/types/aipgMessage'
 import { toolPartNameOf } from '@/lib/agentTranscript'
 import {
   isAipgChatToolPart,
@@ -259,9 +243,6 @@ import { consecutiveMediaGroups } from '@/lib/mediaPartGroups'
 /** What a chat answer is made of: reasoning, text, tool cards and the media they made. */
 const props = defineProps<{
   message: AipgUiMessage
-  /** The newest message of the live conversation: outside a Session it hosts the turn's live status. */
-  last?: boolean
-  conversationKey: string
   showRagSource?: boolean
   /** Which side of the Turn this renders: a media tool's card is the Result, the rest Turn Details. */
   section?: 'details' | 'result'
@@ -269,23 +250,14 @@ const props = defineProps<{
   indexes?: readonly number[]
 }>()
 
-const openAiCompatibleChat = useOpenAiCompatibleChat()
 const textInference = useTextInference()
 const artifactRuns = useArtifactRuns()
 const sessions = useSessions()
-const activities = useActivities()
-const confirmations = useConfirmations()
 const languages = useI18N().state
 
 const aipgToolNames = new Set(Object.keys(aipgTools))
 
 const ragSource = computed(() => props.message.metadata?.ragSource)
-const hasActivity = computed(
-  () => activities.chatActivity(props.conversationKey, ['generation']) !== null,
-)
-const hasConfirmation = computed(
-  () => confirmations.forConversation(props.conversationKey) !== null,
-)
 
 function around(template: string, placeholder: string): [string, string] {
   const [before, after = ''] = template.split(`{${placeholder}}`)
@@ -320,13 +292,6 @@ function mergedMediaCard(partIndex: number): { artifacts: TurnArtifact[] } {
       toolCallArtifacts(props.message.parts[index], artifactRuns.state, sessions.openDeletedFiles),
     ),
   }
-}
-
-function messageHasLiveMedia(message: { parts?: unknown[] }): boolean {
-  return (message.parts ?? []).some((part) => {
-    const toolPart = part as ToolUIPart<AipgTools> | DynamicToolUIPart
-    return isChatMediaToolPart(toolPart) && artifactRuns.viewFor(toolPart.toolCallId).processing
-  })
 }
 
 function isAipgTool(part: ToolUIPart<AipgTools> | DynamicToolUIPart): boolean {

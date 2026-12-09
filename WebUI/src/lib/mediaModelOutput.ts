@@ -3,11 +3,10 @@ import type { ToolResultOutput } from '@ai-sdk/provider-utils'
 /**
  * Model-facing condensation of a media tool result: summary + step lines +
  * slim image refs (id/type/url only — no settings payloads). Used live
- * (`toModelOutput` in the media tool), when replaying persisted history (the
- * chat turn engine's request post-processing), and must be importable from
- * the main process — hence living in a lib, not the store-laden tools module.
+ * (`toModelOutput` in the media tool) and must be importable from the main
+ * process — hence living in a lib, not the store-laden tools module.
  */
-export type SlimMediaToolOutput = {
+type SlimMediaToolOutput = {
   success?: boolean
   message?: string
   summary: string

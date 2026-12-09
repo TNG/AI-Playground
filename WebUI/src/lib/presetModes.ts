@@ -1,4 +1,4 @@
-import { AUDIO_CATEGORY, type ChatPreset, type Preset } from '@/lib/presetSchemas'
+import { AUDIO_CATEGORY, type Preset } from '@/lib/presetSchemas'
 import { currentPresetName } from '@/lib/presetRenames'
 
 // ── Which view a preset belongs to ───────────────────────────────────────────
@@ -10,17 +10,14 @@ import { currentPresetName } from '@/lib/presetRenames'
 /**
  * The UI mode a preset runs in.
  *
- * Chat presets normally mean chat mode, but an `agentPreset` runs on the agent
- * harness instead: it is listed with the chat presets (one list for the user)
- * while rendering Agent Mode. The speech presets (Text to Speech / Speech to
- * Text) are chat-type too but live in their own Audio mode. This is the only
- * place those distinctions are made — everything downstream keys off the mode.
+ * Every conversational preset runs on the agent harness: it is listed under the
+ * Assistant button (`chat`) while rendering Agent Mode. The speech presets (Text
+ * to Speech / Speech to Text) are chat-type too but live in their own Audio mode.
+ * This is the only place those distinctions are made — everything downstream
+ * keys off the mode.
  */
 export function presetToMode(preset: Preset): ModeType {
-  if (preset.type === 'chat') {
-    if ((preset as ChatPreset).agentPreset) return 'agent'
-    return preset.category === AUDIO_CATEGORY ? 'audio' : 'chat'
-  }
+  if (preset.type === 'chat') return preset.category === AUDIO_CATEGORY ? 'audio' : 'agent'
 
   // ComfyUI presets - map by category
   switch (preset.category) {

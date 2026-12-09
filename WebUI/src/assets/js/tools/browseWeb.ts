@@ -2,11 +2,8 @@ import { tool } from 'ai'
 import { z } from 'zod'
 import { ToolConversationContextSchema } from './toolContext'
 
-// Schema + description only. The bodies run in main against the browser window
-// the manager already owned (`electron/chat/chatWebTools.ts`), which is also
-// where the model-facing formatters live — a `toModelOutput` declared here
-// would never reach the model, since the tool set crosses to main as JSON
-// Schema.
+// Schema + description only, so the browse traces of saved chat turns stay typed;
+// agent turns browse through the `web` capability in main.
 
 // Shared guidance appended to the search/browse descriptions so the model digs
 // into real pages instead of answering from search snippets (which are often
@@ -19,8 +16,7 @@ const RESEARCH_DEPTH_GUIDANCE =
   'require reading more than a few pages, read the most promising ones first, then ask ' +
   'the user whether they want you to dig deeper before continuing.'
 
-// What main returns, so the browse-trace element stays typed. The model never
-// sees this shape — `chatWebTools.ts` flattens it to text.
+// What main returned, so the browse-trace element stays typed.
 const WebPageSnapshotSchema = z.object({
   title: z.string(),
   url: z.string(),

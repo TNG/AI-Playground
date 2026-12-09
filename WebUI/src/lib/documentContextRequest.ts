@@ -1,5 +1,4 @@
 import { backendToService, useTextInference } from '@/assets/js/store/textInference'
-import type { ChatRagRequest } from '@/types/chatIpc'
 import type { DocumentContextRequest } from '@/types/agentIpc'
 
 /** The checked documents of a preset that searches them; the kernel retrieves after GPU admit. */
@@ -19,9 +18,4 @@ export function buildDocumentContextRequest(): DocumentContextRequest | undefine
     maxResults: npu ? 2 : 8,
     perDocResults: npu ? 1 : 5,
   }
-}
-
-export function buildChatRagRequest(query: string): ChatRagRequest | undefined {
-  const request = buildDocumentContextRequest()
-  return request ? { query, ...request } : undefined
 }

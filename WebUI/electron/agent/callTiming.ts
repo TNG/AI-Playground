@@ -1,4 +1,4 @@
-import type { LlamaCppTimings } from '../chat/turnEngine.ts'
+import type { LlamaCppTimings } from '@/types/llamaCppTimings'
 import { computeWindowSince } from '../adapters/hardware/computeMetrics.ts'
 import type { AgentModeModelConfig } from '@/types/agentIpc'
 import type { TurnSummary } from './piStreamTranslate.ts'

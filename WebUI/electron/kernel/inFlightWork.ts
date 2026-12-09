@@ -1,12 +1,11 @@
 import type { OpenTextRequest } from './orchestrator'
 import type { AgentTask } from '@/types/agentTaskIpc'
 import type { ArtifactRunMode } from '@/types/artifactIpc'
-import type { InFlightWorkItem, OpenArtifactRun, OpenChatTurn } from '@/types/lifecycleIpc'
+import type { InFlightWorkItem, OpenArtifactRun } from '@/types/lifecycleIpc'
 import { taskRunWorkItem } from '@/lib/inFlightWorkItem'
 
 export type InFlightWorkSources = {
   agentTurns: { sessionId: string; name?: string }[]
-  chatTurns: OpenChatTurn[]
   textRequests: OpenTextRequest[]
   artifactRuns: OpenArtifactRun[]
   /** An enabled Schedule is not In-flight Work; only a Task Run's marker is. */
@@ -54,10 +53,6 @@ export function collectInFlightWork(sources: InFlightWorkSources): InFlightWorkI
       state: { status: stateOf(turn.sessionId, 'queued') },
     })
   }
-  for (const turn of sources.chatTurns) {
-    const state = { status: stateOf(turn.conversationKey, 'running') }
-    items.push({ kind: 'chat-turn', ...(turn.title ? { name: turn.title } : {}), state })
-  }
   const queued = new Map<ArtifactRunMode, number>()
   for (const run of sources.artifactRuns) {
     if (run.executing)
@@ -73,7 +68,6 @@ export function collectInFlightWork(sources: InFlightWorkSources): InFlightWorkI
 export type InFlightWorkDeps = {
   openAgentTurnSessionIds: () => string[]
   readAgentSessionTitle: (sessionId: string) => Promise<string>
-  openChatTurns: () => OpenChatTurn[]
   openTextRequests: () => OpenTextRequest[]
   openArtifactRuns: () => OpenArtifactRun[]
   readAgentTasks: () => Promise<InFlightWorkSources['tasks']>
@@ -97,7 +91,6 @@ export function createInFlightWork(deps: InFlightWorkDeps) {
       )
       return collectInFlightWork({
         agentTurns: sessionIds.map((sessionId, index) => ({ sessionId, name: names[index] })),
-        chatTurns: deps.openChatTurns(),
         textRequests: deps.openTextRequests(),
         artifactRuns: deps.openArtifactRuns(),
         tasks: await deps.readAgentTasks().catch(() => []),

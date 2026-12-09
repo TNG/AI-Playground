@@ -365,6 +365,7 @@ afterEach(async () => {
 
 const { useAgentMode } = await import('@/assets/js/store/agentMode')
 const { useAgentTasks } = await import('@/assets/js/store/agentTasks')
+const { useProductMode } = await import('@/assets/js/store/productMode')
 const { useSessions } = await import('@/assets/js/store/sessions')
 
 const openSessionRef = () => useSessions().openSessionId ?? ''
@@ -1572,6 +1573,38 @@ describe('a Schedule that must not fire', () => {
 
     expect(startTurn).not.toHaveBeenCalled()
     expect(Object.keys(agentMode.sessions)).toEqual(sessionsBefore)
+  })
+
+  it('never fires in a reduced mode, and moves its Next Run on instead', async () => {
+    useProductMode().productMode = 'studio'
+    const { agentMode, tasks } = await readyStores(scheduledTask('t1'))
+    const sessionsBefore = Object.keys(agentMode.sessions)
+
+    await runClockTo(NOW + 15 * MINUTE)
+    await settleMicrotasks()
+
+    expect(startTurn).not.toHaveBeenCalled()
+    expect(Object.keys(agentMode.sessions)).toEqual(sessionsBefore)
+    expect(tasks.taskSchedule('t1', openSessionRef()).nextRunAt).toBe(NOW + 20 * MINUTE)
+  })
+
+  it('does not make up the slots a reduced mode skipped once a full mode is back', async () => {
+    useProductMode().productMode = 'studio'
+    await readyStores(scheduledTask('t1'))
+
+    await runClockTo(NOW + 25 * MINUTE)
+    await settleMicrotasks()
+    expect(startTurn).not.toHaveBeenCalled()
+
+    useProductMode().productMode = 'agent-box'
+    await runClockTo(NOW + 29 * MINUTE)
+    await settleMicrotasks()
+    expect(startTurn).not.toHaveBeenCalled()
+
+    await runClockTo(NOW + 30 * MINUTE)
+    await turnIdOf(0)
+    expect(sentSteps()).toEqual(['t1 one'])
+    expect(startTurn).toHaveBeenCalledTimes(1)
   })
 })
 

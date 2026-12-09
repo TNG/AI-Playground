@@ -421,6 +421,13 @@ export const useAgentTasks = defineStore('agentTasks', () => {
 
   function tickSchedules(): void {
     if (demoMode.enabled || schedulesHeld) return
+    // A reduced mode ships no Agent Maker and hides every Schedules surface, so a
+    // Schedule must not fire there either. Keep its Next Run moving anyway: no
+    // catch-up run when a full mode comes back.
+    if (!agentMakerAvailable(productMode.productMode)) {
+      skipMissedSlots()
+      return
+    }
     const now = Date.now()
     for (const { taskId, schedule } of dueSchedules(now)) {
       if (deleting.has(taskId)) continue

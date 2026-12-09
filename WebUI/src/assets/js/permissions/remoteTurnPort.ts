@@ -36,6 +36,14 @@ export type DownloadChannelQuestion = {
   retire: (outcome: ChannelQuestionOutcome) => void
 }
 
+/** A yes/no asked on Channels; the first answer wins. */
+export type ChannelConfirmation = {
+  /** Resolves on a tap, or a typed reply under an Answer. */
+  answer: Promise<boolean>
+  /** Takes the buttons away everywhere with a note; idempotent. */
+  settle: (answer: boolean, note: string) => void
+}
+
 export type RemoteTurnPort = {
   isActive: () => boolean
   downloadModels: (
@@ -55,6 +63,11 @@ export type RemoteTurnPort = {
       answer?: AgentAnswerOrigin
     },
   ) => DownloadChannelQuestion
+  /** On the Answer's Channel, else on every Channel; null when none can take it. */
+  askChannelConfirmation: (input: {
+    summaryMarkdown: string
+    answer?: AgentAnswerOrigin
+  }) => ChannelConfirmation | null
 }
 
 const idlePort: RemoteTurnPort = {
@@ -68,6 +81,7 @@ const idlePort: RemoteTurnPort = {
     follow: () => {},
     retire: () => {},
   }),
+  askChannelConfirmation: () => null,
 }
 
 let registered: RemoteTurnPort | null = null

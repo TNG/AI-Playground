@@ -41,7 +41,7 @@ import {
   resolveProductMode,
   type LocalSettings,
 } from './kernel/localSettings.ts'
-import { writableConfigFile } from './kernel/userConfig.ts'
+import { localConfigFile, writableConfigFile } from './kernel/userConfig.ts'
 import { isDeveloperMode, setDeveloperModeSettings } from './kernel/developerMode.ts'
 import { appLoggerInstance } from './observability/logger.ts'
 import {
@@ -110,18 +110,39 @@ import {
   deleteAgentTurns,
   listAgentCapabilities,
   openAgentTurnSessionIds,
+  reconcileStrandedRegenerates,
   resetAgentSession,
   setAgentModeMainWindow,
   shutdownAgentMode,
-  startAgentTurn,
   submitAgentToolResult,
 } from './agent/piAgentManager'
+import { startAgentTurnOnHarness } from './agent/agentHarness'
 import {
+  openHermesDashboard,
+  hermesService,
+  setHermesIdleTarget,
+  setHermesModelSource,
+  wireHermesService,
+} from './agent/hermes/hermesIntegration'
+import { HermesBackendService } from './adapters/backends/hermesBackendService'
+import {
+  getKernelEventWindow,
   getKernelSnapshot,
   onKernelEvent,
+  kernelSequence,
+  relayKernelEvent,
   setComponentHolds,
   setKernelEventWindow,
+  setKernelRelayOnly,
 } from './kernel/kernelBus'
+import { createRemoteKernel } from './kernel/remoteKernel/remoteKernel'
+import { createMediaCopies } from './kernel/remoteKernel/mediaCopies'
+import { setClientOverrides } from './kernel/remoteKernel/dispatch'
+import { buildThinClientOverrides } from './kernel/remoteKernel/thinClientOverrides'
+import { createProtectedJsonFile } from './persist/remoteKernelSecrets'
+import { createLanDiscovery } from './adapters/lanDiscovery'
+import { buildRemoteKernelRegistry } from './kernel/registries/remoteKernel'
+import type { PushChannelName } from '@/types/ipcChannels'
 import { registerInvokeHandlers, registerSendHandlers } from './kernel/ipcRegistries'
 import { typedSend } from './kernel/typedIpc'
 import { bindRendererWorkReset, createCloseCoordinator } from './kernel/closeCoordinator'
@@ -133,7 +154,12 @@ import {
   refreshWhileAsking,
   showRefreshedCloseQuestion,
 } from './kernel/closeAsk'
-import { createInFlightWork, queuedChannelMessages } from './kernel/inFlightWork'
+import { createInFlightWork } from './kernel/inFlightWork'
+import { createChannelsKernel, type ChannelBackend } from './channels/channelsKernel'
+import {
+  buildChannelHostRegistry,
+  buildChannelHostSendRegistry,
+} from './kernel/registries/channelHost'
 import { createComponentChanges } from './kernel/componentChanges'
 import type { HeldComponent } from '@/types/componentChange'
 import { openAgentTaskFolder } from './agent/agentTaskFolders.ts'
@@ -146,7 +172,11 @@ import {
   sessionDocuments,
 } from './agent/sessionDocuments.ts'
 import { workspaceMediaFileActions } from './agent/workspaceMediaFile.ts'
-import { sessionFileActions, sessionFileReader } from './agent/sessionFileAction.ts'
+import {
+  sessionFileActions,
+  sessionFileBytesReader,
+  sessionFileReader,
+} from './agent/sessionFileAction.ts'
 import { sessionFileMounts, sessionWorkspaceDir } from './agent/sessionWorkspace.ts'
 import { migrateAgentLibrary } from './agent/agentLibraryMigration.ts'
 import { migrateAgentMakerSessions } from './agent/agentMakerMigration.ts'
@@ -168,6 +198,7 @@ import { ingestDocument, retrieveChunks } from './rag/langchainCalls.ts'
 import { handleChatAnswer, rejectAllChatAsks } from './chat/chatAsk.ts'
 import type { ArtifactMissingModel } from '@/types/mediaRequests'
 import type { IpcOkWith } from '@/types/ipcChannels'
+import type { DeviceChoice } from '@/lib/deviceChoice'
 import {
   cancelActiveArtifactRun,
   setArtifactRunnerDeps,
@@ -187,6 +218,7 @@ import {
   submitArtifactRun,
 } from './kernel/orchestrator'
 import { setMediaCatalogProvider } from './agent/capabilities/mediaDirect'
+import { setMediaDeviceStatusProvider } from './artifact/mediaDeviceGate'
 import { chatInferenceStreamsActive } from './chat/chatModelMain'
 import {
   ensureChatBackendReady,
@@ -210,6 +242,7 @@ import {
 } from './permissions/promptAdapter'
 import { clearRendererWaits, setAwaitingUser } from './kernel/userWait'
 import {
+  replyDeliveryInFlight,
   setNotificationChannel,
   setNotificationConfig,
   tellQueuesDroppedOnQuit,
@@ -283,6 +316,7 @@ import {
 } from './session/sessions'
 import { attachmentsFolderFor } from './session/sessionAttachments'
 import { migrateSessionLayout } from './session/sessionLayoutMigration'
+import { revealSessionBugReport, saveSessionBugReport } from './session/sessionBugReportSave'
 import { moveSessionBookkeeping } from './persist/sessionBookkeepingMove'
 import { sessionFolderMediaFile, sessionLegacyMediaFile } from './session/sessionFolderMedia'
 import { assertSessionWorkspacePresent, missingSessionWorkspace } from './session/sessionWorkspace'
@@ -330,6 +364,7 @@ import { setAppMediaPathResolver } from './agent/piCustomTools'
 import {
   readSelectedPreset,
   readSessionSettings,
+  rewriteSessionDevicePicks,
   writePresetSettings,
   writeSelectedPreset,
 } from './session/sessionSettings'
@@ -340,6 +375,7 @@ import { claimSessionTurn, inSessionTurn, releaseSessionTurn } from './session/s
 import { buildAgentModeRegistry } from './kernel/registries/agentMode'
 import { buildChatRegistry } from './kernel/registries/chat'
 import { buildComfyuiRegistry } from './kernel/registries/comfyui'
+import { buildHermesRegistry } from './kernel/registries/hermes'
 import { buildGamesRegistry } from './kernel/registries/games'
 import { buildMcpRegistry, buildMcpSendRegistry } from './kernel/registries/mcp'
 import {
@@ -360,7 +396,10 @@ import {
   buildLifecycleSendRegistry,
 } from './kernel/registries/lifecycle'
 import { buildMediaItemsRegistry } from './kernel/registries/mediaItems'
-import { buildPreferencesRegistry } from './kernel/registries/preferences'
+import {
+  buildPreferencesRegistry,
+  buildPreferencesSendRegistry,
+} from './kernel/registries/preferences'
 import { buildRagDocumentsRegistry } from './kernel/registries/ragDocuments'
 import { buildSafeStorageRegistry } from './kernel/registries/safeStorage'
 import { buildDemoModeRegistry } from './kernel/registries/demoMode'
@@ -379,6 +418,7 @@ import {
   bootstrapAgentSessions,
   deleteAgentSessionRecord,
   migrateLegacyAgentSessions,
+  readAgentSession,
   readAgentSessionTitle,
   saveAgentSession,
   saveAgentSessionActiveId,
@@ -400,7 +440,9 @@ import {
   setPreferencesFileDeps,
   wipeDemoPreferences,
   writePreferenceSection,
+  drainPreferencesWriteChain,
 } from './persist/preferencesFile'
+import { askWindowToFlushPreferences, handlePreferencesFlushed } from './kernel/preferencesFlushAsk'
 
 import {
   migrateAgentWorkspaceState,
@@ -426,6 +468,7 @@ import {
 import {
   migrateRagDocumentSection,
   readRagDocumentSection,
+  saveRagUpload,
   setRagDocumentFilesDeps,
   wipeDemoRagDocuments,
   writeRagDocumentSection,
@@ -447,7 +490,7 @@ import {
 } from './agent/trialRuns'
 import { wireTrialRuns } from './agent/trialRunsWiring'
 import { saveGeneratedAudioFile } from './persist/audioFiles.ts'
-import { discardPath } from './persist/sessionFiles'
+import { discardPath, drainSessionWriteChains } from './persist/sessionFiles'
 import {
   arcadeCatalog,
   createGame,
@@ -610,6 +653,13 @@ function quitApp(): void {
   app.quit()
 }
 
+let channelBackend: ChannelBackend | null = null
+const channelsKernel = createChannelsKernel({
+  backend: () => channelBackend,
+  window: getKernelEventWindow,
+  channelReplyInFlight: replyDeliveryInFlight,
+})
+
 const inFlightWork = createInFlightWork({
   openAgentTurnSessionIds,
   readAgentSessionTitle,
@@ -617,6 +667,7 @@ const inFlightWork = createInFlightWork({
   openTextRequests,
   openArtifactRuns,
   readAgentTasks,
+  channelQueues: () => channelsKernel.host.queuedWork(),
 })
 
 /** Components the window reports holding (speech turns, model downloads), as last heard. */
@@ -842,6 +893,72 @@ const demoModeConfig = createDemoModeConfig({
 // device chosen after install) without importing main.ts's private writer.
 registerSettingsPersist(persistLocalSettingsToDisk)
 
+const remoteKernelCipher = {
+  available: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (plain: string) => safeStorage.encryptString(plain),
+  decrypt: (data: Buffer) => safeStorage.decryptString(data),
+}
+const remoteKernelFile = <T>(name: string) =>
+  createProtectedJsonFile<T>(() => path.join(app.getPath('userData'), name), remoteKernelCipher)
+const remoteKernelLog = (message: string, level: 'info' | 'warn' | 'error' = 'info') =>
+  appLogger[level](message, 'remote-kernel', true)
+const remoteKernel = createRemoteKernel({
+  settings: () => settings,
+  developerMode: isDeveloperMode,
+  persistSettings: persistLocalSettingsToDisk,
+  files: {
+    tls: remoteKernelFile('remote-kernel-tls.json'),
+    devices: remoteKernelFile('remote-kernel-devices.json'),
+    pairedHost: remoteKernelFile('remote-kernel-paired-host.json'),
+  },
+  discovery: createLanDiscovery(remoteKernelLog),
+  log: remoteKernelLog,
+  relaunch: () => void closeCoordinator.requestRestart(),
+})
+const workstationFileCopies = createMediaCopies({
+  dir: () => path.join(app.getPath('temp'), 'AI Playground', 'workstation-files'),
+  fetch: async (url) => {
+    const remote = url.startsWith('aipg-media://')
+      ? remoteKernel.fetchMedia(new Request(url))
+      : null
+    if (remote) return remote
+    if (/^https?:\/\//.test(url)) return net.fetch(url)
+    throw new Error('This file is on the workstation and cannot be opened on this device')
+  },
+})
+/**
+ * A workstation page (a game, the arcade) in a sandboxed window of its own session, which serves
+ * only the game library: the page's script cannot read the rest of the workstation's media.
+ */
+function openWorkstationPage(url: string, title: string): void {
+  const pageSession = session.fromPartition('aipg-workstation-games')
+  if (!pageSession.protocol.isProtocolHandled('aipg-media')) {
+    pageSession.protocol.handle('aipg-media', (request) => {
+      const remote = new URL(request.url).host === 'games' ? remoteKernel.fetchMedia(request) : null
+      return remote ?? new Response('Not Found', { status: 404 })
+    })
+  }
+  const page = new BrowserWindow({
+    title,
+    width: 1024,
+    height: 768,
+    autoHideMenuBar: true,
+    webPreferences: {
+      session: pageSession,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+  page.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  void page.loadURL(url)
+}
+
+/** A local copy of a workstation file on a thin client; null when this app owns its files. */
+function thinClientMediaCopy(url: string): Promise<string> | null {
+  return remoteKernel.isClient() ? workstationFileCopies.ofUrl(url) : null
+}
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'aipg-media',
@@ -958,6 +1075,15 @@ async function createWindow() {
   // renderer cannot leave an invisible queue draining.
   rejectAllMediaRequests('The app window was replaced')
   rejectAllChatAsks('The app window was replaced')
+  channelsKernel.windowPort.reset('The app window was replaced')
+  // A reload or a crashed renderer keeps this window but loses the page that was answering.
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument)
+      channelsKernel.windowPort.reset('The app window reloaded')
+  })
+  win.webContents.on('render-process-gone', () =>
+    channelsKernel.windowPort.reset('The app window crashed'),
+  )
   rejectAllPermissionPrompts('The app window was replaced')
   clearRendererWaits()
   cancelAllArtifactRuns('The app window was replaced')
@@ -1289,7 +1415,13 @@ setRagAccess({
 // First, while the Channels' backend still runs: the window's queue dies with it.
 appShutdown.register({
   name: 'channel queues',
-  run: () => tellQueuesDroppedOnQuit(queuedChannelMessages(inFlightWork.rendererWork())),
+  run: () => tellQueuesDroppedOnQuit(channelsKernel.host.queuedWork()),
+})
+appShutdown.register({ name: 'channels', run: () => channelsKernel.stop() })
+// Before 'helper windows' destroys the window, which skips its `beforeunload` flush.
+appShutdown.register({
+  name: 'renderer preferences',
+  run: () => askWindowToFlushPreferences(win),
 })
 appShutdown.register({ name: 'task runs', run: (cause) => settleTaskRunsOnQuit(cause) })
 appShutdown.register({ name: 'agent mode', run: () => shutdownAgentMode() })
@@ -1305,6 +1437,17 @@ appShutdown.register({
   },
 })
 appShutdown.register({ name: 'web browser', run: () => destroyWebBrowser() })
+// Withdraws the mDNS record, so clients stop listing a workstation that is gone.
+appShutdown.register({ name: 'remote kernel', run: () => remoteKernel.close() })
+// Before the demo wipes: a write landing after them would recreate a wiped file.
+appShutdown.register({
+  name: 'preferences write chain',
+  run: () => drainPreferencesWriteChain(),
+})
+appShutdown.register({
+  name: 'session write chains',
+  run: () => drainSessionWriteChains(),
+})
 // Demo conversations are session-scoped (§6.1): nothing demo-written may
 // survive the process that wrote it.
 appShutdown.register({ name: 'demo conversations', run: () => wipeDemoConversations() })
@@ -1407,7 +1550,9 @@ app.on('second-instance', (_event, _commandLine, _workingDirectory) => {
 })
 
 async function initServiceRegistry(win: BrowserWindow, settings: LocalSettings) {
-  serviceRegistry = await aiplaygroundApiServiceRegistry(win, settings)
+  serviceRegistry = await aiplaygroundApiServiceRegistry(win, settings, {
+    startBackends: !remoteKernel.isThinClientDevice(),
+  })
   const homeAgent = serviceRegistry.getService('home-agent-backend')
   if (homeAgent instanceof HomeAgentBackendService) {
     homeAgent.registerIpcHandlers()
@@ -1416,7 +1561,27 @@ async function initServiceRegistry(win: BrowserWindow, settings: LocalSettings) 
         homeAgent.channelSend(kind, action, payload),
       ),
     )
+    if (!remoteKernel.isThinClientDevice()) {
+      channelBackend = {
+        loadConfig: (kind) => homeAgent.loadChannelConfig(kind),
+        saveConfig: (kind, config) => homeAgent.saveChannelConfig(kind, config),
+        clearConfig: (kind) => homeAgent.clearChannelConfig(kind),
+        loadPrefs: (kind) => homeAgent.loadChannelPrefs(kind),
+        savePrefs: (kind, prefs) => homeAgent.saveChannelPrefs(kind, prefs),
+        inject: (kind, config) => homeAgent.channelSetConfig(kind, config),
+        poll: (kind) => homeAgent.channelPoll(kind),
+        send: (kind, action, payload) => homeAgent.channelSend(kind, action, payload),
+        running: () => homeAgent.currentStatus === 'running',
+      }
+      void channelsKernel
+        .start()
+        .catch((error: unknown) =>
+          appLogger.warn(`Channels did not start: ${String(error)}`, 'channels'),
+        )
+    }
   }
+  const hermes = serviceRegistry.getService('hermes-backend')
+  if (hermes instanceof HermesBackendService) wireHermesService(hermes)
   wireArtifactRunner(settings)
   wireConversations(settings)
   wireSessions(settings)
@@ -1591,6 +1756,15 @@ function wireArtifactRunner(settings: LocalSettings): void {
   // runner trusts (bundle + user presets, dummies behind the debug gate).
   setMediaCatalogProvider(() => getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()))
 
+  // The media-device consent gate reads ComfyUI's live device list: the card
+  // asks only when the session's GPU is one this build of ComfyUI cannot use.
+  setMediaDeviceStatusProvider(() => {
+    const service = serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | null
+    const devices = service?.devices ?? []
+    if (devices.length === 0) return null
+    return { devices, effectiveName: (devices.find((d) => d.selected) ?? devices[0])?.name }
+  })
+
   setArtifactRunnerDeps({
     getComfyService: comfyService,
     onServiceStatusChange: (cb) =>
@@ -1599,11 +1773,11 @@ function wireArtifactRunner(settings: LocalSettings): void {
         const info = event.info as { serviceName?: string; status?: string }
         if (info?.serviceName === 'comfyui-backend' && info.status) cb(info.status)
       }),
-    modelsMissing: async (preset) => {
-      const reply = await requestRenderer<{ models: ArtifactMissingModel[] }>({
-        kind: 'artifact-check-models',
-        requiredModels: preset.requiredModels ?? [],
-      })
+    modelsMissing: async (preset, owner) => {
+      const reply = await requestRenderer<{ models: ArtifactMissingModel[] }>(
+        { kind: 'artifact-check-models', requiredModels: preset.requiredModels ?? [] },
+        { owner },
+      )
       return reply.models ?? []
     },
     requestModelConsent: async (models, onProgress, conversationKey) => {
@@ -1616,8 +1790,8 @@ function wireArtifactRunner(settings: LocalSettings): void {
         throw error
       }
     },
-    ensureOvmsImageReady: (modelId, keepModelsLoaded, resolution) =>
-      ensureOvmsImageServerReady('openvino-backend', modelId, keepModelsLoaded, resolution),
+    ensureOvmsImageReady: (modelId, keepModelsLoaded, resolution, device) =>
+      ensureOvmsImageServerReady('openvino-backend', modelId, keepModelsLoaded, resolution, device),
     readMediaAsDataUri: readAipgMediaAsDataUri,
     getPlatform: () => process.platform,
     devPresetsEnabled: () => isDeveloperMode(),
@@ -1727,6 +1901,7 @@ async function ensureOvmsImageServerReady(
   modelName: string,
   keepModelsLoaded?: boolean,
   resolution?: string,
+  device?: DeviceChoice,
 ): Promise<IpcOkWith<{ url: string }>> {
   if (!serviceRegistry) {
     return { success: false, error: 'Service registry not ready' }
@@ -1738,7 +1913,7 @@ async function ensureOvmsImageServerReady(
 
   if ('startImageServer' in service && typeof service.startImageServer === 'function') {
     try {
-      await service.startImageServer(modelName, keepModelsLoaded, resolution)
+      await service.startImageServer(modelName, keepModelsLoaded, resolution, device)
       const url =
         'getImageServerUrl' in service && typeof service.getImageServerUrl === 'function'
           ? service.getImageServerUrl()
@@ -1797,20 +1972,32 @@ function initEventHandle() {
   // BEFORE requesting this snapshot and applies only events above its
   // sequence (docs/architecture-target.md §4.6).
   registerInvokeHandlers(buildKernelRegistry({ getKernelSnapshot }))
+  registerInvokeHandlers(buildRemoteKernelRegistry({ remoteKernel }))
+  registerInvokeHandlers(buildChannelHostRegistry(channelsKernel))
+  registerSendHandlers(buildChannelHostSendRegistry(channelsKernel))
 
   const pathsManager = new PathsManager(
     // Packaged: the per-user writable copy (seeded from the shared default on
     // first use). Its relative model paths still resolve against the shared
     // resources root via PathsManager, so downloads/scanning hit shared models.
+    // Dev: git-ignored, so a checkout never resets the paths set on this machine.
+    // model_config.local.json held them briefly and still seeds a missing file.
     app.isPackaged
       ? writableConfigFile('model_config.json')
-      : path.join(externalRes, 'model_config.dev.json'),
+      : localConfigFile(path.join(externalRes, 'model_config.dev.json'), [
+          path.join(externalRes, 'model_config.local.json'),
+          path.join(externalRes, 'model_config.dev.defaults.json'),
+        ]),
     // The shipped copy is the source for directories a user's older config
     // predates (e.g. a model type added in an update).
     app.isPackaged
       ? path.join(packagedResourcesRoot(), 'model_config.json')
       : path.join(externalRes, 'model_config.dev.defaults.json'),
   )
+  setHermesModelSource(() => ({
+    llamaCPP: pathsManager.scanGGUFLLMModels(),
+    openVINO: pathsManager.scanOpenVINOModels(),
+  }))
 
   const coreDeps: CoreDeps = {
     getWin: () => win ?? undefined,
@@ -1830,6 +2017,7 @@ function initEventHandle() {
     modesDir,
     AUDIO_ATTACHMENT_EXTENSIONS,
     getLocalPathFromAipgMediaUrl,
+    thinClientMediaCopy,
     getModeDemoDir,
     getPresetLoadConfig,
     loadProductModeConfigs,
@@ -1879,6 +2067,7 @@ function initEventHandle() {
       appLogger,
       mediaDir,
       getLocalPathFromAipgMediaUrl,
+      thinClientMediaCopy,
       externalRes,
       handleChatTelemetryEvent,
       setVerboseAgentLogging,
@@ -1981,6 +2170,16 @@ function initEventHandle() {
       readShowMore,
       setShowMore,
       deleteSession,
+      saveBugReport: (id) =>
+        saveSessionBugReport(id, {
+          comfyuiLogPath:
+            (
+              serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | undefined
+            )?.currentLogFilePath() ?? null,
+          hardwareMode: resolveProductMode(settings),
+          services: serviceRegistry?.getServiceInformation() ?? [],
+        }),
+      revealBugReport: revealSessionBugReport,
       sessionDeletePreview,
       harnessSessionFor,
       taskRunHarnessFor,
@@ -1998,6 +2197,7 @@ function initEventHandle() {
       deleteArtifact,
       readSessionSettings,
       writePresetSettings,
+      rewriteSessionDevicePicks,
       readSelectedPreset,
       writeSelectedPreset,
       lastTurnPreset,
@@ -2020,7 +2220,7 @@ function initEventHandle() {
 
   registerInvokeHandlers(
     buildAgentModeRegistry({
-      startAgentTurn,
+      startAgentTurn: startAgentTurnOnHarness,
       cancelAgentTurn,
       resetAgentSession,
       deleteAgentSession,
@@ -2041,6 +2241,7 @@ function initEventHandle() {
         drag: (sender, filePath) =>
           startFileDrag(sender, filePath, path.join(externalRes, 'cam.png')),
         saveCopy: saveFileCopy,
+        thinClientCopy: thinClientMediaCopy,
       }),
       openWorkspaceFolder: openDirectory,
       sessionFileAction: sessionFileActions({
@@ -2050,8 +2251,11 @@ function initEventHandle() {
         delete: discardPath,
       }),
       readSessionFile: sessionFileReader({ mountsOf: sessionFileMounts }),
+      sessionFileBytes: sessionFileBytesReader({ mountsOf: sessionFileMounts }),
       bootstrapAgentSessions,
+      reconcileStrandedRegenerates,
       migrateLegacyAgentSessions,
+      readAgentSession,
       saveAgentSession,
       saveAgentSessionActiveId,
       deleteAgentSessionRecord,
@@ -2096,6 +2300,9 @@ function initEventHandle() {
       writePreferenceSection,
     }),
   )
+  registerSendHandlers(
+    buildPreferencesSendRegistry({ preferencesFlushed: handlePreferencesFlushed }),
+  )
 
   // ── RAG documents (step 8, §6.1): the textInference store's indexed
   // document set, one kernel-owned file — same section-shaped contract as
@@ -2107,6 +2314,7 @@ function initEventHandle() {
       readRagDocumentSection,
       migrateRagDocumentSection,
       writeRagDocumentSection,
+      saveRagUpload,
     }),
   )
 
@@ -2116,6 +2324,13 @@ function initEventHandle() {
       comfyService: () =>
         serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | undefined,
       comfyuiTools,
+    }),
+  )
+  registerInvokeHandlers(
+    buildHermesRegistry({
+      hermesService,
+      setIdleTarget: setHermesIdleTarget,
+      openDashboard: openHermesDashboard,
     }),
   )
 
@@ -2316,6 +2531,37 @@ app.whenReady().then(async () => {
     appLogger.info('startup step: initializing tracing', 'electron-backend', true)
     await initLaminarTracing()
 
+    // Before the registries register: a thin client's remote rows become forwarders.
+    if (
+      await remoteKernel.startClient({
+        relayKernelEvent,
+        deliverPush: (channel, payload) => {
+          if (win && !win.isDestroyed())
+            typedSend(win.webContents, channel as PushChannelName, payload as never)
+        },
+        rehydrate: () => {
+          if (win && !win.isDestroyed()) win.webContents.reload()
+        },
+      })
+    ) {
+      setKernelRelayOnly(true)
+      setClientOverrides(
+        buildThinClientOverrides({
+          copies: workstationFileCopies,
+          openPath: (filePath) => shell.openPath(filePath),
+          reveal: revealFileInFolder,
+          openPage: openWorkstationPage,
+          readLocalFile: async (filePath) => {
+            if (!path.isAbsolute(filePath)) return null
+            return fs.promises.readFile(filePath).then(
+              (bytes) => new Uint8Array(bytes),
+              () => null,
+            )
+          },
+        }),
+      )
+    }
+
     appLogger.info('startup step: initializing event handlers', 'electron-backend', true)
     initEventHandle()
 
@@ -2324,6 +2570,8 @@ app.whenReady().then(async () => {
     // handler enforces the same path-traversal containment as the IPC reader
     // — without it, crafted `aipg-media://../...` URLs could escape `mediaDir`.
     protocol.handle('aipg-media', async (request) => {
+      const remote = remoteKernel.fetchMedia(request)
+      if (remote) return remote
       const safePath = getLocalPathFromAipgMediaUrl(request.url)
       if (!safePath) {
         return new Response('Not Found', { status: 404 })
@@ -2344,10 +2592,13 @@ app.whenReady().then(async () => {
     })
     appLogger.info('startup step: creating window', 'electron-backend', true)
     const window = await createWindow()
-    setComputeMetricsSink((snapshot) => {
-      if (!window.isDestroyed()) typedSend(window.webContents, 'computeMetricsUpdate', snapshot)
-    })
-    startComputeMetricsSampler({ xpuSmiPath: getXpuSmiExePath() })
+    // A thin client shows the workstation's GPU, broadcast by its sampler, not its own.
+    if (!remoteKernel.isClient()) {
+      setComputeMetricsSink((snapshot) => {
+        if (!window.isDestroyed()) typedSend(window.webContents, 'computeMetricsUpdate', snapshot)
+      })
+      startComputeMetricsSampler({ xpuSmiPath: getXpuSmiExePath() })
+    }
     if (!settings.isDemoModeEnabled) {
       // Before anything reads a Session: their records now live in the app's internal storage.
       await moveSessionBookkeeping().catch((error) =>
@@ -2356,7 +2607,14 @@ app.whenReady().then(async () => {
     }
     appLogger.info('startup step: initializing service registry', 'electron-backend', true)
     await initServiceRegistry(window, settings)
-    if (!settings.isDemoModeEnabled) {
+    await remoteKernel.startHost({
+      sender: () => getKernelEventWindow()?.webContents,
+      resolveMediaPath: getLocalPathFromAipgMediaUrl,
+      isServicePort: (port) => serviceRegistry?.servesPort(port) ?? false,
+      onKernelEvent,
+      currentSeq: kernelSequence,
+    })
+    if (!settings.isDemoModeEnabled && !remoteKernel.isThinClientDevice()) {
       appLogger.info('startup step: migrating agent presets', 'electron-backend', true)
       await migrateAgentLibrary({
         presetsDir: getUserPresetsDir(),

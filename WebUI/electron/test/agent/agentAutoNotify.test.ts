@@ -442,11 +442,13 @@ describe('a Background Session pausing for the user', () => {
       await settle()
       userWait.setAwaitingUser('aipg-agent-fresh', false)
     })
-    expect(sent.map((s) => s.text)).toEqual([
-      '💬 Assistant · "Untitled Session"\n⏸ Waiting for you: a question (Which colour?). ' +
-        'Open AI Playground to continue.' +
-        REPLY_HINT,
-    ])
+    await vi.waitFor(() =>
+      expect(sent.map((s) => s.text)).toEqual([
+        '💬 Assistant · "Untitled Session"\n⏸ Waiting for you: a question (Which colour?). ' +
+          'Open AI Playground to continue.' +
+          REPLY_HINT,
+      ]),
+    )
   }, 30000)
 
   it('names its Session, not the Harness Session', async () => {
@@ -457,11 +459,13 @@ describe('a Background Session pausing for the user', () => {
     } finally {
       await sessions.mutateSession(newsSessionRef, (file) => ({ ...file, title: '' }))
     }
-    expect(sent.map((s) => s.text)).toEqual([
-      '💬 Assistant · "Breakfast briefing"\n⏸ Waiting for you: a question (Which colour?). ' +
-        'Open AI Playground to continue.' +
-        REPLY_HINT,
-    ])
+    await vi.waitFor(() =>
+      expect(sent.map((s) => s.text)).toEqual([
+        '💬 Assistant · "Breakfast briefing"\n⏸ Waiting for you: a question (Which colour?). ' +
+          'Open AI Playground to continue.' +
+          REPLY_HINT,
+      ]),
+    )
   }, 30000)
 
   it('notifies every enabled, verified Channel, recording each message', async () => {
@@ -555,7 +559,7 @@ describe('a Task run', () => {
     await saveTaskRun()
     await withWaitingTurn(TASK_SESSION, async () => {
       pauseFor(TASK_SESSION, 'question', 'Which source?')
-      await settle()
+      await vi.waitFor(() => expect(sent).toHaveLength(1))
       userWait.setAwaitingUser(TASK_SESSION, false)
     })
     expect(sent.map((s) => s.text)).toEqual([
@@ -1110,6 +1114,23 @@ describe('the turn an Answer started', () => {
     )
   }, 30000)
 
+  it('holds its Session as still reporting until its reply has been delivered', async () => {
+    expect(await notifier.replyDeliveryInFlight(newsSessionRef)).toBe(false)
+    let midTurn: boolean | null = null
+    await withWaitingTurn(
+      SESSION,
+      async () => {
+        midTurn = await notifier.replyDeliveryInFlight(newsSessionRef)
+      },
+      answerTurn(),
+    )
+    expect(midTurn).toBe(true)
+    await vi.waitFor(() => expect(sent.map((s) => s.replyTo)).toEqual(['answer-77']))
+    await vi.waitFor(async () => {
+      expect(await notifier.replyDeliveryInFlight(newsSessionRef)).toBe(false)
+    })
+  }, 30000)
+
   it('replies, pauses and fails on the asking Channel alone, with every Channel enabled', async () => {
     notifier.setNotificationConfig({ ...CONFIG, channels: ['slack', 'telegram', 'local-web'] })
     await withWaitingTurn(SESSION, pauseForQuestion, answerTurn())
@@ -1401,6 +1422,48 @@ describe('the turn an Answer started', () => {
       ])
       expect(thumbnailAsks).toEqual([Buffer.from('bytes').toString('base64')])
     })
+  }, 30000)
+
+  it('sends the files the turn created after its reply, once each, skipping hidden and uploads', async () => {
+    const config = answerTurn()
+    const workspace = config.workspaceDir
+    fs.mkdirSync(path.join(workspace, 'generated'), { recursive: true })
+    fs.writeFileSync(path.join(workspace, 'existing.txt'), 'before')
+    const journal = await import('../../agent/workspaceJournal')
+    const media = await import('../../agent/generatedMedia')
+    const write = (relative: string, bytes = 'bytes') => {
+      const file = path.join(workspace, relative)
+      journal.recordWorkspaceWrite(SESSION, file)
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, bytes)
+    }
+    await withWaitingTurn(
+      SESSION,
+      async () => {
+        write('generated/cover.png')
+        media.noteGeneratedMedia(workspace, ['generated/cover.png'])
+        write('report.md', '# done')
+        write('existing.txt', 'after')
+        write('.cache/state.json')
+        write('attachments/upload.pdf')
+        write('empty.log', '')
+        await vi.waitFor(() => expect(sent).toHaveLength(1))
+      },
+      config,
+    )
+    const header = '💬 Assistant · "Morning news"'
+    await vi.waitFor(() =>
+      expect(sent).toEqual([
+        { kind: 'telegram', text: header, replyTo: 'answer-77', media: 'photo:cover.png' },
+        {
+          kind: 'telegram',
+          text: `${header}
+done`,
+          replyTo: 'answer-77',
+        },
+        { kind: 'telegram', text: '', replyTo: 'answer-77', media: 'document:report.md' },
+      ]),
+    )
   }, 30000)
 
   it('sends a 3D model without its screenshot when the window cannot render one', async () => {

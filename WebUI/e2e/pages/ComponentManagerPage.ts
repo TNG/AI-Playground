@@ -37,6 +37,15 @@ export class ComponentManagerPage {
     return this.tabPanel.getByRole('group', { name, exact: true })
   }
 
+  /** A row's status ("Running", "Installed", "Not Installed", "Failed"…), the name of its status dot. */
+  status(name: ComponentRowName): Locator {
+    return this.row(name).getByRole('img').first()
+  }
+
+  async statusText(name: ComponentRowName): Promise<string> {
+    return (await this.status(name).getAttribute('aria-label')) ?? ''
+  }
+
   /** A row's enable switch. */
   toggle(name: ComponentRowName): Locator {
     return this.row(name).getByRole('switch', { name: `Enable ${name}`, exact: true })

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { submitArtifactRun, cancelArtifactRun } from '../kernel/orchestrator.ts'
+import { appLoggerInstance } from '../observability/logger.ts'
 import type { ArtifactRunResult } from './runner.ts'
 import { resolveComfyEntry, type PresetCatalog } from './catalog.ts'
 import type { ComfyInput, ComfyUiPreset, Preset } from '@/lib/presetSchemas'
@@ -14,6 +15,9 @@ import {
 } from '@/lib/comfyResolutions'
 import type { ResolutionConfig, MegapixelOption } from '@/lib/presetSchemas'
 import type { ArtifactRunOwner } from '@/types/kernelEvents'
+import type { EnableGate } from '../permissions/enableGate'
+import type { SessionDeviceChoice } from '@/types/chatIpc'
+import { askMediaDeviceConsent } from './mediaDeviceGate.ts'
 
 // Shared in-process Comfy execution (architecture-target §8 step 12):
 // generateImage / editImage, Chat parent comfyUI / comfyUiImageEdit, and the
@@ -44,7 +48,27 @@ function resolveVariant(preset: Preset, requested: unknown): string | undefined 
   return findFastVariant(preset) ?? preset.variants?.[0]?.name
 }
 
-function getDefaultMegapixelLabel(config: ResolutionConfig): string {
+function settingDefault(preset: ComfyUiPreset, name: string): number | undefined {
+  const setting = preset.settings.find((s) => 'settingName' in s && s.settingName === name)
+  const value = setting && 'defaultValue' in setting ? setting.defaultValue : undefined
+  return typeof value === 'number' && value > 0 ? value : undefined
+}
+
+function presetDefaultPixels(preset: ComfyUiPreset): number | null {
+  const width = settingDefault(preset, 'width')
+  const height = settingDefault(preset, 'height')
+  return width && height ? width * height : null
+}
+
+function getDefaultMegapixelLabel(config: ResolutionConfig, preset: ComfyUiPreset): string {
+  const defaultPixels = presetDefaultPixels(preset)
+  if (defaultPixels !== null && config.megapixels.length > 0) {
+    return config.megapixels.reduce((prev, curr) =>
+      Math.abs(curr.totalPixels - defaultPixels) < Math.abs(prev.totalPixels - defaultPixels)
+        ? curr
+        : prev,
+    ).label
+  }
   const labels = config.megapixels.map((m: MegapixelOption) => m.label)
   if (labels.includes('1.0')) return '1.0'
   return labels[Math.floor(labels.length / 2)] ?? '0.5'
@@ -68,7 +92,7 @@ function resolveSize(
 
   if (aspectRatio || megapixels) {
     const ar = aspectRatio ?? '1/1'
-    const mp = megapixels ?? getDefaultMegapixelLabel(config)
+    const mp = megapixels ?? getDefaultMegapixelLabel(config, preset)
     const exact = getResolutionForConfig(config, mp, ar)
     if (exact) return { width: exact.width, height: exact.height }
     // The request leaves the preset's size vocabulary — remember what was
@@ -312,6 +336,8 @@ export type InProcessComfyRequest = {
   declinedWorkflows?: Set<string>
   /** The workflows the turn's settings enable; absent means any in the catalog. */
   allowedWorkflows?: readonly string[]
+  /** Asks to switch on a Media Preset outside `allowedWorkflows` instead of refusing it. */
+  enableGate?: EnableGate
   args: InProcessComfyArgs
   source?: string
   origin: 'renderer' | 'agent'
@@ -319,33 +345,49 @@ export type InProcessComfyRequest = {
   conversationKey?: string
   keepModelsLoaded: boolean
   signal?: AbortSignal
+  /** The session's chat/agent GPU; set when it is one ComfyUI can't use (consent gate). */
+  sessionDevice?: SessionDeviceChoice
+}
+
+const LOG_SOURCE = 'comfy-tool'
+
+function refusal(request: InProcessComfyRequest, message: string): Record<string, unknown> {
+  appLoggerInstance.warn(
+    `${request.toolName ?? request.kind} refused: ${message}`,
+    LOG_SOURCE,
+    true,
+  )
+  return { success: false, message, images: [] }
 }
 
 export async function runInProcessComfyTool(
   request: InProcessComfyRequest,
 ): Promise<Record<string, unknown>> {
   if (!catalogProvider) {
-    return { success: false, message: 'No preset catalog is available in main.', images: [] }
+    return refusal(request, 'No preset catalog is available in main.')
   }
   const workflowName =
     typeof request.args.workflow === 'string' && request.args.workflow !== ''
       ? request.args.workflow
       : request.args.defaultWorkflow
   if (!workflowName) {
-    return {
-      success: false,
-      message: 'No workflow requested and none configured as default.',
-      images: [],
-    }
+    return refusal(request, 'No workflow requested and none configured as default.')
   }
 
   if (request.allowedWorkflows && !request.allowedWorkflows.includes(workflowName)) {
-    return {
-      success: false,
-      message:
+    const target = { kind: 'mediaPreset', name: workflowName } as const
+    if (!request.enableGate?.offers(target)) {
+      return refusal(
+        request,
         `Workflow '${workflowName}' is not enabled for this agent. ` +
-        `Enabled: ${request.allowedWorkflows.join(', ') || 'none'}`,
-      images: [],
+          `Enabled: ${request.allowedWorkflows.join(', ') || 'none'}`,
+      )
+    }
+    const owner = request.owner?.kind === 'tool' ? request.owner : undefined
+    // A nested run asks under the parent's tool call, the one the Session's Turn shows.
+    const askedBy = owner?.parentToolCallId ?? owner?.toolCallId ?? ''
+    if (!(await request.enableGate.grant(target, askedBy, request.signal))) {
+      return enableDeclinedOutput(workflowName, request.toolName)
     }
   }
 
@@ -355,16 +397,12 @@ export async function runInProcessComfyTool(
   const catalog = await catalogProvider()
   const base = catalog.comfy.get(workflowName)
   if (!base) {
-    return { success: false, message: `Workflow "${workflowName}" is not available.`, images: [] }
+    return refusal(request, `Workflow "${workflowName}" is not available.`)
   }
   const variant = resolveVariant(base, request.args.variant)
   const preset = resolveComfyEntry(catalog, workflowName, variant)
   if (!preset) {
-    return {
-      success: false,
-      message: `Workflow "${workflowName}" could not be resolved.`,
-      images: [],
-    }
+    return refusal(request, `Workflow "${workflowName}" could not be resolved.`)
   }
 
   const isEdit = request.kind === 'edit'
@@ -411,8 +449,8 @@ export async function runInProcessComfyTool(
           ? request.args.inferenceSteps
           : ((presetDefault(preset, 'inferenceSteps') as number | undefined) ??
             FALLBACK_PARAMS.inferenceSteps),
-      width: width ?? defaultWidth ?? FALLBACK_PARAMS.width,
-      height: height ?? defaultHeight ?? FALLBACK_PARAMS.height,
+      width: width ?? defaultWidth ?? settingDefault(preset, 'width') ?? FALLBACK_PARAMS.width,
+      height: height ?? defaultHeight ?? settingDefault(preset, 'height') ?? FALLBACK_PARAMS.height,
       // Batching only makes sense for image creates; video and 3D are
       // expensive and a single result is expected, so batch is forced to 1.
       batchSize:
@@ -425,6 +463,26 @@ export async function runInProcessComfyTool(
     origin: request.origin,
     owner: request.owner,
     conversationKey: request.conversationKey,
+  }
+
+  const consent = await askMediaDeviceConsent(request.sessionDevice, {
+    conversationKey: request.conversationKey,
+    abortSignal: request.signal,
+  })
+  if (consent.state === 'declined') {
+    return {
+      success: false,
+      state: 'cancelled',
+      declined: true,
+      message:
+        `The user declined generating on ${consent.mediaDeviceName}: this session runs on ` +
+        `${consent.sessionDeviceName}, which the image backend cannot use. Tell the user, and ` +
+        'do not try again this turn.',
+      images: [],
+    }
+  }
+  if (consent.state === 'cancelled') {
+    return toolOutput({ state: 'cancelled', items: [] })
   }
 
   const onAbort = () => cancelArtifactRun(payload.runId)
@@ -444,6 +502,13 @@ export async function runInProcessComfyTool(
     return declined
   }
   const output = toolOutput(result)
+  if (result.state === 'failed') {
+    appLoggerInstance.warn(
+      `${request.toolName ?? request.kind} run failed: ${result.error ?? 'unknown error'}`,
+      LOG_SOURCE,
+      true,
+    )
+  }
   if (result.state === 'completed') {
     // The runner stamps the size the workflow actually produced on each item;
     // the requested params only stand in when it could not.
@@ -466,6 +531,34 @@ export async function runInProcessComfyTool(
     }
   }
   return output
+}
+
+/** The neutral result of a no to switching on the Tool the model called. */
+export function toolDeclinedOutput(toolName: string): Record<string, unknown> {
+  return {
+    success: false,
+    state: 'cancelled',
+    declined: true,
+    message:
+      `The user chose not to switch on the ${toolName} tool, so it is unavailable. ` +
+      `Do not call ${toolName} again; tell the user it was not used.`,
+    images: [],
+  }
+}
+
+function enableDeclinedOutput(
+  workflowName: string,
+  toolName = 'this tool',
+): Record<string, unknown> {
+  return {
+    success: false,
+    state: 'cancelled',
+    declined: true,
+    message:
+      `The user chose not to switch on the "${workflowName}" Media Preset, so it is unavailable. ` +
+      `Do not call ${toolName} with this Media Preset again; tell the user it was not used.`,
+    images: [],
+  }
 }
 
 function declinedOutput(workflowName: string, toolName = 'this tool'): Record<string, unknown> {

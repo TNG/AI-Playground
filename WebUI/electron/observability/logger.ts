@@ -4,6 +4,17 @@ import path from 'node:path'
 import { app } from 'electron'
 import { writableConfigRoot } from '../kernel/aipgRoot.ts'
 import { typedSend } from '../kernel/typedIpc'
+import { listAppLogFiles } from './appLogFiles'
+
+export { APP_LOG_FILE_PATTERN, listAppLogFiles, type AppLogFile } from './appLogFiles'
+
+export function fallbackLogDirectory(): string | null {
+  try {
+    return app.getPath('userData')
+  } catch {
+    return null
+  }
+}
 
 // Telegram bot tokens (`<id>:<token>`) and similar secrets must never appear in
 // console output, log files, or the renderer debug stream. Belt-and-suspenders
@@ -17,7 +28,14 @@ const TOKEN_REDACTION = '<TOKEN_REDACTED>'
 // Log files are never rotated within a day, so the directory only grows. Cap the
 // combined size of all `aip-*.log` files; oldest are pruned first.
 const MAX_TOTAL_LOG_SIZE_BYTES = 100 * 1024 * 1024
-const LOG_FILE_PATTERN = /^aip-\d{4}-\d{2}-\d{2}\.log$/
+
+const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const
+type LogLevel = (typeof LOG_LEVELS)[number]
+
+function levelFromEnv(): LogLevel {
+  const requested = (process.env.AIPG_LOG_LEVEL ?? '').toLowerCase()
+  return LOG_LEVELS.find((level) => level === requested) ?? 'info'
+}
 
 function redact(message: string): string {
   return message.replace(TOKEN_PATTERN, TOKEN_REDACTION)
@@ -28,7 +46,7 @@ class Logger {
   // In a shared all-users install this is the per-user config root, so each
   // user's logs stay private; otherwise it equals the resources root (unchanged).
   readonly pathToLogFiles: string = path.resolve(
-    app.isPackaged ? writableConfigRoot() : path.join(__dirname, '../../external/'),
+    app?.isPackaged === true ? writableConfigRoot() : path.join(__dirname, '../../external/'),
   )
   private startupMessageCache: {
     message: string
@@ -36,7 +54,13 @@ class Logger {
     level: 'error' | 'warn' | 'info'
   }[] = []
 
+  level: LogLevel = levelFromEnv()
+
   constructor() {}
+
+  isEnabled(level: LogLevel): boolean {
+    return LOG_LEVELS.indexOf(level) >= LOG_LEVELS.indexOf(this.level)
+  }
 
   onWebcontentReady(webContents: WebContents) {
     this.webContents = webContents
@@ -55,7 +79,22 @@ class Logger {
     return alsoLogToFile || this.webContents === null
   }
 
+  // Routine chatter (per-request server stats, registry polling): hidden unless AIPG_LOG_LEVEL=debug.
+  debug(message: string, source: string) {
+    if (!this.isEnabled('debug')) return
+    const safeMessage = redact(message)
+    console.debug(`[${source}]: ${safeMessage}`)
+    if (this.webContents) {
+      try {
+        typedSend(this.webContents, 'debugLog', { level: 'info', source, message: safeMessage })
+      } catch (_error) {
+        console.error('Could not send debug log to renderer process')
+      }
+    }
+  }
+
   info(message: string, source: string, alsoLogToFile: boolean = false) {
+    if (!this.isEnabled('info')) return
     const safeMessage = redact(message)
     if (this.shouldLogToFile(alsoLogToFile)) {
       this.logMessageToFile(safeMessage, source)
@@ -73,6 +112,7 @@ class Logger {
   }
 
   warn(message: string, source: string, alsoLogToFile: boolean = false) {
+    if (!this.isEnabled('warn')) return
     const safeMessage = redact(message)
     if (this.shouldLogToFile(alsoLogToFile)) {
       this.logMessageToFile(safeMessage, source)
@@ -110,20 +150,15 @@ class Logger {
 
   logMessageToFile(message: string, source: string) {
     const fileName = `${this.getDebugFileName()}.log`
-    const currentDate = new Date()
-    const hours = currentDate.getHours().toString().padStart(2, '0')
-    const minutes = currentDate.getMinutes().toString().padStart(2, '0')
-    const seconds = currentDate.getSeconds().toString().padStart(2, '0')
-
-    const formattedTime = `${hours}:${minutes}:${seconds}`
-    const logMessage = `${formattedTime}|${source}|${redact(message)}`
+    // UTC like the file name, so a line's day always matches the file it is in.
+    const logMessage = `${new Date().toISOString()}|${source}|${redact(message)}`
 
     // Best-effort write to the primary log dir. If it isn't writable yet (e.g. a
     // read-only resources root, or a shared/relocated root not seeded yet), fall
     // back to a guaranteed-writable location so early failures are never lost.
     // Never throw: logging must not be able to crash startup.
     if (this.tryAppend(this.pathToLogFiles, fileName, logMessage)) return
-    const fallback = this.fallbackLogDir()
+    const fallback = fallbackLogDirectory()
     if (fallback && fallback !== this.pathToLogFiles) {
       this.tryAppend(fallback, fileName, logMessage)
     }
@@ -148,32 +183,11 @@ class Logger {
     }
   }
 
-  /**
-   * A location that is always writable regardless of install type, used only
-   * when the primary log dir cannot be written (surfaces startup hangs/crashes
-   * that occur before the resources root is usable). Electron's per-user
-   * `userData` is created early and is always writable.
-   */
-  private fallbackLogDir(): string | null {
-    try {
-      return app.getPath('userData')
-    } catch {
-      return null
-    }
-  }
-
   // Deletes the oldest log files until the combined size of all log files is
   // within the limit. The freshly created file is kept regardless.
   private enforceTotalLogSizeLimit() {
     try {
-      const logFiles = fs
-        .readdirSync(this.pathToLogFiles)
-        .filter((name) => LOG_FILE_PATTERN.test(name))
-        .map((name) => ({
-          name,
-          path: path.join(this.pathToLogFiles, name),
-          size: fs.statSync(path.join(this.pathToLogFiles, name)).size,
-        }))
+      const logFiles = (listAppLogFiles(this.pathToLogFiles) ?? [])
         // Oldest first: file names sort chronologically (aip-YYYY-MM-DD.log).
         .sort((a, b) => a.name.localeCompare(b.name))
 

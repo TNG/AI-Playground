@@ -1,5 +1,9 @@
 <template>
-  <p v-if="failure.state === 'failed'" role="status" class="truncate text-sm text-destructive">
+  <p
+    v-if="failure.state === 'failed'"
+    role="status"
+    class="whitespace-pre-wrap wrap-break-word text-sm text-destructive"
+  >
     {{ languages.COM_GENERATE_FAILED
     }}<template v-if="failure.reason">: {{ failure.reason }}</template>
   </p>

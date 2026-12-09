@@ -153,16 +153,18 @@
 
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import { storeToRefs } from 'pinia'
 import StepBadge from '@/components/StepBadge.vue'
-import { useTelegramSetup } from '@/assets/js/store/useTelegramSetup'
+import { useChannels } from '@/assets/js/store/channels'
+import { useTelegramSetup } from '@/assets/js/store/telegramSetup'
 
 const emit = defineEmits<{
   verified: []
 }>()
 
 const setup = useTelegramSetup()
+const channelStore = useChannels()
 const {
-  channelStore,
   tokenInput,
   showToken,
   detectedChatId,
@@ -173,11 +175,8 @@ const {
   isAlreadyConfigured,
   tokenFormatOk,
   canVerify,
-  runDetectChatId,
-  verify,
-  clearConfig,
-  syncSetupFieldsFromStore,
-} = setup
+} = storeToRefs(setup)
+const { runDetectChatId, verify, clearConfig, syncSetupFieldsFromStore } = setup
 
 async function onVerify() {
   await verify()

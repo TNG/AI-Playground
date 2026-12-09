@@ -4,6 +4,8 @@ import type { Page } from '@playwright/test'
 import { MainPage } from './pages/MainPage'
 import { ChannelsPage } from './pages/ChannelsPage'
 import { AgentLibraryPage } from './pages/AgentLibraryPage'
+import { sessionTabPanel, setRekaToggle } from './pages/uiControls'
+import { skipIfTooHeavy } from './hardware'
 import {
   agentMessages,
   agentRepliesTo,
@@ -51,7 +53,7 @@ const MARKER_POLO = 'Quick question for fun — what is a nice thing about the s
 // The lizard image → edit → video flow, mirroring the desktop full-flow prompts.
 const MEDIA_PROMPTS = {
   generateImage:
-    'Generate an image of a lizard character, he is muscular fun and friendly and designed for an animated film. He is a surfer dude, and with a goofy but friendly vibe. Generate in 1:1 aspect ratio',
+    'Generate exactly one image of a lizard character, he is muscular fun and friendly and designed for an animated film. He is a surfer dude, and with a goofy but friendly vibe. Generate in 1:1 aspect ratio',
   editImage: 'Edit this image giving this character sunglasses and classic surfer hair',
   animateToVideo:
     'Lets bring this image to life. Animate this using LTX.2.3 i2v image to video. Have him waving hi and saying Hey Dudes, then jumping back into a cool pose that is consistent with his surfer, goofy character',
@@ -61,6 +63,7 @@ const MEDIA_PROMPTS = {
 const LONG_PROMPT =
   'Write a detailed 1500-word short story about a lighthouse keeper who befriends a seagull.'
 const QUEUED_PROMPT = 'Also give the story a title.'
+const SHORT_STORY_PROMPT = 'Write a 200-word short story about a lighthouse keeper.'
 
 // An agent session that pings the LAN chat, then the Answer that continues it.
 const NOTIFY_PROMPT =
@@ -77,6 +80,9 @@ const START_PROMPT = 'kiwi'
 // Two replies at once, each asked for a word of its own.
 const MANGO = 'Reply with the single word MANGO.'
 const PAPAYA = 'Reply with the single word PAPAYA.'
+
+// A desktop-sent prompt whose word the reply echoes, so the repaint is identifiable.
+const DESKTOP_PROMPT = 'Reply with the single word SUNBEAM and nothing else.'
 
 /**
  * Install backends, ensure the channels backend is present (skipping when it isn't
@@ -115,7 +121,8 @@ test.describe('Channels — local web chat', () => {
     try {
       const reply = await sendAndAwaitSessionReply(page, HAIKU_PROMPT, MainPage.IMAGE_TIMEOUT)
       expect(reply).not.toEqual('')
-      await expect(window.getByText(HAIKU_PROMPT)).toHaveCount(0)
+      // The open Session's timeline; the Sessions panel may list earlier runs' haiku Sessions.
+      await expect(sessionTabPanel(window, 'Viewport').getByText(HAIKU_PROMPT)).toHaveCount(0)
     } finally {
       await page.close()
     }
@@ -171,6 +178,86 @@ test.describe('Channels — local web chat', () => {
     }
   })
 
+  test('a desktop message in the loaded Session appears on the LAN page by itself', async ({
+    app,
+    window,
+    electronApp,
+  }) => {
+    test.setTimeout(30 * 60_000)
+    await bringUpLanChat(app, window)
+
+    // The reported bug: a turn sent from the desktop in the Session the LAN page
+    // has loaded was invisible there until /load re-ran. Now the Session's writes
+    // repaint the page, no command needed.
+    const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)
+    try {
+      await test.step('A reachable desktop Session, loaded on the LAN page', async () => {
+        await app.shell.ensureSettingsClosed()
+        await app.shell.startNewSession()
+        await app.shell.makeOpenSessionReachable()
+        const ready = await app.prepareAgentPreset()
+        test.skip(!ready, 'Preset "Assistant" is not available in this product mode')
+        // The auto-confirm handler taps the newest Session, the one the desktop holds open.
+        await sendAndAwaitText(page, '/sessions', 'Now in', 60_000)
+        await expect(userMessages(page)).toHaveCount(0)
+      })
+
+      await test.step('Send a message from the desktop in that Session', async () => {
+        await app.runAgentTurn(DESKTOP_PROMPT, MainPage.TEXT_TIMEOUT)
+      })
+
+      await test.step('The LAN page repaints the exchange with no /load', async () => {
+        await expect(userMessages(page, 'SUNBEAM')).toHaveCount(1, { timeout: 60_000 })
+        await expect(settledBotBubbles(page).filter({ hasText: 'SUNBEAM' })).toHaveCount(1, {
+          timeout: 60_000,
+        })
+      })
+
+      await test.step('Hiding the turn on the desktop removes it from the LAN page', async () => {
+        // Hiding is off by default, so the timeline offers no Hide button until the
+        // App Settings switch is on. The Hide action sits on the last turn's footer.
+        await app.shell.openAppSettings()
+        const hideSection = app.shell
+          .settingsPanel('App Settings')
+          .getByRole('region', { name: 'Hide messages', exact: true })
+        await setRekaToggle(
+          hideSection.getByRole('switch', { name: 'Enable message hiding', exact: true }),
+          true,
+        )
+        await app.shell.ensureSettingsClosed()
+
+        await sessionTabPanel(window, 'Viewport')
+          .getByRole('button', { name: 'Hide', exact: true })
+          .click()
+        // The hide is behind a confirmation: it warns that hidden messages stay in
+        // the Session, in what the model sees, and in the Overview Summary.
+        const warning = window.getByRole('dialog', { name: 'Warning' })
+        await warning.getByRole('button', { name: 'Ok', exact: true }).click()
+
+        await expect(userMessages(page, 'SUNBEAM')).toHaveCount(0, { timeout: 60_000 })
+        await expect(settledBotBubbles(page).filter({ hasText: 'SUNBEAM' })).toHaveCount(0, {
+          timeout: 60_000,
+        })
+      })
+
+      await test.step('Unhide all restores the exchange on the LAN page', async () => {
+        await app.shell.openAppSettings()
+        const hideSection = app.shell
+          .settingsPanel('App Settings')
+          .getByRole('region', { name: 'Hide messages', exact: true })
+        await hideSection.getByRole('button', { name: 'Unhide all', exact: true }).click()
+        await app.shell.ensureSettingsClosed()
+
+        await expect(userMessages(page, 'SUNBEAM')).toHaveCount(1, { timeout: 60_000 })
+        await expect(settledBotBubbles(page).filter({ hasText: 'SUNBEAM' })).toHaveCount(1, {
+          timeout: 60_000,
+        })
+      })
+    } finally {
+      await page.close()
+    }
+  })
+
   test('queues a message sent while the turn runs, and /stop calls both off', async ({
     app,
     window,
@@ -194,8 +281,49 @@ test.describe('Channels — local web chat', () => {
       })
 
       await test.step('Nothing is left running afterwards', async () => {
-        await sendAndAwaitText(page, '/stop', 'Nothing is running', 60_000)
+        // A turn stopped mid model-load is released once the load ends; until then /stop
+        // answers "Stopped the turn" again rather than "Nothing is running".
+        await expect(async () => {
+          await sendAndAwaitText(page, '/stop', 'Nothing is running', 15_000)
+        }).toPass({ timeout: 180_000 })
         await expect(agentRepliesTo(page, QUEUED_PROMPT)).toHaveCount(0)
+      })
+    } finally {
+      await page.close()
+    }
+  })
+
+  test('runs a queued message after the app window reloads mid-turn', async ({
+    app,
+    window,
+    electronApp,
+  }) => {
+    test.setTimeout(30 * 60_000)
+    await bringUpLanChat(app, window)
+
+    const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)
+    try {
+      await sendAndAwaitText(page, '/new', 'Started a new Session', 60_000)
+
+      await test.step('A message sent during the turn is queued', async () => {
+        await sendMessage(page, SHORT_STORY_PROMPT)
+        await sendAndAwaitText(page, QUEUED_PROMPT, 'Queued (1st)', MainPage.TEXT_TIMEOUT)
+      })
+
+      await test.step('Reload the app window while the turn runs', async () => {
+        await window.reload()
+        await expect(window.getByRole('tablist', { name: 'Session' })).toBeVisible({
+          timeout: 120_000,
+        })
+      })
+
+      await test.step('The turn finishes and the queued message runs after it', async () => {
+        await expect(agentRepliesTo(page, SHORT_STORY_PROMPT)).toHaveCount(1, {
+          timeout: MainPage.TEXT_TIMEOUT,
+        })
+        await expect(agentRepliesTo(page, QUEUED_PROMPT)).toHaveCount(1, {
+          timeout: MainPage.TEXT_TIMEOUT,
+        })
       })
     } finally {
       await page.close()
@@ -220,11 +348,19 @@ test.describe('Channels — local web chat', () => {
         // The list is a keyboard, which the auto-confirm handler would tap for us.
         await pauseAutoConfirm(page)
         await sendMessage(page, '/agents')
+        const start = page.getByRole('button', { name: `▶ ${PROMPTED_AGENT}`, exact: true })
+        await expect(start.last()).toBeVisible({ timeout: 60_000 })
+        // Rows are grouped only when the list has several; a lone Agent's keyboard is one
+        // line, like a Yes/No question, and its ✎ sits in the prompt beside ▶.
         const row = page.getByRole('group', { name: `▶ ${PROMPTED_AGENT}`, exact: true })
-        await expect(row.getByRole('button', { name: '✎', exact: true })).toBeVisible({
-          timeout: 60_000,
-        })
-        await row.getByRole('button', { name: '✎', exact: true }).click()
+        const holder =
+          (await row.count()) > 0
+            ? row.last()
+            : page
+                .getByRole('article', { name: 'AI Playground prompt', exact: true })
+                .filter({ has: start })
+                .last()
+        await holder.getByRole('button', { name: '✎', exact: true }).click()
         await resumeAutoConfirm(page)
       })
 
@@ -264,6 +400,7 @@ test.describe('Channels — local web chat', () => {
 
       const ready = await app.prepareAgentPreset()
       test.skip(!ready, 'Preset "Agent" is not available in this product mode')
+      await enableNotifications(app)
 
       await test.step('An agent session sends a Notification to the LAN page', async () => {
         await app.runAgentTurn(NOTIFY_PROMPT, MainPage.TEXT_TIMEOUT)
@@ -312,6 +449,7 @@ test.describe('Channels — local web chat', () => {
         await app.shell.makeOpenSessionReachable()
         const ready = await app.prepareAgentPreset()
         test.skip(!ready, 'Preset "Agent" is not available in this product mode')
+        await enableNotifications(app)
         await app.runAgentTurn(NOTIFY_PROMPT, MainPage.TEXT_TIMEOUT)
         await expect(agentMessages(page, NOTIFICATION_TEXT).first()).toBeVisible({
           timeout: 60_000,
@@ -339,37 +477,59 @@ test.describe('Channels — local web chat', () => {
     }
   })
 
-  test('generates, edits, then animates a lizard over the LAN page', async ({
-    app,
-    window,
-    electronApp,
-  }) => {
-    // Install + 3 real generations (incl. a video, each possibly pulling a model
-    // in-channel) far exceed the default timeout — match the desktop full-flow budget.
-    test.setTimeout(45 * 60_000)
-    await bringUpLanChat(app, window)
+  test.describe(() => {
+    skipIfTooHeavy('The LAN image → edit → video flow')
 
-    // The LAN version of the assistant's image → edit → video flow: ask the Channel
-    // Session, over the served page, to create a lizard, edit it, then animate it, and
-    // assert each generation renders inline (photo/video events → <img>/<video>).
-    const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)
-    try {
-      await test.step('Generate the lizard image → expect an inline image', async () => {
-        await sendAndAwaitMedia(page, MEDIA_PROMPTS.generateImage, 'image', MainPage.IMAGE_TIMEOUT)
-        expect(await lanImages(page).count()).toBeGreaterThanOrEqual(1)
-      })
+    test(
+      'generates, edits, then animates a lizard over the LAN page',
+      { tag: '@heavy' },
+      async ({ app, window, electronApp }) => {
+        // Install + 3 real generations (incl. a video, each possibly pulling a model
+        // in-channel) far exceed the default timeout — match the desktop full-flow budget.
+        test.setTimeout(45 * 60_000)
+        await bringUpLanChat(app, window)
 
-      await test.step('Edit the image (sunglasses + hair) → expect a second inline image', async () => {
-        await sendAndAwaitMedia(page, MEDIA_PROMPTS.editImage, 'image', MainPage.IMAGE_TIMEOUT)
-        expect(await lanImages(page).count()).toBeGreaterThanOrEqual(2)
-      })
+        // The LAN version of the assistant's image → edit → video flow: ask the Channel
+        // Session, over the served page, to create a lizard, edit it, then animate it, and
+        // assert each generation renders inline (photo/video events → <img>/<video>).
+        const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)
+        try {
+          await test.step('Generate the lizard image → expect an inline image', async () => {
+            await sendAndAwaitMedia(
+              page,
+              MEDIA_PROMPTS.generateImage,
+              'image',
+              MainPage.IMAGE_TIMEOUT,
+            )
+            expect(await lanImages(page).count()).toBeGreaterThanOrEqual(1)
+          })
 
-      await test.step('Animate the image with LTX → expect an inline video', async () => {
-        await sendAndAwaitMedia(page, MEDIA_PROMPTS.animateToVideo, 'video', MainPage.VIDEO_TIMEOUT)
-        expect(await lanVideos(page).count()).toBeGreaterThanOrEqual(1)
-      })
-    } finally {
-      await page.close()
-    }
+          await test.step('Edit the image (sunglasses + hair) → expect a second inline image', async () => {
+            await sendAndAwaitMedia(page, MEDIA_PROMPTS.editImage, 'image', MainPage.IMAGE_TIMEOUT)
+            expect(await lanImages(page).count()).toBeGreaterThanOrEqual(2)
+          })
+
+          await test.step('Animate the image with LTX → expect an inline video', async () => {
+            await sendAndAwaitMedia(
+              page,
+              MEDIA_PROMPTS.animateToVideo,
+              'video',
+              MainPage.VIDEO_TIMEOUT,
+            )
+            expect(await lanVideos(page).count()).toBeGreaterThanOrEqual(1)
+          })
+        } finally {
+          await page.close()
+        }
+      },
+    )
   })
 })
+
+/** Assistant starts without `notify_user`; a Session that should notify has it switched on. */
+async function enableNotifications(app: AppDriver): Promise<void> {
+  await test.step('Switch on Channel notifications for the Session', async () => {
+    await app.assistant.enableCapability('Channel notifications')
+    await app.settings.close()
+  })
+}

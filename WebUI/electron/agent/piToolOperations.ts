@@ -22,6 +22,7 @@ import {
   type ResolvedMountedFolder,
 } from '@/lib/mountedFolders'
 import { containedIn, realDestination } from './hostPathContainment.ts'
+import { imageTypeOf } from './imageBytes.ts'
 import { SANDBOX_ATTACHMENTS_DIR } from './workspaceAttachments.ts'
 import { recordWorkspaceWrite } from './workspaceJournal.ts'
 
@@ -324,6 +325,14 @@ async function reportingHostDenials<T>(
   }
 }
 
+const READ_TOOL_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/bmp',
+])
+
 /**
  * Name the image format a file holds, from its leading bytes.
  *
@@ -335,18 +344,8 @@ async function reportingHostDenials<T>(
  * generous is harmless: Pi re-validates the image and falls back to a text note.
  */
 function imageMimeType(buffer: Buffer): string | null {
-  const ascii = (offset: number, text: string): boolean =>
-    buffer.length >= offset + text.length &&
-    buffer.toString('latin1', offset, offset + text.length) === text
-
-  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return 'image/jpeg'
-  }
-  if (ascii(0, '\x89PNG\r\n\x1a\n')) return 'image/png'
-  if (ascii(0, 'GIF')) return 'image/gif'
-  if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'image/webp'
-  if (ascii(0, 'BM')) return 'image/bmp'
-  return null
+  const type = imageTypeOf(buffer)
+  return type && READ_TOOL_IMAGE_TYPES.has(type.mimeType) ? type.mimeType : null
 }
 
 /** Longest edge, in pixels, an image is scaled down to before the model sees it. */

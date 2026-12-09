@@ -24,6 +24,7 @@ const {
   presetSettingsFor,
   readSelectedPreset,
   readSessionSettings,
+  rewriteSessionDevicePicks,
   writePresetSettings,
   writeSelectedPreset,
 } = await import('../../session/sessionSettings')
@@ -179,5 +180,128 @@ describe('Session Settings', () => {
 
     expect(await readSelectedPreset(session.id)).toBeNull()
     expect(await readSessionSettings(session.id)).toEqual({})
+  })
+})
+
+describe('rewriteSessionDevicePicks (the default-GPU override)', () => {
+  const picks = {
+    'llamacpp-backend': { id: 'GPU.1', uuid: 'new-uuid' },
+    'openvino-backend': { id: 'GPU.1', uuid: 'new-uuid' },
+    'comfyui-backend': { id: 'GPU.1', uuid: 'new-uuid' },
+  }
+
+  it('replaces the named services in a chat or agent bag and a ComfyUI bag', async () => {
+    const session = await createSession()
+    await writePresetSettings(session.id, 'Assistant', {
+      bags: {
+        Assistant: {
+          values: {
+            devices: {
+              'llamacpp-backend': { id: 'GPU.0', uuid: 'old-uuid' },
+              'whisper-backend': { id: 'NPU', uuid: null },
+            },
+          },
+          fromDefaults: false,
+        },
+      },
+    })
+    await writePresetSettings(session.id, 'Image Gen', {
+      bags: {
+        'Image Gen': {
+          values: {
+            settings: { devices: { 'comfyui-backend': { id: 'GPU.0', uuid: 'old-uuid' } } },
+            inputs: {},
+          },
+          fromDefaults: true,
+        },
+      },
+    })
+
+    await rewriteSessionDevicePicks(picks)
+
+    expect(await readSessionSettings(session.id)).toEqual({
+      Assistant: {
+        bags: {
+          Assistant: {
+            values: {
+              devices: {
+                'llamacpp-backend': { id: 'GPU.1', uuid: 'new-uuid' },
+                'whisper-backend': { id: 'NPU', uuid: null },
+              },
+            },
+            fromDefaults: false,
+          },
+        },
+      },
+      'Image Gen': {
+        bags: {
+          'Image Gen': {
+            values: {
+              settings: { devices: { 'comfyui-backend': { id: 'GPU.1', uuid: 'new-uuid' } } },
+              inputs: {},
+            },
+            fromDefaults: true,
+          },
+        },
+      },
+    })
+  })
+
+  it('adds no pick a Session never made and leaves bags without devices alone', async () => {
+    const session = await createSession()
+    await writePresetSettings(session.id, 'Chat', {
+      bags: {
+        Chat: { values: { temperature: 0.7 }, fromDefaults: false },
+        Pinned: {
+          values: { devices: { 'llamacpp-backend': { id: 'GPU.0', uuid: 'old' } } },
+          fromDefaults: true,
+        },
+      },
+    })
+
+    await rewriteSessionDevicePicks({
+      'llamacpp-backend': { id: 'GPU.1', uuid: 'new-uuid' },
+    })
+
+    const entry = (await readSessionSettings(session.id)).Chat
+    expect(entry.bags.Chat.values).toEqual({ temperature: 0.7 })
+    expect(entry.bags.Pinned).toEqual({
+      values: { devices: { 'llamacpp-backend': { id: 'GPU.1', uuid: 'new-uuid' } } },
+      fromDefaults: true,
+    })
+  })
+
+  it('keeps the selected preset and leaves a Session without settings untouched', async () => {
+    const withSelection = await createSession()
+    const bare = await createSession()
+    await writeSelectedPreset(withSelection.id, { preset: 'Chat' })
+
+    await rewriteSessionDevicePicks(picks)
+
+    expect(await readSelectedPreset(withSelection.id)).toEqual({ preset: 'Chat' })
+    expect(await readSessionSettings(withSelection.id)).toEqual({})
+    expect(await readSessionSettings(bare.id)).toEqual({})
+  })
+
+  it('skips an unreadable Session instead of failing the sweep', async () => {
+    const broken = await createSession()
+    const healthy = await createSession()
+    await writePresetSettings(healthy.id, 'Chat', {
+      bags: {
+        Chat: {
+          values: { devices: { 'llamacpp-backend': { id: 'GPU.0', uuid: 'old' } } },
+          fromDefaults: false,
+        },
+      },
+    })
+    const file = path.join(dirs.real, broken.id, 'session.json')
+    await fs.writeFile(file, '{not json')
+
+    await expect(rewriteSessionDevicePicks(picks)).resolves.toBeUndefined()
+
+    const entry = (await readSessionSettings(healthy.id)).Chat
+    expect(entry.bags.Chat.values).toEqual({
+      devices: { 'llamacpp-backend': { id: 'GPU.1', uuid: 'new-uuid' } },
+    })
   })
 })

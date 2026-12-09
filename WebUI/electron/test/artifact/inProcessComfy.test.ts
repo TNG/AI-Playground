@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import os from 'node:os'
 import type { ComfyInput, ComfyUiPreset } from '@/lib/presetSchemas'
 import type { ArtifactRunResult } from '../../artifact/runner'
+import { appLoggerInstance } from '../../observability/logger.ts'
 
 // runInProcessComfyTool is the funnel every agent / chat / specialist media
 // call goes through. These tests pin the same param chain the panel path
@@ -139,6 +140,7 @@ beforeEach(() => {
   resetMediaCatalogProviderForTest()
   submitArtifactRunMock.mockReset()
   cancelArtifactRunMock.mockReset()
+  vi.mocked(appLoggerInstance.warn).mockClear()
   submitArtifactRunMock.mockResolvedValue({ state: 'completed', items: [] } as ArtifactRunResult)
 })
 
@@ -452,5 +454,53 @@ describe('runInProcessComfyTool dynamicInputs', () => {
     )) as Record<string, unknown>
 
     expect(output.inputsNotice).toBeUndefined()
+  })
+})
+
+describe('runInProcessComfyTool refusals and failures in the log', () => {
+  it('logs a run refused for want of a workflow', async () => {
+    installCatalog([comfyPresetFixture({ name: 'P' })])
+
+    const output = await runInProcessComfyTool(createRequest({ prompt: 'a cat' }))
+
+    expect(output.message).toBe('No workflow requested and none configured as default.')
+    expect(vi.mocked(appLoggerInstance.warn)).toHaveBeenCalledWith(
+      'comfyUI refused: No workflow requested and none configured as default.',
+      'comfy-tool',
+      true,
+    )
+    expect(submitArtifactRunMock).not.toHaveBeenCalled()
+  })
+
+  it('logs a run refused because its Media Preset is switched off', async () => {
+    installCatalog([comfyPresetFixture({ name: 'P' })])
+
+    await runInProcessComfyTool({
+      ...createRequest({ workflow: 'P', prompt: 'a cat' }),
+      allowedWorkflows: ['Q'],
+    })
+
+    expect(vi.mocked(appLoggerInstance.warn)).toHaveBeenCalledWith(
+      "comfyUI refused: Workflow 'P' is not enabled for this agent. Enabled: Q",
+      'comfy-tool',
+      true,
+    )
+  })
+
+  it('logs a run that failed in the runner', async () => {
+    installCatalog([comfyPresetFixture({ name: 'P' })])
+    submitArtifactRunMock.mockResolvedValue({
+      state: 'failed',
+      error: 'the backend exploded',
+      items: [],
+    } as ArtifactRunResult)
+
+    await runInProcessComfyTool(createRequest({ workflow: 'P', prompt: 'a cat' }))
+
+    expect(vi.mocked(appLoggerInstance.warn)).toHaveBeenCalledWith(
+      'comfyUI run failed: the backend exploded',
+      'comfy-tool',
+      true,
+    )
   })
 })

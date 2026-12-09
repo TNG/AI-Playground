@@ -9,6 +9,8 @@ import { defineConfig } from '@playwright/test'
 // Python env setup), which can take several minutes.
 export default defineConfig({
   testDir: './e2e',
+  // Delete the Sessions the run created — see e2e/globalTeardown.ts for why.
+  globalTeardown: './e2e/globalTeardown.ts',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
@@ -23,7 +25,8 @@ export default defineConfig({
     // rendering weirdness (e.g. duplicated reasoning) worth inspecting after the
     // fact via `npx playwright show-trace`.
     trace: 'on',
-    screenshot: 'only-on-failure',
+    // A last look at every test, passed or not, in its test-results folder and the HTML report.
+    screenshot: 'on',
     video: 'retain-on-failure',
   },
   webServer: {

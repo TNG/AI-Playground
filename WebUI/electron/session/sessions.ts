@@ -80,6 +80,7 @@ function summaryOf(file: SessionFile): SessionSummary {
     createdAt,
     updatedAt,
     presetsUsed,
+    assistantHarness,
     pickedAgentId,
     reachable,
     includedInOverviews,
@@ -101,6 +102,7 @@ function summaryOf(file: SessionFile): SessionSummary {
     createdAt,
     updatedAt,
     presetsUsed,
+    ...(assistantHarness === undefined ? {} : { assistantHarness }),
     ...(pickedAgentId === undefined ? {} : { pickedAgentId }),
     folderList: sessionFolderListOf(file),
   }
@@ -178,6 +180,7 @@ async function createSessionFile(
     timeline: [],
     settings,
     harnessSessions: {},
+    assistantHarness: 'none',
     harnessWorkspaces: {},
     retiredHarnessSessions: [],
     taskRunHarnessSessions: [],

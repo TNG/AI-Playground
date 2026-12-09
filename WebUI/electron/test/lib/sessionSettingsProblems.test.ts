@@ -13,8 +13,8 @@ const available = (
   ],
   embeddingModels: [{ name: 'bge-small', type: 'llamaCPP' }],
   services: [
-    { backend: 'llamaCPP', isSetUp: true },
-    { backend: 'openVINO', isSetUp: true },
+    { backend: 'llamaCPP', isSetUp: true, devices: [{ id: 'GPU.0', uuid: 'u-arc' }] },
+    { backend: 'openVINO', isSetUp: true, devices: [{ id: 'GPU.1', uuid: 'u-igpu' }] },
   ],
   cloudEnabled: true,
   cloudProviderIds: ['zai'],
@@ -30,7 +30,7 @@ describe('sessionSettingsProblems', () => {
     const settings = {
       backend: 'llamaCPP' as const,
       model: 'Qwen3-9B',
-      device: { id: 'GPU.0', uuid: 'u-arc' },
+      devices: { 'llamacpp-backend': { id: 'GPU.0', uuid: 'u-arc' } },
       capabilities: ['rag', 'mcp:blender'],
       embeddingModel: 'bge-small',
     }
@@ -53,15 +53,28 @@ describe('sessionSettingsProblems', () => {
     const problems = sessionSettingsProblems(
       { backend: 'openVINO', model: 'Phi-4' },
       available({
-        services: [{ backend: 'openVINO', isSetUp: false }],
+        services: [{ backend: 'openVINO', isSetUp: false, devices: [{ id: 'GPU.1' }] }],
       }),
     )
     expect(fields(problems)).toEqual(['backend'])
   })
 
-  it('never blocks on a device an older Session stored, since the device is machine-wide', () => {
+  it('names a Session device this machine cannot serve, and resolves by uuid', () => {
     expect(
-      sessionSettingsProblems({ backend: 'llamaCPP', device: { id: 'GPU.7' } }, available()),
+      sessionSettingsProblems(
+        { backend: 'llamaCPP', devices: { 'llamacpp-backend': { id: 'GPU.7' } } },
+        available(),
+      ),
+    ).toEqual([{ field: 'device', value: 'GPU.7' }])
+    // A re-enumerated device keeps its uuid: same accelerator, not a problem.
+    expect(
+      sessionSettingsProblems(
+        {
+          backend: 'llamaCPP',
+          devices: { 'llamacpp-backend': { id: 'GPU.0-renamed', uuid: 'u-arc' } },
+        },
+        available(),
+      ),
     ).toEqual([])
   })
 
@@ -93,14 +106,14 @@ describe('sessionSettingsProblems', () => {
     const settings = {
       backend: 'llamaCPP' as const,
       model: 'Gone',
-      device: { id: 'GPU.9' },
+      devices: { 'llamacpp-backend': { id: 'GPU.9' } },
       capabilities: ['rag', 'mcp:removed'],
       embeddingModel: 'gone',
     }
     const unloaded = available({
       models: [],
       embeddingModels: [],
-      services: [{ backend: 'llamaCPP', isSetUp: true }],
+      services: [{ backend: 'llamaCPP', isSetUp: true, devices: [] }],
       mcpServerIds: null,
     })
     expect(sessionSettingsProblems(settings, unloaded)).toEqual([])

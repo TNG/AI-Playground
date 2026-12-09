@@ -170,12 +170,20 @@ type AgentPort = {
   write: (preset: string, settings: Record<string, unknown>, sent: boolean) => void
   drop: (preset: string) => void
   readStored: (sessionId: string, preset: string) => Promise<Record<string, unknown> | null>
+  writeStored: (
+    sessionId: string,
+    preset: string,
+    settings: Record<string, unknown>,
+  ) => Promise<void>
 }
-const agent = vi.hoisted(() => ({ port: null as unknown }))
+const agent = vi.hoisted(() => ({ port: null as unknown, reloaded: 0 }))
 vi.mock('@/assets/js/store/agentMode', () => ({
   useAgentMode: () => ({
     bindSessionSettingsPort: (port: unknown) => {
       agent.port = port
+    },
+    reloadOpenSessionSettings: () => {
+      agent.reloaded++
     },
   }),
 }))
@@ -254,6 +262,7 @@ beforeEach(async () => {
   fakes.chat.settingsPerPreset = { Chat: { selectedModels: { llamaCPP: 'Qwen3-9B' } } }
   fakes.comfy.settingsPerPreset = { 'Fast Image:Fast': { seed: 42 } }
   fakes.comfy.comfyInputsPerPreset = {}
+  agent.reloaded = 0
   setActivePinia(createPinia())
 })
 
@@ -383,6 +392,37 @@ describe('Session Settings for every preset', () => {
     expect((await onDisk(first)).Agent).toEqual({ bags: {} })
   })
 
+  it("writes the Agent preset's settings into a Session that is not open, keeping its others", async () => {
+    const { sessions } = await setUp()
+    const first = sessions.openSessionId!
+    agentPort().write('Agent', { capabilities: ['files'] }, true)
+    await flushPromises()
+    await openSession(sessions, null)
+    const second = sessions.openSessionId!
+
+    await agentPort().writeStored(first, 'Agent', { capabilities: ['files', 'web'] })
+    await flushPromises()
+
+    expect((await onDisk(first)).Agent).toEqual({
+      bags: { Agent: { values: { capabilities: ['files', 'web'] }, fromDefaults: false } },
+    })
+    expect((await onDisk(first))['Fast Image']).toBeDefined()
+    expect(await agentPort().readStored(second, 'Agent')).toBeNull()
+  })
+
+  it("writes the open Session's copy in place, so its view and its file agree", async () => {
+    const { sessions } = await setUp()
+    const open = sessions.openSessionId!
+
+    await agentPort().writeStored(open, 'Agent', { capabilities: ['web'] })
+    await flushPromises()
+
+    expect(agentPort().read('Agent')).toEqual({ settings: { capabilities: ['web'] }, sent: true })
+    expect((await onDisk(open)).Agent).toEqual({
+      bags: { Agent: { values: { capabilities: ['web'] }, fromDefaults: false } },
+    })
+  })
+
   it("records the prompt bar's preset and variant as the Session's selection", async () => {
     const { sessions, store } = await setUp()
 
@@ -410,6 +450,15 @@ describe('Session Settings for every preset', () => {
 
     expect(await onDisk(fresh)).not.toHaveProperty('__selectedPreset__')
     expect(fresh).not.toBe(first)
+  })
+
+  it('hands the open Session to the Agent preset on every load', async () => {
+    const { sessions } = await setUp()
+    agent.reloaded = 0
+
+    await openSession(sessions, null)
+
+    expect(agent.reloaded).toBeGreaterThan(0)
   })
 
   it('hydrates the selection of the Session it opens, and answers for another Session', async () => {

@@ -11,6 +11,7 @@ import { OpenVINOBackendService } from './openVINOBackendService.ts'
 import { HomeAgentBackendService } from './homeAgentBackendService.ts'
 import { Qwen3TtsBackendService } from './qwen3TtsBackendService.ts'
 import { WhisperBackendService } from './whisperBackendService.ts'
+import { HermesBackendService } from './hermesBackendService.ts'
 import type { LocalSettings } from '../../kernel/localSettings.ts'
 import { setLlmServiceLookup } from '../llmServerSnapshot.ts'
 
@@ -22,6 +23,7 @@ export type backend =
   | 'home-agent-backend'
   | 'qwen3-tts-backend'
   | 'whisper-backend'
+  | 'hermes-backend'
 
 export interface ApiServiceRegistry {
   register(apiService: ApiService): void
@@ -53,6 +55,13 @@ export class ApiServiceRegistryImpl implements ApiServiceRegistry {
       throw Error("Required Service 'ai-backend' not yet registered")
     }
     return requiredServices
+  }
+
+  /** Whether a loopback port belongs to a registered service or one of its child servers. */
+  servesPort(port: number): boolean {
+    return this.registeredServices.some(
+      (service) => service.port === port || (service.subServerPorts?.() ?? []).includes(port),
+    )
   }
 
   getService(serviceName: string): ApiService | undefined {
@@ -258,6 +267,9 @@ export function peekApiServiceRegistry(): ApiServiceRegistryImpl | null {
 export async function aiplaygroundApiServiceRegistry(
   win: BrowserWindow,
   settings: LocalSettings,
+  // A remote-kernel thin client renders another machine's backends; on a shared
+  // box the orphan reap would also kill that machine's live processes.
+  options: { startBackends: boolean } = { startBackends: true },
 ): Promise<ApiServiceRegistryImpl> {
   if (!instance) {
     instance = new ApiServiceRegistryImpl()
@@ -297,6 +309,14 @@ export async function aiplaygroundApiServiceRegistry(
       ),
     )
     instance.register(
+      new HermesBackendService(
+        'hermes-backend',
+        await getPort({ port: portNumbers(55000, 55999) }),
+        win,
+        settings,
+      ),
+    )
+    instance.register(
       new OpenVINOBackendService(
         'openvino-backend',
         await getPort({ port: portNumbers(29000, 29999) }),
@@ -321,14 +341,16 @@ export async function aiplaygroundApiServiceRegistry(
       ),
     )
 
-    // Before anything of ours is spawned, so every match is genuinely a leftover
-    // from an earlier session rather than a backend we just started.
-    await instance.reapOrphansFromPreviousSession()
-
-    // Automatically start all set-up services in the background
-    // This happens regardless of frontend state, making it more reliable
     instance.setDisabledBackends(settings.disabledBackends ?? [])
-    instance.startAllSetUpServices()
+    if (options.startBackends) {
+      // Before anything of ours is spawned, so every match is genuinely a leftover
+      // from an earlier session rather than a backend we just started.
+      await instance.reapOrphansFromPreviousSession()
+
+      // Automatically start all set-up services in the background
+      // This happens regardless of frontend state, making it more reliable
+      instance.startAllSetUpServices()
+    }
   }
   return instance
 }

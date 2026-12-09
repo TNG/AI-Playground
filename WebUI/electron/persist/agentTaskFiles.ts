@@ -14,6 +14,7 @@ import {
   AGENT_TASKS_SCHEMA_VERSION,
   AgentTaskSchema,
   AgentTasksFileSchema,
+  WEB_SCREENSHOT_SCHEMA_VERSION,
   type AgentDraft,
   type AgentTask,
 } from '@/types/agentTaskIpc'
@@ -109,7 +110,8 @@ export async function markAgentMakerMerged(
 /** Once, after Agent Maker's merge: every Agent and Draft with its own tool list gains them. */
 export async function adoptWebScreenshotInAgents(): Promise<void> {
   return serialize(FILE_CHAIN, async () => {
-    if (((await tasksFileVersion()) ?? 0) >= AGENT_TASKS_SCHEMA_VERSION) return
+    // The gate stays at its own version, so a later file-version bump cannot re-run it.
+    if (((await tasksFileVersion()) ?? 0) >= WEB_SCREENSHOT_SCHEMA_VERSION) return
     await rewriteTemplates(withWebScreenshot, AGENT_TASKS_SCHEMA_VERSION)
   })
 }
@@ -287,7 +289,10 @@ export async function forgetSessionInAgentTasks(sessionRef: string): Promise<voi
     const tasks = await readAgentTasks()
     const touches = (entry: AgentTask) =>
       entry.sessionRef === sessionRef ||
-      (entry.schedules ?? []).some((schedule) => schedule.sessionRef === sessionRef)
+      (entry.schedules ?? []).some(
+        (schedule) =>
+          schedule.sessionRef === sessionRef || schedule.createdSessionRef === sessionRef,
+      )
     if (!tasks.some(touches)) return
     await writeTasks(
       tasks.map((entry) => (touches(entry) ? withoutSession(entry, sessionRef) : entry)),
@@ -297,7 +302,9 @@ export async function forgetSessionInAgentTasks(sessionRef: string): Promise<voi
 
 function withoutSession(task: AgentTask, sessionRef: string): AgentTask {
   const { sessionRef: madeIn, schedules, ...rest } = task
-  const kept = (schedules ?? []).filter((schedule) => schedule.sessionRef !== sessionRef)
+  const kept = (schedules ?? []).filter(
+    (schedule) => schedule.sessionRef !== sessionRef && schedule.createdSessionRef !== sessionRef,
+  )
   return {
     ...rest,
     ...(madeIn !== undefined && madeIn !== sessionRef ? { sessionRef: madeIn } : {}),

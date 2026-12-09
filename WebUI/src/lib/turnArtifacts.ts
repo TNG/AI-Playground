@@ -70,16 +70,8 @@ function requestedSize(item: MediaItem): ArtifactSize | undefined {
     : undefined
 }
 
-export function oneLine(text: string | undefined): string | undefined {
-  const line = text
-    ?.split('\n')
-    .map((part) => part.trim())
-    .find(Boolean)
-  return line || undefined
-}
-
 export function generationFailure(record: GenerationFailureRecord): GenerationFailure {
-  const reason = record.state === 'failed' ? oneLine(record.error) : undefined
+  const reason = record.state === 'failed' ? record.error?.trim() || undefined : undefined
   return { state: record.state, ...(reason ? { reason } : {}) }
 }
 

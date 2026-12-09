@@ -20,6 +20,7 @@ import { settleStreamingParts } from '@/lib/agentTranscript'
 import { stampHarnessTurnEnd } from '@/lib/harnessTurnEnd'
 import { applyEditedPrompt } from '@/lib/editedPrompt'
 import { fillTemplate } from '@/lib/fillTemplate'
+import { toolSettingsLabel } from '@/assets/js/tools/toolLabels'
 import { cloneForIpc } from '@/lib/cloneForIpc'
 import { agentOverridesOf, effectiveFolders } from '@/lib/effectiveFolders'
 import {
@@ -52,8 +53,19 @@ import {
   sessionSettingsToBag,
   updateSessionSettingsFromBag,
   usesSessionSettings,
+  withEnabledInSessionSettings,
+  type SessionSettingsEnable,
+  type SessionSettingsEnableBase,
 } from '@/lib/agentSessionSettings'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
+import { hydrateStoredPreferredDevice } from '@/lib/preferredDevice'
+import type { SessionSettingsBag } from '@/types/sessionSettings'
+import {
+  NO_ASSISTANT_TURNS,
+  sessionHarness,
+  sessionHarnessOf,
+  type AgentHarness,
+} from '@/lib/agentHarness'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { runPrompt, stepPrompts } from '@/lib/taskSteps'
 import { harnessInstructions } from '@/lib/presetPrompt'
@@ -63,13 +75,16 @@ import {
   type SessionSettingsProblem,
 } from '@/lib/sessionSettingsProblems'
 import { createAppError, createCancellation, extractMessage } from '@/assets/js/errors/appError'
-import { registerSessionPromptPort } from '@/assets/js/permissions/sessionPromptPort'
+import { registerSessionPromptPort, sessionLabel } from '@/assets/js/permissions/sessionPromptPort'
+import { remoteTurnPort } from '@/assets/js/permissions/remoteTurnPort'
+import { channelQuestionTemplates } from '@/lib/channelQuestionWording'
 import * as toast from '@/assets/js/toast'
 import { withResponseLanguage } from '@/lib/responseLanguage'
 import { overviewChromeOf } from '@/lib/overviewChrome'
 import { ragEmbeddingPrepFailure } from '@/lib/ragEmbeddingPrep'
 import type { OverviewChrome } from '@/types/overviewChrome'
 import { requestDownload } from '@/assets/js/permissions/permissions'
+import { synthesizeToolAvailable, transcriptionAvailable } from '@/assets/js/speech/speechIO'
 import {
   DEFAULT_CAPABILITY_IDS,
   MCP_CAPABILITY_PREFIX,
@@ -79,8 +94,16 @@ import {
   OFFER_GAME_AGENT_TOOL,
   RAG_PREPARE_EMBEDDING_MODEL,
   SCREENSHOT_WINDOW_QUERY,
+  ENABLE_REQUEST_TOOL,
+  type EnableAnswer,
+  type EnableTarget,
 } from '@/types/agentCapabilities'
-import { harnessTurnRefusal, type AgentAnswerOrigin, type GameLibraryEntry } from '@/types/agentIpc'
+import {
+  harnessTurnRefusal,
+  type AgentAnswerOrigin,
+  type GameLibraryEntry,
+  type HermesIdleTargetRequest,
+} from '@/types/agentIpc'
 import type { AgentTurnState, PauseReason } from '@/types/kernelEvents'
 import type { HarnessTurnRef, LiveAgentTurn } from '@/lib/turnTypes'
 import type { ChannelKind } from './channels/types'
@@ -136,6 +159,9 @@ export type TurnOutcome =
 
 /** Stored with a user message; `origin` is the channel an Answer arrived on. */
 export type AgentMessageMetadata = { origin?: ChannelKind; followUp?: AgentFollowUpTag }
+
+/** How long an Enable Request nobody is at the desktop for waits before it counts as no. */
+export const ENABLE_REQUEST_TIMEOUT_MS = 2 * 60_000
 
 /** The Task run holding a session; its Steps are sent with `signal`, which is how it is let in. */
 export type SessionTaskLock = { taskName: string; signal: AbortSignal | undefined }
@@ -325,34 +351,41 @@ export const useAgentMode = defineStore(
       drop: (presetName: string) => void
       /** Another Session's copy, for a turn sent to a Harness Session that is not open. */
       readStored: (sessionRef: string, presetName: string) => Promise<AgentSessionSettings | null>
+      writeStored: (
+        sessionRef: string,
+        presetName: string,
+        settings: AgentSessionSettings,
+      ) => Promise<void>
       whenLoaded: () => Promise<void>
     }
     const settingsPort = shallowRef<AgentSettingsPort | null>(null)
 
     function bindSessionSettingsPort(port: AgentSettingsPort | null): void {
       settingsPort.value = port
-      if (!port || !heldBySession()) return
+      if (!port || !sessionOwnsSettings()) return
       void port.whenLoaded().then(() => {
-        if (heldBySession()) applyOpenSessionSettings(port.read(agentPresetName.value)?.settings)
+        if (sessionOwnsSettings())
+          applyOpenSessionSettings(port.read(agentPresetName.value)?.settings)
       })
     }
 
     /** Main changed the open Session's stored settings: take them into the live controls. */
     function reloadOpenSessionSettings(): void {
       const port = settingsPort.value
-      if (port && heldBySession())
+      if (port && sessionOwnsSettings())
         applyOpenSessionSettings(port.read(agentPresetName.value)?.settings)
     }
 
-    /** The open Harness Session's settings live in its Session, not on its own record. */
-    function heldBySession(): boolean {
+    /**
+     * The open Session stores the Agent preset's settings: its Harness Session is linked to it,
+     * or none is linked yet (ADR-0004: from first use).
+     */
+    function sessionOwnsSettings(): boolean {
+      if (!settingsPort.value || !sessionScoped.value || !sessionsStore.openSessionId) return false
       const id = openSessionId.value
-      const sessionRef = sessions.value[id]?.sessionRef ?? harnessSessionRefs[id]
+      const record = sessions.value[id]
       return (
-        !!settingsPort.value &&
-        sessionScoped.value &&
-        !!sessionRef &&
-        sessionRef === sessionsStore.openSessionId
+        !record || (record.sessionRef ?? harnessSessionRefs[id]) === sessionsStore.openSessionId
       )
     }
 
@@ -363,7 +396,8 @@ export const useAgentMode = defineStore(
 
     /** The open Harness Session has been sent: its stored settings are its own and are checked. */
     const sessionSent = computed(() => {
-      if (heldBySession()) return settingsPort.value?.read(agentPresetName.value)?.sent === true
+      if (sessionOwnsSettings())
+        return settingsPort.value?.read(agentPresetName.value)?.sent === true
       return sessionScoped.value && (sessions.value[openSessionId.value]?.messages.length ?? 0) > 0
     })
 
@@ -472,7 +506,7 @@ export const useAgentMode = defineStore(
           editedSinceLoad = kept.edited
           openSettings.value = kept.settings
         }
-        if (heldBySession()) writeSessionSettings(sessionSent.value)
+        if (sessionOwnsSettings()) writeSessionSettings(sessionSent.value)
       },
       pinned: () => sessionSent.value,
       loaded: (bag, embeddingBackend) => {
@@ -487,10 +521,17 @@ export const useAgentMode = defineStore(
       if (!sessionScoped.value || !settings) return
       const bags = textInference.settingsPerPreset ?? {}
       const base = bags[HARNESS_CHAT_PRESET] ?? {}
+      // The device is a Session Setting only: the Default Settings never pin one,
+      // so a new Session keeps inheriting the machine selection.
+      const { devices: _devices, ...bag } = sessionSettingsToBag(
+        settings,
+        base,
+        textInference.embeddingBackend,
+      )
       textInference.settingsPerPreset = {
         ...bags,
         [HARNESS_CHAT_PRESET]: {
-          ...sessionSettingsToBag(settings, base, textInference.embeddingBackend),
+          ...bag,
           [DEFAULT_CAPABILITIES_KEY]: [...capabilities.value],
           [DEFAULT_PLANNING_THINKING_ONLY_KEY]: effectivePlanningThinkingOnly.value,
         },
@@ -503,10 +544,12 @@ export const useAgentMode = defineStore(
      */
     function resetToDefault(): void {
       if (!sessionScoped.value) return
-      if (heldBySession()) {
+      const keptHarness = sessionSent.value ? openSettings.value?.harness : undefined
+      if (sessionOwnsSettings()) {
         settingsPort.value?.drop(agentPresetName.value)
         openSettings.value = null
         textInference.loadSettingsForActivePreset()
+        if (keptHarness) updateOpenSettings({ harness: keptHarness })
         return
       }
       openSettings.value = null
@@ -515,7 +558,9 @@ export const useAgentMode = defineStore(
       const reset = openSettings.value as AgentSessionSettings | null
       const session = sessions.value[openSessionId.value]
       if (!session || !reset) return
-      rewriteSession(openSessionId.value, { ...session, settings: { ...reset } })
+      const settings = keptHarness ? { ...reset, harness: keptHarness } : { ...reset }
+      openSettings.value = settings
+      rewriteSession(openSessionId.value, { ...session, settings })
     }
 
     /**
@@ -527,7 +572,7 @@ export const useAgentMode = defineStore(
       embeddingBackend: 'llamaCPP' | 'openVINO',
     ): void {
       const record = sessions.value[openSessionId.value]
-      const inSession = heldBySession()
+      const inSession = sessionOwnsSettings()
       if (inSession ? !sessionSent.value : !record || record.messages.length === 0) return
       if (!sessionsHydrated.value) return
       const fromDefaults: AgentSessionSettings = {
@@ -638,7 +683,7 @@ export const useAgentMode = defineStore(
     /** Change the open Harness Session's own settings and keep its record (if any) in step. */
     function updateOpenSettings(change: AgentSessionSettings): void {
       openSettings.value = { ...openSettings.value, ...change }
-      if (heldBySession()) {
+      if (sessionOwnsSettings()) {
         writeSessionSettings(sessionSent.value)
         return
       }
@@ -661,6 +706,57 @@ export const useAgentMode = defineStore(
       const session = sessions.value[openSessionId.value]
       if (!session) return
       rewriteSession(openSessionId.value, { ...session, capabilities: next })
+    }
+
+    function enableBase(capabilityIds: readonly string[]): SessionSettingsEnableBase {
+      const bag = textInference.settingsPerPreset?.[HARNESS_CHAT_PRESET] ?? {}
+      return {
+        capabilities: capabilityIds,
+        builtinToolEnablement: bag.builtinToolEnablement as Record<string, boolean> | undefined,
+        builtinToolPresetEnablement: bag.builtinToolPresetEnablement as
+          Record<string, boolean> | undefined,
+      }
+    }
+
+    /** Never the Default Settings or an Agent's Settings Template; false with nothing to write. */
+    async function enableInSessionSettings(
+      sessionId: string,
+      enable: SessionSettingsEnable,
+    ): Promise<boolean> {
+      const record = sessions.value[sessionId]
+      const open = sessionId === openSessionId.value && sessionScoped.value && !record?.taskRun
+      if (open) {
+        const next = withEnabledInSessionSettings(
+          openSettings.value ?? {},
+          enable,
+          enableBase(capabilities.value),
+        )
+        applyOpenSessionSettings(next)
+        if (sessionOwnsSettings()) writeSessionSettings(sessionSent.value)
+        else if (record) rewriteSession(sessionId, { ...record, settings: { ...next } })
+        return true
+      }
+      if (!record || !nameUsesSessionSettings(record.presetName)) return false
+      const port = settingsPort.value
+      const presetName = record.presetName ?? HARNESS_CHAT_PRESET
+      if (record.sessionRef && port && !record.taskRun) {
+        const stored =
+          (await port.readStored(record.sessionRef, presetName)) ?? record.settings ?? {}
+        const base = enableBase(stored.capabilities ?? readAgentDefaults().capabilities)
+        const next = withEnabledInSessionSettings(stored, enable, base)
+        await port.writeStored(record.sessionRef, presetName, cloneForIpc(next))
+        return true
+      }
+      const settings = record.settings ?? {}
+      const base = enableBase(
+        settings.capabilities ?? record.capabilities ?? readAgentDefaults().capabilities,
+      )
+      const { capabilities: _legacy, ...rest } = record
+      rewriteSession(sessionId, {
+        ...rest,
+        settings: withEnabledInSessionSettings(settings, enable, base),
+      })
+      return true
     }
 
     /**
@@ -904,6 +1000,28 @@ export const useAgentMode = defineStore(
       else planningThinkingOnly.value = value
     }
 
+    /** Only the Assistant's Sessions choose; other agent presets run where the preset says. */
+    const harness = computed<AgentHarness>(() =>
+      sessionHarness(sessionScoped.value ? openSettings.value : null, activeAgentPreset.value),
+    )
+    /** Fixed by the Session's own Assistant turns, not by settings copied in as sent. */
+    const harnessLocked = computed(() => {
+      if (!sessionOwnsSettings()) return sessionSent.value
+      // Main marks the Harness when the turn is queued; until that reaches here, the turn holds it.
+      if (processing.value) return true
+      const stored = settingsPort.value?.read(agentPresetName.value)
+      const bags: Record<string, SessionSettingsBag> = stored
+        ? { [HARNESS_CHAT_PRESET]: { values: stored.settings, fromDefaults: !stored.sent } }
+        : {}
+      const turns = sessionsStore.openSession ?? NO_ASSISTANT_TURNS
+      return sessionHarnessOf({ [HARNESS_CHAT_PRESET]: { bags } }, turns).harnessLocked
+    })
+
+    function setHarness(next: AgentHarness): void {
+      if (!sessionScoped.value || harnessLocked.value || next === harness.value) return
+      updateOpenSettings({ harness: next })
+    }
+
     function migratePlanningThinkingOnly(): void {
       const bags = textInference.settingsPerPreset
       if (!bags) return
@@ -994,7 +1112,10 @@ export const useAgentMode = defineStore(
       record: AgentSessionRecord,
       settingsOverride?: AgentSessionSettings,
     ): TurnContext {
-      const settings = settingsOverride ?? record.settings ?? {}
+      const chosen = settingsOverride ?? record.settings ?? {}
+      // A run's Settings Template may have changed harness since this Session's first turn.
+      const pinned = record.messages.length > 0 ? record.settings?.harness : undefined
+      const settings = pinned ? { ...chosen, harness: pinned } : chosen
       return {
         workspaceDir: record.workspaceDir,
         presetName: record.presetName ?? HARNESS_CHAT_PRESET,
@@ -1024,7 +1145,25 @@ export const useAgentMode = defineStore(
       })
     }
 
-    function liveTurnConfig(sessionId: string) {
+    // The turn still runs — the pickers offer an unmarked model as unverified —
+    // but the first turn on one says so, through the error sink.
+    function notifyUnverifiedAgentic() {
+      errors.report(
+        createAppError({
+          category: 'inference',
+          code: 'agent/unverified-agentic-model',
+          severity: 'warning',
+          userMessage: i18n.state.AGENT_UNVERIFIED_AGENTIC_WARN,
+          surface: 'toast',
+        }),
+      )
+    }
+
+    function speechReadiness() {
+      return { synthesize: synthesizeToolAvailable(), transcribe: transcriptionAvailable() }
+    }
+
+    function liveTurnConfig(sessionId: string, options: { quiet?: boolean } = {}) {
       return buildTurnConfig({
         sessionId,
         sessionRef: sessionRefOf(sessionId),
@@ -1037,6 +1176,7 @@ export const useAgentMode = defineStore(
           chatAware.responseLanguage(sessionResponseLocale(sessionId)),
         ),
         ownsPrompt: activeAgentPreset.value?.agentOwnsPrompt === true,
+        harness: harness.value,
         userSampling: hasChatAffordances(activeAgentPreset.value),
         capabilities: [...capabilities.value],
         unsandboxed: unsandboxed.value,
@@ -1046,8 +1186,22 @@ export const useAgentMode = defineStore(
         cloudMode,
         responseLocale: sessionResponseLocale(sessionId),
         overviewChrome: sessionOverviewChrome(sessionId),
+        ...(options.quiet ? {} : { notifyUnverifiedAgentic }),
+        speech: speechReadiness(),
         answer: turnContexts[sessionId]?.answer,
       })
+    }
+
+    /** What the open Hermes Session would run a turn on, for the chats typed in Hermes' dashboard. */
+    async function hermesIdleTarget(): Promise<HermesIdleTargetRequest | null> {
+      if (!sessionScoped.value || harness.value !== 'hermes') return null
+      const sessionId = openSessionId.value
+      try {
+        return await liveTurnConfig(sessionId, { quiet: true })
+      } catch {
+        // No backend is up yet; the dashboard keeps the model the last turn ran.
+        return null
+      }
     }
 
     function followedRunOf(record: AgentSessionRecord | undefined) {
@@ -1078,6 +1232,12 @@ export const useAgentMode = defineStore(
           chatAware.responseLanguage(sessionResponseLocale(sessionId)),
         ),
         ownsPrompt: chatPreset?.agentOwnsPrompt === true,
+        harness: sessionHarness(
+          presetNameUsesSessionSettings(context.presetName) || context.taskRun || context.followUp
+            ? settings
+            : null,
+          chatPreset,
+        ),
         userSampling: hasChatAffordances(chatPreset),
         capabilities: [...context.capabilities],
         unsandboxed: isUnsandboxed(context.workspaceDir),
@@ -1088,7 +1248,9 @@ export const useAgentMode = defineStore(
         cloudMode: stored.cloud,
         responseLocale: sessionResponseLocale(sessionId),
         overviewChrome: sessionOverviewChrome(sessionId),
+        notifyUnverifiedAgentic,
         tools: stored.tools,
+        speech: speechReadiness(),
         answer: context.answer,
         taskRun: context.taskRun && withTaskId(context.taskRun, sessions.value[sessionId]),
         followUp: context.followUp,
@@ -1106,6 +1268,8 @@ export const useAgentMode = defineStore(
         [OFFER_GAME_AGENT_TOOL]: (input, sessionId) => offerGameAgent(input, sessionId),
         [RAG_PREPARE_EMBEDDING_MODEL]: (input) => prepareRagEmbeddingModel(input),
         [SCREENSHOT_WINDOW_QUERY]: async () => textInference.screenshotWindow ?? null,
+        [ENABLE_REQUEST_TOOL]: (input, sessionId) =>
+          askEnableRequest(input as EnableTarget, sessionId),
       },
       buildTurnConfig: (sessionId) => {
         const context = turnContexts[sessionId]
@@ -1140,6 +1304,7 @@ export const useAgentMode = defineStore(
         snapshotSessionById(sessionId)
         void refreshGameAfterTurn(sessionId)
       },
+      onSessionStored: (sessionId) => void refreshStoredSession(sessionId),
     })
 
     const openRuntime = computed(() => turns.runtimeFor(openSessionId.value))
@@ -1260,7 +1425,6 @@ export const useAgentMode = defineStore(
               : undefined,
           notRunMessageId: notRunMessages.value[id],
           canResend: canResendNotRun.value,
-          open: true,
           ...(chat.value.error ? { error: chat.value.error.message } : {}),
         })
       }
@@ -1294,6 +1458,15 @@ export const useAgentMode = defineStore(
     const trialRunInView = computed(() =>
       libraryShowing.value?.library === 'agent' ? libraryShowing.value.trialRunSessionId : null,
     )
+    /** The open Session, unless App Settings or a library covers it; main's `sessionOnScreen`. */
+    const sessionInView = computed(() =>
+      settingsShowing.value || libraryShowing.value ? null : sessionsStore.openSessionId,
+    )
+    const windowVisible = ref(typeof document === 'undefined' || !document.hidden)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => (windowVisible.value = !document.hidden))
+    }
+    const onScreen = (sessionId: string): boolean => windowVisible.value && inView(sessionId)
     function inView(sessionId: string): boolean {
       if (settingsShowing.value) return false
       const showing = libraryShowing.value
@@ -1328,12 +1501,29 @@ export const useAgentMode = defineStore(
         return new Promise<void>((resolve) => (turnEndWaiters[sessionId] ??= []).push(resolve))
       },
       answerOrigin: (sessionId) => turnContexts[sessionId]?.answer,
-      reachesChannels: (sessionId) => {
-        if (turnContexts[sessionId]?.answer) return true
-        const sessionRef = sessions.value[sessionId]?.sessionRef
-        return !!sessionRef && sessionsStore.sessions[sessionRef]?.reachable === true
-      },
+      reachesChannels: (sessionId) => turnReachesChannels(sessionId),
+      onScreen,
+      whenOffScreen: (sessionId, signal) =>
+        new Promise<void>((resolve) => {
+          if (signal.aborted) return
+          if (!onScreen(sessionId)) return resolve()
+          const stop = watch(
+            () => onScreen(sessionId),
+            (shown) => {
+              if (shown) return
+              stop()
+              resolve()
+            },
+          )
+          signal.addEventListener('abort', stop, { once: true })
+        }),
     })
+
+    function turnReachesChannels(sessionId: string): boolean {
+      if (turnContexts[sessionId]?.answer) return true
+      const sessionRef = sessions.value[sessionId]?.sessionRef
+      return !!sessionRef && sessionsStore.sessions[sessionRef]?.reachable === true
+    }
 
     function settleHeldPrompts(sessionId: string, how: 'show' | 'drop'): void {
       const held = heldPrompts[sessionId]
@@ -1405,9 +1595,67 @@ export const useAgentMode = defineStore(
       technicalMessage: 'saving an agent session file failed',
     })
 
+    // Saves of this window still on their way, per record, and records written meanwhile.
+    const savingRecords = new Map<string, number>()
+    const storedWhileSaving = new Set<string>()
+    const recordReads = new Map<string, number>()
+
     function persistSessionRecord(record: AgentSessionRecord): void {
       if (!sessionsHydrated.value) return
-      persistSessionMutation(() => window.electronAPI.agentMode.saveSession(cloneForIpc(record)))
+      const { id } = record
+      persistSessionMutation(() => {
+        savingRecords.set(id, (savingRecords.get(id) ?? 0) + 1)
+        return window.electronAPI.agentMode.saveSession(cloneForIpc(record)).finally(() => {
+          const left = (savingRecords.get(id) ?? 1) - 1
+          if (left > 0) {
+            savingRecords.set(id, left)
+            return
+          }
+          savingRecords.delete(id)
+          if (storedWhileSaving.delete(id)) void refreshStoredSession(id)
+        })
+      })
+    }
+
+    /**
+     * Another window saved a record: this one takes it, so its next save carries that
+     * window's turns. A turn this window holds keeps its live transcript.
+     */
+    async function refreshStoredSession(id: string): Promise<void> {
+      if (!sessionsHydrated.value || deletedHarnessSessions.has(id)) return
+      if (savingRecords.has(id)) {
+        storedWhileSaving.add(id)
+        return
+      }
+      const read = (recordReads.get(id) ?? 0) + 1
+      recordReads.set(id, read)
+      let stored: Awaited<ReturnType<typeof window.electronAPI.agentMode.readSession>>
+      try {
+        stored = await window.electronAPI.agentMode.readSession(id)
+      } catch (error) {
+        errors.report(error, {
+          code: 'agent-sessions/refresh-failed',
+          category: 'backend',
+          severity: 'warning',
+          surface: 'silent',
+          technicalMessage: 'reading a session record another window saved failed',
+        })
+        return
+      }
+      // A newer write is being read, or this window wrote since: that read decides.
+      if (recordReads.get(id) !== read || savingRecords.has(id)) return
+      if (!stored || 'success' in stored || deletedHarnessSessions.has(id)) return
+      const record: AgentSessionRecord = { ...stored, messages: stored.messages as UIMessage[] }
+      const local = sessions.value[id]
+      const ids = (messages: readonly { id: string }[]) => JSON.stringify(messages.map((m) => m.id))
+      if (local?.updatedAt === record.updatedAt && ids(local.messages) === ids(record.messages)) {
+        return
+      }
+      sessions.value = { ...sessions.value, [id]: record }
+      const runtime = turns.runtimeOf(id)
+      if (runtime && !runtime.hasTurn() && ids(runtime.chat.messages) !== ids(record.messages)) {
+        runtime.chat.messages = settleStreamingParts(record.messages)
+      }
     }
 
     function rewriteSession(id: string, record: AgentSessionRecord): void {
@@ -1477,6 +1725,7 @@ export const useAgentMode = defineStore(
       if (!stopped && sessionId !== openSessionId.value && sessions.value[sessionId]) {
         unseenTurns.value = { ...unseenTurns.value, [sessionId]: failed ? 'failed' : 'done' }
       }
+      enableRequestTurns[sessionId] = (enableRequestTurns[sessionId] ?? 0) + 1
       confirmations.cancelForConversation(sessionId, false)
       settleHeldPrompts(sessionId, 'drop')
       const waiters = turnEndWaiters[sessionId] ?? []
@@ -1615,7 +1864,7 @@ export const useAgentMode = defineStore(
         runtime.chat.messages = settleStreamingParts((record?.messages ?? []) as UIMessage[])
       }
       applyOpenSessionSettings(
-        heldBySession()
+        sessionOwnsSettings()
           ? settingsPort.value?.read(agentPresetName.value)?.settings
           : settingsOfRecord(record),
       )
@@ -1774,6 +2023,107 @@ export const useAgentMode = defineStore(
       } finally {
         movingSession = false
       }
+    }
+
+    // One card per Session at a time: the confirmations store keeps only one per conversation.
+    const enableRequestQueues: Record<string, Promise<unknown>> = {}
+    const openEnableRequests = new Map<string, Promise<EnableAnswer>>()
+    const enableRequestTurns: Record<string, number> = {}
+
+    /** An Enable Request from a running Turn: a yes switches the item on in that Session only. */
+    function askEnableRequest(target: EnableTarget, sessionId: string): Promise<EnableAnswer> {
+      const key = `${sessionId}\n${target.kind}:${target.name}`
+      const open = openEnableRequests.get(key)
+      if (open) return open
+      const turn = enableRequestTurns[sessionId] ?? 0
+      const asked = (enableRequestQueues[sessionId] ?? Promise.resolve()).then(() =>
+        (enableRequestTurns[sessionId] ?? 0) === turn
+          ? answerEnableRequest(target, sessionId)
+          : { enabled: false },
+      )
+      openEnableRequests.set(key, asked)
+      const queued: Promise<unknown> = asked
+        .catch(() => undefined)
+        .finally(() => {
+          openEnableRequests.delete(key)
+          if (enableRequestQueues[sessionId] === queued) delete enableRequestQueues[sessionId]
+        })
+      enableRequestQueues[sessionId] = queued
+      return asked
+    }
+
+    async function answerEnableRequest(
+      target: EnableTarget,
+      sessionId: string,
+    ): Promise<EnableAnswer> {
+      const title =
+        target.kind === 'capability'
+          ? fillTemplate(i18n.state.AGENT_ENABLE_CAPABILITY_TITLE, { name: target.label })
+          : target.kind === 'tool'
+            ? fillTemplate(i18n.state.AGENT_ENABLE_TOOL_TITLE, {
+                tool: toolSettingsLabel(target.name),
+              })
+            : fillTemplate(i18n.state.AGENT_ENABLE_MEDIA_PRESET_TITLE, { preset: target.name })
+      const accepted = await confirmEnableRequest(
+        sessionId,
+        title,
+        i18n.state.AGENT_ENABLE_REQUEST_SUMMARY,
+      )
+      if (!accepted) return { enabled: false }
+      await enableInSessionSettings(
+        sessionId,
+        target.kind === 'capability'
+          ? { capabilities: [target.name] }
+          : target.kind === 'tool'
+            ? { tools: [target.name] }
+            : { mediaPresets: [target.name] },
+      )
+      return { enabled: true }
+    }
+
+    /** A Channel Answer asks its Channel too, an Agent Run every active one; first answer wins. */
+    async function confirmEnableRequest(
+      sessionId: string,
+      title: string,
+      summaryMarkdown: string,
+    ): Promise<boolean> {
+      const context = turnContexts[sessionId]
+      const answer = context?.answer
+      const unattended = !!answer || !!context?.taskRun
+      const label = answer ? '' : sessionLabel(sessionId)
+      const channel = unattended
+        ? remoteTurnPort().askChannelConfirmation({
+            summaryMarkdown: `${label ? `**${label}**\n\n` : ''}${title}\n\n${summaryMarkdown}`,
+            answer,
+          })
+        : null
+      const desktop = confirmations.request({
+        conversationKey: sessionId,
+        title,
+        summaryMarkdown,
+        ...(channel
+          ? { origin: 'remote' as const, ...(answer ? { channelLabel: answer.channel } : {}) }
+          : { origin: 'desktop' as const }),
+      })
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const timedOut = new Promise<'timeout'>((resolve) => {
+        if (unattended) timer = setTimeout(() => resolve('timeout'), ENABLE_REQUEST_TIMEOUT_MS)
+      })
+      const winner = await Promise.race([
+        desktop.then((accepted) => ({ side: 'desktop' as const, accepted })),
+        ...(channel
+          ? [channel.answer.then((accepted) => ({ side: 'channel' as const, accepted }))]
+          : []),
+        timedOut.then(() => ({ side: 'timeout' as const, accepted: false })),
+      ])
+      clearTimeout(timer)
+      const text = channelQuestionTemplates()
+      if (winner.side !== 'desktop') confirmations.cancelForConversation(sessionId, winner.accepted)
+      if (winner.side === 'timeout') channel?.settle(false, text.noAnswer)
+      if (winner.side === 'desktop') {
+        channel?.settle(winner.accepted, winner.accepted ? text.answeredInApp : text.declinedInApp)
+      }
+      return winner.accepted
     }
 
     /**
@@ -2028,6 +2378,8 @@ export const useAgentMode = defineStore(
     }
 
     async function startNew(): Promise<void> {
+      // The default-GPU seed must read the persisted preference, not a stale copy.
+      await hydrateStoredPreferredDevice()
       if (agentWorkspaceKind.value === 'games') await newGame()
       else await newSession()
     }
@@ -2148,7 +2500,7 @@ export const useAgentMode = defineStore(
       const runtime = turns.runtimeFor(sessionId)
       turnContexts[sessionId] = context
       // Sending makes the Session's copy its own: from now on it is checked, never re-defaulted.
-      if (!context.stored && sessionId === openSessionId.value && heldBySession()) {
+      if (!context.stored && sessionId === openSessionId.value && sessionOwnsSettings()) {
         openSettings.value = { ...openSessionSettings.value }
         writeSessionSettings(true)
       }
@@ -2605,6 +2957,7 @@ export const useAgentMode = defineStore(
       planningPhaseSupported,
       setCapabilityEnabled,
       setCapabilities,
+      enableInSessionSettings,
       resetPresetSettings,
       migrateMcpServerIds,
       adoptWebCapability,
@@ -2618,6 +2971,10 @@ export const useAgentMode = defineStore(
       planningThinkingOnly,
       effectivePlanningThinkingOnly,
       setPlanningThinkingOnly,
+      harness,
+      harnessLocked,
+      setHarness,
+      hermesIdleTarget,
       openSessionSettings,
       bindSessionSettingsPort,
       reloadOpenSessionSettings,
@@ -2683,6 +3040,7 @@ export const useAgentMode = defineStore(
       setLibraryHidden,
       setSettingsShowing,
       trialRunInView,
+      sessionInView,
       registerPauseNotice,
       liveTurnsIn,
       streamingMessagesOf,

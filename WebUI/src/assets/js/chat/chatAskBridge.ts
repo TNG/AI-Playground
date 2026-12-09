@@ -1,6 +1,7 @@
 import type {
   ChatAnswerPayload,
   ChatAskPayload,
+  MediaDeviceConsentAnswer,
   Render3dThumbnailResult,
   SpeechClipPayload,
 } from '@/types/chatRequests'
@@ -10,6 +11,8 @@ import type { AppError } from '../errors/types'
 import { base64ToBlob } from '@/lib/transcribe'
 import { readyTranscriptionForInput, synthesizeClip, transcribe } from '../speech/speechIO'
 import { useChannels } from '../store/channels'
+import { useConfirmations } from '../store/confirmations'
+import { useI18N } from '../store/i18n'
 
 /**
  * Renderer half of the chat tools' question channel.
@@ -26,6 +29,8 @@ function respond(payload: ChatAnswerPayload): void {
 async function handleRequest(
   request: ChatAskPayload,
   channels: ReturnType<typeof useChannels>,
+  confirmations: ReturnType<typeof useConfirmations>,
+  i18n: ReturnType<typeof useI18N>,
 ): Promise<void> {
   try {
     switch (request.kind) {
@@ -66,6 +71,31 @@ async function handleRequest(
         }
         break
       }
+      case 'confirm-media-device': {
+        // Nowhere to render the card: keep today's silent behavior.
+        if (!request.conversationKey) {
+          respond({
+            requestId: request.requestId,
+            result: { proceed: true } satisfies MediaDeviceConsentAnswer,
+          })
+          break
+        }
+        const summary = (i18n.state.MEDIA_DEVICE_ASK_SUMMARY ?? '')
+          .replace('{session}', `**${request.sessionDeviceName}**`)
+          .replace('{media}', `**${request.mediaDeviceName}**`)
+        const { answer, remember } = await confirmations.ask({
+          conversationKey: request.conversationKey,
+          title: i18n.state.MEDIA_DEVICE_ASK_TITLE,
+          summaryMarkdown: summary,
+          origin: 'desktop',
+          rememberable: true,
+        })
+        respond({
+          requestId: request.requestId,
+          result: { proceed: answer, remember } satisfies MediaDeviceConsentAnswer,
+        })
+        break
+      }
     }
   } catch (error) {
     if (isCancellation(error)) {
@@ -87,7 +117,9 @@ export function startChatAskBridge(): void {
   if (started) return
   started = true
   const channels = useChannels()
+  const confirmations = useConfirmations()
+  const i18n = useI18N()
   window.electronAPI.chat.onAsk((payload) => {
-    void handleRequest(payload, channels)
+    void handleRequest(payload, channels, confirmations, i18n)
   })
 }

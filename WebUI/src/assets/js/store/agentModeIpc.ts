@@ -7,7 +7,12 @@
 // is a request the renderer answers, not a notification.
 
 import { connectKernelEventStream } from '@/assets/js/projection/kernelProjection'
-import type { AgentTurnState, KernelSnapshot, PauseReason } from '@/types/kernelEvents'
+import type {
+  AgentTurnOrigin,
+  AgentTurnState,
+  KernelSnapshot,
+  PauseReason,
+} from '@/types/kernelEvents'
 
 type AgentTurnRef = { sessionId: string; turnId: string }
 
@@ -15,7 +20,13 @@ type AgentModeIpcHandlers = {
   onStreamChunk: (data: AgentTurnRef & { chunk: unknown }) => void
   onToolProgress: (data: AgentToolProgress) => void
   onToolImage: (data: AgentToolImage) => void
-  onTurnState: (data: AgentTurnRef & { state: AgentTurnState; pauseReason?: PauseReason }) => void
+  onTurnState: (
+    data: AgentTurnRef & {
+      state: AgentTurnState
+      pauseReason?: PauseReason
+      origin?: AgentTurnOrigin
+    },
+  ) => void
   /**
    * A regenerate took the rewound turn's entries off the branch: its answers are
    * gone from what the model sees, whatever the re-run does next.
@@ -25,6 +36,8 @@ type AgentModeIpcHandlers = {
   /** A text run's Turn Queue position; `position` is absent once it holds the place. */
   onQueuePosition: (data: AgentTurnRef & { position?: number }) => void
   onExecuteTool: (data: AgentToolExecuteRequest) => void | Promise<void>
+  /** A session record file was written, by any window. */
+  onSessionStored?: (sessionId: string) => void
   /**
    * The kernel snapshot, at install time — before buffered events are applied.
    * This is where a renderer that (re)connected mid-turn adopts it.
@@ -72,6 +85,7 @@ export function registerAgentModeIpc(handlers: AgentModeIpcHandlers): void {
             turnId: event.turnId,
             state: event.state,
             pauseReason: event.pauseReason,
+            origin: event.origin,
           })
           break
         case 'agent-turn-rewound':
@@ -83,6 +97,9 @@ export function registerAgentModeIpc(handlers: AgentModeIpcHandlers): void {
           break
         case 'agent-turn-done':
           handlers.onTurnDone({ sessionId: event.sessionId, turnId: event.turnId })
+          break
+        case 'stored':
+          if (event.kind === 'session' && event.id) handlers.onSessionStored?.(event.id)
           break
         case 'queue-event':
           if (event.kind !== 'text' || !event.conversationKey) break

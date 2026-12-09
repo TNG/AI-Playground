@@ -7,6 +7,7 @@ import type { HistoryReader } from '../session/historyArtifacts.ts'
 import type { ResolvedMountedFolder } from '@/lib/mountedFolders'
 import type { AgentFiles, AttachmentsFolder } from './workspaceAttachments.ts'
 import type { TurnFolders } from './turnFolders.ts'
+import type { CapabilityResolution } from './capabilities/index.ts'
 
 export type ActiveSession = {
   configKey: string
@@ -21,6 +22,8 @@ export type ActiveSession = {
   access: AgentToolAccess
   /** Preview URL the session's instructions were built with. */
   instructedBaseUrl: string | null
+  /** Local date (YYYY-MM-DD) the session's instructions were built with. */
+  instructedDate: string
   unsubscribe: () => void
   /**
    * The sampling bag the live model holds. Pi re-reads it per request, so
@@ -43,6 +46,8 @@ export type ActiveSession = {
   planPending: boolean
   /** Whether the session offers `rag`, so its turns name the Session's documents. */
   documentSearch: boolean
+  /** Its Capabilities, followed to Session Settings when the session is reused. */
+  capabilities: Pick<CapabilityResolution, 'followSettings' | 'isOn'>
   /** The realpathed folders this session's sandbox mounts: its Workspace and the rest. */
   folders: TurnFolders
   /** Every folder in the sandbox, its Workspace first when mounted at `/mnt`, as the change note compares them. */

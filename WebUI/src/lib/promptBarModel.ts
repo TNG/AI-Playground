@@ -1,10 +1,12 @@
 import type { Preset } from '@/lib/presetSchemas'
 import { MODE_TO_CATEGORIES, listModeFor, presetToMode } from '@/lib/presetModes'
 import { HARNESS_CHAT_PRESET, isHarnessChatPreset } from '@/lib/harnessChatPreset'
+import type { AgentHarness } from '@/lib/agentHarness'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import type { PresetGate, PresetGateReason } from '@/lib/presetGate'
 import type { PromptBarStyle } from '@/assets/js/store/promptBarStyle'
 import type { llmBackendTypes } from '@/types/shared'
+import { modelName, type ModelNameOverrides } from '@/lib/modelNames'
 
 type LlmBackend = (typeof llmBackendTypes)[number]
 
@@ -24,11 +26,13 @@ export type HeaderChip =
   | { kind: 'backend'; backend: LlmBackend | SpeechBackend | 'comfyui' }
   | DeviceChip
   | { kind: 'model'; name: string; id: string; source: 'chat' | 'comfy' }
+  | { kind: 'harness'; harness: AgentHarness }
   | { kind: 'preset'; name: string; label: string; image?: string; agentId?: string }
 
 export type PromptBarMachine = {
   chatBackend: LlmBackend
   chatModel?: string
+  chatModelName?: ModelNameOverrides
   speechBackend?: SpeechBackend
   /** Selected device of the service running the active preset. */
   device?: InferenceDevice
@@ -46,6 +50,8 @@ export type PromptBarInput = {
   lastUsed?: LastUsed
   presetGate?: (preset: Preset) => PresetGate
   style?: PromptBarStyle
+  /** Assistant only: Pi or Hermes. Absent leaves the harness chip out. */
+  harness?: AgentHarness
   /** The Agent Library, each Agent with its saved name, description and image. */
   agents?: readonly PromptBarAgent[]
   /** The open Session's picked Agent. */
@@ -243,7 +249,7 @@ const MODE_DEFAULT_PRESET: Partial<Record<ModeType, string>> = {
 }
 
 function headerChips(
-  { activePreset: preset, presetLabel, machine }: PromptBarInput,
+  { activePreset: preset, presetLabel, machine, harness }: PromptBarInput,
   pickedAgent: AgentEntry | undefined,
 ): HeaderChip[] {
   if (!preset) return []
@@ -266,10 +272,14 @@ function headerChips(
     chips.push(
       { kind: 'backend', backend: machine.chatBackend },
       machine.chatBackend === 'cloud' ? undefined : device,
-      machine.chatModel ? modelChip(machine.chatModel, 'chat') : undefined,
+      machine.chatModel ? modelChip(machine.chatModel, 'chat', machine.chatModelName) : undefined,
     )
   }
   chips.push(
+    // Only Assistant sessions choose a runtime; other presets run where they say.
+    preset.type === 'chat' && isHarnessChatPreset(preset.name) && harness
+      ? { kind: 'harness', harness }
+      : undefined,
     pickedAgent
       ? {
           kind: 'preset',
@@ -283,9 +293,12 @@ function headerChips(
   return chips.filter((chip) => !!chip)
 }
 
-function modelChip(id: string, source: 'chat' | 'comfy'): HeaderChip {
-  const name = (id.split('/').at(-1) ?? id).replace(/\.(gguf|bin|safetensors)$/i, '')
-  return { kind: 'model', name, id, source }
+function modelChip(
+  id: string,
+  source: 'chat' | 'comfy',
+  overrides?: ModelNameOverrides,
+): HeaderChip {
+  return { kind: 'model', name: modelName(id, overrides).label, id, source }
 }
 
 // The diffusion model is a unet / diffusion_models entry in split workflows, a checkpoint otherwise.

@@ -12,6 +12,7 @@ import type {
   AgentToolSpec,
   AttachmentTarget,
   DeleteAgentTurnsRequest,
+  HermesIdleTargetRequest,
   SessionFileAction,
 } from '@/types/agentIpc'
 import type { AgentMediaFileAction, AgentMediaFileRef } from '@/types/agentMediaDetails'
@@ -29,7 +30,8 @@ import type {
 import type { AgentDraft, AgentTask, TrialRunRecord } from '@/types/agentTaskIpc'
 import type { PresetSessionSettings, SelectedPreset } from '@/types/sessionSettings'
 import type { ArtifactRunRequest } from '@/types/artifactIpc'
-import type { ChatTurnRequest } from '@/types/chatIpc'
+import type { ChatTurnRequest, DeviceChoice } from '@/types/chatIpc'
+import type { PreferencesFlushPayload } from '@/types/preferencesIpc'
 import type { ChatAnswerPayload, ChatAskPayload } from '@/types/chatRequests'
 import type { ComfyUICustomNodeRepoId } from '@/types/comfyuiIpc'
 import type { ComputeSnapshot } from '@/types/computeMetrics'
@@ -41,6 +43,13 @@ import type { CloseAnswerPayload, CloseAskPayload, InFlightWorkItem } from '@/ty
 import type { HeldComponent } from '@/types/componentChange'
 import type { MediaRequestPayload, MediaResponsePayload } from '@/types/mediaRequests'
 import type { SpeechSynthesisRequest } from '@/types/speechIpc'
+import type { RemoteKernelConfigUpdate, RemoteKernelPairRequest } from '@/types/remoteKernelIpc'
+import type {
+  ChannelPortAnswer,
+  ChannelPortAsk,
+  ChannelPortState,
+  ChannelsLegacyState,
+} from '@/types/channelHostIpc'
 import type { NotificationConfig } from '@/types/notificationsIpc'
 import type {
   PermissionGrant,
@@ -247,7 +256,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     contextSize?: number,
     modelArgs?: string,
     skipGpuAdmission?: boolean,
-    options?: { remember?: boolean },
+    options?: { remember?: boolean; device?: import('../src/types/chatIpc').DeviceChoice },
   ) =>
     invoke(
       'ensureBackendReadiness',
@@ -350,6 +359,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       invoke('sessions:setShowMore', section, shown),
     delete: (id: string) => invoke('sessions:delete', id),
     deletePreview: (id: string) => invoke('sessions:deletePreview', id),
+    saveBugReport: (id: string) => invoke('sessions:saveBugReport', id),
+    revealBugReport: (filePath: string) => invoke('sessions:revealBugReport', filePath),
     harnessSession: (id: string, presetName: string, game?: HarnessGameWorkspace) =>
       invoke('sessions:harnessSession', id, presetName, game),
     taskRunHarness: (id: string) => invoke('sessions:taskRunHarness', id),
@@ -380,6 +391,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
         id,
         selection === null ? null : cloneForIpc(selection),
       ),
+    rewriteDevicePicks: (picks: Record<string, DeviceChoice>) =>
+      invoke('sessions:rewriteDevicePicks', cloneForIpc(picks)),
     beginTurn: (id: string, turn: SessionTurn) =>
       invoke('sessions:beginTurn', id, cloneForIpc(turn)),
     endTurn: (id: string, turnId: string) => invoke('sessions:endTurn', id, turnId),
@@ -405,16 +418,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
       invoke('preferences:migrate', section, cloneForIpc(payload)),
     write: (section: string, value: unknown) =>
       invoke('preferences:write', section, cloneForIpc(value)),
+    onFlushAsk: (callback: (payload: PreferencesFlushPayload) => void) =>
+      onPush('preferences:flushAsk', callback),
+    flushDone: (payload: PreferencesFlushPayload) => send('preferences:flushDone', payload),
   },
   ragDocuments: {
     read: () => invoke('ragDocuments:read'),
     migrate: (payload: unknown) => invoke('ragDocuments:migrate', cloneForIpc(payload)),
     write: (value: unknown) => invoke('ragDocuments:write', cloneForIpc(value)),
+    upload: (name: string, bytes: Uint8Array) => invoke('ragDocuments:upload', name, bytes),
   },
   getBackendLaunchSettings: () => invoke('getBackendLaunchSettings'),
   migrateBackendLaunchSettings: (payload: unknown) =>
     invoke('migrateBackendLaunchSettings', cloneForIpc(payload)),
   startTranscriptionServer: (modelName: string) => invoke('startTranscriptionServer', modelName),
+  applySessionDevice: (key: string, device?: import('../src/types/chatIpc').DeviceChoice) =>
+    invoke('applySessionDevice', key, device),
   stopTranscriptionServer: () => invoke('stopTranscriptionServer'),
   getTranscriptionServerUrl: () => invoke('getTranscriptionServerUrl'),
   startSpeechServer: (modelName: string) => invoke('startSpeechServer', modelName),
@@ -447,6 +466,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     listInstalledCustomNodes: () => invoke('comfyui:listInstalledCustomNodes'),
     openInBrowser: () => invoke('comfyui:openInBrowser'),
   },
+  hermes: {
+    openDashboard: (harnessSessionId?: string) => invoke('hermes:openDashboard', harnessSessionId),
+    setIdleTarget: (request: HermesIdleTargetRequest | null) =>
+      invoke('hermes:setIdleTarget', request ? cloneForIpc(request) : null),
+  },
   mcp: {
     listServers: () => invoke('mcp:listServers'),
     startServer: (serverId: string) => invoke('mcp:startServer', serverId),
@@ -474,6 +498,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     deleteTurns: (request: DeleteAgentTurnsRequest) => invoke('agentMode:deleteTurns', request),
     bootstrapSessions: () => invoke('agentMode:bootstrapSessions'),
     migrateSessions: (legacy: unknown) => invoke('agentMode:migrateSessions', cloneForIpc(legacy)),
+    readSession: (id: string) => invoke('agentMode:readSession', id),
     saveSession: (record: AgentSessionRecordWire) =>
       invoke('agentMode:saveSession', cloneForIpc(record)),
     saveActiveSessionId: (id: string | null) => invoke('agentMode:saveActiveSessionId', id),
@@ -514,6 +539,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       invoke('agentMode:sessionFileAction', sessionId, filePath, action),
     readSessionFile: (sessionId: string, filePath: string, full?: boolean) =>
       invoke('agentMode:readSessionFile', sessionId, filePath, full),
+    sessionFileBytes: (sessionId: string, filePath: string) =>
+      invoke('agentMode:sessionFileBytes', sessionId, filePath),
     onExecuteTool: (callback: (data: AgentToolExecuteRequest) => void) =>
       onPush('agentMode:executeTool', callback),
     submitToolResult: (requestId: string, result: unknown, error?: string) =>
@@ -610,6 +637,35 @@ contextBridge.exposeInMainWorld('electronAPI', {
     deleteKey: (providerId: string) => invoke('cloudProvider:deleteKey', providerId),
     listModels: (providerId: string, baseUrl: string, authStyle: string) =>
       invoke('cloudProvider:listModels', providerId, baseUrl, authStyle),
+  },
+  remoteKernel: {
+    getStatus: () => invoke('remoteKernel:getStatus'),
+    saveConfig: (update: RemoteKernelConfigUpdate) => invoke('remoteKernel:saveConfig', update),
+    openPairing: () => invoke('remoteKernel:openPairing'),
+    closePairing: () => invoke('remoteKernel:closePairing'),
+    listDevices: () => invoke('remoteKernel:listDevices'),
+    revokeDevice: (id: string) => invoke('remoteKernel:revokeDevice', id),
+    resetPairing: () => invoke('remoteKernel:resetPairing'),
+    discover: () => invoke('remoteKernel:discover'),
+    pair: (request: RemoteKernelPairRequest) => invoke('remoteKernel:pair', request),
+    forgetHost: () => invoke('remoteKernel:forgetHost'),
+  },
+  channelHost: {
+    getState: () => invoke('channelHost:getState'),
+    setMaster: (on: boolean) => invoke('channelHost:setMaster', on),
+    setEnabled: (kind: ChannelKind, on: boolean) => invoke('channelHost:setEnabled', kind, on),
+    setVerified: (kind: ChannelKind) => invoke('channelHost:setVerified', kind),
+    saveConfig: (kind: ChannelKind, config: Record<string, string>) =>
+      invoke('channelHost:saveConfig', kind, config),
+    clearConfig: (kind: ChannelKind) => invoke('channelHost:clearConfig', kind),
+    migrate: (legacy: ChannelsLegacyState) => invoke('channelHost:migrate', cloneForIpc(legacy)),
+    setChannelSession: (kind: ChannelKind, sessionRef: string | null) =>
+      invoke('channelHost:setChannelSession', kind, sessionRef),
+    onPortAsk: (callback: (payload: ChannelPortAsk) => void) =>
+      onPush('channelHost:portAsk', callback),
+    portAnswer: (payload: ChannelPortAnswer) =>
+      send('channelHost:portAnswer', cloneForIpc(payload)),
+    portState: (state: ChannelPortState) => send('channelHost:portState', cloneForIpc(state)),
   },
   // The one whole-object exhaustiveness check: every member of this object must
   // match the manifest-derived ElectronApi exactly (path, args, result) — a

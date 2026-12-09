@@ -321,6 +321,8 @@ export async function runArtifact(
         // The tool activity's id lets queue events relabel it while parked.
         activityId: typeof ctx.parentActivityId === 'string' ? ctx.parentActivityId : undefined,
         sessionId: ctx.sessionId,
+        // The Session's device picks for the backends this run may start.
+        devices: imageGen.runDeviceChoicesFor(settingsKey),
         // A panel run has no text model of its own; the Session's summary update needs
         // the Assistant preset's local model resolved here, where the stores are.
         ...(ctx.sessionId ? { summariser: turnSummariser() } : {}),

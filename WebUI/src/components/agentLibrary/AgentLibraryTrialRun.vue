@@ -27,7 +27,10 @@ const props = defineProps<{ agent: LibraryAgent }>()
 const agentTrialRuns = useAgentTrialRuns()
 const i18n = useI18N().state
 
-const input = ref('')
+const input = computed({
+  get: () => agentTrialRuns.draftInputOf(props.agent.id),
+  set: (text) => agentTrialRuns.setDraftInput(props.agent.id, text),
+})
 const confirmingFolders = ref(false)
 const refusal = ref<string>()
 const stopping = ref(false)

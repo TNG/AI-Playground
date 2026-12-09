@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildOvmsCandidates,
+  ovmsBuildId,
+  parseOvmsServerVersion,
   parseUbuntuMajor,
   ubuntuDistroTargets,
 } from '../../../adapters/backends/ovmsDownloadUrls'
@@ -103,5 +105,30 @@ describe('ubuntuDistroTargets', () => {
 
   it('falls back to ubuntu24 when the host version is unknown', () => {
     expect(ubuntuDistroTargets(undefined)).toEqual(['ubuntu24'])
+  })
+})
+
+describe('ovmsBuildId', () => {
+  it('tells a weekly build apart from the release of the same version', () => {
+    expect(ovmsBuildId('2026.4.0', 'e5e9afa2')).not.toBe(ovmsBuildId('2026.4.0'))
+  })
+
+  it('is the bare version for a release', () => {
+    expect(ovmsBuildId('2026.4.0')).toBe('2026.4.0')
+  })
+})
+
+describe('parseOvmsServerVersion', () => {
+  it("reads the server's release, not the OpenVINO backend's", () => {
+    const output = [
+      'OpenVINO Model Server 2026.3.0.8022ddae3',
+      'OpenVINO backend 2026.3.0-22271-6830129f539',
+      'OpenVINO GenAI backend 2026.3.0.0-3207-1af8022b804',
+    ].join('\r\n')
+    expect(parseOvmsServerVersion(output)).toBe('2026.3.0')
+  })
+
+  it('has nothing to say about output without a server line', () => {
+    expect(parseOvmsServerVersion('Sysman driver initialization failed.')).toBeUndefined()
   })
 })

@@ -2,7 +2,7 @@ import path from 'node:path'
 import type { ChannelKind, KeyboardButton } from '@/assets/js/store/channels/types'
 import type { PauseReason } from '@/types/kernelEvents'
 import type { AnswerTarget, NotificationConfig, TrialRunOwner } from '@/types/notificationsIpc'
-import type { AgentAnswerOrigin, AgentModeTurnConfig } from '@/types/agentIpc'
+import { toolSpecIsOn, type AgentAnswerOrigin, type AgentModeTurnConfig } from '@/types/agentIpc'
 import type { SpeechClipPayload } from '@/types/chatRequests'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { notificationSessionLabel, trialRunLabel } from '@/lib/notificationLabel'
@@ -24,7 +24,12 @@ import { recordChannelMessage } from '../persist/channelMessageMap.ts'
 import { sessionOfHarnessSession } from '../session/sessionHarness.ts'
 import { readReachableSession } from '../session/sessionChannels.ts'
 import { liveTrialRunOf } from './trialRuns.ts'
-import { channelMediaOf, readAttachments, type ChannelMedia } from './notificationAttachments.ts'
+import {
+  channelMediaOf,
+  readAttachments,
+  turnFilesToSend,
+  type ChannelMedia,
+} from './notificationAttachments.ts'
 import { agentFileRoot, type AgentFiles } from './workspaceAttachments.ts'
 import { appLoggerInstance } from '../observability/logger.ts'
 import { tellDroppedQueues } from './queueQuitNotice.ts'
@@ -185,7 +190,9 @@ function newReportedTurn(turnId: string, workspaceDir: string): ReportedTurn {
 /** A voice message's turn speaks its reply when it has the text-to-speech tool on. */
 export function answerSpeaks(config: Pick<AgentModeTurnConfig, 'answer' | 'toolSpecs'>): boolean {
   if (!config.answer?.voice) return false
-  return !!config.toolSpecs?.some((spec) => spec.name === 'synthesizeTextToSpeech')
+  return !!config.toolSpecs?.some(
+    (spec) => spec.name === 'synthesizeTextToSpeech' && toolSpecIsOn(spec),
+  )
 }
 
 /** A turn a Channel caused; an Agent Run it started says "Started" before anything else. */
@@ -244,6 +251,19 @@ function sessionRefOf(sessionId: string): Promise<string | null> {
     return ref
   })
   return turn.sessionRef
+}
+
+/**
+ * True while a turn of this Session is still reporting to a Channel: its draft or reply has
+ * not finished being delivered, so a repaint of the Channel could eat the one or duplicate
+ * the other. A turn's entry is deleted only after delivery (`startAutoNotifications`), so
+ * once this answers false the reply has been sent.
+ */
+export async function replyDeliveryInFlight(sessionRef: string): Promise<boolean> {
+  for (const [sessionId] of reportedTurns) {
+    if ((await sessionRefOf(sessionId)) === sessionRef) return true
+  }
+  return false
 }
 
 /** Its Reachable Session, or else a live Trial Run holding it that may notify (ADR 0011). */
@@ -559,8 +579,13 @@ function laidOut(
 
 const REPLY_MAX_CHARS = 3800
 
-/** A reported turn's result: its last text, settling its draft. */
-async function sendTurnResult(sessionId: string, turn: ReportedTurn, reply: string | undefined) {
+/** A reported turn's result: its last text, settling its draft, then the files it created. */
+async function sendTurnResult(
+  sessionId: string,
+  turn: ReportedTurn,
+  reply: string | undefined,
+  createdFiles: readonly string[] = [],
+) {
   await turn.started
   await turn.sending
   const draft = await closeReply(turn)
@@ -568,6 +593,9 @@ async function sendTurnResult(sessionId: string, turn: ReportedTurn, reply: stri
   if (text) {
     await deliverOrWarn({ text: clipped(text), ...(draft ? { draft } : {}) }, sessionId)
   }
+  const files = await turnFilesToSend(turn.workspaceDir, createdFiles, turn.attached)
+  for (const file of files) turn.attached.add(file)
+  await sendMedia(sessionId, files)
   if (reply && turn.answer && turn.speaks) await speakReply(sessionId, turn.answer, reply)
 }
 
@@ -702,7 +730,7 @@ export function startAutoNotifications(): () => void {
     if (reported) typing.stop(end.turnId)
     const sending =
       end.outcome === 'completed' && reported
-        ? sendTurnResult(end.sessionId, reported, end.reply)
+        ? sendTurnResult(end.sessionId, reported, end.reply, end.createdFiles)
         : (reported ? settleStreamed(end.sessionId, reported) : Promise.resolve()).then(() =>
             end.outcome === 'failed'
               ? notifyFailed(end.sessionId, end.turnId, end.error, end.missingWorkspace)

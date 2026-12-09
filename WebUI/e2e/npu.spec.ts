@@ -1,4 +1,5 @@
 import { test } from './fixtures'
+import { skipOpenVinoOnNvidia } from './hardware'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 
 // The NPU caps the prompt at 8k, which Assistant's default capabilities have to fit
@@ -6,9 +7,12 @@ import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 
 const HAIKU_PROMPT = 'Write a haiku about a friendly, goofy surfer-dude lizard.'
 
-test.describe('NPU', () => {
+test.describe('NPU', { tag: '@openvino' }, () => {
+  skipOpenVinoOnNvidia('The NPU haiku')
+
   test('Assistant composes a haiku on the NPU (OpenVINO)', async ({ app }) => {
-    // Install + backend restart on device switch + a text turn exceed the default timeout.
+    // Install + the backend relaunching onto the NPU at the Session's next turn + the
+    // text turn itself exceed the default timeout.
     test.setTimeout(30 * 60_000)
 
     await app.installAllBackends()

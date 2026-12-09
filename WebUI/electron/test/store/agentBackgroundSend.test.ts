@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { ChatPreset } from '@/assets/js/store/presets'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
-import type { AgentModeTurnConfig } from '@/types/agentIpc'
+import type { AgentModeTurnConfig, AgentToolExecuteRequest } from '@/types/agentIpc'
 import type { KernelEvent, KernelSnapshot } from '@/types/kernelEvents'
 
 // The background send path: a session can be created and sent a turn without being
@@ -21,6 +21,11 @@ const AGENT: ChatPreset = {
 } as ChatPreset
 
 const GAME_AGENT: ChatPreset = { ...AGENT, name: 'Game Agent', agentWorkspace: 'games' }
+
+vi.mock('@/assets/js/speech/speechIO', () => ({
+  synthesizeToolAvailable: () => true,
+  transcriptionAvailable: () => true,
+}))
 
 vi.mock('@/assets/js/store/presets', () => ({
   usePresets: () => ({ presets: [AGENT, GAME_AGENT], activePresetWithVariant: AGENT }),
@@ -43,6 +48,7 @@ const inference = vi.hoisted(() => {
     effectiveContextWindow: 8192,
     getCurrentDeviceId: () => '0',
     getCurrentDeviceName: () => 'Arc B580',
+    readinessDeviceChoice: () => undefined,
     activeLlmModel: null,
     embeddingBackend: 'llamaCPP' as const,
   }
@@ -61,6 +67,7 @@ vi.mock('@/assets/js/store/textInference', () => ({
       return inference.live.activeModel
     },
     settingsPerPreset: {},
+    readinessDeviceChoice: () => undefined,
     ensureReadyForInference: vi.fn(),
     bindSessionSettings: vi.fn(),
     loadSettingsForActivePreset: vi.fn(),
@@ -108,7 +115,13 @@ vi.mock('@/assets/js/store/developerSettings', () => ({
 vi.mock('@/assets/js/store/errors', () => ({ useErrors: () => ({ report: vi.fn() }) }))
 
 vi.mock('@/assets/js/store/i18n', () => ({
-  useI18N: () => ({ langName: 'en-US', state: {} }),
+  useI18N: () => ({
+    langName: 'en-US',
+    state: {
+      AGENT_ENABLE_CAPABILITY_TITLE: 'Switch on {name}?',
+      AGENT_ENABLE_REQUEST_SUMMARY: 'For this Session only.',
+    },
+  }),
 }))
 
 vi.mock('@/assets/js/toast', () => ({ show: vi.fn() }))
@@ -135,6 +148,8 @@ const openRecord = {
 }
 
 let pushKernelEvent: (event: KernelEvent) => void = () => {}
+let executeTool: (request: AgentToolExecuteRequest) => Promise<void> = async () => {}
+const submitToolResult = vi.fn(async (_requestId: string, _result: unknown, _error?: string) => {})
 let seq = 10
 
 /** The kernel snapshot a renderer boots from; tests swap in an in-flight turn. */
@@ -214,8 +229,12 @@ beforeEach(() => {
         deleteTurns,
         cancel,
         saveSession,
-        onExecuteTool: vi.fn(() => () => {}),
-        submitToolResult: vi.fn(),
+        readSession: vi.fn(async (_id: string) => undefined),
+        onExecuteTool: vi.fn((listener: typeof executeTool) => {
+          executeTool = listener
+          return () => {}
+        }),
+        submitToolResult,
         deleteSession: vi.fn(async () => ({ success: true })),
         bootstrapSessions: vi.fn(async () => ({
           status: 'ok',
@@ -238,13 +257,18 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
+  registerRemoteTurnPort(null)
   const { unregisterAgentModeIpc } = await import('@/assets/js/store/agentModeIpc')
   unregisterAgentModeIpc()
 })
 
-const { useAgentMode } = await import('@/assets/js/store/agentMode')
+const { useAgentMode, ENABLE_REQUEST_TIMEOUT_MS } = await import('@/assets/js/store/agentMode')
 const { useSessions } = await import('@/assets/js/store/sessions')
 const { useChatAware } = await import('@/assets/js/store/chatAware')
+const { useConfirmations } = await import('@/assets/js/store/confirmations')
+const { registerRemoteTurnPort, remoteTurnPort } =
+  await import('@/assets/js/permissions/remoteTurnPort')
 
 const REPLY_LANGUAGE = 'Use English as the default response language.'
 
@@ -510,6 +534,9 @@ describe('regenerating the latest turn', () => {
     // renderer sends no delete of its own — main owns the file side.
     expect(restoreSpy).not.toHaveBeenCalled()
     expect(deleteTurns).not.toHaveBeenCalled()
+    // The settle's snapshot is the one write left that could put them back:
+    // it saves what the turn's own transcript holds, and that holds no plum.
+    expect(JSON.stringify(lastSaved(id)?.messages)).not.toContain('plum')
   })
 
   it('sends no deletion of its own when a regenerate replaces an answer: main owns the file', async () => {
@@ -555,6 +582,55 @@ describe('regenerating the latest turn', () => {
     await turnIdOf(0)
 
     expect(sentConfig(0)).not.toHaveProperty('rewindTurnId')
+  })
+})
+
+describe('a record another window stored mid-turn', () => {
+  /** The readSession mock as the vi.fn the window shim installs. */
+  const readSessionMock = () =>
+    window.electronAPI.agentMode.readSession as unknown as ReturnType<typeof vi.fn>
+
+  it('refreshes the panel copy but never the live transcript, whose copy is what gets saved', async () => {
+    const store = await readyStore()
+    const outcomes = recordOutcomes(store)
+    const diskRecord = {
+      id: 'session-open',
+      workspaceDir: '/work/open',
+      title: 'what I am doing',
+      createdAt: 1,
+      updatedAt: 99,
+      presetName: 'Agent',
+      settings: { backend: 'llamaCPP', model: 'Live-9B' },
+      messages: [
+        { id: 'open-u1', role: 'user', parts: [{ type: 'text', text: 'what I am doing' }] },
+        {
+          id: 'open-a1',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'the answer from disk' }],
+          metadata: { harnessTurnId: 'h1' },
+        },
+      ],
+    }
+
+    await store.sendToSession('session-open', 'name a fruit')
+    await turnIdOf(0)
+    readSessionMock().mockResolvedValueOnce(diskRecord)
+    pushEvent({ type: 'stored', kind: 'session', id: 'session-open' })
+
+    // The panel's copy takes what the file holds; the live transcript does
+    // not — a running turn owns its window's copy, which is why a stranded
+    // regenerate must be cleaned before the records load, never against a
+    // turn that is already running.
+    await vi.waitFor(() =>
+      expect(JSON.stringify(store.sessions['session-open'])).toContain('the answer from disk'),
+    )
+    expect(JSON.stringify(store.messages)).not.toContain('the answer from disk')
+
+    await finishTurn('session-open', 0, 'fresh plum')
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1))
+    const saved = JSON.stringify(lastSaved('session-open')?.messages)
+    expect(saved).toContain('fresh plum')
+    expect(saved).not.toContain('the answer from disk')
   })
 })
 
@@ -1060,5 +1136,281 @@ describe('how a turn settled', () => {
     await finishTurn(id, 0)
     await vi.waitFor(() => expect(store.anyTurnOpen).toBe(false))
     expect(seen).toEqual([])
+  })
+})
+
+// An Enable Request travels main → renderer as the `enableRequest` store tool; the Channel
+// question is stubbed at the remote-turn port.
+describe('an Enable Request nobody is at the desktop for', () => {
+  const DOCUMENTS = { kind: 'capability', name: 'rag', label: 'Documents' } as const
+  const NOTIFY = { kind: 'capability', name: 'notify', label: 'Notifications' } as const
+  let requests = 0
+
+  function askEnable(sessionId: string, target: Record<string, unknown>) {
+    const requestId = `enable-${++requests}`
+    void executeTool({
+      requestId,
+      sessionId,
+      toolCallId: 'call-1',
+      toolName: 'enableRequest',
+      input: target,
+    })
+    return vi.waitFor(() => {
+      const call = submitToolResult.mock.calls.find(([id]) => id === requestId)
+      if (!call) throw new Error('not answered yet')
+      return call[1]
+    })
+  }
+
+  function stubChannel() {
+    const asked: { summaryMarkdown: string; answer?: unknown }[] = []
+    const settled: { answer: boolean; note: string }[] = []
+    let tap: (answer: boolean) => void = () => {}
+    registerRemoteTurnPort({
+      ...remoteTurnPort(),
+      askChannelConfirmation: (input) => {
+        asked.push(input)
+        return {
+          answer: new Promise<boolean>((resolve) => (tap = resolve)),
+          settle: (answer, note) => settled.push({ answer, note }),
+        }
+      },
+    })
+    return { asked, settled, tap: (answer: boolean) => tap(answer) }
+  }
+
+  const card = (sessionId: string) =>
+    vi.waitFor(() => {
+      const pending = useConfirmations().forConversation(sessionId)
+      if (!pending) throw new Error('no card yet')
+      return pending
+    })
+
+  const savedCapabilities = (id: string) =>
+    (lastSaved(id)?.settings as AgentSessionSettings | undefined)?.capabilities
+
+  const assistantSession = (store: Awaited<ReturnType<typeof readyStore>>) =>
+    store.createSession({
+      workspaceDir: '/work/task',
+      settings: { ...STORED },
+      presetName: 'Assistant',
+      title: 'Notes',
+    })
+
+  async function answeredFromChannel(store: Awaited<ReturnType<typeof readyStore>>) {
+    const id = assistantSession(store)
+    await store.sendToSession(id, 'read my notes', {
+      answer: { channel: 'telegram', replyTo: '42' },
+    })
+    await turnIdOf(0)
+    return id
+  }
+
+  it('asks in the Channel and mirrors the question on the desktop', async () => {
+    const channel = stubChannel()
+    const store = await readyStore()
+    const id = await answeredFromChannel(store)
+
+    const answer = askEnable(id, DOCUMENTS)
+    const mirror = await card(id)
+
+    expect(channel.asked).toEqual([
+      {
+        summaryMarkdown: expect.stringContaining('Documents'),
+        answer: { channel: 'telegram', replyTo: '42' },
+      },
+    ])
+    expect(mirror).toMatchObject({ origin: 'remote', channelLabel: 'telegram' })
+    channel.tap(true)
+
+    expect(await answer).toEqual({ enabled: true })
+    expect(useConfirmations().forConversation(id)).toBeNull()
+    expect(savedCapabilities(id)).toEqual(['files', 'web', 'rag'])
+  })
+
+  it('settles the Channel copy with an answer given on the desktop', async () => {
+    const channel = stubChannel()
+    const store = await readyStore()
+    const id = await answeredFromChannel(store)
+
+    const answer = askEnable(id, DOCUMENTS)
+    useConfirmations().resolve((await card(id)).id, false)
+
+    expect(await answer).toEqual({ enabled: false })
+    expect(channel.settled).toEqual([{ answer: false, note: '✖ Declined in AI Playground.' }])
+    expect(savedCapabilities(id)).toEqual(['files', 'web'])
+  })
+
+  it('counts no answer in time as no, on the desktop and in the Channel', async () => {
+    const channel = stubChannel()
+    const store = await readyStore()
+    const id = await answeredFromChannel(store)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    const answer = askEnable(id, DOCUMENTS)
+    await card(id)
+    await vi.advanceTimersByTimeAsync(ENABLE_REQUEST_TIMEOUT_MS)
+
+    expect(await answer).toEqual({ enabled: false })
+    expect(useConfirmations().forConversation(id)).toBeNull()
+    expect(channel.settled).toEqual([
+      { answer: false, note: '⌛ No answer in time — counted as no.' },
+    ])
+  })
+
+  it('lets an Agent Run with no Channel to ask go on without it', async () => {
+    const store = await readyStore()
+    const id = assistantSession(store)
+    await store.sendToSession(id, 'digest', { taskRun: { taskName: 'Digest' } })
+    await turnIdOf(0)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    const answer = askEnable(id, DOCUMENTS)
+    expect((await card(id)).origin).toBe('desktop')
+    await vi.advanceTimersByTimeAsync(ENABLE_REQUEST_TIMEOUT_MS)
+
+    expect(await answer).toEqual({ enabled: false })
+    expect(useConfirmations().forConversation(id)).toBeNull()
+  })
+
+  it('keeps waiting for the user in a Turn sent on the desktop', async () => {
+    const store = await readyStore()
+    const id = assistantSession(store)
+    await store.sendToSession(id, 'read my notes')
+    await turnIdOf(0)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    void askEnable(id, DOCUMENTS)
+    const pending = await card(id)
+    await vi.advanceTimersByTimeAsync(ENABLE_REQUEST_TIMEOUT_MS)
+
+    expect(useConfirmations().forConversation(id)?.id).toBe(pending.id)
+  })
+
+  it('asks a desktop Turn of a Reachable Session only on the desktop, and waits', async () => {
+    const channel = stubChannel()
+    useSessions().$patch({
+      sessions: { 'session-1': { id: 'session-1', title: 'Notes', reachable: true } as never },
+    })
+    const store = await readyStore()
+    const id = store.createSession({
+      sessionRef: 'session-1',
+      workspaceDir: '/work/task',
+      settings: { ...STORED },
+      presetName: 'Assistant',
+      title: 'Notes',
+    })
+    await store.sendToSession(id, 'read my notes')
+    await turnIdOf(0)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    void askEnable(id, DOCUMENTS)
+    const pending = await card(id)
+    await vi.advanceTimersByTimeAsync(ENABLE_REQUEST_TIMEOUT_MS)
+
+    expect(channel.asked).toEqual([])
+    expect(pending.origin).toBe('desktop')
+    expect(useConfirmations().forConversation(id)?.id).toBe(pending.id)
+  })
+
+  it('asks an Agent Run on the active Channels as well as the desktop', async () => {
+    const channel = stubChannel()
+    const store = await readyStore()
+    const id = assistantSession(store)
+    await store.sendToSession(id, 'digest', { taskRun: { taskName: 'Digest' } })
+    await turnIdOf(0)
+
+    const answer = askEnable(id, DOCUMENTS)
+    expect((await card(id)).origin).toBe('remote')
+    expect(channel.asked).toEqual([{ summaryMarkdown: expect.stringContaining('Documents') }])
+    channel.tap(false)
+
+    expect(await answer).toEqual({ enabled: false })
+  })
+
+  it('asks two Enable Requests of one Session one after the other', async () => {
+    const store = await readyStore()
+    const id = assistantSession(store)
+    await store.sendToSession(id, 'read my notes and ping me')
+    await turnIdOf(0)
+
+    const documents = askEnable(id, DOCUMENTS)
+    const notify = askEnable(id, NOTIFY)
+    const first = await card(id)
+    expect(first.title).toContain('Documents')
+    useConfirmations().resolve(first.id, true)
+    expect(await documents).toEqual({ enabled: true })
+
+    const second = await card(id)
+    expect(second.title).toContain('Notifications')
+    useConfirmations().resolve(second.id, false)
+
+    expect(await notify).toEqual({ enabled: false })
+    expect(savedCapabilities(id)).toEqual(['files', 'web', 'rag'])
+  })
+
+  it('asks once for the same item asked twice at the same time', async () => {
+    const store = await readyStore()
+    const id = assistantSession(store)
+    await store.sendToSession(id, 'read my notes')
+    await turnIdOf(0)
+
+    const one = askEnable(id, DOCUMENTS)
+    const two = askEnable(id, DOCUMENTS)
+    useConfirmations().resolve((await card(id)).id, true)
+
+    expect(await one).toEqual({ enabled: true })
+    expect(await two).toEqual({ enabled: true })
+    expect(useConfirmations().forConversation(id)).toBeNull()
+  })
+
+  it('drops a queued Enable Request once its Turn has ended', async () => {
+    const store = await readyStore()
+    const id = assistantSession(store)
+    await store.sendToSession(id, 'read my notes and ping me')
+    await turnIdOf(0)
+
+    const documents = askEnable(id, DOCUMENTS)
+    const notify = askEnable(id, NOTIFY)
+    await card(id)
+    await finishTurn(id, 0)
+
+    expect(await documents).toEqual({ enabled: false })
+    expect(await notify).toEqual({ enabled: false })
+    expect(useConfirmations().forConversation(id)).toBeNull()
+  })
+
+  it("leaves a yes in an Agent Run on that run's record; its Follow-up asks again", async () => {
+    const template: AgentSessionSettings = { ...STORED }
+    const store = await readyStore()
+    const id = store.createSession({
+      workspaceDir: '/work/task',
+      settings: { ...template },
+      presetName: 'Assistant',
+      title: 'Digest',
+      taskId: 'agent-1',
+      taskRun: { taskId: 'agent-1', taskName: 'Digest', startedAt: 1 },
+    })
+    await store.sendToSession(id, 'digest', { settings: template, taskRun: { taskName: 'Digest' } })
+    await turnIdOf(0)
+
+    const answer = askEnable(id, DOCUMENTS)
+    useConfirmations().resolve((await card(id)).id, true)
+    expect(await answer).toEqual({ enabled: true })
+    await finishTurn(id, 0)
+    expect(savedCapabilities(id)).toEqual(['files', 'web', 'rag'])
+
+    await vi.waitFor(async () =>
+      expect(
+        await store.sendToSession(id, 'and the weather?', {
+          settings: template,
+          followUp: { agentId: 'agent-1', agentName: 'Digest' },
+        }),
+      ).toEqual({ ok: true }),
+    )
+    await turnIdOf(1)
+
+    expect(sentConfig(1).capabilities).toEqual(['files', 'web'])
+    expect(template).toEqual(STORED)
   })
 })

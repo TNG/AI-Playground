@@ -21,7 +21,7 @@
             </TooltipTrigger>
             <TooltipContent side="right" class="max-w-[320px] text-sm whitespace-normal">
               <p v-if="server.description">{{ server.description }}</p>
-              <p v-if="server.instructions" class="text-muted-foreground">
+              <p v-if="server.instructions" class="text-primary-foreground/80">
                 {{ server.instructions }}
               </p>
             </TooltipContent>

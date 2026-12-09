@@ -10,7 +10,7 @@ import {
   AgentFollowUpTagSchema,
   AgentRunTagSchema,
 } from './agentSessionIpc'
-import type { IpcDataResult, IpcFail } from './ipcChannels'
+import type { IpcDataResult, IpcFail, IpcOk } from './ipcChannels'
 import { OverviewChromeSchema } from './overviewChrome'
 
 /** The error an agent turn fails with when the user declines its model's download. */
@@ -24,6 +24,9 @@ export type SessionFileAction = (typeof SESSION_FILE_ACTIONS)[number]
  * gone from disk fails with `missing: true`, so a chip click can strike it out. */
 export type SessionFileReadResult =
   IpcDataResult<{ content: string; truncated: boolean }> | (IpcFail & { missing?: true })
+
+/** A written file's bytes, for a thin client to open or reveal its own copy. */
+export type SessionFileBytesResult = { success: true; name: string; bytes: Uint8Array } | IpcFail
 
 // Attachments reach the prompt as `@/attachments/<file>` in a Session, `@attachments/<file>` in a game.
 const IMAGE_ATTACHMENT = /@"?\/?attachments\/[^"\n]*?\.(png|jpe?g|webp|gif|bmp)\b/i
@@ -131,6 +134,12 @@ export const AgentToolSpecSchema = z.object({
   defaultWorkflow: z.string().optional(),
   /** The workflows this turn's settings enable; main refuses any other. */
   allowedWorkflows: z.array(z.string()).optional(),
+  /** Why no switch can make it work (no speech engine set up); main only names it. */
+  unavailableReason: z.string().optional(),
+  /** Media Presets switched off in the Session; calling one asks an Enable Request. */
+  switchedOffWorkflows: z.array(z.string()).optional(),
+  /** The switched-off Tool this one runs as; calling it asks an Enable Request for that Tool. */
+  switchedOffTool: z.string().optional(),
 })
 
 /** Assistant turns to delete from a Harness Session, with their messages in the Session's timeline. */
@@ -173,6 +182,8 @@ export const AgentModeTurnConfigSchema = z.object({
   instructions: z.string().optional(),
   /** `instructions` replace Pi's coding-agent prompt; file and shell tools need `files`. */
   ownsPrompt: z.boolean().optional(),
+  /** The agent runtime: Pi in main (default) or the Hermes Agent sidecar. */
+  harness: z.enum(['pi', 'hermes']).optional(),
   /** The agent preset this turn was held with, for labelling its trace. */
   presetName: z.string().optional(),
   capabilities: z.array(z.string()).optional(),
@@ -223,10 +234,30 @@ export const AgentModeTurnConfigSchema = z.object({
   rewindTurnId: z.string().optional(),
   /** The rewind carries an edited prompt: send it instead of replaying the stored one. */
   editedPrompt: z.boolean().optional(),
+  /** The id of the user message that asked; another window watching the turn shows the same one. */
+  userMessageId: z.string().min(1).optional(),
 })
+
+/** The turn the open Hermes Session would run: its model and tools serve the dashboard's chats. */
+export type HermesIdleTargetRequest = AgentModeTurnConfig
+
+/** What opening the Hermes dashboard waits on: the gateway, a frontend build, the server. */
+export type HermesDashboardPhase = 'gateway' | 'build' | 'server'
+
+export type HermesDashboardProblem = 'not-installed' | 'gateway' | 'exited' | 'timeout' | 'stopped'
+
+export type HermesDashboardState =
+  { status: 'idle' } | { status: 'starting'; phase: HermesDashboardPhase } | { status: 'ready' }
+
+export type HermesOpenDashboardResult = IpcOk | (IpcFail & { problem?: HermesDashboardProblem })
 
 export type AgentModeModelConfig = z.infer<typeof AgentModeModelConfigSchema>
 export type AgentToolSpec = z.infer<typeof AgentToolSpecSchema>
+
+/** Whether a shipped tool spec is one the model may call from the start. */
+export function toolSpecIsOn(spec: AgentToolSpec): boolean {
+  return !spec.switchedOffTool && !spec.unavailableReason
+}
 export type AgentModeTurnConfig = z.infer<typeof AgentModeTurnConfigSchema>
 
 /**

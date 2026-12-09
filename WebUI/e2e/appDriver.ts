@@ -1,6 +1,8 @@
 import { type Page, test, expect } from '@playwright/test'
 import path from 'path'
 import { SetupWizardPage } from './pages/SetupWizardPage'
+import { onNvidiaMachine } from './hardware'
+import { chooseChatBackend, LLAMACPP, type ChatBackend } from './chatBackend'
 import { AppShellPage } from './pages/AppShellPage'
 import { SessionsPanelPage } from './pages/SessionsPanelPage'
 import { MainPage, type PromptBarMode } from './pages/MainPage'
@@ -15,6 +17,8 @@ import {
   ASSISTANT_DEFAULT_CAPABILITIES,
 } from './pages/AssistantSettingsPage'
 import { sessionTabPanel, setRekaToggle } from './pages/uiControls'
+import { HermesDriver } from './hermesDriver'
+import { AgentLibraryPage } from './pages/AgentLibraryPage'
 import { BACKENDS, BACKEND_DISPLAY_NAMES } from './backends'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 
@@ -62,8 +66,8 @@ export class AppDriver {
    * `supportsCoding` false, so Game Agent and Quick Coder do not list it.
    */
   private static readonly AGENT_GAME_MODEL: Record<string, string> = {
-    'llamaCPP - GGUF': 'Qwen3.5-9B-Q4_K_M.gguf',
-    OpenVINO: 'Qwen3.5-9B-int4-ov',
+    'llamaCPP - GGUF': 'Qwen3.5-9B · Q4_K_M',
+    OpenVINO: 'Qwen3.5-9B · int4',
   }
 
   /** Context size the pinned small model is run at — see the call site for why. */
@@ -71,6 +75,9 @@ export class AppDriver {
 
   /** Assistant's 32k default may not fit beside the 9B on a laptop GPU, and the load fails. */
   private static readonly AGENT_CONTEXT = 8192
+  private static readonly SMOKE_IMAGE_STEPS = 4
+  /** Blender's MCP server alone brings ~6k tokens of tool schemas, which 8k cannot hold. */
+  private static readonly MCP_CONTEXT = 16384
 
   readonly wizard: SetupWizardPage
   readonly shell: AppShellPage
@@ -83,6 +90,8 @@ export class AppDriver {
   readonly components: ComponentManagerPage
   readonly tools: ToolSettingsPage
   readonly assistant: AssistantSettingsPage
+  readonly library: AgentLibraryPage
+  readonly hermes: HermesDriver
 
   constructor(private readonly window: Page) {
     this.wizard = new SetupWizardPage(window)
@@ -96,6 +105,8 @@ export class AppDriver {
     this.components = new ComponentManagerPage(window)
     this.tools = new ToolSettingsPage(window)
     this.assistant = new AssistantSettingsPage(window)
+    this.library = new AgentLibraryPage(window)
+    this.hermes = new HermesDriver(this, window)
   }
 
   /**
@@ -158,11 +169,32 @@ export class AppDriver {
           })
         })
 
+        // A test that switches the Hardware Mode can fail before switching back, which left an
+        // NVIDIA machine on an Intel mode with OpenVINO offered; every run starts from its own.
+        if (onNvidiaMachine()) {
+          await test.step('Keep the NVIDIA Hardware Mode', async () => {
+            await this.wizard.selectHardwareMode('studio for NVIDIA CUDA')
+          })
+        }
+
         await this.wizard.continueOut()
         await this.shell.expectRunning()
         // Leave a clean main view (App Settings re-opens on return and
         // would otherwise occlude the prompt area for follow-up steps).
         await this.shell.ensureSettingsClosed()
+      })
+
+      // The app reopens the last Session, whose turns (and agent history) earlier runs left.
+      await test.step('Start a new Session', async () => {
+        await this.shell.startNewSession()
+        await expect(this.window.getByRole('article', { name: 'Assistant response' })).toHaveCount(
+          0,
+        )
+        // A new Session switches to Assistant unless it is gated; let that land before a
+        // test picks its own preset, or the late switch would override it.
+        await expect(this.main.activePresetIndicator(HARNESS_CHAT_PRESET))
+          .toBeVisible({ timeout: 30_000 })
+          .catch(() => {})
       })
     })
   }
@@ -209,7 +241,14 @@ export class AppDriver {
       this.selectModeAndPreset('Assistant', opts.preset))
     test.skip(!available, `Preset "${opts.preset}" is not available in this product mode`)
 
-    await this.pickRandomBackend()
+    await this.pickChatBackend()
+
+    // With "Files and shell" on, an agent preset just reads the small attachment, which answers
+    // correctly but shows no Source Docs; only `rag` does. A chat preset has no capabilities.
+    if (opts.attach === 'document') {
+      await test.step('Leave document search as the only capability', () =>
+        this.assistant.enforceCapabilities(['Document search']))
+    }
 
     await this.settings.close()
 
@@ -243,17 +282,19 @@ export class AppDriver {
    * escalation is covered by the model test, not this one.
    */
   async runStopTextTurn(): Promise<void> {
-    const available = await test.step('Select Assistant preset "Assistant"', () =>
-      this.selectModeAndPreset('Assistant', HARNESS_CHAT_PRESET))
+    // Its shipped 128k context does not load on an 8 GB GPU, and a turn that dies loading
+    // ends before there is anything to stop.
+    const available = await this.prepareAgentPreset()
     test.skip(!available, `Preset "${HARNESS_CHAT_PRESET}" is not available in this product mode`)
-
-    await this.pickRandomBackend()
-    await this.settings.close()
 
     await test.step('Start a long text Turn', async () => {
       await this.main.sendPrompt('Write a detailed 1000-word history of computing.')
       await this.resolveDownloadsOrSkip(`the "${HARNESS_CHAT_PRESET}" model`)
       await expect(this.main.busyButton).toBeVisible({ timeout: 60_000 })
+      // Stop while it generates, so there is a running request for main to release.
+      await expect(this.main.assistantResponses.last()).toBeVisible({
+        timeout: MainPage.TEXT_TIMEOUT,
+      })
     })
 
     await this.stopTurn()
@@ -290,23 +331,18 @@ export class AppDriver {
   }
 
   /**
-   * Randomly run the active preset on llama.cpp or OpenVINO when it offers both,
-   * so neither backend silently stops being exercised. OpenVINO is only offered in
-   * Intel/OpenVINO product modes — in NVIDIA mode the app filters it out
-   * (SettingsChatInferencing.vue / agentBackendItems.ts), so this is a clean no-op there and the
-   * default backend (llama.cpp) is used. Must be called with the Inferencing tab
-   * shown; leaves it shown. Returns the label it settled on, which is also
-   * recorded as a test annotation so a failed run says which backend it ran on.
+   * Put the active preset on the run's chat backend ({@link chooseChatBackend}): the one the
+   * script pins, else a random one — llama.cpp alone on NVIDIA, whose mode has no OpenVINO.
+   * Must be called with the Inferencing tab shown; leaves it shown.
    */
-  private async pickRandomBackend(): Promise<string> {
-    let chosen = 'default'
+  private async pickChatBackend(): Promise<ChatBackend> {
     const offered = await test.step('Read the offered backends', () =>
       this.settings.availableBackends())
-    if (offered.includes('OpenVINO')) {
-      chosen = Math.random() < 0.5 ? 'OpenVINO' : 'llamaCPP - GGUF'
-      await test.step(`Switch backend to ${chosen}`, () => this.settings.selectBackend(chosen))
+    const chosen = chooseChatBackend(offered)
+    if (offered.length > 0) {
+      await test.step(`Switch backend to ${chosen.name}`, () =>
+        this.settings.selectBackend(chosen.label))
     }
-    test.info().annotations.push({ type: 'backend', description: chosen })
     return chosen
   }
 
@@ -391,13 +427,12 @@ export class AppDriver {
     // Reset before the pins below, never after: a reset would undo them.
     await this.resetPresetDefaults()
 
-    await test.step('Start a fresh game on a randomly chosen backend', async () => {
-      const backend = await this.pickRandomBackend()
+    await test.step("Start a fresh game on the run's chat backend", async () => {
+      const backend = await this.pickChatBackend()
       // After the backend, never before: the model list is per-backend, so a model
-      // picked first would be replaced when the backend changes under it. 'default'
-      // means the picker wasn't offered, which only happens on the lone llama.cpp.
+      // picked first would be replaced when the backend changes under it.
       const model =
-        AppDriver.AGENT_GAME_MODEL[backend] ?? AppDriver.AGENT_GAME_MODEL['llamaCPP - GGUF']
+        AppDriver.AGENT_GAME_MODEL[backend.label] ?? AppDriver.AGENT_GAME_MODEL[LLAMACPP.label]
       await test.step(`Pin the small agent model: ${model}`, () => this.settings.selectModel(model))
       // The preset asks for 128k, the size its big preferred model is tuned for. The
       // pinned model on a laptop GPU cannot allocate a KV cache that size, and llama.cpp then
@@ -471,7 +506,13 @@ export class AppDriver {
         .click({ timeout: 10_000 })
         .then(() => true)
         .catch(() => false)
-      if (pressed) await expect(this.main.stoppingButton).toBeVisible({ timeout: 10_000 })
+      // Stopping lasts until main releases the turn; a release in milliseconds can pass
+      // between two polls, so Send already back counts as having gone through it.
+      if (pressed) {
+        await expect(this.main.stoppingButton.or(this.main.sendButton)).toBeVisible({
+          timeout: 10_000,
+        })
+      }
       await expect(this.main.busyButton).toBeHidden({ timeout })
       await expect(this.main.sendButton).toBeVisible({ timeout: 20_000 })
     })
@@ -479,31 +520,47 @@ export class AppDriver {
 
   /**
    * Select the general-purpose "Assistant" preset on its defaults, a backend (`backend`'s
-   * picker label, or one at random) and an {@link AGENT_CONTEXT} context. It works in the
+   * picker label, or one at random) and a `contextSize` context. It works in the
    * open Session's own folder, so there is no folder to pick. Returns false when the
    * preset, or the asked-for backend, isn't offered in this product mode.
    */
-  async prepareAgentPreset(backend?: string): Promise<boolean> {
+  /**
+   * Select Assistant on its defaults, then put it on `backend` (else the run's chat backend),
+   * lower the context and narrow the media workflows to `mediaWorkflows` — none unless the test
+   * asks, since every preset in the catalog costs prompt; `'defaults'` leaves the selection the
+   * reset restored, for a test that measures it. Returns the backend, or null when Assistant or
+   * a given `backend` is not offered.
+   */
+  async prepareAgentPreset(
+    backend?: ChatBackend,
+    contextSize = AppDriver.AGENT_CONTEXT,
+    mediaWorkflows: readonly string[] | 'defaults' = [],
+  ): Promise<ChatBackend | null> {
     const selected = await test.step(`Select agent preset "${HARNESS_CHAT_PRESET}"`, () =>
       this.main.selectPreset('Assistant', HARNESS_CHAT_PRESET))
-    if (!selected) return false
+    if (!selected) return null
 
     // Reset before the context size below, never after — a reset would undo it.
     await this.resetPresetDefaults()
 
-    return test.step(`Run the agent on ${backend ?? 'a random backend'}`, async () => {
-      if (backend) {
+    return test.step(`Run the agent on ${backend?.name ?? "the run's chat backend"}`, async () => {
+      let chosen = backend
+      if (chosen) {
         const offered = await this.settings.availableBackends()
-        if (offered.length > 0 && !offered.includes(backend)) return false
-        if (offered.length > 0) await this.settings.selectBackend(backend)
+        if (offered.length > 0 && !offered.includes(chosen.label)) return null
+        if (offered.length > 0) await this.settings.selectBackend(chosen.label)
       } else {
-        await this.pickRandomBackend()
+        chosen = await this.pickChatBackend()
       }
       // A no-op on OpenVINO GPU, which has no such setting to get wrong.
-      await test.step(`Lower the context size to ${AppDriver.AGENT_CONTEXT}`, () =>
-        this.settings.setContextSize(AppDriver.AGENT_CONTEXT))
+      await test.step(`Lower the context size to ${contextSize}`, () =>
+        this.settings.setContextSize(contextSize))
+      if (mediaWorkflows !== 'defaults') {
+        await test.step(`Keep only these media workflows: ${mediaWorkflows.join(', ') || 'none'}`, () =>
+          this.tools.useOnlyWorkflows(mediaWorkflows))
+      }
       await this.settings.close()
-      return true
+      return chosen
     })
   }
 
@@ -518,9 +575,10 @@ export class AppDriver {
   async runAgentPreset(opts: {
     prompt: string
     imagePrompt: string
-    backend?: string
+    backend?: ChatBackend
+    mediaWorkflows: readonly string[]
   }): Promise<boolean> {
-    if (!(await this.prepareAgentPreset(opts.backend))) return false
+    if (!(await this.prepareAgentPreset(opts.backend, undefined, opts.mediaWorkflows))) return false
 
     let imagesBefore = 0
 
@@ -592,6 +650,29 @@ export class AppDriver {
   }
 
   /**
+   * Install the speech sidecars a speech tool can run on — Qwen3-TTS, and Standalone Whisper
+   * (the NVIDIA mode's only Speech To Text). Like {@link ensureTtsBackendInstalled}, kept out of
+   * {@link installAllBackends}; a sidecar this product mode does not offer is left alone.
+   */
+  async ensureSpeechBackendsInstalled(): Promise<void> {
+    await test.step('Ensure the speech sidecars are installed', async () => {
+      await this.shell.openSetupWizard()
+      await this.wizard.expectVisible()
+      await this.wizard.disableBackend('Channels')
+      await this.wizard.expandCoreServices()
+      for (const row of [
+        BACKEND_DISPLAY_NAMES['qwen3-tts-backend'],
+        BACKEND_DISPLAY_NAMES['whisper-backend'],
+      ]) {
+        if (await this.wizard.isAvailable(row)) await this.wizard.enable(row)
+      }
+      await this.wizard.installAndContinue()
+      await this.shell.expectRunning()
+      await this.shell.ensureSettingsClosed()
+    })
+  }
+
+  /**
    * Ensure the Channels backend is installed and the app is running. Mirrors
    * {@link ensureTtsBackendInstalled}: {@link installAllBackends} deliberately
    * turns Channels OFF (they divert to their own setup page after install), so the
@@ -639,6 +720,13 @@ export class AppDriver {
     expect(available, 'Preset "Text to Speech" must be available in this product mode').toBe(true)
 
     await this.resetPresetDefaults()
+
+    // The engine applies to every Session and outlives the run, so the Kokoro spec can leave
+    // it on Kokoro, whose voice list has no Ryan.
+    await test.step('Use the Qwen TTS engine', async () => {
+      await this.settings.open('Inferencing')
+      await this.settings.selectTtsEngine('Qwen TTS')
+    })
 
     await test.step('Start from a known voice selection', async () => {
       // The app's TTS settings persist across runs (saved voices and the active
@@ -694,11 +782,9 @@ export class AppDriver {
         await this.downloads.resolve(),
         'the custom-voice model should already be installed by "Save & preview" — synthesis must not prompt for a download',
       ).toBe('none')
+      // The audio turn names no voice; the re-seed step below proves the saved voice speaks,
+      // since a leftover preset speaker would not change with its seed.
       await this.main.waitForTtsAudioCount(2)
-      await expect(
-        this.main.assistantResponses.last(),
-        'the custom-voice result should name the saved voice, not a leftover preset speaker',
-      ).toContainText(opts.newVoice.name)
     })
 
     const beforeRegenerate = await this.main.ttsAudioFingerprint()
@@ -717,7 +803,6 @@ export class AppDriver {
         this.main.ttsAudioPlayer,
         'the regenerated turn should be an audio result, not a text reply',
       ).toBeVisible({ timeout: 15_000 })
-      await expect(this.main.assistantResponses.last()).toContainText(opts.newVoice.name)
       // Same voice, same text, pinned seed → the same audio back.
       expect(
         await this.main.ttsAudioFingerprint(),
@@ -800,8 +885,9 @@ export class AppDriver {
   /**
    * Open the Inferencing tab and select the first inference device whose label contains
    * `substring` (e.g. 'NPU'). Returns false when the active backend exposes no matching
-   * device (or no device picker at all). Selecting a device restarts the backend, so
-   * callers should resolve any model-download dialog before asserting the next turn.
+   * device (or no device picker at all). The pick is Session-owned and applies at the
+   * Session's next turn — the backend relaunches on that device while the turn's model
+   * loads, so callers should resolve any model-download dialog at the send.
    */
   async selectChatDeviceOrSkip(substring: string): Promise<boolean> {
     return test.step(`Select chat inference device: ${substring}`, async () => {
@@ -894,7 +980,7 @@ export class AppDriver {
    * Returns false when Assistant or the server is not offered here.
    */
   async enableMcpServer(displayName: string): Promise<boolean> {
-    if (!(await this.prepareAgentPreset())) return false
+    if (!(await this.prepareAgentPreset(undefined, AppDriver.MCP_CONTEXT))) return false
     return test.step(`Give Assistant only the "${displayName}" server`, async () => {
       await this.settings.open('Attributes')
       await this.assistant.enforceCapabilities([])
@@ -1009,11 +1095,22 @@ export class AppDriver {
     output: ComfyOutput
     prompt?: string
     needsImage?: boolean
+    /** Outpaint: compose its canvas in the editor after loading the reference image. */
+    outpaint?: boolean
     timeout: number
   }): Promise<void> {
     const available = await test.step(`Select ${opts.mode} preset "${opts.preset}"`, () =>
       this.selectModeAndPreset(opts.mode, opts.preset))
     test.skip(!available, `Preset "${opts.preset}" is not available in this product mode`)
+
+    // A smoke test proves the pipeline, not the picture: on an 8 GB GPU a full-size image can
+    // take a quarter of an hour.
+    await test.step('Generate small and in few steps', async () => {
+      await this.settings.open('Attributes')
+      await this.settings.useSmallestResolution()
+      await this.settings.capInferenceSteps(AppDriver.SMOKE_IMAGE_STEPS)
+      await this.settings.useSingleImageBatch()
+    })
 
     if (opts.needsImage) {
       await test.step('Load the fixture image into the reference-image slot(s)', async () => {
@@ -1023,6 +1120,10 @@ export class AppDriver {
           'preset should expose at least one reference-image input',
         ).toBeGreaterThanOrEqual(1)
       })
+    }
+
+    if (opts.outpaint) {
+      await test.step('Compose the Outpaint canvas', () => this.settings.composeOutpaintCanvas())
     }
 
     await this.settings.close()

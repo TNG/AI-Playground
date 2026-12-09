@@ -6,10 +6,13 @@ import { preserveStateAcrossHmr } from './assets/js/piniaHmrStatePreservation'
 import { useI18N } from './assets/js/store/i18n'
 import { useErrors } from './assets/js/store/errors'
 import { usePromptStore } from './assets/js/store/promptArea'
+import { useCloudMode } from './assets/js/store/cloudMode'
 import { useConversations } from './assets/js/store/conversations'
 import { useSessions } from './assets/js/store/sessions'
 import { useSessionChat } from './assets/js/store/sessionChat'
 import { useSessionSettings } from './assets/js/store/sessionSettings'
+import { useSetupWizard } from './assets/js/store/setupWizard'
+import { useSessionLifecycle } from './assets/js/store/sessionLifecycle'
 import { useSessionDefaultInputs } from './assets/js/store/sessionDefaultInputs'
 import { useAgentMode } from './assets/js/store/agentMode'
 import { useAgentTasks } from './assets/js/store/agentTasks'
@@ -20,7 +23,6 @@ import { usePromptBarStyle } from './assets/js/store/promptBarStyle'
 import { useMessageHiding } from './assets/js/store/messageHiding'
 import { useChatAware } from './assets/js/store/chatAware'
 import { useMediaModes } from './assets/js/store/mediaModes'
-import { useChannelSessionPointers } from './assets/js/store/channelSessionPointers'
 import { useDeveloperSettings } from './assets/js/store/developerSettings'
 import { useModelPreferences } from './assets/js/store/modelPreferences'
 import { useTextToSpeech } from './assets/js/store/textToSpeech'
@@ -33,6 +35,7 @@ import { initDebugSettings } from './assets/js/store/debugSettings'
 import { startMediaRequestBridge } from './assets/js/artifact/mediaRequestBridge'
 import { startChatAskBridge } from './assets/js/chat/chatAskBridge'
 import { startCloseAskBridge } from './assets/js/lifecycle/closeAskBridge'
+import { startPreferencesFlushBridge } from '@/lib/fileBackedPreferences'
 import { startPermissionsAdapter } from './assets/js/permissions/permissionsAdapter'
 import { startModelDownloader } from './lib/modelDownloaderWiring'
 import { usePermissionGrants } from './assets/js/store/permissionGrants'
@@ -105,6 +108,7 @@ startMediaRequestBridge()
 // Chromium's audio decoder, and a Channel's spoken reply.
 startChatAskBridge()
 startCloseAskBridge()
+startPreferencesFlushBridge()
 startModelDownloader()
 startPermissionsAdapter()
 
@@ -113,6 +117,10 @@ startPermissionsAdapter()
 // half-hydrated map. This is also where the one-shot localStorage migration
 // runs on a legacy boot.
 await useConversations().init()
+
+// Before anything judges a Session's or an agent's backend: Cloud Mode decides whether `cloud`
+// is available, and its section lives in the kernel's preferences file.
+await useCloudMode().init()
 
 // The Sessions panel lists what is on disk from first paint, with a Session open.
 const sessions = useSessions()
@@ -151,7 +159,6 @@ await Promise.all([
   useMessageHiding().init(),
   useChatAware().init(),
   useMediaModes().init(),
-  useChannelSessionPointers().init(),
   useDeveloperSettings().init(),
   useModelPreferences().init(),
   useTextToSpeech().init(),
@@ -175,13 +182,23 @@ await migrateHomeAgentThreads({
   storedHomeAgentState: () => demoAwareStorage.getItem(LEGACY_HOME_AGENT_STORAGE_KEY),
   defaultCapabilities: assistantDefaultCapabilities,
   migrate: (input) => window.electronAPI.sessions.migrateHomeAgentThreads(input),
-  setChannelSession: (kind, sessionRef) => useChannelSessionPointers().set(kind, sessionRef),
+  setChannelSession: (kind, sessionRef) =>
+    void window.electronAPI.channelHost.setChannelSession(kind, sessionRef),
   report: (error) => errors.report(error),
 })
 
 // Binds every other preset's settings to the open Session once the Default Settings
 // they copy from have hydrated (ADR-0004).
 await useSessionSettings().whenLoaded()
+// The default-GPU override rewrites the stored picks of every Session main-side;
+// this refreshes the open Session's in-memory copies. Wired here because the
+// sessionSettings store cannot import the wizard store (presetSwitching closes
+// that cycle), so the composition root hands the callback across.
+const sessionSettingsStore = useSessionSettings()
+useSetupWizard().afterDeviceRewrite = () => sessionSettingsStore.reloadFromDisk()
+// Hydrate opened a Session without going through openSession.
+useAgentMode().reloadOpenSessionSettings()
+await useSessionLifecycle().restoreOpenSessionPreset()
 // Edit, Video and Speech-to-Text presets start with the Session's newest matching artifact.
 useSessionDefaultInputs()
 

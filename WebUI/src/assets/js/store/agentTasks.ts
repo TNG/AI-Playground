@@ -6,6 +6,7 @@ import {
   type AgentAnswerOrigin,
 } from '@/types/agentIpc'
 import type { AgentFollowUpTag, AgentSessionSettings } from '@/types/agentSessionIpc'
+import type { DeviceChoice } from '@/types/chatIpc'
 import type { PauseReason } from '@/types/kernelEvents'
 import type { InFlightWorkItem } from '@/types/lifecycleIpc'
 import type { MissingWorkspace, SessionSummary } from '@/types/sessionIpc'
@@ -18,6 +19,7 @@ import type {
   AgentTaskSchedule,
   AgentTaskStep,
 } from '@/types/agentTaskIpc'
+import { NEW_SESSION_SCHEDULE_PREFIX } from '@/types/agentTaskIpc'
 import { AGENT_TEMPLATE_CAPABILITY_IDS, MCP_CAPABILITY_PREFIX } from '@/types/agentCapabilities'
 import {
   useAgentMode,
@@ -27,6 +29,11 @@ import {
 } from './agentMode'
 import { HARNESS_CHAT_PRESET, isHarnessChatPreset } from '@/lib/harnessChatPreset'
 import { sessionSettingsFromBag } from '@/lib/agentSessionSettings'
+import {
+  mergeDevicePicks,
+  sessionDevicePickFrom,
+  deviceServiceOfBackend,
+} from '@/lib/agentRunDevice'
 import { useQueuedChannelMessages } from './queuedChannelMessages'
 import { useDemoMode } from './demoMode'
 import { useErrors } from './errors'
@@ -39,6 +46,7 @@ import { useUIStore } from './ui'
 import { createAppError, extractMessage, isCancellation } from '@/assets/js/errors/appError'
 import { requestDownload, requestMissingWorkspace } from '@/assets/js/permissions/permissions'
 import { editableFolders, withWorkspaceAt } from '@/lib/agentFolderOverrides'
+import { pickWorkstationFolder } from '@/lib/thinClient'
 import {
   folderBaseName,
   mountedFolderRefusal,
@@ -47,6 +55,7 @@ import {
 import { cloneForIpc } from '@/lib/cloneForIpc'
 import { afterRunTurn, sendRunTurn } from '@/lib/agentRunTurn'
 import { liveAgentSessions } from '@/lib/liveAgentSessions'
+import { isThinClient } from '@/lib/thinClient'
 import { nextSlotAfter, scheduleProblem, type ScheduleProblem } from '@/lib/taskSchedule'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { neverRunRefusal, type NeverRunRefusal } from '@/lib/agentNames'
@@ -107,6 +116,8 @@ export type NextSendInference = {
   backend: LlmBackend
   model: string | null | undefined
   contextWindow: number
+  /** The device pick the next send runs on: a picked Agent's pin, else the Session's. */
+  deviceChoice: DeviceChoice | undefined
 }
 
 export type SaveTaskBlocker = 'name' | 'no-steps' | 'empty-step' | 'settings'
@@ -166,6 +177,12 @@ export type AgentScheduleEntry = {
   sessionRef: string
   schedule: AgentTaskSchedule
   nextRunAt?: number
+  /** Set only by a "new Session every run" Schedule (its `sessionRef` is synthetic). */
+  newSessionEachRun?: true
+  /** Set only by a "new Session on first run" Schedule (its `sessionRef` is synthetic). */
+  newSessionOnFirstRun?: true
+  /** The Session a "new Session on first run" Schedule created, once it has run. */
+  createdSessionRef?: string
 }
 
 /** One Schedule in a Session, of any Agent, as the Session's Agent Schedules tab lists it. */
@@ -213,6 +230,14 @@ function withEntries<K extends 'schedules' | 'activeRuns'>(
 /** What starting or minting a run of the Task in the Session is keyed by. */
 const runSlot = (taskId: string, sessionRef: string) => `${taskId}\n${sessionRef}`
 
+/** Mints the synthetic key a "new Session every run" Schedule is keyed by. */
+function newSessionScheduleKey(): string {
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${NEW_SESSION_SCHEDULE_PREFIX}${hex}`
+}
+
 const SCHEDULE_TICK_MS = 30_000
 /**
  * A due slot older than this was missed (app closed, machine asleep) and is not run. The margin
@@ -251,6 +276,8 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       scheduled: boolean
       prompt?: string
       origin?: AgentAnswerOrigin
+      /** The workstation's run, which a thin client follows but does not settle. */
+      observed?: boolean
     }
   > = {}
 
@@ -258,6 +285,11 @@ export const useAgentTasks = defineStore('agentTasks', () => {
   const starting = reactive(new Set<string>())
   /** Runs (by `runSlot`) getting their Harness Session from main. */
   const minting = reactive(new Set<string>())
+  /**
+   * Tasks whose new-Session slot is between its fire and its run's marker; the
+   * run's Session does not exist yet, so no `runSlot` can stand in for it.
+   */
+  const newSessionFiring = reactive(new Set<string>())
 
   const contributedWork = shallowRef<(() => InFlightWorkItem[])[]>([])
   const agentDeletedListeners = new Set<(agentId: string) => Promise<void>>()
@@ -278,6 +310,12 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     ...followUpsInFlight.value,
   ])
 
+  /** Whether a run of the Agent is starting or minting its Harness Session, in any Session. */
+  function slotClaimedBy(taskId: string): boolean {
+    const slotPrefix = `${taskId}\n`
+    return [...starting, ...minting].some((slot) => slot.startsWith(slotPrefix))
+  }
+
   // Main reads Task Run markers from the tasks file; this covers what it cannot see yet.
   const inFlightWork = computed((): InFlightWorkItem[] => [
     ...agentRunsInFlight.value.flatMap((run) => {
@@ -288,6 +326,11 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       const [taskId, sessionRef] = slot.split('\n')
       const task = savedAgent(taskId)
       return task && !runIn(taskId, sessionRef) ? [taskRunWorkItem(task)] : []
+    }),
+    // A new-Session fire before its Harness mint: no `runSlot` names it yet.
+    ...[...newSessionFiring].flatMap((taskId) => {
+      const task = savedAgent(taskId)
+      return task && !slotClaimedBy(taskId) ? [taskRunWorkItem(task)] : []
     }),
     ...contributedWork.value.flatMap((work) => work()),
   ])
@@ -320,13 +363,30 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     return !!runIn(taskId, sessionRef) || minting.has(runSlot(taskId, sessionRef))
   }
 
+  /**
+   * Any run of the Agent in flight or getting started, in any Session; a new-Session
+   * fire excludes its own claim with `ignoreFiring`.
+   */
+  function agentRunInFlight(taskId: string, ignoreFiring = false): boolean {
+    return (
+      agentRunsInFlight.value.some((run) => run.taskId === taskId) ||
+      slotClaimedBy(taskId) ||
+      (!ignoreFiring && newSessionFiring.has(taskId))
+    )
+  }
+
+  /** The workstation fires the Schedules and settles run markers; a thin client must not too. */
+  let thinClient = false
+
   async function init(): Promise<void> {
     earlySettles ??= []
+    thinClient = await isThinClient()
     try {
       if (!(await restoreLibrary())) return
     } finally {
       replayEarlySettles()
     }
+    if (thinClient) return
     skipMissedSlots()
     clearInterval(scheduleTicker)
     scheduleTicker = setInterval(tickSchedules, SCHEDULE_TICK_MS)
@@ -365,7 +425,26 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       advanceNextRun(taskId, schedule, now)
       if (!fresh) continue
       // One run per Agent and Session: a slot that finds one in flight is skipped, not queued.
-      const run = runIn(taskId, schedule.sessionRef)
+      // A new-Session Schedule holds the Agent anywhere: one run of it at a time, total.
+      if (schedule.newSessionEachRun) {
+        const run = agentRunsInFlight.value.find((entry) => entry.taskId === taskId)
+        if (!agentRunInFlight(taskId)) void runScheduled(taskId, schedule.sessionRef)
+        else if (run && pausedTurnOf(run)) countSkippedSlot(run.sessionId)
+        continue
+      }
+      // Before its first run, a "new Session on first run" Schedule holds the Agent anywhere,
+      // since there is no Session yet to key a run by.
+      if (schedule.newSessionOnFirstRun && !schedule.createdSessionRef) {
+        const run = agentRunsInFlight.value.find((entry) => entry.taskId === taskId)
+        if (!agentRunInFlight(taskId)) void runScheduled(taskId, schedule.sessionRef)
+        else if (run && pausedTurnOf(run)) countSkippedSlot(run.sessionId)
+        continue
+      }
+      const runRef =
+        schedule.newSessionOnFirstRun && schedule.createdSessionRef
+          ? schedule.createdSessionRef
+          : schedule.sessionRef
+      const run = runIn(taskId, runRef)
       if (!run) void runScheduled(taskId, schedule.sessionRef)
       else if (pausedTurnOf(run)) countSkippedSlot(run.sessionId)
     }
@@ -413,6 +492,8 @@ export const useAgentTasks = defineStore('agentTasks', () => {
           reattachRun(task, activeRun)
           continue
         }
+        // A run waiting for its busy Session has a marker but no turn yet.
+        if (thinClient) continue
         agentMode.endAgentRun(sessionId, {
           kind: 'failed',
           message: i18n.state.AGENT_TASKS_OUTCOME_APP_CLOSED ?? 'The app closed during the run.',
@@ -435,6 +516,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       plan: cloneForIpc(task),
       abort: new AbortController(),
       scheduled: activeRun.scheduled === true,
+      ...(thinClient ? { observed: true } : {}),
     }
     agentMode.quietSessionErrors(activeRun.sessionId)
   }
@@ -652,25 +734,33 @@ export const useAgentTasks = defineStore('agentTasks', () => {
 
   /**
    * What the next send in the open Session runs on: the picked Agent's saved Settings Template over
-   * the Assistant preset's Default Settings, else the Session's own inference.
+   * the Assistant preset's Default Settings, else the Session's own inference. The device pick
+   * mirrors what a run inherits: a template pin wins, an unpinned one uses the Session's.
    */
   const nextSendInference = computed((): NextSendInference => {
+    const deviceChoiceOf = (backend: LlmBackend, template?: AgentSessionSettings) => {
+      const service = deviceServiceOfBackend(backend)
+      return template?.devices?.[service] ?? textInference.sessionDeviceChoice(service)
+    }
     const agent = pickedAgent.value
     if (!agent) {
       return {
         backend: textInference.backend,
         model: textInference.activeModel,
         contextWindow: textInference.effectiveContextWindow,
+        deviceChoice: deviceChoiceOf(textInference.backend),
       }
     }
     const { inference } = textInference.inferenceForSettings(
       HARNESS_CHAT_PRESET,
       agent.settingsTemplate,
     )
+    const backend = inference.backend as LlmBackend
     return {
-      backend: inference.backend as LlmBackend,
+      backend,
       model: inference.activeModel,
       contextWindow: inference.effectiveContextWindow,
+      deviceChoice: deviceChoiceOf(backend, agent.settingsTemplate),
     }
   })
 
@@ -715,7 +805,10 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     const harnessSessionId = latestRunOf(agent.id, open)?.harnessSessionId
     if (!harnessSessionId) return neverRun(agent)
     return agentMode.sendToSession(harnessSessionId, prompt, {
-      settings: cloneForIpc(agent.settingsTemplate),
+      settings: mergeDevicePicks(
+        cloneForIpc(agent.settingsTemplate),
+        agentMode.sessions[harnessSessionId]?.settings?.devices,
+      ),
       followUp: { agentId: agent.id, agentName: agent.name },
     })
   }
@@ -829,8 +922,14 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     const backend = resolved.inference.backend as LlmBackend
     const { activeModel } = resolved.inference
     const { capabilities: _capabilities, ...agentDefaults } = agentMode.agentDefaults()
+    // A new Agent starts unpinned: its runs use the device of the Session they run in.
+    // `sessionSettingsFromBag` copies a bag's devices, which a legacy defaults bag may hold.
+    const { devices: _leakedDevices, ...fromBag } = sessionSettingsFromBag(
+      bag,
+      textInference.embeddingBackend,
+    )
     return {
-      ...sessionSettingsFromBag(bag, textInference.embeddingBackend),
+      ...fromBag,
       ...cloneForIpc(agentDefaults),
       backend,
       ...(activeModel ? { model: activeModel } : {}),
@@ -1045,15 +1144,29 @@ export const useAgentTasks = defineStore('agentTasks', () => {
   ): Promise<SetScheduleResult> {
     const problem = scheduleProblem(schedule)
     if (problem) return { ok: false, reason: 'invalid', problem }
-    if (!tasks.value.some((entry) => entry.id === id)) return { ok: false, reason: 'no-task' }
+    const saved = tasks.value.find((entry) => entry.id === id)
+    if (!saved) return { ok: false, reason: 'no-task' }
     if (!sessionRef) return { ok: false, reason: 'no-session' }
     const { every, unit, startAt, enabled } = schedule
+    // Editing a new-Session Schedule keeps its mode (and the Session it created), whatever it names.
+    const existing = scheduleIn(saved, sessionRef)
+    const newSession = existing?.newSessionEachRun
+      ? { newSessionEachRun: true as const }
+      : existing?.newSessionOnFirstRun
+        ? {
+            newSessionOnFirstRun: true as const,
+            ...(existing.createdSessionRef
+              ? { createdSessionRef: existing.createdSessionRef }
+              : {}),
+          }
+        : {}
     return writeSchedule(id, sessionRef, {
       sessionRef,
       every,
       unit,
       startAt,
       enabled,
+      ...newSession,
       ...(enabled ? { nextRunAt: nextSlotAfter(schedule, Date.now()) } : {}),
     })
   }
@@ -1090,7 +1203,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     }
   }
 
-  // Agent Library Schedules: always for an explicit, existing Session, and only for a saved Agent.
+  // Agent Library Schedules: only for a saved Agent.
   /** Schedule a saved Agent in a Session that does not schedule it yet. */
   async function addSchedule(
     id: string,
@@ -1104,13 +1217,81 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     return setSchedule(id, schedule, sessionRef)
   }
 
+  /**
+   * A Schedule keyed by a synthetic id, so it needs no existing Session and more than one can
+   * exist per Agent. `newSessionOnFirstRun` creates its Session on its first run and reuses it;
+   * `newSessionEachRun` creates a fresh one every run.
+   */
+  async function addSyntheticSchedule(
+    id: string,
+    schedule: AgentTaskSchedule,
+    mode: 'newSessionEachRun' | 'newSessionOnFirstRun',
+  ): Promise<AddScheduleResult> {
+    const problem = scheduleProblem(schedule)
+    if (problem) return { ok: false, reason: 'invalid', problem }
+    if (!savedAgent(id)) return { ok: false, reason: 'no-task' }
+    const sessionRef = newSessionScheduleKey()
+    const { every, unit, startAt, enabled } = schedule
+    return writeSchedule(id, sessionRef, {
+      sessionRef,
+      every,
+      unit,
+      startAt,
+      enabled,
+      ...(mode === 'newSessionEachRun'
+        ? { newSessionEachRun: true as const }
+        : { newSessionOnFirstRun: true as const }),
+      ...(enabled ? { nextRunAt: nextSlotAfter(schedule, Date.now()) } : {}),
+    })
+  }
+
+  /** A "new Session every run" Schedule: a fresh Session each time it fires. */
+  async function addNewSessionSchedule(
+    id: string,
+    schedule: AgentTaskSchedule,
+  ): Promise<AddScheduleResult> {
+    return addSyntheticSchedule(id, schedule, 'newSessionEachRun')
+  }
+
+  /**
+   * What a Session created for the Agent's Schedules carries: the Agent's own tools, or
+   * Assistant's defaults when its Template names none, so the Session is never pinned bare.
+   */
+  function sessionCapabilities(task: AgentTask): string[] {
+    return task.settingsTemplate.capabilities ?? agentMode.agentDefaults().capabilities
+  }
+
+  /**
+   * A "new Session on first run" Schedule: nothing exists until it first fires, then the
+   * Session it created is reused for every later run of the same Schedule.
+   */
+  async function addScheduleToNewSession(
+    id: string,
+    schedule: AgentTaskSchedule,
+  ): Promise<AddScheduleResult> {
+    return addSyntheticSchedule(id, schedule, 'newSessionOnFirstRun')
+  }
+
   function agentSchedules(id: string): AgentScheduleEntry[] {
     const task = savedAgent(id)
     return (task?.schedules ?? []).map(
-      ({ sessionRef, every, unit, startAt, enabled, nextRunAt }) => ({
+      ({
+        sessionRef,
+        every,
+        unit,
+        startAt,
+        enabled,
+        nextRunAt,
+        newSessionEachRun,
+        newSessionOnFirstRun,
+        createdSessionRef,
+      }) => ({
         sessionRef,
         schedule: { every, unit, startAt, enabled },
         ...(nextRunAt !== undefined ? { nextRunAt } : {}),
+        ...(newSessionEachRun ? { newSessionEachRun: true } : {}),
+        ...(newSessionOnFirstRun ? { newSessionOnFirstRun: true } : {}),
+        ...(createdSessionRef ? { createdSessionRef } : {}),
       }),
     )
   }
@@ -1212,6 +1393,15 @@ export const useAgentTasks = defineStore('agentTasks', () => {
   async function runScheduled(id: string, sessionRef: string): Promise<void> {
     const slotTask = stillScheduled(id, sessionRef)
     if (!slotTask) return
+    const entry = scheduleIn(slotTask, sessionRef)
+    if (entry?.newSessionEachRun === true) {
+      await runScheduledInNewSession(slotTask, sessionRef)
+      return
+    }
+    if (entry?.newSessionOnFirstRun === true) {
+      await runScheduledInOwnSession(slotTask, sessionRef)
+      return
+    }
     await agentMode.loadMcpServersFor(slotTask.settingsTemplate.capabilities ?? [])
     // A delete, pause or manual Run may have overtaken the wait.
     const task = stillScheduled(id, sessionRef)
@@ -1222,6 +1412,98 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       return
     }
     await recordNotStarted(task, refusal, true)
+  }
+
+  /**
+   * A new-Session slot: the Session is created here, and the Agent runs there once
+   * (one run of it at a time, in any Session). Its key is the Schedule's, not the
+   * new Session's, so the run still checks the Schedule it fired from.
+   */
+  async function runScheduledInNewSession(task: AgentTask, scheduleRef: string): Promise<void> {
+    if (agentRunInFlight(task.id)) return
+    newSessionFiring.add(task.id)
+    try {
+      await agentMode.loadMcpServersFor(task.settingsTemplate.capabilities ?? [])
+      // A delete, pause or manual Run may have overtaken the wait.
+      const current = stillScheduled(task.id, scheduleRef)
+      if (!current) return
+      if (agentRunInFlight(task.id, true)) return
+      const refusal = scheduledRefusal(current)
+      if (refusal) {
+        await recordNotStarted(current, refusal, true)
+        return
+      }
+      let sessionRef: string
+      try {
+        sessionRef = await sessionsStore.createReachable(sessionCapabilities(current))
+      } catch (error) {
+        if (!deleting.has(task.id)) await recordNotStarted(current, extractMessage(error), true)
+        return
+      }
+      await startRun(current, sessionRef, true, '', undefined, scheduleRef)
+    } finally {
+      newSessionFiring.delete(task.id)
+    }
+  }
+
+  /**
+   * A "new Session on first run" slot: its Session is created here the first time it fires,
+   * remembered on the Schedule, then reused for every later run of that Schedule.
+   */
+  async function runScheduledInOwnSession(task: AgentTask, scheduleRef: string): Promise<void> {
+    const entry = scheduleIn(task, scheduleRef)
+    const created = entry?.createdSessionRef
+    if (created && sessionsStore.sessions[created]) {
+      await agentMode.loadMcpServersFor(task.settingsTemplate.capabilities ?? [])
+      const current = stillScheduled(task.id, scheduleRef)
+      if (!current || runsIn(task.id, created) || starting.has(runSlot(task.id, created))) {
+        return
+      }
+      const refusal = scheduledRefusal(current)
+      if (!refusal) {
+        await startRun(current, created, true, '', undefined, scheduleRef)
+        return
+      }
+      await recordNotStarted(current, refusal, true)
+      return
+    }
+    newSessionFiring.add(task.id)
+    try {
+      await agentMode.loadMcpServersFor(task.settingsTemplate.capabilities ?? [])
+      // A delete, pause or manual Run may have overtaken the wait.
+      const current = stillScheduled(task.id, scheduleRef)
+      if (!current) return
+      if (agentRunInFlight(task.id, true)) return
+      const refusal = scheduledRefusal(current)
+      if (refusal) {
+        await recordNotStarted(current, refusal, true)
+        return
+      }
+      let sessionRef: string
+      try {
+        sessionRef = await sessionsStore.createReachable(sessionCapabilities(current))
+      } catch (error) {
+        if (!deleting.has(task.id)) await recordNotStarted(current, extractMessage(error), true)
+        return
+      }
+      await sessionsStore.rename(sessionRef, current.name)
+      await rememberCreatedSession(current.id, scheduleRef, sessionRef)
+      await startRun(current, sessionRef, true, '', undefined, scheduleRef)
+    } finally {
+      newSessionFiring.delete(task.id)
+    }
+  }
+
+  /** Points a "new Session on first run" Schedule at the Session it created. */
+  async function rememberCreatedSession(
+    taskId: string,
+    scheduleRef: string,
+    createdSessionRef: string,
+  ): Promise<void> {
+    const task = savedAgent(taskId)
+    const entry = task ? scheduleIn(task, scheduleRef) : undefined
+    if (!task || !entry) return
+    await writeSchedule(taskId, scheduleRef, { ...entry, createdSessionRef })
   }
 
   async function recordNotStarted(task: AgentTask, message: string, scheduled: boolean) {
@@ -1316,23 +1598,49 @@ export const useAgentTasks = defineStore('agentTasks', () => {
 
   /**
    * A message to an Agent Run's Harness Session is a Follow-up on its Agent's saved Settings
-   * Template; undefined when the Harness Session is no saved Agent's run.
+   * Template; undefined when the Harness Session is no saved Agent's run. The run keeps the
+   * device picks it inherited at start — the template's unpinned services stay unpinned for
+   * the *next* run, not re-resolved mid-conversation.
    */
   function followUpOf(
     harnessSessionId: string,
   ): { settings: AgentSessionSettings; followUp: AgentFollowUpTag } | undefined {
-    const taskId = agentMode.sessions[harnessSessionId]?.taskRun?.taskId
+    const session = agentMode.sessions[harnessSessionId]
+    const taskId = session?.taskRun?.taskId
     const agent = taskId ? savedAgent(taskId) : undefined
     if (!agent) return undefined
     return {
-      settings: cloneForIpc(agent.settingsTemplate),
+      settings: mergeDevicePicks(cloneForIpc(agent.settingsTemplate), session?.settings?.devices),
       followUp: { agentId: agent.id, agentName: agent.name },
+    }
+  }
+
+  /**
+   * An unpinned Settings Template's run uses the device of the Session it runs in: read the
+   * host Session's pick for the run's backend service and fill it in. A template pin wins; a
+   * read that fails leaves the machine selection.
+   */
+  async function inheritSessionDevice(
+    sessionRef: string,
+    template: AgentSessionSettings,
+  ): Promise<AgentSessionSettings> {
+    const service = deviceServiceOfBackend(template.backend)
+    if (template.devices?.[service]) return template
+    try {
+      const result = await window.electronAPI.sessions.readSettings(sessionRef)
+      if (!result.success) return template
+      const pick = sessionDevicePickFrom(result.settings, result.selectedPreset, service)
+      return pick ? mergeDevicePicks(template, { [service]: pick }) : template
+    } catch {
+      return template
     }
   }
 
   /**
    * A run gets a fresh Harness Session in its Session, so it carries no earlier context. Returns
    * why it did not start, or null; a run overtaken by a delete or another run counts as started.
+   * `scheduleRef` is the Session a Scheduled Run is keyed by — the Schedule's synthetic key
+   * for a new-Session one, whose entry a run in the fresh Session must still answer to.
    */
   async function startRun(
     task: AgentTask,
@@ -1340,6 +1648,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     scheduled: boolean,
     prompt = '',
     origin?: AgentAnswerOrigin,
+    scheduleRef = sessionRef,
   ): Promise<string | null> {
     const id = task.id
     const slot = runSlot(id, sessionRef)
@@ -1357,10 +1666,13 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       return message
     }
     minting.delete(slot)
+    // Fill unpinned device services from the host Session before anything reads the plan —
+    // the session record, a waiting run's later send, and the turn all see the same picks.
+    plan.settingsTemplate = await inheritSessionDevice(sessionRef, plan.settingsTemplate)
     // A delete, pause or manual Run may have overtaken the wait.
     const current = savedAgent(id)
     if (!current || runIn(id, sessionRef) || deleting.has(id)) return null
-    if (scheduled && scheduleIn(current, sessionRef)?.enabled !== true) return null
+    if (scheduled && scheduleIn(current, scheduleRef)?.enabled !== true) return null
     const sessionId = agentMode.createSession({
       id: harness.harnessSessionId,
       sessionRef,
@@ -1466,8 +1778,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     let hostPath: string | undefined
     let refusal: MountedFolderRefusal | undefined
     try {
-      const picked = await window.electronAPI.showOpenDialog({ properties: ['openDirectory'] })
-      hostPath = picked.canceled ? undefined : picked.filePaths[0]
+      hostPath = await pickWorkstationFolder()
       const agent = savedAgent(agentId)
       if (!hostPath || !agent) return 'cancelled'
       refusal = mountedFolderRefusal(hostPath, {
@@ -1750,8 +2061,10 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     const { [sessionId]: _ended, ...rest } = runs.value
     runs.value = rest
     const scheduled = runContexts[sessionId]?.scheduled === true
+    const observed = runContexts[sessionId]?.observed === true
     runContexts[sessionId]?.abort.abort()
     delete runContexts[sessionId]
+    if (observed) return
     const declined = end.kind === 'failed' && end.message === MODEL_DOWNLOAD_DECLINED
     if (end.kind !== 'completed') {
       agentMode.endAgentRun(sessionId, {
@@ -1899,6 +2212,8 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     removeSchedule,
     taskSchedule,
     addSchedule,
+    addNewSessionSchedule,
+    addScheduleToNewSession,
     agentSchedules,
     schedulableSessions,
     sessionSchedules,

@@ -1,6 +1,8 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
+import type { AgentLibraryTab } from '@/lib/agentLibraryPane'
+import type { ChannelKind } from '@/assets/js/store/channels/types'
 
 /** `sessionRef` narrows the Library to the Agents scheduled in that Session. */
 export type AgentLibraryView = { agentId?: string; sessionRef?: string; showTrialRun?: boolean }
@@ -113,14 +115,45 @@ export const useUIStore = defineStore('ui', () => {
     agentLibraryView.value = view
   }
 
+  // Reopening without a named Agent returns to the last one worked on instead of the top of the list.
+  const lastLibraryAgentId = ref<string | undefined>()
+
+  // Reopening Channels setup returns to the channel last worked on instead of
+  // re-picking the first unverified one.
+  const lastChannelsSetupTab = ref<ChannelKind | null>(null)
+
+  // Each Agent's editor tab as it was last shown, so switching Agents restores their own.
+  const libraryTabs = ref<Record<string, AgentLibraryTab>>({})
+
+  function libraryTabOf(agentId: string): AgentLibraryTab {
+    return libraryTabs.value[agentId] ?? 'steps'
+  }
+
+  function rememberLibraryTab(agentId: string, tab: AgentLibraryTab) {
+    libraryTabs.value[agentId] = tab
+  }
+
   function openAgentLibrary(view: AgentLibraryView = {}) {
     closeAppSettings()
-    setAgentLibraryView({ ...view })
+    const agentId = view.agentId ?? lastLibraryAgentId.value
+    lastLibraryAgentId.value = agentId
+    setAgentLibraryView({ ...view, agentId })
   }
 
   function selectLibraryAgent(agentId: string | undefined) {
+    lastLibraryAgentId.value = agentId
     if (!agentLibrary.value) return
     setAgentLibraryView({ ...withoutTrialRunRequest(agentLibrary.value), agentId })
+  }
+
+  /** Record the agent the pane is actually showing. The filtered list's fallback
+   *  can display an agent the view never named, and working on it must still
+   *  make it the "last worked on" one. Keeps the session filter and any pending
+   *  showTrialRun request, unlike selectLibraryAgent (which strips the latter). */
+  function syncLibrarySelection(agentId: string | undefined) {
+    if (!agentId || agentLibrary.value?.agentId === agentId) return
+    lastLibraryAgentId.value = agentId
+    if (agentLibrary.value) setAgentLibraryView({ ...agentLibrary.value, agentId })
   }
 
   function trialRunShown() {
@@ -138,7 +171,7 @@ export const useUIStore = defineStore('ui', () => {
   function toggleAgentLibrary() {
     if (appSettingsOpen.value) {
       closeAppSettings()
-      if (!agentLibrary.value) setAgentLibraryView({})
+      if (!agentLibrary.value) openAgentLibrary()
     } else if (agentLibrary.value) closeAgentLibrary()
     else openAgentLibrary()
   }
@@ -158,6 +191,7 @@ export const useUIStore = defineStore('ui', () => {
     frontmost,
     componentManagerShowing,
     componentManagerSubView,
+    lastChannelsSetupTab,
     openModelLibrary,
     toggleModelLibrary,
     openComponentManager,
@@ -166,8 +200,11 @@ export const useUIStore = defineStore('ui', () => {
     closeComponentManagerSubView,
     toggleComponentManager,
     agentLibrary,
+    libraryTabOf,
+    rememberLibraryTab,
     openAgentLibrary,
     selectLibraryAgent,
+    syncLibrarySelection,
     trialRunShown,
     clearLibrarySessionFilter,
     closeAgentLibrary,

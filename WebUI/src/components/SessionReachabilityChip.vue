@@ -19,7 +19,7 @@
           @click="reachability.activate()"
         >
           <ChatBubbleLeftRightIcon class="size-3.5" aria-hidden="true" />
-          <span>{{ languages.SESSIONS_REACHABLE_CHIP }}</span>
+          <span class="hidden @4xl:inline">{{ languages.SESSIONS_REACHABLE_CHIP }}</span>
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" class="max-w-64">{{ hint }}</TooltipContent>

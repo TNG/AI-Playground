@@ -54,13 +54,13 @@
       {{ languages.AGENT_SETTINGS_MOUNTED_FOLDERS_EMPTY }}
     </p>
     <div>
-      <Tooltip :disabled="!demo">
+      <Tooltip :disabled="!demo && !remote">
         <TooltipTrigger as-child>
           <span class="inline-flex">
             <Button
               variant="secondary"
               class="px-3 py-1.5 rounded text-sm"
-              :disabled="demo"
+              :disabled="demo || remote"
               @click="add"
             >
               <PlusIcon class="size-4" aria-hidden="true" />
@@ -68,7 +68,13 @@
             </Button>
           </span>
         </TooltipTrigger>
-        <TooltipContent>{{ languages.AGENT_SETTINGS_MOUNTED_FOLDER_DEMO_DISABLED }}</TooltipContent>
+        <TooltipContent>
+          {{
+            demo
+              ? languages.AGENT_SETTINGS_MOUNTED_FOLDER_DEMO_DISABLED
+              : languages.REMOTE_FOLDERS_ON_WORKSTATION
+          }}
+        </TooltipContent>
       </Tooltip>
     </div>
     <p v-if="refusalText" role="alert" class="text-xs text-warning">{{ refusalText }}</p>
@@ -94,11 +100,13 @@ import {
   type MountedFolderRefusal,
 } from '@/lib/mountedFolders'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
+import { pickWorkstationFolder, useRendersWorkstation } from '@/lib/thinClient'
 import type { MountedFolder } from '@/types/agentSessionIpc'
 
 const folders = defineModel<MountedFolder[]>({ required: true })
 
 const languages = useI18N().state
+const remote = useRendersWorkstation()
 const errors = useErrors()
 const demoMode = useDemoMode()
 const demo = computed(() => demoMode.enabled)
@@ -127,8 +135,7 @@ async function add(): Promise<void> {
   refusal.value = undefined
   let hostPath: string | undefined
   try {
-    const result = await window.electronAPI.showOpenDialog({ properties: ['openDirectory'] })
-    hostPath = result.canceled ? undefined : result.filePaths[0]
+    hostPath = await pickWorkstationFolder()
     if (!hostPath) return
     refusal.value = mountedFolderRefusal(hostPath, {
       homeFolder: await window.electronAPI.getHomePath(),

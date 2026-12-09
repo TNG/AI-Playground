@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
 import { MainPage } from './pages/MainPage'
+import { skipIfTooHeavy } from './hardware'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 
 // Assistant on the agent harness, through its media capability: generate an image,
@@ -13,13 +14,15 @@ const PROMPTS = {
     'an image, use Edit By Prompt 2 unless told otherwise. Reply with a brief one-sentence ' +
     'confirmation and nothing else.',
   generateImage:
-    'Generate an image of a lizard character, he is muscular fun and friendly and designed for an animated film. He is a surfer dude, and with a goofy but friendly vibe. Generate in 1:1 aspect ratio',
+    'Generate exactly one image of a lizard character, he is muscular fun and friendly and designed for an animated film. He is a surfer dude, and with a goofy but friendly vibe. Generate in 1:1 aspect ratio',
   editImage: 'Edit this image giving this character sunglasses and classic surfer hair',
   animateToVideo:
     'Lets bring this image to life. Animate this using LTX.2.3 i2v image to video. Have him waving hi and saying Hey Dudes, then jumping back into a cool pose that is consistent with his surfer, goofy character',
 }
 
-test.describe('Assistant — agentic media flow', () => {
+test.describe('Assistant — agentic media flow', { tag: '@heavy' }, () => {
+  skipIfTooHeavy('The Pro 2 → Edit By Prompt 2 → LTX video flow')
+
   test('installs backends, then the assistant runs the image → edit → video flow', async ({
     app,
   }) => {

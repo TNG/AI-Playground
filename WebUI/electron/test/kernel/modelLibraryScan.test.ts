@@ -226,6 +226,21 @@ describe('PathsManager scans skip partial downloads', () => {
     expect(new PathsManager(configPath).scanGGUFLLMModels()).toEqual(['org/repo/model.gguf'])
   })
 
+  it('scanGGUFLLMModels lists a split model once, by its first shard', () => {
+    const ggufDir = path.join(root, 'ggufLLM')
+    writeGguf(ggufDir, path.join('org---repo', 'Q4'), 'model-00001-of-00002.gguf', 10)
+    writeGguf(ggufDir, path.join('org---repo', 'Q4'), 'model-00002-of-00002.gguf', 10)
+    writeConfig({
+      ggufLLM: ggufDir,
+      openvinoLLM: path.join(root, 'ov'),
+      embedding: path.join(root, 'emb'),
+    })
+
+    expect(new PathsManager(configPath).scanGGUFLLMModels()).toEqual([
+      'org/repo/Q4/model-00001-of-00002.gguf',
+    ])
+  })
+
   it('scanOpenVINOModels ignores a temp folder', () => {
     const ovDir = path.join(root, 'ov')
     fs.mkdirSync(path.join(ovDir, 'OpenVINO---model'), { recursive: true })

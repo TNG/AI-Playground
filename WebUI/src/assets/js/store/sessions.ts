@@ -21,9 +21,10 @@ import type {
   ShowMoreSection,
 } from '@/types/sessionIpc'
 import { cloneForIpc } from '@/lib/cloneForIpc'
-import { workspaceEntryOf, type MountedFolderRefusal } from '@/lib/mountedFolders'
+import { sameHostPath, workspaceEntryOf, type MountedFolderRefusal } from '@/lib/mountedFolders'
 import type { MountedFolderAccess } from '@/types/agentSessionIpc'
 import { groupToRevealOnOpen } from '@/lib/sessionSections'
+import { pickWorkstationFolder } from '@/lib/thinClient'
 import type { GroupNameProblem } from '@/lib/sessionGroupName'
 import type { MediaTurnData } from '@/types/sessionTimeline'
 
@@ -62,6 +63,8 @@ export const useSessions = defineStore('sessions', () => {
   const groups = ref<SessionGroup[]>([])
   const showMore = ref<ShowMore>({ pinned: false, older: false })
   const openSessionId = ref<string | null>(null)
+  /** The open Session's last-turn preset; null for a Session created rather than opened. */
+  const lastOpenedPreset = ref<SessionLastPreset | null>(null)
   const openTimeline = ref<unknown[]>([])
   /** The open Session's Overview Summary text and picture; the panel rows carry only its state. */
   const openOverviewSummary = ref<OverviewSummary | undefined>()
@@ -363,6 +366,7 @@ export const useSessions = defineStore('sessions', () => {
     if (!result) return null
     remember(result.session)
     openSessionId.value = result.session.id
+    lastOpenedPreset.value = null
     openTimeline.value = []
     openOverviewSummary.value = undefined
     openHiddenIds.value = []
@@ -371,9 +375,15 @@ export const useSessions = defineStore('sessions', () => {
     return result.session.id
   }
 
-  /** A new Reachable Session for a Channel, never opened here; throws with main's reason. */
+  /**
+   * A new Reachable Session that exists in the store, never opened here, for a Channel
+   * or a scheduled run; throws with main's reason.
+   */
   async function createReachable(defaultCapabilities: string[]): Promise<string> {
-    const created = await window.electronAPI.sessions.create(undefined, { defaultCapabilities })
+    // The contextBridge cannot clone a reactive array, so cross it with a plain copy.
+    const created = await window.electronAPI.sessions.create(undefined, {
+      defaultCapabilities: [...defaultCapabilities],
+    })
     if (!created.success) throw new Error(created.error)
     remember(created.session)
     return created.session.id
@@ -397,6 +407,7 @@ export const useSessions = defineStore('sessions', () => {
     openOverviewUpdates.value = []
     void loadOverviewUpdates(id)
     if (reveal) revealInGroup(summary)
+    lastOpenedPreset.value = result.lastPreset
     return result.lastPreset
   }
 
@@ -533,6 +544,24 @@ export const useSessions = defineStore('sessions', () => {
     return { madeReadWrite: result.madeReadWrite }
   }
 
+  /** Lists the folder unless it is, then stars it; the refusal is the caller's to show. */
+  async function chooseWorkspace(
+    id: string,
+    hostPath: string,
+  ): Promise<MountedFolderRefusal | undefined> {
+    const listed = () =>
+      sessions.value[id]?.folderList?.folders.find((folder) =>
+        sameHostPath(folder.hostPath, hostPath),
+      )
+    if (!listed()) {
+      const refusal = await addFolder(id, hostPath)
+      if (refusal) return refusal
+    }
+    const folder = listed()
+    if (folder) await starFolder(id, folder.id)
+    return undefined
+  }
+
   /** Sessions whose Workspace is a user folder that no longer exists, as last checked. */
   const missingWorkspaces = ref<Record<string, MissingWorkspace>>({})
 
@@ -564,8 +593,7 @@ export const useSessions = defineStore('sessions', () => {
   ): Promise<'located' | 'cancelled' | MountedFolderRefusal> {
     let hostPath: string | undefined
     try {
-      const picked = await window.electronAPI.showOpenDialog({ properties: ['openDirectory'] })
-      hostPath = picked.canceled ? undefined : picked.filePaths[0]
+      hostPath = await pickWorkstationFolder()
     } catch (error) {
       errors.report(error, { code: 'sessions/locate-workspace-failed', surface: 'toast' })
     }
@@ -782,6 +810,20 @@ export const useSessions = defineStore('sessions', () => {
     return result?.preview ?? null
   }
 
+  /** Saves the Session's Bug Report; null when the user cancels the OS save dialog. */
+  async function saveBugReport(id: string): Promise<string | null> {
+    const result = await call('sessions/bug-report-failed', () =>
+      window.electronAPI.sessions.saveBugReport(id),
+    )
+    return result?.path ?? null
+  }
+
+  async function revealBugReport(filePath: string): Promise<void> {
+    await call('sessions/bug-report-reveal-failed', () =>
+      window.electronAPI.sessions.revealBugReport(filePath),
+    )
+  }
+
   async function remove(id: string): Promise<void> {
     const result = await call('sessions/delete-failed', () =>
       window.electronAPI.sessions.delete(id),
@@ -791,6 +833,7 @@ export const useSessions = defineStore('sessions', () => {
     sessions.value = rest
     if (openSessionId.value !== id) return
     openSessionId.value = null
+    lastOpenedPreset.value = null
     forgottenTimelineIds.clear()
     openTimeline.value = []
     openOverviewSummary.value = undefined
@@ -805,6 +848,7 @@ export const useSessions = defineStore('sessions', () => {
     groups,
     showMore,
     openSessionId,
+    lastOpenedPreset,
     openTimeline,
     openOverviewSummary,
     openOverviewUpdates,
@@ -834,6 +878,7 @@ export const useSessions = defineStore('sessions', () => {
     removeFolder,
     setFolderAccess,
     starFolder,
+    chooseWorkspace,
     openFolder,
     missingWorkspaces,
     openMissingWorkspace,
@@ -856,6 +901,8 @@ export const useSessions = defineStore('sessions', () => {
     setShowMore,
     remove,
     deletePreview,
+    saveBugReport,
+    revealBugReport,
     saveTimelineMessages,
     forgetTimelineMessages,
     removeTimelineMessages,

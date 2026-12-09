@@ -28,6 +28,7 @@ vi.mock('../../../adapters/install/osProcessHelper', () => ({
 import {
   downloadCustomNode,
   getGitBinaryPath,
+  isCustomNodeInstalled,
   resolveCustomNodeDir,
   uninstallCustomNode,
 } from '../../../adapters/backends/comfyuiTools'
@@ -111,6 +112,35 @@ describe('resolveCustomNodeDir', () => {
     expect(() => resolveCustomNodeDir(COMFY_ROOT, '..')).toThrow(
       'Invalid custom node repository name',
     )
+  })
+})
+
+describe('isCustomNodeInstalled', () => {
+  const node = { username: 'Lightricks', repoName: 'ComfyUI-LTXVideo', gitRef: SHA }
+  const checkout = (head: string) => {
+    vi.spyOn(fs, 'existsSync').mockReturnValue(true)
+    vi.spyOn(fs, 'readFileSync').mockReturnValue(`${head}\n`)
+  }
+
+  it('counts a pack checked out at its pinned commit as installed', () => {
+    checkout(SHA)
+    expect(isCustomNodeInstalled(node, COMFY_ROOT)).toBe(true)
+  })
+
+  // A preset update that moves the pin must reach a pack installed at the old commit.
+  it('counts a pack checked out at another commit as not installed', () => {
+    checkout('2acf7af8991f33b5cc06ec26753cb6e88e057d04')
+    expect(isCustomNodeInstalled(node, COMFY_ROOT)).toBe(false)
+  })
+
+  it('keeps a pack on a branch installed, so a failed checkout is not re-cloned every run', () => {
+    checkout('ref: refs/heads/master')
+    expect(isCustomNodeInstalled(node, COMFY_ROOT)).toBe(true)
+  })
+
+  it('does not compare against a pin that is not a full commit id', () => {
+    checkout('2acf7af8991f33b5cc06ec26753cb6e88e057d04')
+    expect(isCustomNodeInstalled({ ...node, gitRef: 'v1.2.0' }, COMFY_ROOT)).toBe(true)
   })
 })
 

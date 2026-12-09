@@ -22,18 +22,18 @@ const LOG_SOURCE = 'screenshotOutput'
 
 // ── shared screenshot output ─────────────────────────────────────────────────
 //
-// What a saved screenshot becomes for the user — the streamed thumbnail under
-// the tool call, the image Artifact card in a Session, the turn-media note
-// outside games — shared by every capability that captures one so their output
-// cannot drift.
+// What a saved screenshot or Page Image becomes for the user — the streamed
+// thumbnail under the tool call, the image Artifact card in a Session, the
+// turn-media note outside games — shared by every capability that saves one so
+// their output cannot drift.
 
-/** A capture engine's report: the model-facing text and the saved file, if any. */
+/** A capture engine's or image save's report: the model-facing text and the saved file, if any. */
 export type ScreenshotEngineResult = {
   text: string
   screenshotPath?: string
 }
 
-/** Where the Session serves a screenshot from; a trial gets a copy in its files folder. */
+/** Where the Session serves a saved image from; a trial gets a copy in its files folder. */
 async function screenshotMediaUrl(
   host: CapabilityHost,
   relativePath: string,
@@ -58,7 +58,7 @@ async function screenshotMediaUrl(
     : sessionFolderMediaUrl(target.sessionRef, target.folderId, served)
 }
 
-/** A Session's screenshot as the same image Artifact generated media becomes; a game keeps none. */
+/** A Session's saved image as the same image Artifact generated media becomes; a game keeps none. */
 async function screenshotArtifactOf(
   host: CapabilityHost,
   toolCallId: string,
@@ -80,7 +80,7 @@ async function screenshotArtifactOf(
   }
 }
 
-/** The complete tool result for a capture: path text for the model, the picture for the user. */
+/** The complete tool result for a saved image: path text for the model, the picture for the user. */
 export async function screenshotToolResult(
   host: CapabilityHost,
   toolCallId: string,
@@ -97,7 +97,7 @@ export async function screenshotToolResult(
         result.screenshotPath,
       )
     } catch (error) {
-      logger.warn(`could not show screenshot in chat: ${error}`, LOG_SOURCE)
+      logger.warn(`could not show the saved image in chat: ${error}`, LOG_SOURCE)
     }
     try {
       const item = await screenshotArtifactOf(host, toolCallId, result.screenshotPath, inGames)
@@ -105,7 +105,7 @@ export async function screenshotToolResult(
         return { content: [{ type: 'text', text: result.text }], details: { items: [item] } }
       }
     } catch (error) {
-      logger.warn(`could not make the screenshot an Artifact: ${error}`, LOG_SOURCE)
+      logger.warn(`could not make the saved image an Artifact: ${error}`, LOG_SOURCE)
     }
   }
   return textResult(result.text)

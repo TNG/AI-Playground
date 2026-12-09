@@ -135,6 +135,7 @@ describe('shipped agent presets', () => {
         continue
       }
       expect(chat.requiresToolCalling, `${file}: agent without tools`).toBe(true)
+      if (chat.harness === 'hermes') continue
       expect(chat.requiresAgentic, `${file}: agent without the agentic gate`).toBe(true)
     }
   })

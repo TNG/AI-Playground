@@ -14,7 +14,12 @@ import {
   writeAgentSkills,
   type SessionMediaTarget,
 } from './piCustomTools.ts'
-import { resolveCapabilities, type CapabilityHost } from './capabilities/index.ts'
+import {
+  capabilityRegistrationKey,
+  resolveCapabilities,
+  type CapabilityHost,
+} from './capabilities/index.ts'
+import { hideCapabilityTools } from './capabilities/hiddenTools.ts'
 import { enabledCapabilityIds, FILES_CAPABILITY_ID } from '@/types/agentCapabilities'
 import { mountedFolderSandboxPath, type ResolvedMountedFolder } from '@/lib/mountedFolders'
 import { turnModelToolUse } from '@/lib/modelToolUse'
@@ -27,7 +32,10 @@ import {
   mountedFoldersChangeNote,
 } from './mountedFolderTurn.ts'
 import { buildWorkspaceInstructions, ensureWorkspaceRuntime } from './piWorkspaceRuntime.ts'
+import { circumstancesSection, dateChangedNote, localDateIso } from './promptCircumstances.ts'
 import { createSamplingExtension } from './piSampling.ts'
+import { createOutputBudgetExtension } from './piOutputBudget.ts'
+import { reconcileHarnessSessionRecord } from './harnessTurns.ts'
 import { laminarPiExtensionPath } from '../observability/laminar.ts'
 import { llmServerMtpArmed } from '../adapters/llmServerSnapshot.ts'
 import { withLiveEndpoint } from './piLocalEndpoint.ts'
@@ -36,9 +44,11 @@ import {
   clearAgentTraceContext,
   setAgentTraceContext,
 } from '../observability/laminarAttributes.ts'
-import type { AgentModeModelConfig, AgentModeTurnConfig } from '@/types/agentIpc'
+import type { AgentModeModelConfig, AgentModeTurnConfig, AgentToolSpec } from '@/types/agentIpc'
 import { chatModelFromAgentConfig } from './chatModelFromAgent.ts'
 import { setMediaSpecialistTurn } from './capabilities/mediaDelegation.ts'
+import { releaseMediaSpecialist } from './capabilities/mediaSpecialistCatalog.ts'
+import { releaseDirectMediaTurn } from './capabilities/directMediaTurn.ts'
 import {
   piAgentDir,
   piSessionDir,
@@ -54,13 +64,18 @@ import {
   workspaceEntryAt,
 } from '../session/sessionWorkspace'
 import { attachmentsFolderFor } from '../session/sessionAttachments'
-import { attachmentsSeenBy, SANDBOX_ATTACHMENTS_DIR } from './workspaceAttachments.ts'
+import {
+  attachmentsSeenBy,
+  SANDBOX_ATTACHMENTS_DIR,
+  type AttachmentsFolder,
+} from './workspaceAttachments.ts'
 import { agentHistoryReader, buildSessionHistoryTool } from './sessionHistoryTool.ts'
 import { replayChatEngineTurns } from './piHistoryReplay.ts'
 import {
   copySamplingParams,
   ensureModelRuntime,
   modelContextWindow,
+  modelMaxTokens,
   registerModel,
   traceContext,
 } from './piModelRuntime.ts'
@@ -88,12 +103,13 @@ function configKeyOf(config: AgentModeTurnConfig, folders: TurnFolders): string 
     config.sessionId,
     config.workspaceDir,
     modelKeyOf(config.modelConfig),
-    config.toolSpecs ?? [],
+    (config.toolSpecs ?? []).map(registeredToolSpec),
     // Part of the system prompt, which is fixed once the session exists: editing
     // the preset's instructions (or switching preset) has to rebuild.
     config.instructions ?? '',
     config.ownsPrompt ?? false,
-    enabledCapabilityIds(config),
+    // What is registered, not what is on: a yes to an Enable Request must not rebuild.
+    capabilityRegistrationKey(enabledCapabilityIds(config)),
     config.unsandboxed ?? false,
     folders,
     config.planningThinkingOnly ?? false,
@@ -104,6 +120,18 @@ function configKeyOf(config: AgentModeTurnConfig, folders: TurnFolders): string 
     // Decides whether session_history is among the frozen tools.
     config.taskRun ? '' : (config.sessionRef ?? ''),
   ])
+}
+
+/** A spec minus the Tool and Media Preset switches read per Turn (`directMediaTurnOf`, `followSettings`). */
+function registeredToolSpec(spec: AgentToolSpec): AgentToolSpec {
+  const {
+    allowedWorkflows: _allowed,
+    switchedOffWorkflows: _off,
+    switchedOffTool: _toolOff,
+    defaultWorkflow: _default,
+    ...registered
+  } = spec
+  return registered
 }
 
 /**
@@ -159,13 +187,17 @@ export async function endActiveSession(): Promise<void> {
   setActive(null)
   clearAgentTraceContext()
   clearAgentRunIdentity()
-  setMediaSpecialistTurn(null)
   if (!current) return
   await disposeSession(current)
 }
 
 /** Tears one live session down; the per-call globals are the caller's business. */
 export async function disposeSession(current: ActiveSession): Promise<void> {
+  const turn = agentTurns.get(current.sessionId)
+  if (!turn || turn.live === current) {
+    releaseMediaSpecialist(current.sessionId)
+    releaseDirectMediaTurn(current.sessionId)
+  }
   rejectPendingToolCalls('Agent session ended.', current.sessionId)
   current.unsubscribe()
   await shutdownSessionExtensions(current.session)
@@ -191,6 +223,21 @@ async function shutdownSessionExtensions(session: AgentSession): Promise<void> {
   } catch (error) {
     logger.warn(`extension shutdown failed: ${briefly(error)}`, LOG_SOURCE)
   }
+}
+
+/** Where a turn's attachments are kept: a Session's or Trial Run's storage, else the Workspace. */
+export async function storedAttachmentsFolder(
+  config: Pick<AgentModeTurnConfig, 'sessionRef' | 'sessionId' | 'workspaceDir'>,
+  workspaceDir: string,
+): Promise<AttachmentsFolder> {
+  const trialAgent = await trialAgentOf(config)
+  return attachmentsFolderFor({
+    sessionId: config.sessionRef,
+    workspaceDir,
+    ...(trialAgent && trialAgentIdOf(workspaceDir) !== trialAgent
+      ? { trialAgentId: trialAgent }
+      : {}),
+  })
 }
 
 /** A Session's turn works in its Workspace, an Agent's override or a game folder; media follows. */
@@ -248,13 +295,7 @@ async function createSession(
   const workspaceMount = folders.workspace && mountedFolderSandboxPath(folders.workspace)
   const sandboxFolders = [...(folders.workspace ? [folders.workspace] : []), ...mountedFolders]
   const trialAgent = await trialAgentOf(config)
-  const stored = attachmentsFolderFor({
-    sessionId: config.sessionRef,
-    workspaceDir,
-    ...(trialAgent && trialAgentIdOf(workspaceDir) !== trialAgent
-      ? { trialAgentId: trialAgent }
-      : {}),
-  })
+  const stored = await storedAttachmentsFolder(config, workspaceDir)
   const attachmentsDir = stored.reference === SANDBOX_ATTACHMENTS_DIR ? stored.dir : undefined
   const attachments = attachmentsSeenBy(stored, unsandboxed)
   const sessionMedia = trialAgent
@@ -303,13 +344,12 @@ async function createSession(
     sessionId,
     ...(config.sessionRef ? { sessionRef: config.sessionRef } : {}),
     modelToolUse,
+    ...(config.ownsPrompt ? { ownsPrompt: true } : {}),
     workspaceDir,
     ...(attachmentsDir ? { attachmentsDir } : {}),
     mountedFolders,
     ...(workspaceMount ? { workspaceMount } : {}),
     toolSpecs: config.toolSpecs ?? [],
-    mediaAgent: config.mediaAgent,
-    chatModel: chatModelFromAgentConfig(config.modelConfig),
     agentDir: piAgentDir(),
     contextWindow: config.modelConfig.contextWindow,
     supportsVision: config.modelConfig.supportsVision === true,
@@ -317,6 +357,14 @@ async function createSession(
     sessionMedia,
     ...(config.responseLocale ? { responseLocale: config.responseLocale } : {}),
     ...(config.overviewChrome ? { overviewChrome: config.overviewChrome } : {}),
+    ...(config.modelConfig.source === 'local' && config.modelConfig.deviceName
+      ? {
+          sessionDevice: {
+            ...(config.modelConfig.device ? { id: config.modelConfig.device } : {}),
+            name: config.modelConfig.deviceName,
+          },
+        }
+      : {}),
     ...(config.embeddingModel
       ? {
           embeddingModel: config.embeddingModel,
@@ -391,6 +439,7 @@ async function createSession(
   if (sessionFilePath) {
     logger.info(`resumed Pi session ${sessionId} (${workspaceDir})`, LOG_SOURCE)
   }
+  await reconcileHarnessSessionRecord(sessionId, sessionFilePath, sessionManager)
   const replayedEntryIds =
     !sessionFilePath && config.sessionRef && !config.taskRun && !config.followUp
       ? await replayChatEngineTurns(sessionManager, {
@@ -424,13 +473,15 @@ async function createSession(
   // instructions the user emptied, so the prompt is never blank. A preset that owns its
   // prompt gets the same replacement, plus what its enabled capabilities need.
   const skillsSection = buildSkillsPromptSection(announcedSkills, access.skillsRoot)
+  const now = new Date()
+  const circumstances = circumstancesSection(now, modelContextWindow(config.modelConfig))
   const ownPrompt = capabilities.ownSession
     ? (config.instructions ?? '').trim() || instructions
     : presetOwnsPrompt
       ? [
           (config.instructions ?? '').trim() || FALLBACK_OWN_PROMPT,
           ...(presetFileTools ? [instructions, skillsSection] : []),
-          capabilities.dormantPromptSection,
+          circumstances,
         ]
           .filter((section) => section !== '')
           .join('\n\n')
@@ -457,6 +508,14 @@ async function createSession(
     extensionFactories: [
       ...capabilities.extensionFactories,
       beforeModelCall(sessionId),
+      ...(config.modelConfig.source === 'local'
+        ? [
+            createOutputBudgetExtension(
+              modelContextWindow(config.modelConfig),
+              modelMaxTokens(config.modelConfig),
+            ),
+          ]
+        : []),
       // Pi's agent path ignores `Model.samplingParams`, so the turn's sampling
       // is merged into each request here instead (piSampling.ts).
       createSamplingExtension(
@@ -484,10 +543,10 @@ async function createSession(
     // fresh on every session build, so it always carries the live preview URL.
     appendSystemPrompt: [
       instructions,
+      circumstances,
       // The preset's own instructions come last so they read as the task the app
       // was opened for, after the environment it is working in.
       skillsSection,
-      capabilities.dormantPromptSection,
       (config.instructions ?? '').trim(),
     ].filter((section) => section !== ''),
   })
@@ -521,7 +580,7 @@ async function createSession(
   // and `resources_discover` only fire from bindExtensions, and third-party
   // extensions (persistent memory) do all their work there.
   await bindSessionExtensions(session, sessionId)
-  hideDormantTools(session, capabilities.dormantToolNames)
+  hideCapabilityTools(session, capabilities)
 
   const unsubscribe = session.subscribe((event) => agentTurns.get(sessionId)?.onEvent?.(event))
   savePointer({
@@ -546,6 +605,7 @@ async function createSession(
     session,
     access,
     instructedBaseUrl: runtime.baseUrl,
+    instructedDate: localDateIso(now),
     unsubscribe,
     samplingParams,
     traceContext: sessionTraceContext,
@@ -558,7 +618,8 @@ async function createSession(
     // starts empty. A resumed one is past the point where a plan is what is
     // wanted, and the request it reopens with is a change to a finished game.
     planPending: Boolean(capabilities.planHandoff) && !sessionFilePath,
-    documentSearch: capabilities.resolved.some(({ capability }) => capability.id === 'rag'),
+    documentSearch: capabilities.isOn('rag'),
+    capabilities,
     folders,
     mountedFolders: sandboxFolders,
     workdir: access.cwd,
@@ -659,29 +720,6 @@ function extensionUiContext(sessionId: string): ExtensionUIContext {
   return context as unknown as ExtensionUIContext
 }
 
-/**
- * Hide the tools of capabilities that start dormant. Everything Pi registered is
- * active by default, which is the fast path, so this narrows rather than pins the
- * set — tools a third-party extension registered for itself stay untouched.
- */
-function hideDormantTools(session: AgentSession, dormantToolNames: string[]): void {
-  if (dormantToolNames.length === 0) return
-  const dormant = new Set(dormantToolNames)
-  session.setActiveToolsByName(session.getActiveToolNames().filter((name) => !dormant.has(name)))
-}
-
-function applyMediaSpecialistTurn(config: AgentModeTurnConfig): void {
-  setMediaSpecialistTurn(
-    config.mediaAgent
-      ? {
-          mediaAgent: config.mediaAgent,
-          chatModel: chatModelFromAgentConfig(config.modelConfig),
-          keepModelsLoaded: config.keepModelsLoaded ?? false,
-        }
-      : null,
-  )
-}
-
 // The renderer's opt-in is persisted, so a stale one must not outlive developer mode.
 function withShellPolicy(config: AgentModeTurnConfig): AgentModeTurnConfig {
   if (!config.unsandboxed || isDeveloperMode()) return config
@@ -700,9 +738,18 @@ export async function ensureSession(requested: AgentModeTurnConfig): Promise<Act
   assertMountedFoldersPresent(folders.mounted)
   assertMountedFoldersApart(config.workspaceDir, folders.mounted)
   const configKey = configKeyOf(config, folders)
-  if (active && active.configKey === configKey) {
-    applyMediaSpecialistTurn(config)
+  if (
+    active &&
+    active.configKey === configKey &&
+    active.capabilities.followSettings(
+      active.session,
+      enabledCapabilityIds(config),
+      config.toolSpecs ?? [],
+    )
+  ) {
+    active.documentSearch = active.capabilities.isOn('rag')
     await reassertPreviewUrl(active)
+    await reassertDate(active)
     return active
   }
   // A paused turn is still mid-prompt on this session: leave it to that turn,
@@ -710,7 +757,6 @@ export async function ensureSession(requested: AgentModeTurnConfig): Promise<Act
   if (active && agentTurns.get(active.sessionId)?.live === active) setActive(null)
   await endActiveSession()
   const next = await createSession(config, folders)
-  applyMediaSpecialistTurn(config)
   setActive(next)
   return next
 }
@@ -726,8 +772,8 @@ export async function reapplySession(
 ): Promise<void> {
   await registerModel(config.modelConfig)
   setAgentTraceContext(current.traceContext)
-  applyMediaSpecialistTurn(config)
   await reassertPreviewUrl(current)
+  await reassertDate(current)
 }
 
 /** A turn ended on a session it kept alive while paused; nothing else will reuse it. */
@@ -773,5 +819,21 @@ async function reassertPreviewUrl(current: ActiveSession): Promise<void> {
     )
   } catch (error) {
     logger.warn(`failed to re-assert preview URL: ${error}`, LOG_SOURCE)
+  }
+}
+
+/** A session kept alive past midnight still has yesterday's date in its system prompt. */
+async function reassertDate(current: ActiveSession): Promise<void> {
+  const now = new Date()
+  const today = localDateIso(now)
+  if (today === current.instructedDate) return
+  current.instructedDate = today
+  try {
+    await current.session.sendCustomMessage(
+      { customType: 'current-date', content: dateChangedNote(now), display: false },
+      { deliverAs: 'nextTurn' },
+    )
+  } catch (error) {
+    logger.warn(`failed to re-assert the date: ${error}`, LOG_SOURCE)
   }
 }

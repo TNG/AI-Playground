@@ -73,45 +73,13 @@ def get_comfyui_faceswap_facerestore_path(type: str, repo_id: str) -> str:
         return os.path.join(comfy_ui_root, "models", "facerestore_models", flat_name)
 
 
-# Model path and existence checking
-def get_model_path(type: str, backend: str):
-    """Get the model path for a given type and backend"""
-    logging.info(f"getting model path for type {type} and backend {backend}")
-    match backend:
-        case "default":
-            # Default backend (old ipexllm) is no longer supported
-            logging.warning(
-                f"Default backend (ipexllm) is no longer supported. Cannot get model path for type {type}."
-            )
-            return None
-        case "llama_cpp":
-            return config.llama_cpp_model_paths.get(type)
-        case "openvino":
-            return config.openvino_model_paths.get(type)
-        case "comfyui":
-            return config.comfy_ui_model_paths.get(type)
-
-
-def check_mmodel_exist(
-    type: str, repo_id: str, backend: str, model_path: str | None = None
-) -> bool:
-    """Check if a model exists for a given type and backend"""
+# Model existence checking
+def check_mmodel_exist(type: str, repo_id: str, backend: str, model_path: str) -> bool:
+    """Check if a model exists in the directory the app configured for its type"""
     logging.info(f"checking model {repo_id} of type {type} in backend {backend}")
-    if model_path:
-        # Use provided model_path directly
-        return check_model_exists_with_path(type, repo_id, model_path)
-    # Fallback to old behavior for backward compatibility
-    match backend:
-        case "default":
-            return check_defaultbackend_mmodel_exist(type, repo_id)
-        case "openvino":
-            return check_openvino_model_exists(type, repo_id)
-        case "comfyui":
-            return check_comfyui_model_exists(type, repo_id)
-        case "llama_cpp":
-            return check_llama_cpp_model_exists(type, repo_id)
-        case _:
-            raise NameError("Unknown Backend")
+    if not model_path:
+        raise ValueError(f"No model directory configured for {backend} type {type}")
+    return check_model_exists_with_path(type, repo_id, model_path)
 
 
 def check_model_exists_with_path(type: str, repo_id: str, model_path: str) -> bool:
@@ -181,82 +149,6 @@ def check_model_exists_with_path(type: str, repo_id: str, model_path: str) -> bo
             return os.path.exists(dir_to_look_for)
 
 
-def check_openvino_model_exists(type: str, repo_id: str) -> bool:
-    """Check if an OpenVINO model exists"""
-    folder_name = repo_local_root_dir_name(repo_id)
-    dir = config.openvino_model_paths.get(type)
-    return os.path.exists(os.path.join(dir, folder_name))
-
-
-def check_llama_cpp_model_exists(type: str, repo_id: str) -> bool:
-    """Check if a LlamaCPP model exists"""
-    model_dir = config.llama_cpp_model_paths.get(type)
-    dir_to_look_for = os.path.join(
-        model_dir,
-        repo_local_root_dir_name(repo_id),
-        extract_model_id_pathsegments(repo_id),
-    )
-    return os.path.exists(dir_to_look_for)
-
-
-def check_comfyui_model_exists(type: str, repo_id: str) -> bool:
-    """Check if a ComfyUI model exists, and restore from storage if missing in ComfyUI directory"""
-    # For faceswap and facerestore, check ComfyUI's models directory first
-    if type == "faceswap" or type == "facerestore":
-        # Check ComfyUI's models directory first
-        comfy_ui_path = get_comfyui_faceswap_facerestore_path(type, repo_id)
-
-        # If the model file exists in ComfyUI directory, return True. A directory of
-        # the same name (left by an older broken download) does not count.
-        if os.path.isfile(comfy_ui_path):
-            return True
-
-        # If not in ComfyUI directory, check storage and restore if found
-        model_dir = config.comfy_ui_model_paths.get(type)
-        flat_name = flat_repo_local_dir_name(repo_id)
-        storage_path = os.path.join(os.path.abspath(model_dir), flat_name)
-
-        if os.path.isfile(storage_path):
-            # Restore from storage to ComfyUI directory
-            logging.info(
-                f"Restoring {type} model {repo_id} from storage to ComfyUI directory"
-            )
-            if copy_faceswap_facerestore_to_comfyui(type, repo_id):
-                return True
-            else:
-                # Even if copy failed, model exists in storage
-                logging.warning(
-                    f"Model exists in storage but failed to copy to ComfyUI: {repo_id}"
-                )
-                return True  # Return True because model exists, just not in ComfyUI location
-
-        return False
-    elif type == "nsfwdetector":
-        dir_to_look_for = os.path.join(
-            config.comfy_ui_model_paths.get(type),
-            "vit-base-nsfw-detector",
-            extract_model_id_pathsegments(repo_id),
-        )
-    else:
-        model_dir = config.comfy_ui_model_paths.get(type)
-        dir_to_look_for = os.path.join(
-            model_dir,
-            repo_local_root_dir_name(repo_id),
-            extract_model_id_pathsegments(repo_id),
-        )
-    return os.path.exists(dir_to_look_for)
-
-
-def check_defaultbackend_mmodel_exist(type: str, repo_id: str) -> bool:
-    """Check if a default backend model exists"""
-    # Default backend (old ipexllm) is no longer supported
-    # This function is kept for backward compatibility but always returns False
-    logging.warning(
-        f"Default backend (ipexllm) is no longer supported. Model {repo_id} of type {type} cannot be checked."
-    )
-    return False
-
-
 # File operations
 def calculate_sha256(file_path: str):
     """Calculate the SHA256 hash of a file"""
@@ -302,7 +194,7 @@ def remove_existing_filesystem_resource(path: str):
 
 
 def copy_faceswap_facerestore_to_comfyui(
-    type: str, repo_id: str, storage_model_path: str | None = None
+    type: str, repo_id: str, storage_model_path: str
 ) -> bool:
     """
     Copy faceswap or facerestore models from our storage location to ComfyUI's models directory.
@@ -310,7 +202,7 @@ def copy_faceswap_facerestore_to_comfyui(
     Args:
         type: Model type ('faceswap' or 'facerestore')
         repo_id: Repository ID of the model
-        storage_model_path: Optional path to the storage location (defaults to config path)
+        storage_model_path: The storage location the model was downloaded to
 
     Returns:
         True if copy was successful, False otherwise
@@ -323,10 +215,7 @@ def copy_faceswap_facerestore_to_comfyui(
 
     try:
         # Get storage path (where models are downloaded)
-        if storage_model_path:
-            storage_path = os.path.abspath(storage_model_path)
-        else:
-            storage_path = os.path.abspath(config.comfy_ui_model_paths.get(type))
+        storage_path = os.path.abspath(storage_model_path)
 
         # Construct source and destination paths
         flat_name = flat_repo_local_dir_name(repo_id)

@@ -2,6 +2,9 @@
   <section class="flex flex-col gap-2">
     <SettingsHeading>{{ languages.AGENT_FOLDERS }}</SettingsHeading>
     <p class="text-xs text-muted-foreground">{{ languages.AGENT_FOLDERS_HINT }}</p>
+    <p v-if="!view.listsOthers" class="text-xs text-warning">
+      {{ languages.SESSION_WORKSPACE_HERMES_UNSANDBOXED }}
+    </p>
     <div class="flex flex-col gap-2">
       <Label id="agent-workspace-label" class="text-sm">
         {{ languages.AGENT_FOLDERS_WORKSPACE }}
@@ -19,7 +22,7 @@
           </Label>
         </div>
         <div class="flex min-w-0 items-center gap-2">
-          <RadioGroupItem id="agent-workspace-own" value="own" :disabled="demo" />
+          <RadioGroupItem id="agent-workspace-own" value="own" :disabled="demo || remote" />
           <Label for="agent-workspace-own" class="cursor-pointer font-normal whitespace-nowrap">
             {{ languages.AGENT_FOLDERS_WORKSPACE_OWN }}
           </Label>
@@ -30,20 +33,25 @@
             <FolderIcon class="size-4 flex-none text-muted-foreground" aria-hidden="true" />
             <span class="break-all">{{ overrides.workspace.hostPath }}</span>
           </span>
-          <Button
-            variant="secondary"
-            class="px-3 py-1 rounded text-sm"
-            :disabled="demo"
-            :aria-label="languages.AGENT_FOLDERS_WORKSPACE_CHOOSE_LABEL"
-            @click="pickWorkspace"
-          >
-            {{ languages.AGENT_FOLDERS_WORKSPACE_CHOOSE }}
-          </Button>
+          <WorkstationOnly v-slot="{ disabled }" :reason="languages.REMOTE_FOLDERS_ON_WORKSTATION">
+            <Button
+              variant="secondary"
+              class="px-3 py-1 rounded text-sm"
+              :disabled="demo || disabled"
+              :aria-label="languages.AGENT_FOLDERS_WORKSPACE_CHOOSE_LABEL"
+              @click="pickWorkspace"
+            >
+              {{ languages.AGENT_FOLDERS_WORKSPACE_CHOOSE }}
+            </Button>
+          </WorkstationOnly>
         </div>
       </RadioGroup>
       <p v-if="refusalText" role="alert" class="text-xs text-warning">{{ refusalText }}</p>
     </div>
-    <div class="flex flex-col gap-2">
+    <p v-if="view.hidden > 0" class="text-xs text-muted-foreground">
+      {{ fillTemplate(languages.SESSION_WORKSPACE_HERMES_KEPT, { count: view.hidden }) }}
+    </p>
+    <div v-if="view.listsOthers" class="flex flex-col gap-2">
       <Label id="agent-other-folders-label" class="text-sm">
         {{ languages.AGENT_FOLDERS_OTHER }}
       </Label>
@@ -92,20 +100,26 @@ import {
   withOtherFolders,
   withWorkspace,
 } from '@/lib/agentFolderOverrides'
+import { fillTemplate } from '@/lib/fillTemplate'
+import { folderViewOf } from '@/lib/folderView'
+import type { AgentHarness } from '@/lib/agentHarness'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
 import { mountedFolderRefusal, type MountedFolderRefusal } from '@/lib/mountedFolders'
+import { pickWorkstationFolder, useRendersWorkstation } from '@/lib/thinClient'
+import WorkstationOnly from '@/components/WorkstationOnly.vue'
 import type { AgentFolderOverrides, MountedFolder } from '@/types/agentSessionIpc'
 
 type WorkspaceChoice = 'inherit' | 'own'
 type OtherFoldersChoice = 'inherit' | 'only'
 
-const props = defineProps<{ overrides: AgentFolderOverrides }>()
+const props = defineProps<{ overrides: AgentFolderOverrides; harness: AgentHarness }>()
 const emit = defineEmits<{ change: [overrides: AgentFolderOverrides] }>()
 
 const languages = useI18N().state
 const errors = useErrors()
 const demoMode = useDemoMode()
 const demo = computed(() => demoMode.enabled)
+const remote = useRendersWorkstation()
 const refusal = ref<MountedFolderRefusal>()
 const refusalText = computed(() => mountedFolderRefusalText(refusal.value, languages))
 
@@ -118,8 +132,7 @@ function chooseWorkspace(choice: WorkspaceChoice): void {
 async function pickWorkspace(): Promise<void> {
   refusal.value = undefined
   try {
-    const result = await window.electronAPI.showOpenDialog({ properties: ['openDirectory'] })
-    const hostPath = result.canceled ? undefined : result.filePaths[0]
+    const hostPath = await pickWorkstationFolder()
     if (!hostPath) return
     refusal.value = mountedFolderRefusal(hostPath, {
       homeFolder: await window.electronAPI.getHomePath(),
@@ -141,6 +154,16 @@ function newId(): string {
 }
 
 const overridesFolders = computed(() => props.overrides.folders !== undefined)
+
+const view = computed(() =>
+  folderViewOf({
+    folders: [
+      ...(props.overrides.workspace ? [{ ...props.overrides.workspace, workspace: true }] : []),
+      ...(props.overrides.folders ?? []).map((folder) => ({ ...folder, workspace: false })),
+    ],
+    harness: props.harness,
+  }),
+)
 
 function chooseOtherFolders(choice: OtherFoldersChoice): void {
   emit('change', withOtherFolders(props.overrides, choice === 'only' ? [] : undefined))

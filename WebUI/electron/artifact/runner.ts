@@ -33,6 +33,7 @@ import {
 import type { ArtifactPhase, ArtifactRunOwner, ArtifactRunTag } from '@/types/kernelEvents'
 import type { MediaItem } from '@/types/mediaItem'
 import type { ArtifactRunMode, ArtifactRunResult } from '@/types/artifactIpc'
+import type { DeviceChoice } from '@/lib/deviceChoice'
 import type { Summariser } from '@/types/sessionIpc'
 import type { IpcOkWith } from '@/types/ipcChannels'
 import {
@@ -43,7 +44,7 @@ import {
 } from '@/lib/comfyWorkflow'
 import { parseCustomNodeSpec } from '@/lib/customNodeRepoId'
 import type { ComfyUIApiWorkflow, ComfyUiPreset } from '@/lib/presetSchemas'
-import type { ArtifactMissingModel } from '@/types/mediaRequests'
+import type { ArtifactMissingModel, MediaRequestOwner } from '@/types/mediaRequests'
 import { ComfyMessageSchema, summarizeComfyExecutionError } from '@/assets/js/store/comfyUiMessages'
 import {
   downloadCustomNode,
@@ -56,9 +57,12 @@ import {
   validateRequiredImageInputs,
   type ArtifactRunInput,
 } from './workflowRewrite'
+import { missingNodeTypes, missingNodesMessage, type ComfyUiVersions } from './workflowNodeCheck'
 import {
   clearQueue,
+  fetchNodeTypes,
   getComfySocket,
+  hasPromptOf,
   interruptExecution,
   releaseComfySocket,
   submitPrompt,
@@ -131,6 +135,8 @@ export type ArtifactRunPayload = {
   activityId?: string
   /** The Session a panel run belongs to: its outputs and History Entry settle there. */
   sessionId?: string
+  /** The Session's device picks by backend service; absent = machine selection. */
+  devices?: Record<string, DeviceChoice>
   /** The renderer-resolved local model and reply language for that Session's summary. */
   summariser?: Summariser
 }
@@ -145,18 +151,21 @@ export type RunnerComfyService = {
   baseUrl: string
   start(): Promise<string>
   stop(): Promise<string>
+  /** Apply a Session's device for this run; may stop a server on another device. */
+  applySessionDevice(device?: DeviceChoice): Promise<void>
   getLoopbackAuthToken(): string
   serviceDir: string
   getTorchBackendEnv(): Record<string, string>
   comfyUiVariantName: string
-  setPresetParameters(parameters: string[]): Promise<void>
+  setPresetParameters(parameters: string[], dropped?: string[]): Promise<void>
+  getComfyUiVersions(): Promise<ComfyUiVersions>
 }
 
 export type ArtifactRunnerDeps = {
   getComfyService(): RunnerComfyService | null
   onServiceStatusChange(cb: (status: string) => void): () => void
   /** Which of the preset's required models are missing on disk (ai-backend check). */
-  modelsMissing(preset: ComfyUiPreset): Promise<ArtifactMissingModel[]>
+  modelsMissing(preset: ComfyUiPreset, owner: MediaRequestOwner): Promise<ArtifactMissingModel[]>
   /**
    * Ask the user for download consent through the renderer's permissions layer
    * (dialog / Channel in-channel / pre-grants). `true` implies the download
@@ -173,6 +182,7 @@ export type ArtifactRunnerDeps = {
     modelId: string,
     keepModelsLoaded: boolean,
     resolution: string,
+    device?: DeviceChoice,
   ): Promise<IpcOkWith<{ url: string }>>
   readMediaAsDataUri(url: string): Promise<string | null>
   getPlatform(): NodeJS.Platform
@@ -210,6 +220,8 @@ type ActiveRun = {
 
 let activeRun: ActiveRun | null = null
 let runnerDeps: ArtifactRunnerDeps | null = null
+// Keyed by token: each spawn mints a new one, so a restarted backend is re-asked.
+let nodeTypesCache: { key: string; nodeTypes: Promise<Set<string>> } | null = null
 
 export function setArtifactRunnerDeps(deps: ArtifactRunnerDeps): void {
   runnerDeps = deps
@@ -237,6 +249,10 @@ export function startArtifactRun(payload: ArtifactRunPayload): Promise<ArtifactR
 export type RunModelsOutcome =
   { state: 'ready' } | { state: 'declined' } | { state: 'failed'; error: string }
 
+function requestOwner(payload: ArtifactRunPayload): MediaRequestOwner {
+  return { runId: payload.runId, conversationKey: payload.conversationKey }
+}
+
 /**
  * A run's model pre-flight, asked as it is submitted rather than once it runs.
  * `onAsk` fires when something is missing and the user is about to be asked for
@@ -250,7 +266,7 @@ export async function prepareRunModels(
   if (!runnerDeps) return { state: 'ready' }
   let missing: ArtifactMissingModel[]
   try {
-    missing = await runnerDeps.modelsMissing(payload.preset)
+    missing = await runnerDeps.modelsMissing(payload.preset, requestOwner(payload))
   } catch (error) {
     return { state: 'failed', error: `Required models are unavailable: ${extractMessage(error)}` }
   }
@@ -290,6 +306,7 @@ export function resetArtifactRunnerForTest(): void {
   if (activeRun?.comfyBaseUrl) releaseComfySocket(activeRun.comfyBaseUrl)
   activeRun = null
   runnerDeps = null
+  nodeTypesCache = null
 }
 
 // ── Run internals ────────────────────────────────────────────────────────────
@@ -332,9 +349,28 @@ function setPhase(
 function armIdleTimeout(run: ActiveRun): void {
   if (run.idleTimer) clearTimeout(run.idleTimer)
   run.idleTimer = setTimeout(() => {
-    appLogger.warn('Generation stalled (no progress for 5 minutes)', 'electron-backend')
-    failRun(run, 'Generation stalled (no progress for 5 minutes)', true)
+    // ComfyUI reports nothing while it loads weights or runs a step, and a video model's load
+    // plus first step outlasts the window; a prompt it still holds is work, not a stall.
+    void comfyStillHoldsPrompt(run).then((busy) => {
+      if (run.settled) return
+      if (busy) {
+        appLogger.info('ComfyUI is still working on this run; waiting', 'electron-backend')
+        armIdleTimeout(run)
+        return
+      }
+      appLogger.warn('Generation stalled (no progress for 5 minutes)', 'electron-backend')
+      failRun(run, 'Generation stalled (no progress for 5 minutes)', true)
+    })
   }, GENERATION_IDLE_TIMEOUT_MS)
+}
+
+async function comfyStillHoldsPrompt(run: ActiveRun): Promise<boolean> {
+  if (!run.comfyBaseUrl) return false
+  try {
+    return await hasPromptOf(run.comfyBaseUrl, clientDeps(), run.clientId)
+  } catch {
+    return false
+  }
 }
 
 function isDoneWithMedia(item: MediaItem): boolean {
@@ -705,6 +741,9 @@ function solidViewPng(): Blob {
 async function startBackendAndWait(run: ActiveRun): Promise<string | null> {
   const service = runnerDeps!.getComfyService()
   if (!service) throw new Error('ComfyUI backend service not found')
+  // The Session's device pick applies at its next run: a server already
+  // running on another device is stopped here and restarted on the pick.
+  await service.applySessionDevice(run.payload.devices?.['comfyui-backend'])
   if (service.currentStatus === 'running') return service.baseUrl
 
   // Subscribe before start(): a start() that reaches 'running' without a
@@ -749,6 +788,7 @@ function handleWebsocketMessage(run: ActiveRun, msg: unknown): void {
     appLogger.warn(`Unhandled ComfyUI message: ${error}`, 'electron-backend')
     return
   }
+  armIdleTimeout(run)
   switch (parsed.type) {
     case 'progress':
       setPhase(run, 'running', { current: parsed.data.value, max: parsed.data.max })
@@ -849,6 +889,7 @@ function handleWebsocketMessage(run: ActiveRun, msg: unknown): void {
 
 function handleBinaryPreview(run: ActiveRun, mime: string, bytes: ArrayBuffer): void {
   if (run.settled || activeRun !== run) return
+  armIdleTimeout(run)
   if (run.payload.showPreview === false) return
   const current = run.items[run.generateIdx]
   if (!current || current.state === 'done') return
@@ -861,13 +902,51 @@ function handleBinaryPreview(run: ActiveRun, mime: string, bytes: ArrayBuffer): 
   } as MediaItem)
 }
 
+function nodeTypesOf(baseUrl: string): Promise<Set<string>> {
+  const key = `${baseUrl}#${clientDeps().getToken()}`
+  if (nodeTypesCache?.key !== key) {
+    const nodeTypes = fetchNodeTypes(baseUrl, clientDeps())
+    nodeTypesCache = { key, nodeTypes }
+    nodeTypes.catch(() => {
+      if (nodeTypesCache?.nodeTypes === nodeTypes) nodeTypesCache = null
+    })
+  }
+  return nodeTypesCache.nodeTypes
+}
+
+/** An error message when the workflow uses node types ComfyUI does not have, else null. */
+async function checkWorkflowNodes(
+  run: ActiveRun,
+  workflow: ComfyUIApiWorkflow,
+  comfyService: RunnerComfyService,
+  baseUrl: string,
+): Promise<string | null> {
+  let nodeTypes: Set<string>
+  try {
+    nodeTypes = await nodeTypesOf(baseUrl)
+  } catch (error) {
+    // ComfyUI's own /prompt validation still runs; this check only improves its message.
+    appLogger.warn(`Skipping workflow node check: ${extractMessage(error)}`, 'electron-backend')
+    return null
+  }
+  const missing = missingNodeTypes(workflow, nodeTypes)
+  if (missing.length === 0) return null
+  const versions = await comfyService.getComfyUiVersions().catch(() => null)
+  appLogger.warn(
+    `Workflow for ${run.payload.preset.name} uses unregistered nodes: ${missing.join(', ')} ` +
+      `(ComfyUI installed ${versions?.installed ?? 'unknown'}, target ${versions?.target ?? 'unknown'})`,
+    'electron-backend',
+  )
+  return missingNodesMessage(run.payload.preset.name, missing, versions)
+}
+
 async function driveRun(run: ActiveRun, deps: ArtifactRunnerDeps): Promise<void> {
   armIdleTimeout(run)
   setPhase(run, 'preparing-backend')
 
   // Fallback for a run submitted without the orchestrator's pre-flight.
   if (run.payload.modelsConsented !== true) {
-    const missing = await deps.modelsMissing(run.payload.preset)
+    const missing = await deps.modelsMissing(run.payload.preset, requestOwner(run.payload))
     if (missing.length > 0) {
       const approved = await deps.requestModelConsent(
         missing,
@@ -890,7 +969,10 @@ async function driveRun(run: ActiveRun, deps: ArtifactRunnerDeps): Promise<void>
   const comfyService = deps.getComfyService()
   if (!comfyService) throw new Error('ComfyUI backend service not found')
   // Launch flags must be in place before the install phase can restart the backend.
-  await comfyService.setPresetParameters(run.payload.preset.requiredComfyUiParameters ?? [])
+  await comfyService.setPresetParameters(
+    run.payload.preset.requiredComfyUiParameters ?? [],
+    run.payload.preset.droppedComfyUiParameters ?? [],
+  )
   await installMissingRequirements(run, run.payload.preset, comfyService)
   if (run.settled) return
 
@@ -920,6 +1002,7 @@ async function driveRun(run: ActiveRun, deps: ArtifactRunnerDeps): Promise<void>
       modelId,
       run.payload.keepModelsLoaded ?? false,
       `${run.payload.params.width}x${run.payload.params.height}`,
+      run.payload.devices?.['openvino-backend'],
     )
     if (!result.success) {
       failRun(run, `Failed to start OVMS image server: ${result.error}`, false)
@@ -945,6 +1028,13 @@ async function driveRun(run: ActiveRun, deps: ArtifactRunnerDeps): Promise<void>
       uploadInputFile: (file) => uploadInputFile(baseUrl, clientDeps(), file),
     },
   )
+  const missingNodesError = await checkWorkflowNodes(run, workflow, comfyService, baseUrl)
+  if (run.settled) return
+  if (missingNodesError) {
+    failRun(run, missingNodesError, false)
+    return
+  }
+
   run.loaderNodes = [
     ...findKeysByClassType(workflow, 'CheckpointLoaderSimple'),
     ...findKeysByClassType(workflow, 'Unet Loader (GGUF)'),

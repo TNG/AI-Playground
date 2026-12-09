@@ -76,11 +76,14 @@ import type { ChatTranscriptMessage, saveChatTranscript } from '../../session/se
 import type {
   readSelectedPreset,
   readSessionSettings,
+  rewriteSessionDevicePicks,
   writePresetSettings,
   writeSelectedPreset,
 } from '../../session/sessionSettings'
 import { groupNameProblemOf } from '@/lib/sessionGroupName'
+import { DeviceChoiceSchema } from '@/types/chatIpc'
 import { PresetSessionSettingsSchema, SelectedPresetSchema } from '@/types/sessionSettings'
+import { z } from 'zod'
 
 export type SessionsDeps = {
   listSessions: typeof listSessions
@@ -112,6 +115,8 @@ export type SessionsDeps = {
   readShowMore: typeof readShowMore
   setShowMore: typeof setShowMore
   deleteSession: typeof deleteSession
+  saveBugReport: (id: string) => Promise<{ path: string | null }>
+  revealBugReport: (filePath: string) => void
   sessionDeletePreview: typeof sessionDeletePreview
   recordAudioTurn: typeof recordAudioTurn
   listAllArtifacts: typeof listAllArtifacts
@@ -121,6 +126,7 @@ export type SessionsDeps = {
   deleteArtifact: typeof deleteArtifact
   readSessionSettings: typeof readSessionSettings
   writePresetSettings: typeof writePresetSettings
+  rewriteSessionDevicePicks: typeof rewriteSessionDevicePicks
   readSelectedPreset: typeof readSelectedPreset
   writeSelectedPreset: typeof writeSelectedPreset
   newestArtifact: typeof newestArtifact
@@ -518,6 +524,22 @@ export function buildSessionsRegistry(deps: SessionsDeps) {
         return ipcFail(e)
       }
     },
+    'sessions:saveBugReport': async (_event, id) => {
+      try {
+        const saved = await deps.saveBugReport(requireString(id, 'session id'))
+        return { success: true as const, path: saved.path }
+      } catch (e) {
+        return ipcFail(e)
+      }
+    },
+    'sessions:revealBugReport': async (_event, filePath) => {
+      try {
+        deps.revealBugReport(requireString(filePath, 'file path'))
+        return { success: true as const }
+      } catch (e) {
+        return ipcFail(e)
+      }
+    },
     'sessions:harnessSession': async (_event, id, presetName, game) => {
       try {
         const harness = await deps.harnessSessionFor(
@@ -665,6 +687,14 @@ export function buildSessionsRegistry(deps: SessionsDeps) {
           requireString(id, 'session id'),
           selection === null ? null : SelectedPresetSchema.parse(selection),
         )
+        return { success: true as const }
+      } catch (e) {
+        return ipcFail(e)
+      }
+    },
+    'sessions:rewriteDevicePicks': async (_event, picks) => {
+      try {
+        await deps.rewriteSessionDevicePicks(z.record(z.string(), DeviceChoiceSchema).parse(picks))
         return { success: true as const }
       } catch (e) {
         return ipcFail(e)

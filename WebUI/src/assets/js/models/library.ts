@@ -5,6 +5,7 @@ import { type CapabilityKey, modelHasCapability } from '../capabilities'
 import { hasCapabilityOverrides, mergeCapabilities } from './overrides'
 import type { InferenceDefaults, SamplingProfile } from '@/types/shared'
 import type { VramFitVerdict } from '@/lib/vram/types'
+import { modelName, type ModelNameOverrides } from '@/lib/modelNames'
 import {
   CLOUD_MODEL_PATH_KEY,
   type ModelCapabilityValues,
@@ -37,9 +38,9 @@ export function modelEntryId(pathKey: string, name: string): string {
   return `${pathKey}:${normalizeModelKey(name)}`
 }
 
-/** What the pickers already display: the last path segment. */
-export function modelLabel(name: string): string {
-  return name.split('/').at(-1) ?? name
+/** What the pickers display: the family and quant read off the file name. */
+export function modelLabel(name: string, overrides?: ModelNameOverrides): string {
+  return modelName(name, overrides).label
 }
 
 /** Human-readable form of an on-disk name (`---` and separators become `/`). */
@@ -86,6 +87,8 @@ export function pathKeyForCatalogModel(
 /** The `models.ts` shape this module consumes, kept structural to avoid a store import. */
 export type CatalogModelInput = ModelCapabilityValues & {
   name: string
+  displayName?: string
+  quant?: string
   type: string
   backend?: string
   downloaded: boolean
@@ -144,12 +147,13 @@ export type ModelPreferencesInput = {
 }
 
 /**
- * A Hybrid Cloud model as the library consumes it: the provider's id plus the
- * capabilities the chat store already resolved for it. Structurally an
- * `LlmModel` of type 'cloud', so the store can pass those through unchanged.
+ * A remote provider's model, as the management view lists it: an id, never a
+ * file, with the capabilities the provider advertised (the user's per-model
+ * overrides are applied by `buildEntries` like for any other row).
  */
-export type CloudModelInput = ModelCapabilityValues & {
+export type CloudModelInput = {
   name: string
+  capabilities: ModelCapabilityValues
 }
 
 export type BuildEntriesInput = {
@@ -161,8 +165,8 @@ export type BuildEntriesInput = {
   requiredModels: RequiredModelInput[]
   /** The speech models the STT/TTS features load. */
   speechModels: SpeechModelInput[]
-  /** Hybrid Cloud models from the chat store — remote, so never on disk. */
-  cloudModels: CloudModelInput[]
+  /** The selected Hybrid Cloud provider's models, when Cloud Mode is on. */
+  cloudModels?: CloudModelInput[]
   /** User preferences keyed by `ModelEntry.id`. */
   preferences: Record<string, ModelPreferencesInput>
 }
@@ -215,6 +219,7 @@ export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
     if (!speechById.has(id)) speechById.set(id, speech)
   }
 
+  const catalogByName = new Map(input.catalogModels.map((model) => [model.name, model]))
   const push = (
     entry: Omit<
       ModelEntry,
@@ -231,7 +236,7 @@ export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
     entries.push({
       ...rest,
       id,
-      label: modelLabel(entry.name),
+      label: modelLabel(entry.name, catalogByName.get(entry.name)),
       capabilities: mergeCapabilities(baseCapabilities, preferences?.capabilities),
       hasCapabilityOverrides: hasCapabilityOverrides(preferences?.capabilities),
       favorite: preferences?.favorite === true,
@@ -265,22 +270,21 @@ export function buildEntries(input: BuildEntriesInput): ModelEntry[] {
     })
   }
 
-  // Hybrid Cloud models: remote ids with no disk presence of their own. They
-  // arrive already capability-resolved (the chat store merges provider data
-  // with user overrides), and read as 0-byte so the size column answers
-  // "needs nothing" rather than "unknown".
-  for (const model of input.cloudModels) {
+  // Hybrid Cloud models: remote ids with no disk presence of their own, present
+  // only while a provider is selected. The provider's advertised caps are the
+  // base layer; the user's per-model overrides merge on top like for any other
+  // row. They read as 0-byte so the size column answers "needs nothing" rather
+  // than "unknown".
+  for (const model of input.cloudModels ?? []) {
     push({
       name: model.name,
       useCase: 'llm',
       pathKey: CLOUD_MODEL_PATH_KEY,
       serviceBackend: 'cloud',
-      // 'catalog' in the sense that the app did not add these by hand; it also
-      // keeps "remove from list" away, which has no meaning for a provider's id.
-      source: 'catalog',
+      source: 'cloud',
       downloaded: true,
       sizeBytes: 0,
-      baseCapabilities: mergeCapabilities(model),
+      baseCapabilities: mergeCapabilities(model.capabilities),
     })
   }
 
@@ -381,12 +385,13 @@ export const DEFAULT_FILTERS: ModelLibraryFilters = {
 
 /**
  * Same search semantics as the chat model picker: case-insensitive substring on
- * the visible label, so a user's muscle memory carries over between the two.
+ * the visible label or the file name, so a user's muscle memory carries over between the two.
  */
 export function matchesSearch(entry: ModelEntry, search: string): boolean {
   const needle = search.trim().toLowerCase()
   if (!needle) return true
-  return entry.label.toLowerCase().includes(needle)
+  const file = entry.name.split('/').at(-1) ?? entry.name
+  return `${entry.label} ${file}`.toLowerCase().includes(needle)
 }
 
 export function filterEntries(

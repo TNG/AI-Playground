@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { skipOpenVinoOnNvidia } from './hardware'
 
 // Text-to-Speech preset on the Kokoro (OpenVINO) engine: install backends, confirm
 // OpenVINO is offered in this product mode (Kokoro runs on OVMS), switch the TTS
@@ -12,7 +13,9 @@ const TTS_PRESET = 'Text to Speech'
 const KOKORO_ENGINE = 'Kokoro (OpenVINO)'
 const PROMPT = 'Hello from the AI Playground end-to-end test suite.'
 
-test.describe('Text to Speech (Kokoro)', () => {
+test.describe('Text to Speech (Kokoro)', { tag: '@openvino' }, () => {
+  skipOpenVinoOnNvidia('Kokoro TTS')
+
   test('synthesizes audio with the Kokoro OpenVINO engine', async ({ app }) => {
     // Install + OVMS speech-model download + a synthesis turn exceed the default timeout.
     test.setTimeout(40 * 60_000)

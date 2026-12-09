@@ -18,6 +18,7 @@ import {
   type DerivedComponentRow,
 } from '@/lib/componentRows'
 import { isComponentAvailableInMode } from '@/lib/productModeAvailability'
+import { setStoredPreferredDevice } from '@/lib/preferredDevice'
 import { updateLocalSettingsReported } from '@/lib/localSettingsUpdate'
 import { fillTemplate } from '@/lib/fillTemplate'
 import type { ComponentWork } from '@/types/componentChange'
@@ -66,8 +67,12 @@ export const useComponentManager = defineStore('componentManager', () => {
     const raw = toRaw(pref)
     const saved = await updateLocalSettingsReported({ preferredDevice: raw })
     if (!saved) return
+    setStoredPreferredDevice(raw)
     wizard.setPendingPreferredDevice(raw)
-    if (overrideExisting) await wizard.applyPreferredDevice(raw)
+    if (overrideExisting) {
+      await wizard.applyPreferredDevice(raw)
+      await wizard.rewriteStoredDevicePicks(raw)
+    }
   }
 
   function label(key: string, fallback: string): string {

@@ -11,7 +11,33 @@ const {
   splitParameterString,
   withCpuDevice,
   withCpuDeviceParameters,
+  withLoadModeParameters,
 } = await import('../../../adapters/backends/llamaCppBackendService.ts')
+
+// llama.cpp v1.1 exits on `--no-mmap`, so a parameter string saved before the upgrade must not
+// keep the server from starting.
+describe('withLoadModeParameters', () => {
+  it('rewrites the removed memory-mapping flags as --load-mode', () => {
+    expect(withLoadModeParameters(['--jinja', '--no-mmap', '-fa', 'on'])).toEqual([
+      '--jinja',
+      '--load-mode',
+      'none',
+      '-fa',
+      'on',
+    ])
+    expect(withLoadModeParameters(['--mmap', '--mlock'])).toEqual([
+      '--load-mode',
+      'mmap',
+      '--load-mode',
+      'mlock',
+    ])
+  })
+
+  it('leaves a current parameter string untouched', () => {
+    const current = splitParameterString(LLAMACPP_DEFAULT_PARAMETERS)
+    expect(withLoadModeParameters(current)).toEqual(current)
+  })
+})
 
 // llama-server only lists accelerators, so the CPU has to be offered by the app
 // itself — that option is what lets a user route inference to the CPU.
@@ -54,7 +80,8 @@ describe('withCpuDeviceParameters', () => {
       [
         '--log-prefix',
         '--jinja',
-        '--no-mmap',
+        '--load-mode',
+        'none',
         '-fa',
         'on',
         '--cache-ram',

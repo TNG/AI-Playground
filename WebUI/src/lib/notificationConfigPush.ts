@@ -2,7 +2,6 @@ import { computed, watch, type WatchStopHandle } from 'vue'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import { useAgentTrialRuns } from '@/assets/js/store/agentTrialRuns'
-import { useQueuedChannelMessages } from '@/assets/js/store/queuedChannelMessages'
 import { useChannels } from '@/assets/js/store/channels'
 import { useSessions } from '@/assets/js/store/sessions'
 import { useErrors } from '@/assets/js/store/errors'
@@ -11,8 +10,13 @@ import { registerSessionLabeler } from '@/assets/js/permissions/sessionPromptPor
 import { notificationSessionLabel, trialRunLabel } from '@/lib/notificationLabel'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { registerChannelQuestionTemplates } from '@/lib/channelQuestionWording'
-import { answerRouterCopyFrom, registerAnswerRouterCopy } from '@/lib/answerRouterWording'
+import {
+  answerRouterCopyFrom,
+  answerRouterTextFrom,
+  registerAnswerRouterCopy,
+} from '@/lib/answerRouterWording'
 import { registerChannelSessionPort } from '@/lib/channelSessionPort'
+import { startChannelWindowPort } from '@/lib/channelWindowPort'
 import type { NotificationConfig } from '@/types/notificationsIpc'
 
 // Main delivers Notifications while the window is hidden, so it keeps its own copy.
@@ -44,7 +48,7 @@ export function startNotificationConfigPush(): void {
     const text = i18n.state
     return {
       channels: [...channelStore.notificationChannels],
-      sessionOnScreen: sessions.openSessionId,
+      sessionOnScreen: agentMode.sessionInView,
       trialRunInView: agentMode.trialRunInView,
       realShellSessions: Object.values(agentMode.sessions)
         .filter((session) => agentMode.isUnsandboxed(session.workspaceDir))
@@ -92,8 +96,6 @@ export function startNotificationConfigPush(): void {
   }
   // A Channel Question names its session the way main's Notifications do.
   const agentTasks = useAgentTasks()
-  const queuedChannelMessages = useQueuedChannelMessages()
-  agentTasks.contributeInFlightWork(() => queuedChannelMessages.inFlightWork)
   const label = (sessionId: string) =>
     notificationSessionLabel(
       config.value.templates,
@@ -102,7 +104,7 @@ export function startNotificationConfigPush(): void {
       agentTasks.tasks,
     )
   registerSessionLabeler(label)
-  registerChannelSessionPort({
+  const mirror = registerChannelSessionPort({
     harness: label,
     session: (sessionRef) =>
       fillTemplate(config.value.templates.sessionLabel, {
@@ -114,7 +116,12 @@ export function startNotificationConfigPush(): void {
         agentTrialRuns.trialRunOfSession(sessionId)?.name || agentMode.sessions[sessionId]?.title,
       ),
   })
-  registerAnswerRouterCopy(() => answerRouterCopyFrom(i18n.state))
+  registerAnswerRouterCopy(() => answerRouterCopyFrom(i18n.state, i18n.langName))
+  startChannelWindowPort({
+    mirror,
+    copy: () => answerRouterTextFrom(i18n.state, i18n.langName),
+    services: channelStore.windowServices,
+  })
   registerChannelQuestionTemplates(() => {
     const text = i18n.state
     return {
@@ -134,6 +141,7 @@ export function startNotificationConfigPush(): void {
       answeredInApp: text.CHANNEL_QUESTION_ANSWERED_IN_APP ?? '',
       answeredElsewhere: text.CHANNEL_QUESTION_ANSWERED_ELSEWHERE ?? '',
       declinedInApp: text.CHANNEL_QUESTION_DECLINED_IN_APP ?? '',
+      noAnswer: text.CHANNEL_QUESTION_NO_ANSWER ?? '',
       closed: text.CHANNEL_QUESTION_CLOSED ?? '',
       unavailable: text.CHANNEL_QUESTION_UNAVAILABLE ?? '',
       stale: text.CHANNEL_QUESTION_STALE ?? '',

@@ -223,6 +223,14 @@
   --svg: url('@/assets/svg/backend-cloud.svg');
 }
 
+.i-harness-pi {
+  --svg: url('@/assets/svg/harness-pi.svg');
+}
+
+.i-harness-hermes {
+  --svg: url('@/assets/image/harness-hermes.png');
+}
+
 .i-external-link {
   --svg: url('@/assets/svg/external-link.svg');
 }

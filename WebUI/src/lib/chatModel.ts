@@ -128,6 +128,7 @@ export function buildChatModelConfig(): ChatModelConfig {
             embeddingModelName: textInference.willUseRag ? activeEmbeddingModel?.name : undefined,
             contextSize: textInference.contextSize,
             modelArgs: backend === 'llamaCPP' ? activeLlmModel?.llamaCppArgs : undefined,
+            device: textInference.readinessDeviceChoice(backendToService[backend]),
           },
         }
       : {}),

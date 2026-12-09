@@ -56,3 +56,31 @@ describe('naming a generated result in a reply', () => {
     expect(speech.body).toContain('never by a URL')
   })
 })
+
+describe('a switched-off direct image tool', () => {
+  async function generationSkill(toolSpecs: Array<{ name: string; switchedOffTool?: string }>) {
+    const host = { toolSpecs, sessionMedia: { workspace: 'files' } }
+    const skills = await mediaCapability.buildSkills!(host as never)
+    return skills.find((entry) => entry.name === 'media-generation')!
+  }
+
+  it('tells the model to ask for generateImage instead of creating with editImage', async () => {
+    const skill = await generationSkill([
+      { name: 'generateImage', switchedOffTool: 'comfyUI' },
+      { name: 'editImage' },
+    ])
+
+    for (const text of [skill.description, skill.body]) {
+      expect(text).toContain('`generateImage` is switched off in this Session')
+      expect(text).toContain('{"action":"activate","id":"<its name>"}')
+      expect(text).toContain('Never use `editImage` to create a new image.')
+    }
+  })
+
+  it('says nothing about switching on when both tools are on', async () => {
+    const skill = await generationSkill([{ name: 'generateImage' }, { name: 'editImage' }])
+
+    expect(skill.description).not.toContain('switched off')
+    expect(skill.body).not.toContain('switched off')
+  })
+})

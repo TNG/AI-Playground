@@ -31,7 +31,7 @@
           </CollapsibleTrigger>
         </template>
         <button
-          v-if="details.live?.kind === 'activity' && details.live.browsing"
+          v-if="details.live?.kind === 'activity' && details.live.browsing && !rendersWorkstation"
           type="button"
           class="flex-none rounded border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           @click="toggleBrowserWindow"
@@ -45,12 +45,16 @@
       </div>
     </div>
     <span role="status" aria-live="polite" class="sr-only">{{ stoppingAnnouncement }}</span>
-    <div v-if="belowHeader" class="flex items-start gap-3">
+    <!-- Inline, not computed: slot presence is not reactive, so a cached value hides a new card. -->
+    <div
+      v-if="open || !!$slots.status || (!!details.errorLine && !details.live)"
+      class="flex items-start gap-3"
+    >
       <span :class="textInference.iconSizeClass" class="shrink-0" aria-hidden="true" />
       <div class="flex min-w-0 flex-1 flex-col gap-2">
         <div
           v-if="details.errorLine && !details.live && !open"
-          class="truncate text-sm text-destructive"
+          class="whitespace-pre-wrap wrap-break-word text-sm text-destructive"
         >
           {{ details.errorLine }}
         </div>
@@ -72,27 +76,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useSlots } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useTextInference } from '@/assets/js/store/textInference'
 import { useWebBrowser } from '@/assets/js/store/webBrowser'
 import SessionTurnHint from '@/components/SessionTurnHint.vue'
 import TurnDetailsHeader from '@/components/TurnDetailsHeader.vue'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { useRendersWorkstation } from '@/lib/thinClient'
 import { turnDetailsShown } from '@/lib/turnText'
 import type { TurnDetails, TurnHint } from '@/lib/turnTypes'
 
 const props = defineProps<{ details: TurnDetails; hint: TurnHint }>()
-const slots = useSlots()
 
 const textInference = useTextInference()
 const webBrowser = useWebBrowser()
+// The agent browses in the workstation's hidden window; this device's would be empty.
+const rendersWorkstation = useRendersWorkstation()
 const languages = useI18N().state
 const open = ref(false)
-
-const belowHeader = computed(
-  () => open.value || !!slots.status || (!!props.details.errorLine && !props.details.live),
-)
 
 const stoppingAnnouncement = computed(() => {
   const live = props.details.live

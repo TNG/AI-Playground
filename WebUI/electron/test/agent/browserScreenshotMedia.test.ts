@@ -16,10 +16,7 @@ class FakeBrowserWindow {
   destroyed = false
   url = ''
   capturePageResult: { toPNG: () => Buffer } | Error = { toPNG: () => PNG }
-  sendCommand = vi.fn(async (method: string, _params?: unknown) => {
-    if (method === 'Page.captureScreenshot') return { data: PNG.toString('base64') }
-    return {}
-  })
+  sendCommand = vi.fn(async (_method: string, _params?: unknown) => ({}))
   webContents = {
     setAudioMuted: vi.fn(),
     debugger: {
@@ -188,10 +185,6 @@ describe('the Web debugging screenshot as generated media', () => {
     const notes = collectNotes()
     const tool = await browserTool(workspace)
     await openBrowser(tool)
-    instances[0].sendCommand.mockImplementation(async (method: string) => {
-      if (method === 'Page.captureScreenshot') return { data: '' }
-      return {}
-    })
     instances[0].capturePageResult = { toPNG: () => Buffer.alloc(0) }
 
     const result = await tool.execute('shot-media-empty', { action: 'screenshot' })

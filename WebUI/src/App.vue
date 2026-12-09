@@ -348,6 +348,7 @@ import { useContextualHelp } from '@/assets/js/store/contextualHelp'
 import { usePresetSwitching } from '@/assets/js/store/presetSwitching'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
 import { useAgentMode } from '@/assets/js/store/agentMode'
+import { useHermesModelSync } from '@/assets/js/store/hermesModelSync'
 import { usesSessionSettings } from '@/lib/agentSessionSettings'
 import { useModePromptHandlers } from '@/lib/useModePromptHandlers'
 import { useSessions } from '@/assets/js/store/sessions'
@@ -379,6 +380,7 @@ const setupWizardStore = useSetupWizard()
 const presetSwitching = usePresetSwitching()
 const oemBranding = useOemBranding()
 const agentMode = useAgentMode()
+useHermesModelSync()
 const sessions = useSessions()
 const sessionTabs = useSessionTabs()
 const sessionOverviews = useSessionOverviews()

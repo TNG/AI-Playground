@@ -1,4 +1,5 @@
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
+import type { DeviceChoice } from '@/types/chatIpc'
 import { llmBackendTypes } from '@/types/shared'
 import { isHarnessChatPreset } from '@/lib/harnessChatPreset'
 
@@ -45,6 +46,7 @@ const SESSION_OWNED_KEYS = [
   'backend',
   'selectedModels',
   'selectedEmbeddingModels',
+  'devices',
   'contextSize',
   'requestedContextSize',
   'contextSizeEdited',
@@ -69,6 +71,7 @@ const BAG_DERIVED_SETTINGS = [
   'backend',
   'model',
   'embeddingModel',
+  'devices',
   'contextSize',
   'contextSizeEdited',
   'thinkingEnabled',
@@ -110,6 +113,8 @@ export function sessionSettingsFromBag(
     ? asRecord<string | null>(bag.selectedEmbeddingModels)?.[embeddingSlot as string]
     : undefined
   if (typeof embedding === 'string') settings.embeddingModel = embedding
+  const devices = asRecord<DeviceChoice>(bag.devices)
+  if (devices && Object.keys(devices).length > 0) settings.devices = devices
   const contextSize = bag.requestedContextSize ?? bag.contextSize
   if (typeof contextSize === 'number') settings.contextSize = contextSize
   if (typeof bag.contextSizeEdited === 'boolean') settings.contextSizeEdited = bag.contextSizeEdited
@@ -152,6 +157,7 @@ export function sessionSettingsToBag(
       [embeddingSlot]: settings.embeddingModel,
     }
   }
+  if (settings.devices !== undefined) bag.devices = { ...settings.devices }
   if (settings.contextSize !== undefined) {
     bag.contextSize = settings.contextSize
     bag.requestedContextSize = settings.contextSize
@@ -160,13 +166,16 @@ export function sessionSettingsToBag(
     'contextSizeEdited',
     'thinkingEnabled',
     'toolDelegationEnabled',
-    'builtinToolEnablement',
-    'builtinToolPresetEnablement',
     'builtinToolDefaultPresets',
     'cloudProviderId',
     ...SAMPLING_AND_PROMPT_KEYS,
   ] as const) {
     if (settings[key] !== undefined) bag[key] = settings[key]
+  }
+  // A template that pins one switch must not drop the Defaults' other switches.
+  for (const key of ['builtinToolEnablement', 'builtinToolPresetEnablement'] as const) {
+    const entries = asRecord<boolean>(settings[key])
+    if (entries) bag[key] = { ...asRecord<boolean>(base[key]), ...entries }
   }
   // A recommendation the Defaults adopted says nothing about the session's own value.
   if (settings.temperature !== undefined) bag.temperatureFromModel = settings.temperatureFromModel
@@ -219,4 +228,42 @@ export function keepUneditedSettings(
     else Object.assign(settings, { [key]: stored[key] })
   }
   return { settings, edited }
+}
+
+/** What an Enable Request switches on in a Session's Session Settings. */
+export type SessionSettingsEnable = {
+  capabilities?: readonly string[]
+  tools?: readonly string[]
+  mediaPresets?: readonly string[]
+}
+
+/** What the Session resolves today where its own settings leave a field out. */
+export type SessionSettingsEnableBase = {
+  capabilities: readonly string[]
+  builtinToolEnablement?: Record<string, boolean>
+  builtinToolPresetEnablement?: Record<string, boolean>
+}
+
+const switchedOn = (names: readonly string[] | undefined) =>
+  Object.fromEntries((names ?? []).map((name) => [name, true]))
+
+export function withEnabledInSessionSettings(
+  settings: AgentSessionSettings,
+  enable: SessionSettingsEnable,
+  base: SessionSettingsEnableBase,
+): AgentSessionSettings {
+  return {
+    ...settings,
+    capabilities: [
+      ...new Set([...(settings.capabilities ?? base.capabilities), ...(enable.capabilities ?? [])]),
+    ],
+    builtinToolEnablement: {
+      ...(settings.builtinToolEnablement ?? base.builtinToolEnablement),
+      ...switchedOn(enable.tools),
+    },
+    builtinToolPresetEnablement: {
+      ...(settings.builtinToolPresetEnablement ?? base.builtinToolPresetEnablement),
+      ...switchedOn(enable.mediaPresets),
+    },
+  }
 }

@@ -1,4 +1,5 @@
 import type { SettingsBag } from '@/lib/agentSessionSettings'
+import { type DeviceChoice, coerceDeviceMap, resolveSessionDevice } from '@/lib/deviceChoice'
 import {
   isAdoptable,
   recommendedReasoningEffort,
@@ -50,6 +51,8 @@ export type InferenceForTurn = {
   maxContextSizeFromModel?: unknown
   getCurrentDeviceId: () => string | null | undefined
   getCurrentDeviceName: () => string | null | undefined
+  /** The Session device a turn's readiness ships, if it picked a live one. */
+  readinessDeviceChoice: (serviceName: string) => DeviceChoice | undefined
   contextSize?: number
   /** Required so a source without it fails to compile instead of silently granting no tools. */
   activeLlmModel:
@@ -152,6 +155,12 @@ const DEFAULT_TEMPERATURE = 0.7
 const DEFAULT_CONTEXT_SIZE = 8192
 const DEFAULT_MAX_TOKENS = 1024
 
+/** Bag device keys per chat backend — the backendServices store names them by service. */
+const SERVICE_OF: Record<string, string> = {
+  llamaCPP: 'llamacpp-backend',
+  openVINO: 'openvino-backend',
+}
+
 const asRecord = <T>(value: unknown): Record<string, T> =>
   value && typeof value === 'object' ? { ...(value as Record<string, T>) } : {}
 
@@ -201,7 +210,11 @@ export function storedSessionInference(
       : undefined
   const cloudCaps = cloudModel && provider ? provider.capabilitiesFor(cloudModel) : undefined
 
-  const device = service?.devices.find((entry) => entry.selected)
+  // A Session that picked its own device runs on it; the machine selection is
+  // the fallback (and what a Session without a pick inherits).
+  const bagDevices = coerceDeviceMap(bag.devices)
+  const sessionDevice = local ? bagDevices[SERVICE_OF[local]] : undefined
+  const device = service ? resolveSessionDevice(service.devices, sessionDevice) : undefined
   const onNpu = backend === 'openVINO' && !!device?.id.includes('NPU')
 
   const maxContextSize = backend === 'cloud' ? cloudCaps?.contextLength : model?.maxContextSize
@@ -299,6 +312,12 @@ export function storedSessionInference(
     maxContextSizeFromModel: maxContextSize,
     getCurrentDeviceId: () => device?.id ?? null,
     getCurrentDeviceName: () => device?.name ?? null,
+    readinessDeviceChoice: (_serviceName: string) =>
+      sessionDevice &&
+      device &&
+      (device.id === sessionDevice.id || device.uuid === sessionDevice.uuid)
+        ? { id: device.id, uuid: device.uuid }
+        : undefined,
     contextSize,
     activeLlmModel: model ?? null,
     embeddingBackend,

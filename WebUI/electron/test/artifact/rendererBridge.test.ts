@@ -48,6 +48,15 @@ describe('renderer request bridge', () => {
     expect(mediaRequestsPending()).toBe(0)
   })
 
+  it('names the run or turn asking, so a remote kernel asks the renderer that started it', async () => {
+    void requestRenderer(
+      { kind: 'artifact-check-models', requiredModels: [] },
+      { owner: { runId: 'run-1', conversationKey: 'session-a' } },
+    )
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]).toMatchObject({ runId: 'run-1', conversationKey: 'session-a' })
+  })
+
   it('forwards progress pings without settling the request', async () => {
     const onProgress = vi.fn()
     const pending = requestRenderer<boolean>(

@@ -36,6 +36,10 @@ vi.mock('@/assets/js/permissions/permissions', () => ({
   vramWarningGrantKey: (presetName: string) => `vram-warning:${presetName}`,
 }))
 
+vi.mock('@/assets/js/store/textInference', () => ({
+  useTextInference: () => ({ sessionDeviceChoice: () => undefined }),
+}))
+
 vi.mock('@/assets/js/store/setupWizard', () => ({
   useSetupWizard: () => ({ openWizard: vi.fn() }),
 }))

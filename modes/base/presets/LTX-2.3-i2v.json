@@ -31,7 +31,7 @@
     "useLookupTable": false
   },
   "requiredCustomNodes": [
-    "Lightricks/ComfyUI-LTXVideo@2acf7af8991f33b5cc06ec26753cb6e88e057d04",
+    "Lightricks/ComfyUI-LTXVideo@ced6bad92b82f90028e1e1fd5a37527302550fc5",
     "city96/ComfyUI-GGUF@6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
     "evanspearman/ComfyMath@939bb813f1c0ace959b62f20bb2da47190c4e211"
   ],

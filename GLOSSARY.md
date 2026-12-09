@@ -60,6 +60,14 @@ _Avoid_: favourite, starred
 **Recent Session**:
 A Session that is neither pinned nor in a Session Group, listed by when it was last used.
 
+**Harness**:
+The agent engine an Assistant Session's turns or an Agent's runs work on: the built-in AI
+Playground agent (Pi) or Hermes Agent. A Session picks it before its first turn and keeps it
+after; so, under Hermes, does its Workspace. Hermes works in the Workspace and is shown none of the
+other Mounted Folders, which its first turn takes off the Session's list; it is not sandboxed, so
+the Workspace is where it starts, not a limit on what it can reach.
+_Avoid_: engine, backend, runtime
+
 **Harness Session**:
 The agent harness's own conversation inside a Session: one per chat preset chatted with there,
 carrying its full context across its turns, plus a fresh one for each Agent Run, which its
@@ -95,8 +103,8 @@ Agent and Quick Coder work in their game's folder instead.
 _Avoid_: Session Folder, output folder, media folder
 
 **Artifact**:
-A file a turn produced — an image, video, 3D model or audio clip — kept in the Workspace it was
-produced in.
+A file a turn produced or brought in for the user — an image, video, 3D model or audio clip, a
+Website Screenshot or a Page Image — kept in the Workspace it was produced in.
 _Avoid_: media item, output, generation
 
 **Attached Document**:
@@ -167,20 +175,41 @@ default for every new Session — Files and shell, Media generation, Document se
 access and Website screenshots — and the rest are the user's to opt into.
 _Avoid_: skill, plugin, tool
 
+**Tool**:
+One action a Capability gives the agent that the user can switch off on its own while the
+Capability stays on — Generate media, Transform image, Text To Speech, Speech To Text and
+Capture screenshot inside Media generation.
+_Avoid_: media gen tool (say which: the Capability or the Tool)
+
+**Enable Request**:
+The yes/no question the assistant asks in a Session when the user wants something a switched-off
+Capability, Tool or Media Preset could do; a yes switches it on in that Session's Session
+Settings, from the current Turn onwards.
+_Avoid_: enable card, enable offer, ghost tool
+
 **Readable Page**:
-The text-and-list form of a web page the assistant reads: its visible text, its links and its
-fields, each described in the page's own words. It is a page as words to read, not markup to
-parse.
+The text-and-list form of a web page the assistant reads: its visible text, its links, its
+fields and its main images, each described in the page's own words. It is a page as words to
+read, not markup to parse.
 _Avoid_: the HTML, scrape, dump
+
+**Page Image**:
+An image a web page shows — a product photo, a poster, a listing picture — saved into the
+Workspace exactly as the site serves it, picked from the Readable Page by Web access. It is the
+site's own file: not a picture of the page, which is a Website Screenshot, and not something the
+assistant made. When a user asks for "a screenshot" of a thing on a page, a Page Image is usually
+what they mean.
+_Avoid_: downloaded image, web image, scraped image
 
 **Website Screenshot**:
 A picture of a web page, taken to show the user and kept in the Workspace as an Artifact. The
 assistant may capture any web page, or a page of the Session's own work, and nothing more
-happens on the page: it can only look. A capture takes the page's viewport at a chosen size;
+happens on the page: it can only look. A capture takes the page's viewport at a fixed desktop size;
 it never targets an element and never scrolls below the fold. The capture looks at the page on
 its own and shares no window and no page state with the web tools. The capture Web debugging
 makes of a page it is inspecting is one of its own actions, not a Website Screenshot, and a
-picture of the user's screen is a Window Screenshot.
+picture of the user's screen is a Window Screenshot. An image the page itself shows is a Page
+Image, saved as it is rather than captured.
 _Avoid_: browser screenshot, debug screenshot, page capture
 
 **Window Screenshot**:
@@ -192,9 +221,15 @@ _Avoid_: screen recording, page capture, website screenshot
 ## Media
 
 **Media Specialist**:
-The helper that turns a request for an image, video or 3D model into the workflow that makes it
-and the settings to run it with.
+The helper that turns a request for an image, video or 3D model into the Media Preset that makes
+it and the settings to run it with.
 _Avoid_: media agent, media subagent
+
+**Media Preset**:
+An image, video or 3D preset — the one a Media Mode runs directly, and the one the Media
+Specialist picks for a request. Each can be switched off per Session so the assistant does not
+use it.
+_Avoid_: workflow, comfy preset
 
 **Source Image**:
 The existing image a request for media transforms: an image the user attached, or an earlier
@@ -327,9 +362,24 @@ _Avoid_: global settings
 
 **App Settings**:
 The dialog holding app-wide preferences: language, prompt bar style, HuggingFace access,
-Permissions, developer toggles, the Component Manager and the Model Library. Opened from the
-header, never from inside a Session.
+Permissions, the Developer Access controls, the Component Manager and the Model Library. Opened
+from the header, never from inside a Session.
 _Avoid_: global settings, preferences
+
+## Developer
+
+**Developer Access**:
+Whether this build exposes developer-only controls: on in a build run from source, or in a
+packaged build whose Debug Controls switch is on. It reveals the extra Settings → Developer rows
+and the other developer-only entry points, the Bug Report among them.
+_Avoid_: developer mode, debug mode, dev mode, dev-only, debug build
+
+**Bug Report**:
+A developer-only, per-Session bundle the user saves and attaches to a bug report. It carries the
+Session's record, its history ledger, the app logs that overlap the Session, the harness records
+it references, and the machine's environment. Conversation text is included; attachments and
+Workspace media never are.
+_Avoid_: support bundle, diagnostics bundle, log dump, export
 
 ## Components
 

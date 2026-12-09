@@ -362,6 +362,13 @@ describe('notify_user', () => {
     expect(tool?.function?.description).not.toContain('Task step')
   }, 30000)
 
+  it('tells the model to send a file the user asks to have sent on a Channel', async () => {
+    await runTurn('aipg-agent-notify-send-asked')
+    const tool = requests[0].tools?.find((entry) => entry.function?.name === 'notify_user')
+    expect(tool?.function?.description).toMatch(/sent, shared or forwarded to them on a Channel/)
+    expect(tool?.function?.description).not.toContain('Do not call it otherwise')
+  }, 30000)
+
   it('is absent from a session without the notify capability', async () => {
     await runTurn('aipg-agent-notify-unticked', [])
     expect(requests.length).toBeGreaterThan(0)
@@ -547,17 +554,29 @@ describe('notify_user attachments', () => {
     })
   }, 30000)
 
-  it('sends nothing for an unsupported file and names it, why, and what is allowed', async () => {
-    attach('generated/model.obj')
-    notifyArgs = { message: SUMMARY, attachments: ['generated/model.obj'] }
-    await runTurn('aipg-agent-notify-obj')
+  it('sends any other file as a document after the text', async () => {
+    attach('report/summary.md', '# done')
+    notifyArgs = { message: SUMMARY, attachments: ['report/summary.md'] }
+    await runTurn('aipg-agent-notify-document')
+    expect(sent.map(({ text, media }) => [text, media?.kind, media?.filename])).toEqual([
+      [caption, undefined, undefined],
+      ['', 'document', 'summary.md'],
+    ])
+    expect(sent[1].media?.base64).toBe(Buffer.from('# done').toString('base64'))
+    expect(toolResultText()).toBe('delivered')
+  }, 30000)
+
+  it('sends nothing for a document over the document limit and names it and the limit', async () => {
+    const file = path.join(workspace, 'big.zip')
+    fs.writeFileSync(file, '')
+    fs.truncateSync(file, 10 * 1024 * 1024 + 1)
+    notifyArgs = { message: SUMMARY, attachments: ['big.zip'] }
+    await runTurn('aipg-agent-notify-document-huge')
     expect(sent).toEqual([])
     const result = toolResultText()
-    expect(result).toContain('generated/model.obj')
-    expect(result).toContain('unsupported file type')
-    expect(result).toContain('png, jpg, jpeg, webp')
-    expect(result).toContain('mp4, webm')
-    expect(result).toContain('glb')
+    expect(result).toContain('big.zip')
+    expect(result).toContain('larger than the 10 MB')
+    expect(result).toContain('any other file up to 10 MB')
   }, 30000)
 
   it('sends an attached 3D model as its screenshot captioned with the text, then the file', async () => {
@@ -624,7 +643,7 @@ describe('notify_user attachments', () => {
       [caption, 'photo', 'huge.jpg'],
       ['', 'document', 'huge.glb'],
     ])
-    expect(toolResultText()).toBe('delivered (3D file not sent: huge.glb: too large)')
+    expect(toolResultText()).toBe('delivered (file not sent: huge.glb: too large)')
   }, 30000)
 
   it('names every 3D file the channel refused in one Notification', async () => {
@@ -640,7 +659,7 @@ describe('notify_user attachments', () => {
       ['', 'document', 'rover.glb'],
     ])
     expect(toolResultText()).toBe(
-      'delivered (3D file not sent: ship.glb: too large; rover.glb: too large)',
+      'delivered (file not sent: ship.glb: too large; rover.glb: too large)',
     )
   }, 30000)
 
@@ -681,7 +700,8 @@ describe('notify_user attachments', () => {
     expect(description).toContain('wav, mp3, ogg')
     expect(description).toContain('3D model: glb')
     expect(description).toMatch(/picture of it plus the file/i)
-    expect(description).toMatch(/not sent unless/i)
+    expect(description).toMatch(/not sent with a notification unless attached/i)
+    expect(description).toContain('any other file up to 10 MB as a document')
   }, 30000)
 
   it('captions the first of several attachments and sends the rest after it, in order', async () => {

@@ -85,10 +85,15 @@ async function buildBrowserTool(host: CapabilityHost): Promise<ToolDefinition[]>
         'pages you created in the workspace. Open pages via the workspace HTTP preview URL ' +
         '(from your instructions), never file:// paths.',
       parameters: jsonSchemaParameters(BROWSER_INPUT_SCHEMA),
-      execute: async (toolCallId, params) => {
+      execute: async (toolCallId, params, signal) => {
         const action = params as Parameters<typeof runBrowserAction>[2]
         const url = resolvePreviewUrl(action.url)
-        const result = await runBrowserAction(host.sessionId, host.workspaceDir, { ...action, url })
+        const result = await runBrowserAction(
+          host.sessionId,
+          host.workspaceDir,
+          { ...action, url },
+          signal,
+        )
         return screenshotToolResult(host, toolCallId, result)
       },
     }) as ToolDefinition,
@@ -103,5 +108,6 @@ export const webDebugCapability: AgentCapability = {
     'output to debug them.',
   skills: [BROWSER_DEBUGGING_SKILL],
   buildTools: buildBrowserTool,
+  requestable: true,
   lazyEligible: true,
 }

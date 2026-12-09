@@ -103,3 +103,36 @@ describe('openImageInFolder', () => {
     expect(shellApi.showItemInFolder).not.toHaveBeenCalled()
   })
 })
+
+describe('media file actions on a thin client', () => {
+  const copyPath = String.raw`C:\Temp\AI Playground\workstation-files\ab12\castle.png`
+
+  function thinClientRegistry() {
+    return buildCoreSendRegistry({
+      getWin: () => undefined,
+      getServiceRegistry: () => null,
+      appLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
+      mediaDir: String.raw`C:\AI Playground\media`,
+      getLocalPathFromAipgMediaUrl: () => String.raw`C:\AI Playground\media\castle.png`,
+      thinClientMediaCopy: async () => copyPath,
+      externalRes: '',
+      handleChatTelemetryEvent: vi.fn() as never,
+      setVerboseAgentLogging: vi.fn() as never,
+    })
+  }
+
+  it("opens this device's copy of the workstation file", async () => {
+    thinClientRegistry().openImageWithSystem({} as never, 'aipg-media://media/castle.png')
+
+    await vi.waitFor(() => expect(shellApi.openPath).toHaveBeenCalledWith(copyPath))
+    expect(shellApi.openPath).toHaveBeenCalledTimes(1)
+  })
+
+  it("reveals this device's copy, not a path that exists only on the workstation", async () => {
+    setPlatform('linux')
+
+    thinClientRegistry().openImageInFolder({} as never, 'aipg-media://media/castle.png')
+
+    await vi.waitFor(() => expect(shellApi.showItemInFolder).toHaveBeenCalledWith(copyPath))
+  })
+})

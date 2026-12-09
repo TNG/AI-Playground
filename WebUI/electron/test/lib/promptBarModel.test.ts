@@ -71,12 +71,30 @@ describe('promptBarModel header chips', () => {
       },
       {
         kind: 'model',
-        name: 'Qwen3.5-9B-Q4_K_M',
+        name: 'Qwen3.5-9B · Q4_K_M',
         id: 'unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf',
         source: 'chat',
       },
       { kind: 'preset', name: 'Assistant', label: 'Assistant', image: 'assistant.png' },
     ])
+  })
+
+  it('puts the assistant harness between the model and the preset', () => {
+    const kinds = (harness: 'pi' | 'hermes') =>
+      promptBarModel(input({ harness })).headerChips.map((chip) =>
+        chip.kind === 'harness' ? chip.harness : chip.kind,
+      )
+    expect(kinds('pi')).toEqual(['backend', 'model', 'pi', 'preset'])
+    expect(kinds('hermes')).toEqual(['backend', 'model', 'hermes', 'preset'])
+  })
+
+  it('leaves the harness chip off any preset other than Assistant', () => {
+    const gameAgent = { ...assistant, name: 'Game Agent', agentPreset: true }
+    expect(
+      promptBarModel(input({ activePreset: gameAgent, harness: 'hermes' })).headerChips.map(
+        (chip) => chip.kind,
+      ),
+    ).toEqual(['backend', 'model', 'preset'])
   })
 
   it('names ComfyUI and the checkpoint for a comfy preset, never the chat backend', () => {
@@ -130,7 +148,7 @@ describe('promptBarModel header chips', () => {
     const model = promptBarModel(input({ activePreset: ltx })).headerChips.find(
       (c) => c.kind === 'model',
     )
-    expect(model).toMatchObject({ name: 'ltx-2.3-22b-distilled-Q4_K_S', source: 'comfy' })
+    expect(model).toMatchObject({ name: 'ltx-2.3-22b-distilled · Q4_K_S', source: 'comfy' })
   })
 
   it('shows no local device on the cloud backend', () => {

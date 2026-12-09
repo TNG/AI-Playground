@@ -22,6 +22,21 @@ vi.mock('@/assets/js/speech/speechIO', () => ({
 vi.mock('@/assets/js/store/channels', () => ({ useChannels: () => ({}) }))
 vi.mock('@/lib/render3dThumbnail', () => ({ render3dThumbnail: vi.fn() }))
 
+const confirmationsAskMock = vi.fn()
+vi.mock('@/assets/js/store/confirmations', () => ({
+  useConfirmations: () => ({ ask: (...args: unknown[]) => confirmationsAskMock(...args) }),
+}))
+vi.mock('@/assets/js/store/i18n', () => ({
+  useI18N: () => ({
+    state: {
+      MEDIA_DEVICE_ASK_TITLE: 'Generate on another GPU?',
+      MEDIA_DEVICE_ASK_SUMMARY:
+        'This session runs on {session}, which image generation cannot use. The image will be generated on {media}.',
+      MEDIA_DEVICE_ASK_REMEMBER: "Don't ask again for this device pair",
+    },
+  }),
+}))
+
 vi.stubGlobal('window', {
   electronAPI: {
     chat: {
@@ -54,6 +69,7 @@ describe('chatAskBridge', () => {
     synthesizeClipMock.mockReset()
     readyTranscriptionMock.mockReset().mockResolvedValue({ downloadPrompted: false })
     transcribeMock.mockReset()
+    confirmationsAskMock.mockReset()
   })
 
   it('answers a declined synthesis download as declined', async () => {
@@ -86,5 +102,54 @@ describe('chatAskBridge', () => {
     const answer = await ask({ requestId: 'r3', kind: 'speech-synthesize', text: 'hi', voice: {} })
 
     expect(answer).toEqual({ requestId: 'r3', error: 'disk full' })
+  })
+
+  it('opens an in-chat confirmation card for a media-device ask and relays the answer', async () => {
+    confirmationsAskMock.mockResolvedValue({ answer: true, remember: true })
+
+    const answer = await ask({
+      requestId: 'r4',
+      kind: 'confirm-media-device',
+      sessionDeviceName: 'Intel(R) Arc(TM) Pro Graphics',
+      mediaDeviceName: 'NVIDIA GeForce RTX 5080',
+      conversationKey: 'chat-9',
+    })
+
+    expect(confirmationsAskMock).toHaveBeenCalledWith({
+      conversationKey: 'chat-9',
+      title: 'Generate on another GPU?',
+      summaryMarkdown:
+        'This session runs on **Intel(R) Arc(TM) Pro Graphics**, which image generation ' +
+        'cannot use. The image will be generated on **NVIDIA GeForce RTX 5080**.',
+      origin: 'desktop',
+      rememberable: true,
+    })
+    expect(answer).toEqual({ requestId: 'r4', result: { proceed: true, remember: true } })
+  })
+
+  it('relays a declined media-device ask', async () => {
+    confirmationsAskMock.mockResolvedValue({ answer: false, remember: false })
+
+    const answer = await ask({
+      requestId: 'r5',
+      kind: 'confirm-media-device',
+      sessionDeviceName: 'Intel(R) Arc(TM) Pro Graphics',
+      mediaDeviceName: 'NVIDIA GeForce RTX 5080',
+      conversationKey: 'chat-9',
+    })
+
+    expect(answer).toEqual({ requestId: 'r5', result: { proceed: false, remember: false } })
+  })
+
+  it('proceeds silently when the media-device ask has no conversation to render in', async () => {
+    const answer = await ask({
+      requestId: 'r6',
+      kind: 'confirm-media-device',
+      sessionDeviceName: 'Intel(R) Arc(TM) Pro Graphics',
+      mediaDeviceName: 'NVIDIA GeForce RTX 5080',
+    })
+
+    expect(confirmationsAskMock).not.toHaveBeenCalled()
+    expect(answer).toEqual({ requestId: 'r6', result: { proceed: true } })
   })
 })

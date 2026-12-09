@@ -22,7 +22,6 @@ import { runInputOf } from '@/lib/taskSteps'
 import { turnMessageIds, turnRemovalOf } from '@/lib/turnRemoval'
 import {
   generationFailure,
-  oneLine,
   placeholderArtifacts,
   runArtifacts,
   runFailure,
@@ -39,6 +38,7 @@ import {
   audioFooter,
   chatAnswerFooter,
   harnessTurnIds,
+  answeredByHermes,
   noFooter,
 } from '@/lib/turnFooter'
 import { agentTurnHasChatAffordances } from '@/lib/chatAffordances'
@@ -639,6 +639,7 @@ function withAnswers(
 }
 
 function harnessTurnOf(turn: AgentTurn): HarnessTurnRef | undefined {
+  if (answeredByHermes(turn.answers)) return undefined
   return {
     harnessSessionId: turn.harnessSessionId,
     ...(turn.prompt ? { promptId: turn.id } : {}),
@@ -958,17 +959,31 @@ function markLiveAgentTurns(
           ? null
           : last.queued
             ? { kind: 'queued' }
-            : (partsLiveStatus('agent', last.answers, mediaSteps) ?? { kind: 'working' })
+            : agentLiveStatus(last, agent, mediaSteps)
     const error = joinErrors([last.details.error, agent.error])
-    const errorLine = oneLine(agent.error)
+    const errorLine = agent.error?.trim() || undefined
     last.details = {
       ...last.details,
       ...(live ? { live } : {}),
       ...(error ? { error } : {}),
       ...(errorLine ? { errorLine } : {}),
     }
-    if (agent.open) last.questionKey = id
+    last.questionKey = id
   }
+}
+
+/** A running tool first, then what the turn waits on (a backend starting), then its parts. */
+function agentLiveStatus(
+  turn: AgentTurn,
+  agent: LiveAgentTurn,
+  mediaSteps: Readonly<Record<string, MediaStepStatus>>,
+): TurnLiveStatus {
+  const fromParts = partsLiveStatus('agent', turn.answers, mediaSteps)
+  return (
+    (fromParts?.kind === 'tool' ? fromParts : null) ??
+    (agent.activity ? { kind: 'activity', ...agent.activity } : null) ??
+    fromParts ?? { kind: 'working' }
+  )
 }
 
 /** A run in flight is live on its Harness Session's newest turn, even before that one streams. */

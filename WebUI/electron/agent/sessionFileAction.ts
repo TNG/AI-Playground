@@ -1,6 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { SessionFileAction, SessionFileReadResult } from '@/types/agentIpc'
+import type {
+  SessionFileAction,
+  SessionFileBytesResult,
+  SessionFileReadResult,
+} from '@/types/agentIpc'
 import type { IpcMutationResult } from '@/types/ipcChannels'
 import type { SessionFileMounts } from './sessionWorkspace.ts'
 
@@ -143,6 +147,30 @@ export function sessionFileReader(deps: Pick<SessionFileDeps, 'mountsOf'>) {
       const lineTruncated = !full && lines.length > SESSION_FILE_PREVIEW_LINES
       const content = lineTruncated ? lines.slice(0, SESSION_FILE_PREVIEW_LINES).join('\n') : text
       return { success: true, data: { content, truncated: byteTruncated || lineTruncated } }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+}
+
+// ── Hand a written file to a thin client ───────────────────────────────────
+
+/** Large enough for anything a turn writes; a bigger file is opened on the workstation. */
+export const SESSION_FILE_BYTES_CAP = 256 * 1024 * 1024
+
+export function sessionFileBytesReader(deps: Pick<SessionFileDeps, 'mountsOf'>) {
+  return async (sessionId: string, rawPath: string): Promise<SessionFileBytesResult> => {
+    try {
+      if (!sessionId || !rawPath) return { success: false, error: 'invalid file request' }
+      const mounts = await deps.mountsOf(sessionId)
+      if (!mounts) return { success: false, error: 'This session has no workspace folder.' }
+      const filePath = resolveSessionFilePath(mounts, rawPath)
+      if (!filePath) return { success: false, error: 'The file no longer exists.' }
+      if ((await fs.promises.stat(filePath)).size > SESSION_FILE_BYTES_CAP) {
+        return { success: false, error: 'The file is too large to send to this device.' }
+      }
+      const bytes = new Uint8Array(await fs.promises.readFile(filePath))
+      return { success: true, name: path.basename(filePath), bytes }
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) }
     }

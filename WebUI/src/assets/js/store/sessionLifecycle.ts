@@ -12,6 +12,7 @@ import { useSessionTabs } from '@/assets/js/store/sessionTabs'
 import { modelDownloads } from '@/assets/js/models/modelDownloadQueue'
 import { downloadPercent } from '@/lib/downloadPercent'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
+import { hydrateStoredPreferredDevice } from '@/lib/preferredDevice'
 import { sessionReopenPreset } from '@/lib/sessionReopenPreset'
 import { usePromptBarPresetSwitch } from '@/lib/usePromptBarPresetSwitch'
 import { sessionRowStatus, type SessionRowStatus } from '@/lib/sessionRowStatus'
@@ -47,23 +48,22 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
     },
   )
 
-  async function openSession(
-    id: string,
-    landing: SessionTabLanding = 'open-session',
-  ): Promise<void> {
-    if (id === sessions.openSessionId) return sessionTabs.land(landing)
-    const opened = await sessions.open(id)
-    if (sessions.openSessionId === id) sessionTabs.land(landing)
-    if (sessions.openSessionId !== id) return
-    // The created-files listing is what the transcript chips read: a refresh on
-    // open catches files deleted outside the app since the last trigger.
-    void sessionFiles.refresh()
+  /**
+   * Puts the prompt bar on the preset the open Session starts on: the one its prompt bar last
+   * sat on, falling back to the one of its last turn.
+   */
+  async function restoreOpenSessionPreset(): Promise<void> {
+    const id = sessions.openSessionId
+    if (!id) return
     const known = presets.presets.map((preset) => preset.name)
-    const last = sessionReopenPreset(opened, known, sessions.sessions[id]?.pickedAgentId)
+    const lastTurn = sessionReopenPreset(
+      sessions.lastOpenedPreset,
+      known,
+      sessions.sessions[id]?.pickedAgentId,
+    )
     await sessionSettings.whenLoaded()
-    // The preset the user's prompt bar last sat on outranks the last turn's.
     const picked = sessionReopenPreset(sessionSettings.selectedPreset, known, undefined)
-    const target = picked ?? last
+    const target = picked ?? lastTurn
     if (!target) return
     const sameVariant =
       !target.variant || presets.activeVariantName[target.preset] === target.variant
@@ -72,6 +72,27 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
       variant: target.variant,
       skipMemoryAlert: true,
     })
+  }
+
+  async function openSession(
+    id: string,
+    landing: SessionTabLanding = 'open-session',
+  ): Promise<void> {
+    if (id === sessions.openSessionId) return sessionTabs.land(landing)
+    await sessions.open(id)
+    if (sessions.openSessionId === id) sessionTabs.land(landing)
+    if (sessions.openSessionId !== id) return
+    // The created-files listing is what the transcript chips read: a refresh on
+    // open catches files deleted outside the app since the last trigger.
+    void sessionFiles.refresh()
+    await restoreOpenSessionPreset()
+  }
+
+  /** Deletes a Session; deleting the open one puts the prompt bar on its replacement's preset. */
+  async function removeSession(id: string): Promise<void> {
+    const wasOpen = sessions.openSessionId === id
+    await sessions.remove(id)
+    if (wasOpen) await restoreOpenSessionPreset()
   }
 
   /**
@@ -97,6 +118,9 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
    * from last selected; Assistant still covers a gated or unknown one.
    */
   async function newSession(options: NewSessionOptions = {}): Promise<void> {
+    // The default-GPU seed reads what the CM actually persisted — a stale in-memory
+    // copy (HMR reset, a save that failed, another window's write) must not decide it.
+    await hydrateStoredPreferredDevice()
     const selection =
       options.settingsFrom === undefined
         ? null
@@ -180,7 +204,16 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
     return false
   }
 
-  return { openSession, openFromChannel, newSession, rowStatus, stopOpenTurn, stopTurnIn }
+  return {
+    openSession,
+    openFromChannel,
+    newSession,
+    removeSession,
+    restoreOpenSessionPreset,
+    rowStatus,
+    stopOpenTurn,
+    stopTurnIn,
+  }
 })
 
 if (import.meta.hot) {

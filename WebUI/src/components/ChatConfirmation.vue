@@ -26,13 +26,20 @@
         >
           {{ i18nState.COM_CANCEL }}
         </button>
+        <label
+          v-if="pending.rememberable"
+          class="flex items-center gap-1.5 text-xs text-muted-foreground"
+        >
+          <input v-model="remember" type="checkbox" class="size-3.5 accent-primary" />
+          {{ i18nState.MEDIA_DEVICE_ASK_REMEMBER }}
+        </label>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { QuestionMarkCircleIcon } from '@heroicons/vue/24/outline'
 import { useConfirmations } from '@/assets/js/store/confirmations'
 import { useI18N } from '@/assets/js/store/i18n'
@@ -53,6 +60,11 @@ const i18nState = useI18N().state
 
 const pending = computed(() => confirmations.forConversation(props.conversationKey))
 
+const remember = ref(false)
+watch(pending, () => {
+  remember.value = false
+})
+
 const remoteHint = computed(() => {
   const channel = pending.value?.channelLabel
   const where = channel ? channel.charAt(0).toUpperCase() + channel.slice(1) : 'the channel'
@@ -60,6 +72,6 @@ const remoteHint = computed(() => {
 })
 
 function decide(answer: boolean) {
-  if (pending.value) confirmations.resolve(pending.value.id, answer)
+  if (pending.value) confirmations.resolve(pending.value.id, answer, remember.value)
 }
 </script>

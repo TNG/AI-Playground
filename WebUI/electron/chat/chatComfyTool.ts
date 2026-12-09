@@ -1,7 +1,9 @@
 import type { ModelMessage } from 'ai'
 import { findSourceImage } from '@/lib/findSourceImage'
 import type { ArtifactRunOwner } from '@/types/kernelEvents'
+import type { SessionDeviceChoice } from '@/types/chatIpc'
 import { runInProcessComfyTool, type InProcessComfyArgs } from '../artifact/inProcessComfy'
+import type { EnableGate } from '../permissions/enableGate'
 
 // Chat (and the nested specialist) `comfyUI` / `comfyUiImageEdit` execute
 // in-process against the Artifact runner — same cut as Agent Mode's
@@ -26,6 +28,9 @@ export async function executeChatComfyTool(options: {
   declinedWorkflows?: Set<string>
   /** The workflows the turn enables; main refuses any other. */
   allowedWorkflows?: readonly string[]
+  enableGate?: EnableGate
+  /** The turn's local GPU; the media-device consent gate asks when ComfyUI can't use it. */
+  sessionDevice?: SessionDeviceChoice
 }): Promise<Record<string, unknown>> {
   const isEdit = options.toolName === 'comfyUiImageEdit'
   let source = isEdit ? (findSourceImage(options.messages ?? []) ?? undefined) : undefined
@@ -40,6 +45,7 @@ export async function executeChatComfyTool(options: {
     toolName: options.toolName,
     declinedWorkflows: options.declinedWorkflows,
     ...(options.allowedWorkflows ? { allowedWorkflows: options.allowedWorkflows } : {}),
+    ...(options.enableGate ? { enableGate: options.enableGate } : {}),
     args: {
       ...((options.input ?? {}) as InProcessComfyArgs),
       ...(options.defaultWorkflow ? { defaultWorkflow: options.defaultWorkflow } : {}),
@@ -49,6 +55,7 @@ export async function executeChatComfyTool(options: {
     owner: options.owner,
     conversationKey: options.conversationKey,
     keepModelsLoaded: options.keepModelsLoaded,
+    ...(options.sessionDevice ? { sessionDevice: options.sessionDevice } : {}),
     signal: options.abortSignal,
   })
 }

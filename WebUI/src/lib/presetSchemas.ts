@@ -166,6 +166,9 @@ export const ComfyUiPresetSchema = BasePresetFieldsSchema.extend({
   // Extra ComfyUI launch flags this workflow needs (e.g. an attention mode a
   // model requires). They are added to the backend command line for this run only.
   requiredComfyUiParameters: z.array(z.string()).optional(),
+  // Default/user launch flags this workflow cannot run with (e.g. `--lowvram`),
+  // removed from the command line for this run only, together with their value.
+  droppedComfyUiParameters: z.array(z.string()).optional(),
   // ComfyUI-specific settings can be ComfyInput
   settings: z.array(z.union([ComfyInputSchema, SettingSchema])).default([]),
   // Resolution configuration for aspect ratio and megapixel options
@@ -227,6 +230,8 @@ export const ChatPresetSchema = BasePresetFieldsSchema.omit({ backend: true }).e
   agentWorkspace: z.enum(['pick', 'games']).optional(),
   // `systemPrompt` replaces Pi's coding-agent prompt; file and shell tools need `files`.
   agentOwnsPrompt: z.boolean().optional(),
+  // Which agent runtime runs the turns: AIPG's built-in Pi (default) or the Hermes Agent sidecar.
+  harness: z.enum(['pi', 'hermes']).optional(),
   requiresCoding: z.boolean().optional(), // Filter models to ones fit for writing code
   // Filter models to ones reliable at multi-step tool use (Agent, Game Agent, Quick Coder).
   requiresAgentic: z.boolean().optional(),

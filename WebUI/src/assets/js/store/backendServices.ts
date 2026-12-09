@@ -9,6 +9,7 @@ import {
   type FileBackedPreferencesApi,
 } from '@/lib/fileBackedPreferences'
 import { connectKernelEventStream } from '@/assets/js/projection/kernelProjection'
+import type { DeviceChoice } from '@/types/chatIpc'
 
 export const allBackendServiceNames = [
   'ai-backend',
@@ -18,6 +19,7 @@ export const allBackendServiceNames = [
   'llamacpp-backend',
   'openvino-backend',
   'comfyui-backend',
+  'hermes-backend',
 ] as const
 
 export type BackendServiceName = (typeof allBackendServiceNames)[number]
@@ -50,6 +52,7 @@ export const useBackendServices = defineStore('backendServices', () => {
     'comfyui-backend': null,
     'llamacpp-backend': null,
     'openvino-backend': null,
+    'hermes-backend': null,
   })
 
   // User's version overrides (persisted)
@@ -138,6 +141,7 @@ export const useBackendServices = defineStore('backendServices', () => {
     'comfyui-backend': {},
     'llamacpp-backend': {},
     'openvino-backend': {},
+    'hermes-backend': {},
   })
 
   function applyInstalledVersionFromService(service: ApiServiceInformation): void {
@@ -723,7 +727,7 @@ export const useBackendServices = defineStore('backendServices', () => {
     contextSize?: number,
     modelArgs?: string,
     skipGpuAdmission?: boolean,
-    options?: { remember?: boolean },
+    options?: { remember?: boolean; device?: DeviceChoice },
   ): Promise<void> {
     try {
       const result = await window.electronAPI.ensureBackendReadiness(
@@ -773,6 +777,22 @@ export const useBackendServices = defineStore('backendServices', () => {
       }
     } catch (error) {
       console.error(`Failed to start transcription server:`, error)
+      throw error
+    }
+  }
+
+  /**
+   * Apply a Session's device to a speech server (by the settings bag's device
+   * key) before it is used: a running server on another device is bounced.
+   */
+  async function applySessionDevice(key: string, device?: DeviceChoice): Promise<void> {
+    try {
+      const result = await window.electronAPI.applySessionDevice(key, device)
+      if (!result.success) {
+        throw new Error(result.error || `Failed to apply session device ${key}`)
+      }
+    } catch (error) {
+      console.error(`Failed to apply session device ${key}:`, error)
       throw error
     }
   }
@@ -929,6 +949,7 @@ export const useBackendServices = defineStore('backendServices', () => {
     ensureBackendReadiness,
     ensureEmbeddingServerReady,
     startTranscriptionServer,
+    applySessionDevice,
     stopTranscriptionServer,
     getTranscriptionServerUrl,
     startSpeechServer,

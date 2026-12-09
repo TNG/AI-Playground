@@ -16,12 +16,7 @@ class FakeBrowserWindow {
   destroyed = false
   url = ''
   capturePageResult: { toPNG: () => Buffer } | Error = { toPNG: () => PNG }
-  sendCommand = vi.fn(async (method: string, _params?: unknown) => {
-    if (method === 'Page.captureScreenshot') {
-      return { data: PNG.toString('base64') }
-    }
-    return {}
-  })
+  sendCommand = vi.fn(async (_method: string, _params?: unknown) => ({}))
   webContents = {
     setAudioMuted: vi.fn(),
     debugger: {
@@ -51,7 +46,7 @@ class FakeBrowserWindow {
     this.destroyed = true
   })
 
-  constructor() {
+  constructor(readonly options: { webPreferences?: { backgroundThrottling?: boolean } } = {}) {
     instances.push(this)
   }
 }
@@ -186,33 +181,31 @@ describe('the Web debugging screenshot action', () => {
     expect(fs.existsSync(path.join(workspace, 'generated'))).toBe(false)
   })
 
-  it('falls back to the page capture when the debugger capture throws', async () => {
-    const workspace = tempDir('aipg-shot-fallback-')
+  it('captures through the window, sending no debugger command for the screenshot', async () => {
+    const workspace = tempDir('aipg-shot-window-')
     const tool = await browserTool(workspace)
     await openBrowser(tool)
-    instances[0].sendCommand.mockImplementation(async (method: string) => {
-      if (method === 'Page.captureScreenshot') throw new Error('debugger detached')
-      return {}
-    })
+    instances[0].sendCommand.mockClear()
 
-    const result = await tool.execute('shot-fallback', { action: 'screenshot' })
+    const result = await tool.execute('shot-window', { action: 'screenshot' })
 
-    expect(instances[0].sendCommand).toHaveBeenCalledWith('Page.captureScreenshot', {
-      format: 'png',
-    })
-    expect(instances[0].webContents.capturePage).toHaveBeenCalled()
+    expect(instances[0].webContents.capturePage).toHaveBeenCalledOnce()
+    expect(instances[0].sendCommand).not.toHaveBeenCalled()
     expect(pngFiles(workspace)).toHaveLength(1)
     expect(text(result)).toMatch(/^Saved screenshot to /)
+  })
+
+  it('keeps the hidden window rendering at full rate', async () => {
+    const tool = await browserTool(tempDir('aipg-shot-throttle-'))
+    await openBrowser(tool)
+
+    expect(instances[0].options.webPreferences?.backgroundThrottling).toBe(false)
   })
 
   it('writes no file and reports a failure when the capture is empty', async () => {
     const workspace = tempDir('aipg-shot-empty-')
     const tool = await browserTool(workspace)
     await openBrowser(tool)
-    instances[0].sendCommand.mockImplementation(async (method: string) => {
-      if (method === 'Page.captureScreenshot') return { data: '' }
-      return {}
-    })
     instances[0].capturePageResult = { toPNG: () => Buffer.alloc(0) }
 
     const result = await tool.execute('shot-empty', { action: 'screenshot' })
@@ -222,14 +215,10 @@ describe('the Web debugging screenshot action', () => {
     expect(fs.existsSync(path.join(workspace, 'generated'))).toBe(false)
   })
 
-  it('writes no file and reports a failure when both capture paths throw', async () => {
+  it('writes no file and reports a failure when the capture throws', async () => {
     const workspace = tempDir('aipg-shot-broken-')
     const tool = await browserTool(workspace)
     await openBrowser(tool)
-    instances[0].sendCommand.mockImplementation(async (method: string) => {
-      if (method === 'Page.captureScreenshot') throw new Error('debugger gone')
-      return {}
-    })
     instances[0].capturePageResult = new Error('no frame')
 
     const result = await tool.execute('shot-broken', { action: 'screenshot' })

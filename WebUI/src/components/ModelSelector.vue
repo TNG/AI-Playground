@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { nextTick, ref } from 'vue'
-import { type LlmBackend, useTextInference } from '@/assets/js/store/textInference'
+import { type LlmBackend, type LlmModel, useTextInference } from '@/assets/js/store/textInference'
 import { usePresets } from '@/assets/js/store/presets'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import {
@@ -19,6 +19,9 @@ import { modelPassesCapabilityFilters, type CapabilityKey } from '@/assets/js/ca
 import { llmModelChoices, type ModelChoicePreset } from '@/lib/llmModelChoices'
 import { llamaCppFitTarget, vramFitTarget, useVramFitLevels } from '@/lib/useLlamaCppVramFit'
 import { useI18N } from '@/assets/js/store/i18n'
+import { modelName } from '@/lib/modelNames'
+import { groupModelFamilies } from '@/lib/modelFamilies'
+import type { VramFitVerdict } from '@/lib/vram'
 
 // Each prop left out falls back to the chat store; `bound` ties the pick to `modelValue`
 // (emitted, never selected in the store). `autoSelect` replaces a pick the list no longer offers.
@@ -29,6 +32,9 @@ const props = defineProps<{
   onNpu?: boolean
   modelValue?: string
   autoSelect?: boolean
+  side?: 'top' | 'right' | 'bottom' | 'left'
+  align?: 'start' | 'center' | 'end'
+  contentClass?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [modelName: string] }>()
 
@@ -99,7 +105,7 @@ function onOpenAutoFocus(e: Event) {
   nextTick(() => searchInput.value?.focus())
 }
 
-const items = computed(() => {
+const entries = computed(() => {
   const searchLc = search.value.trim().toLowerCase()
   const choices = llmModelChoices(textInference.llmModels, {
     backend: backend.value,
@@ -110,10 +116,10 @@ const items = computed(() => {
 
   return choices
     .filter((m) => {
-      // Case-insensitive substring search on the visible label (last path segment).
+      // Case-insensitive substring search on the label and on the file name it came from.
       if (!searchLc) return true
-      const label = (m.name.split('/').at(-1) ?? m.name).toLowerCase()
-      return label.includes(searchLc)
+      const file = m.name.split('/').at(-1) ?? m.name
+      return `${modelName(m.name, m).label} ${file}`.toLowerCase().includes(searchLc)
     })
     .filter((m) => {
       // Cloud models carry no capability metadata, so the user filters would drop them all.
@@ -131,43 +137,46 @@ const items = computed(() => {
       }
       return true
     })
-    .map((item) => ({
-      label: item.name.split('/').at(-1) ?? item.name,
-      value: item.name,
-      // llama.cpp rows are sized off their header; cloud rows get the 0 GB chip.
-      fitTarget: vramFitTarget(item),
-      active: item.downloaded,
-      supportsToolCalling: item.supportsToolCalling,
-      supportsVision: item.supportsVision,
-      supportsReasoning: item.supportsReasoning,
-      supportsAgentic: item.supportsAgentic,
-      maxContextSize: item.maxContextSize,
-      npuSupport: item.npuSupport,
-      favorite: item.favorite === true,
-    }))
 })
 
+const families = computed(() => groupModelFamilies(entries.value, value.value))
+
+const FIT_BORDER: Record<VramFitVerdict, string> = {
+  easy: 'border-[#439921]',
+  tight: 'border-[#e1ad30]',
+  over: 'border-destructive',
+  unknown: 'border-border',
+}
+
+// llama.cpp quants are sized off their header; other backends have no verdict to colour by.
+function quantBorder(entry: LlmModel): string {
+  const level = levelOf(llamaCppFitTarget(entry))
+  return level ? FIT_BORDER[level] : 'border-border'
+}
+
+function pick(name: string) {
+  select(name)
+  open.value = false
+}
+
 const selectedItem = computed(() => {
-  return (
-    items.value.find((item) => item.value === value.value) || {
-      label: 'Select...',
-      value: '',
-      active: false,
-    }
-  )
+  const model = entries.value.find((m) => m.name === value.value)
+  return model
+    ? { label: modelName(model.name, model).label, value: model.name, active: model.downloaded }
+    : { label: 'Select...', value: '', active: false }
 })
 
 // Auto-select first model when current selection is not in the filtered list
 watchEffect(() => {
   if (!props.autoSelect) return
   const currentValue = value.value
-  const availableItems = items.value
+  const available = entries.value
 
   // A sent Agent session keeps its stored model; an unusable one blocks Send instead.
   if (!props.bound && textInference.sessionSettingsPinned) return
   // If current selection is not in the filtered list, select the first available
-  if (availableItems.length > 0 && !availableItems.some((item) => item.value === currentValue)) {
-    select(availableItems[0].value)
+  if (available.length > 0 && !available.some((m) => m.name === currentValue)) {
+    select(available[0].name)
   }
 })
 </script>
@@ -175,37 +184,43 @@ watchEffect(() => {
 <template>
   <DropdownMenu v-model:open="open">
     <DropdownMenuTrigger as-child>
-      <button class="group w-full">
-        <div
-          class="w-full h-[30px] rounded-md bg-card border border-border text-foreground px-3 flex items-center gap-2 overflow-hidden group-disabled:opacity-50 group-disabled:cursor-not-allowed"
-        >
+      <slot name="trigger" :label="selectedItem.label">
+        <button class="group w-full">
           <div
-            class="w-2 h-2 rounded-full shrink-0"
-            :class="selectedItem.active ? 'bg-primary' : 'bg-muted-foreground'"
-          ></div>
-          <span class="text-xs flex-1 min-w-0 text-left truncate">
-            {{ selectedItem.label }}
-          </span>
-          <div class="flex items-center gap-1 shrink-0">
-            <ModelVramFit
-              v-if="props.bound && boundFitTarget"
-              :key="boundFitTarget.name"
-              :model="boundFitTarget"
-              as="span"
-            />
-            <ModelVramFit v-else-if="!props.bound" />
-            <ModelCapabilities v-if="currentModel" :model="currentModel" />
-            <ChevronDownIcon class="size-4 text-muted-foreground"></ChevronDownIcon>
+            class="w-full h-[30px] rounded-md bg-card border border-border text-foreground px-3 flex items-center gap-2 overflow-hidden group-disabled:opacity-50 group-disabled:cursor-not-allowed"
+          >
+            <div
+              class="w-2 h-2 rounded-full shrink-0"
+              :class="selectedItem.active ? 'bg-primary' : 'bg-muted-foreground'"
+            ></div>
+            <span class="text-xs flex-1 min-w-0 text-left truncate">
+              {{ selectedItem.label }}
+            </span>
+            <div class="flex items-center gap-1 shrink-0">
+              <ModelVramFit
+                v-if="props.bound && boundFitTarget"
+                :key="boundFitTarget.name"
+                :model="boundFitTarget"
+                as="span"
+              />
+              <ModelVramFit v-else-if="!props.bound" />
+              <ModelCapabilities v-if="currentModel" :model="currentModel" />
+              <ChevronDownIcon class="size-4 text-muted-foreground"></ChevronDownIcon>
+            </div>
           </div>
-        </div>
-      </button>
+        </button>
+      </slot>
     </DropdownMenuTrigger>
     <!-- Anchored to the trigger's end (its right edge sits at the settings panel's
          right padding) so the wider menu grows left into the panel instead of
          overflowing off-screen. max-w keeps it inside the viewport on narrow windows. -->
     <DropdownMenuContent
-      :align="'end'"
-      class="w-[28rem] max-w-[calc(100vw-2rem)] rounded-md p-[3px] border border-border bg-card z-[100]"
+      :side="side"
+      :align="align ?? 'end'"
+      :class="[
+        'w-[28rem] max-w-[calc(100vw-2rem)] rounded-md p-[3px] border border-border bg-card',
+        contentClass ?? 'z-[100]',
+      ]"
       @open-auto-focus="onOpenAutoFocus"
     >
       <!-- Search + capability filters on one row. Kept outside the scrolling list
@@ -238,35 +253,51 @@ watchEffect(() => {
         </div>
       </div>
       <DropdownMenuSeparator class="bg-border" />
-      <div class="py-1 max-h-[188px] overflow-y-auto">
-        <div v-if="items.length === 0" class="px-4 py-2 text-xs text-muted-foreground">
+      <div class="py-1 max-h-[280px] overflow-y-auto">
+        <div v-if="families.length === 0" class="px-4 py-2 text-xs text-muted-foreground">
           No models match your search and filters.
         </div>
+        <!-- One row per model; its quants are chips. The row picks the default quant. -->
         <DropdownMenuItem
-          v-for="item in items"
-          :key="item.value"
-          @click="() => select(item.value)"
-          class="text-sm px-4 py-1 flex items-center text-left hover:bg-muted text-foreground group"
+          v-for="family in families"
+          :key="family.key"
+          @click="() => select(family.defaultEntry.name)"
+          class="text-sm px-4 py-1 flex flex-col items-stretch gap-1 text-left hover:bg-muted text-foreground group"
         >
-          <div class="flex items-center flex-1 min-w-0">
-            <div
-              class="w-2 h-2 rounded-full mr-2 shrink-0"
-              :class="item.active ? 'bg-primary' : 'bg-muted-foreground'"
-            ></div>
-            <StarIcon v-if="item.favorite" class="size-3 mr-1.5 shrink-0 text-primary" />
-            <span class="flex-1 truncate">{{ item.label }}</span>
-            <div class="flex items-center gap-1 ml-2 shrink-0">
-              <ModelVramFit :model="item.fitTarget" as="span" />
-              <CapabilityIcons
-                :model="{
-                  supportsVision: item.supportsVision,
-                  supportsToolCalling: item.supportsToolCalling,
-                  supportsReasoning: item.supportsReasoning,
-                  supportsAgentic: item.supportsAgentic,
-                }"
-                icon-size="size-3.5"
-              />
+          <div class="flex items-center min-w-0 gap-2">
+            <StarIcon
+              v-if="family.quants.some((q) => q.entry.favorite)"
+              class="size-3 shrink-0 text-primary"
+            />
+            <span class="flex-1 min-w-0 truncate">{{ family.family }}</span>
+            <div class="flex items-center gap-1 shrink-0">
+              <ModelVramFit :model="vramFitTarget(family.defaultEntry)" as="span" />
+              <CapabilityIcons :model="family.defaultEntry" icon-size="size-3.5" />
             </div>
+          </div>
+          <!-- A name with no quant (cloud model ids) is the row itself: no chip repeats it. -->
+          <div v-if="family.quants.some((q) => q.chip)" class="flex flex-wrap gap-1 min-w-0">
+            <button
+              v-for="q in family.quants.filter((quant) => quant.chip)"
+              :key="q.entry.name"
+              type="button"
+              :aria-label="`${family.family} · ${q.chip}`"
+              :aria-pressed="q.entry.name === value"
+              class="flex max-w-full items-center gap-1 rounded border px-1.5 py-px text-[10px] leading-4"
+              :class="[
+                quantBorder(q.entry),
+                q.entry.name === value
+                  ? 'bg-primary/20 text-foreground'
+                  : 'text-muted-foreground hover:text-foreground',
+              ]"
+              @click.stop="pick(q.entry.name)"
+            >
+              <span
+                class="size-1.5 shrink-0 rounded-full"
+                :class="q.entry.downloaded ? 'bg-primary' : 'bg-muted-foreground/40'"
+              ></span>
+              <span class="truncate">{{ q.chip }}</span>
+            </button>
           </div>
         </DropdownMenuItem>
       </div>

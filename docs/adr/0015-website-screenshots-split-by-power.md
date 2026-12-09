@@ -4,8 +4,9 @@ status: accepted
 
 # Website screenshots split from Web debugging by power, not by page origin
 
-> **Superseded in part by ADR 0020.** The element-capture option described below was removed; a
-> Website Screenshot is now viewport-only.
+> **Superseded in part by ADR 0020 and ADR 0022.** The element-capture option described below was
+> removed; a Website Screenshot is now viewport-only (ADR 0020). It has no size option either and
+> is taken in a window of its own, not the Harness Session's shared one (ADR 0022).
 
 Taking a screenshot of a page had become reliable, but only Web debugging could take one, and
 Web debugging is opt-in for a reason: beside the harmless navigate-and-capture it also lets the

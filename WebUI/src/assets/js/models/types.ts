@@ -39,8 +39,10 @@ export const CLOUD_MODEL_PATH_KEY = 'cloud'
  * - `catalog` — listed in `models.json` or a preset's `requiredModels`
  * - `disk` — only found by scanning a model directory
  * - `custom` — added by the user via the Add Model dialog
+ * - `cloud` — a remote provider's model id, present only while its provider is
+ *   selected; capabilities are editable but the weights are not local
  */
-export type ModelSource = 'catalog' | 'disk' | 'custom'
+export type ModelSource = 'catalog' | 'disk' | 'custom' | 'cloud'
 
 /**
  * The optional capability/metadata fields a model can carry. Shared with `Model`

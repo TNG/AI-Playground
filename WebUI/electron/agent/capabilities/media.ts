@@ -1,10 +1,13 @@
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
-import type { AgentCapability, CapabilityHost } from './types.ts'
+import type { AgentCapability, AgentToolSpec, CapabilityHost, ToolState } from './types.ts'
 import type { SkillSource } from '../piCustomTools.ts'
 import { buildDelegatedMediaTool } from './mediaDelegation.ts'
 import { buildDirectMediaTools } from './mediaDirect.ts'
+import { DIRECT_MEDIA_TOOL_NAMES } from './directMediaTurn.ts'
 import { buildSpeechTools, SPEECH_TOOL_NAMES } from './mediaSpeech.ts'
 import { buildScreenshotTools, SCREENSHOT_TOOL_NAME } from './mediaScreenshot.ts'
+import { toolSpecIsOn } from '@/types/agentIpc'
+import { toolSettingsLabel } from '@/assets/js/tools/toolLabels'
 
 // ── media capability ─────────────────────────────────────────────────────────
 //
@@ -75,14 +78,32 @@ const directBody = (folder: MediaFolder) => [
   '',
 ]
 
-function mediaGenerationSkill(delegated: boolean, folder: MediaFolder): SkillSource {
+// The skill names these tools, so it must say when one is hidden, or the model uses the other.
+function switchedOffNote(switchedOff: readonly string[]): string {
+  if (switchedOff.length === 0) return ''
+  const names = switchedOff.map((name) => `\`${name}\``).join(' and ')
+  return (
+    ` ${names} ${switchedOff.length > 1 ? 'are' : 'is'} switched off in this Session: before ` +
+    'using one, call `capabilities` with {"action":"activate","id":"<its name>"}, which asks ' +
+    'the user to switch it on.' +
+    (switchedOff.includes('generateImage') ? ' Never use `editImage` to create a new image.' : '')
+  )
+}
+
+function mediaGenerationSkill(
+  delegated: boolean,
+  folder: MediaFolder,
+  switchedOff: readonly string[] = [],
+): SkillSource {
   const tools = delegated ? 'the `media` tool' : '`generateImage` / `editImage`'
+  const note = switchedOffNote(switchedOff)
   return {
     name: 'media-generation',
     description:
       `Create or transform images, videos and 3D models with ${tools}; results are ` +
-      'saved into the workspace.',
+      `saved into the workspace.${note}`,
     body: [
+      ...(note ? [note.trim(), ''] : []),
       ...(delegated ? delegatedBody(folder) : directBody(folder)),
       ...pathsAreReported(folder),
     ].join('\n'),
@@ -117,32 +138,78 @@ const SPEECH_SKILL = {
 } as const
 
 const DELEGATION_TOOL_NAME = 'media'
-const DIRECT_TOOL_NAMES = new Set(['generateImage', 'editImage'])
 
 /** How this turn generates media: the delegation tool, the direct pair, or neither. */
 export function mediaToolNames(host: CapabilityHost): string[] {
   return host.toolSpecs
     .map((spec) => spec.name)
-    .filter((name) => name === DELEGATION_TOOL_NAME || DIRECT_TOOL_NAMES.has(name))
+    .filter((name) => name === DELEGATION_TOOL_NAME || DIRECT_MEDIA_TOOL_NAMES.has(name))
 }
 
-/** The shipped specs this session can use: a screenshot is no use to a model without vision. */
-function usableSpecs(host: CapabilityHost): CapabilityHost['toolSpecs'] {
-  return host.toolSpecs.filter((spec) => spec.name !== SCREENSHOT_TOOL_NAME || host.supportsVision)
+/** The Tools the assistant calls directly, by the name Session Settings switches them under. */
+const PARENT_TOOL_SETTINGS_NAMES: Record<string, string> = {
+  synthesizeTextToSpeech: 'synthesizeTextToSpeech',
+  transcribeAudio: 'transcribeAudio',
+  [SCREENSHOT_TOOL_NAME]: SCREENSHOT_TOOL_NAME,
+  generateImage: 'comfyUI',
+  editImage: 'comfyUiImageEdit',
+}
+
+const PARENT_TOOL_SUMMARIES: Record<string, string> = {
+  generateImage: 'creates a new image or video from a text prompt',
+  editImage: 'changes an existing image, animates it or turns it into a 3D model',
+  synthesizeTextToSpeech: 'speaks text aloud into an audio file',
+  transcribeAudio: 'turns an audio file into text',
+  [SCREENSHOT_TOOL_NAME]: 'captures the one application window the user chose in Settings',
+}
+
+const NO_VISION = 'This model cannot see images; choose a model with vision in Session Settings.'
+
+function unavailableReasonOf(host: CapabilityHost, spec: AgentToolSpec): string | undefined {
+  if (spec.unavailableReason) return spec.unavailableReason
+  return spec.name === SCREENSHOT_TOOL_NAME && !host.supportsVision ? NO_VISION : undefined
+}
+
+/** The shipped specs this session can build: on, or switched off for an Enable Request. */
+function buildableSpecs(host: CapabilityHost): AgentToolSpec[] {
+  return host.toolSpecs.filter((spec) => !unavailableReasonOf(host, spec))
+}
+
+function parentToolStates(host: CapabilityHost): ToolState[] {
+  return host.toolSpecs.flatMap((spec): ToolState[] => {
+    const switchName = PARENT_TOOL_SETTINGS_NAMES[spec.name]
+    if (!switchName) return []
+    const label = toolSettingsLabel(switchName)
+    const reason = unavailableReasonOf(host, spec)
+    if (reason) return [{ name: spec.name, label, state: 'unavailable', reason }]
+    if (!spec.switchedOffTool) return [{ name: spec.name, label, state: 'active' }]
+    const settingsName = spec.switchedOffTool !== spec.name ? spec.switchedOffTool : undefined
+    const summary = PARENT_TOOL_SUMMARIES[spec.name]
+    return [
+      {
+        name: spec.name,
+        label,
+        state: 'switched-off',
+        ...(settingsName && { settingsName }),
+        ...(summary && { summary }),
+      },
+    ]
+  })
 }
 
 /** Routes each shipped spec to its executor: delegation proxy, in-process run, speech or capture. */
 async function buildMediaTools(host: CapabilityHost): Promise<ToolDefinition[]> {
-  const delegationSpecs = host.toolSpecs.filter((spec) => spec.name === DELEGATION_TOOL_NAME)
-  const directSpecs = host.toolSpecs.filter((spec) => DIRECT_TOOL_NAMES.has(spec.name))
-  const speechSpecs = host.toolSpecs.filter((spec) => SPEECH_TOOL_NAMES.has(spec.name))
+  const specs = buildableSpecs(host)
+  const delegationSpecs = specs.filter((spec) => spec.name === DELEGATION_TOOL_NAME)
+  const directSpecs = specs.filter((spec) => DIRECT_MEDIA_TOOL_NAMES.has(spec.name))
+  const speechSpecs = specs.filter((spec) => SPEECH_TOOL_NAMES.has(spec.name))
   return [
     ...(await buildDirectMediaTools(host, directSpecs)),
     ...(await Promise.all(delegationSpecs.map((spec) => buildDelegatedMediaTool(host, spec)))),
     ...(await buildSpeechTools(host, speechSpecs)),
     ...(await buildScreenshotTools(
       host,
-      host.toolSpecs.filter((spec) => spec.name === SCREENSHOT_TOOL_NAME),
+      specs.filter((spec) => spec.name === SCREENSHOT_TOOL_NAME),
     )),
   ]
 }
@@ -163,16 +230,23 @@ export const mediaCapability: AgentCapability = {
             mediaGenerationSkill(
               generation.includes(DELEGATION_TOOL_NAME),
               host.sessionMedia?.workspace === 'files' ? SESSION_FOLDER : GENERATED_FOLDER,
+              host.toolSpecs
+                .filter((spec) => DIRECT_MEDIA_TOOL_NAMES.has(spec.name) && spec.switchedOffTool)
+                .map((spec) => spec.name),
             ),
           ]
         : []),
-      ...(host.toolSpecs.some((spec) => SPEECH_TOOL_NAMES.has(spec.name)) ? [SPEECH_SKILL] : []),
+      ...(host.toolSpecs.some((spec) => SPEECH_TOOL_NAMES.has(spec.name) && toolSpecIsOn(spec))
+        ? [SPEECH_SKILL]
+        : []),
     ]
   },
   buildTools: buildMediaTools,
+  toolStates: parentToolStates,
   unavailableReason: (host) =>
-    usableSpecs(host).length === 0
+    buildableSpecs(host).length === 0
       ? 'No media tools are enabled — install or enable a ComfyUI workflow, or switch on a speech tool.'
       : undefined,
   lazyEligible: true,
+  requestable: true,
 }

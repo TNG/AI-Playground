@@ -6,6 +6,100 @@
       :template="!!template"
       @reset="template || panel.onPresetReset()"
     >
+      <section v-if="binding.harnessSupported" class="flex flex-col gap-2">
+        <SettingsHeading>{{ languages.AGENT_SETTINGS_HARNESS }}</SettingsHeading>
+        <div
+          v-if="binding.harnessLocked && lockedHarness"
+          role="group"
+          :aria-label="languages.AGENT_SETTINGS_HARNESS"
+          class="flex items-start gap-2 rounded-sm border border-border px-2 py-1.5 text-sm"
+        >
+          <LockClosedIcon
+            class="mt-0.5 size-4 flex-none text-muted-foreground"
+            role="img"
+            :aria-label="languages.AGENT_SETTINGS_HARNESS_LOCKED_LABEL"
+          />
+          <span class="flex flex-col">
+            <span class="text-foreground">{{ lockedHarness.label }}</span>
+            <span class="text-xs text-muted-foreground">{{ lockedHarness.hint }}</span>
+          </span>
+        </div>
+        <RadioGroup
+          v-else
+          :model-value="binding.harness"
+          :aria-label="languages.AGENT_SETTINGS_HARNESS"
+          class="gap-3"
+          @update:model-value="(value) => binding.setHarness(value as AgentHarness)"
+        >
+          <label
+            v-for="option in harnessOptions"
+            :key="option.value"
+            class="flex items-start gap-2 text-sm"
+          >
+            <RadioGroupItem :value="option.value" class="mt-0.5" />
+            <span class="flex flex-col">
+              <span class="text-foreground">{{ option.label }}</span>
+              <span class="text-xs text-muted-foreground">{{ option.hint }}</span>
+            </span>
+          </label>
+        </RadioGroup>
+        <p v-if="binding.harnessLocked" class="text-xs text-muted-foreground italic">
+          {{ languages.AGENT_SETTINGS_HARNESS_LOCKED }}
+        </p>
+        <template v-if="binding.harness === 'hermes'">
+          <p v-if="hermesHasShell" class="text-xs text-warning">
+            {{ languages.AGENT_SETTINGS_HARNESS_HERMES_UNSANDBOXED }}
+          </p>
+          <p
+            v-if="binding.contextSizeSupported && binding.contextSize < HERMES_MIN_CONTEXT"
+            class="text-xs text-warning"
+          >
+            {{
+              languages.AGENT_SETTINGS_HARNESS_HERMES_CONTEXT.replace(
+                '{tokens}',
+                String(HERMES_MIN_CONTEXT),
+              )
+            }}
+          </p>
+          <div v-if="!template" class="flex items-center gap-2">
+            <WorkstationOnly v-slot="{ disabled }" :reason="languages.REMOTE_OPENS_ON_WORKSTATION">
+              <Button
+                variant="outline"
+                class="px-3 py-1.5 text-sm gap-2"
+                :disabled="disabled || hermesDashboard.starting"
+                :aria-busy="hermesDashboard.starting"
+                @click="openHermesDashboard"
+              >
+                <ArrowPathIcon
+                  v-if="hermesDashboard.starting"
+                  class="size-4 animate-spin"
+                  aria-hidden="true"
+                />
+                {{ languages.SETTINGS_OPEN_HERMES }}
+              </Button>
+            </WorkstationOnly>
+            <span
+              v-if="hermesDashboard.startingLabel"
+              class="text-xs text-muted-foreground"
+              role="status"
+            >
+              {{ hermesDashboard.startingLabel }}
+            </span>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <span
+                  class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help"
+                  :aria-label="languages.SETTINGS_OPEN_HERMES_INFO"
+                />
+              </TooltipTrigger>
+              <TooltipContent side="right" class="max-w-[300px] text-sm">
+                {{ languages.SETTINGS_OPEN_HERMES_INFO }}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        </template>
+      </section>
+
       <SettingsRow v-if="binding.sections.systemPrompt" align="start">
         <template #label>
           <Label for="agent-system-prompt" class="whitespace-nowrap pt-2">{{
@@ -84,6 +178,7 @@
       <AgentFolderOverrides
         v-if="template"
         :overrides="binding.folderOverrides ?? {}"
+        :harness="binding.harness"
         @change="(overrides) => binding.setFolderOverrides?.(overrides)"
       />
 
@@ -176,13 +271,16 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ArrowPathIcon, LockClosedIcon } from '@heroicons/vue/24/outline'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { developerMode } from '@/assets/js/store/debugSettings'
 import { useI18N } from '@/assets/js/store/i18n'
+import { useHermesDashboard } from '@/assets/js/store/hermesDashboard'
 import { useSessions } from '@/assets/js/store/sessions'
 import AgentFolderOverrides from '@/components/AgentFolderOverrides.vue'
 import AgentCapabilityChecklist from '@/components/AgentCapabilityChecklist.vue'
@@ -194,16 +292,20 @@ import SettingsHeading from '@/components/SettingsHeading.vue'
 import SessionFolderList from '@/components/SessionFolderList.vue'
 import SettingsRow from '@/components/SettingsRow.vue'
 import SettingsTabLayout from '@/components/SettingsTabLayout.vue'
+import WorkstationOnly from '@/components/WorkstationOnly.vue'
 import { useAgentSettingsPanel } from '@/assets/js/agentSettingsPanel'
+import { useHarnessSwitch } from '@/assets/js/harnessSwitch'
 import type { AgentSettingsBinding } from '@/lib/agentSettingsBinding'
 import { checklistCapabilities } from '@/lib/agentSettingsSections'
 import { catalogModelToolUse } from '@/lib/modelToolUse'
 import { FILES_CAPABILITY_ID } from '@/types/agentCapabilities'
+import { HERMES_MIN_CONTEXT, type AgentHarness } from '@/lib/agentHarness'
 import { useSettingsProblemMarks } from '@/assets/js/settingsProblemMarks'
 
 const languages = useI18N().state
 const agentMode = useAgentMode()
 const sessions = useSessions()
+const hermesDashboard = useHermesDashboard()
 
 const props = defineProps<{
   /** An Agent's Settings Template instead of the open Session's settings. */
@@ -225,9 +327,26 @@ const showShellOption = computed(
   () =>
     !props.template &&
     !isManagedWorkspace.value &&
+    binding.value.harness !== 'hermes' &&
     developerMode() &&
     binding.value.capabilities.includes(FILES_CAPABILITY_ID),
 )
+
+// Like Pi, a preset that does not own its prompt always has file and shell tools.
+const hermesHasShell = computed(
+  () =>
+    !binding.value.sections.filesCapability ||
+    binding.value.capabilities.includes(FILES_CAPABILITY_ID),
+)
+
+const { options: harnessOptions } = useHarnessSwitch()
+const lockedHarness = computed(() =>
+  harnessOptions.value.find((option) => option.value === binding.value.harness),
+)
+
+function openHermesDashboard() {
+  void hermesDashboard.open(agentMode.sessionScoped ? agentMode.openSessionId : undefined)
+}
 
 function toggleUnsandboxed(event: Event): void {
   agentMode.setUnsandboxed((event.target as HTMLInputElement).checked)

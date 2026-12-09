@@ -352,6 +352,15 @@ describe('an Agent Run in the timeline', () => {
     }
   })
 
+  it("keys an Agent Run's newest turn to its harness, so a question it asks can be answered there", () => {
+    const items = sessionTimelineItems([runMessage('r1', 'user')], {
+      agents: [{ tag: runTag, messages: [], live: true }],
+    })
+    expect(items.find((item) => item.kind === 'agent')).toMatchObject({
+      questionKey: 'aipg-agent-run',
+    })
+  })
+
   it('stays live on its newest turn while a Follow-up runs', () => {
     const followUp = {
       ...runMessage('f1', 'user'),
@@ -911,7 +920,7 @@ describe('the hint on every Turn', () => {
     ])
 
     expect(turn).toMatchObject({
-      hint: { kind: 'chat', icon: 'chat', preset: 'Reasoning', detail: 'Qwen3-8B-Q4_K_M.gguf' },
+      hint: { kind: 'chat', icon: 'chat', preset: 'Reasoning', detail: 'Qwen3-8B · Q4_K_M' },
     })
   })
 
@@ -925,7 +934,7 @@ describe('the hint on every Turn', () => {
       }),
     ])
 
-    expect(turn).toMatchObject({ hint: { detail: 'Qwen3.5-9B-Q4_K_M.gguf' } })
+    expect(turn).toMatchObject({ hint: { detail: 'Qwen3.5-9B · Q4_K_M' } })
   })
 
   it('names a chat Turn saved before presets were recorded by its model', () => {
@@ -2383,6 +2392,31 @@ describe('the live status line of a running Turn', () => {
     expect(items[0]).toMatchObject({ questionKey: 'session:s1' })
   })
 
+  it('shows what an Agent Turn waits on before it streams', () => {
+    const items = sessionTimelineItems([], {
+      agents: [
+        liveAgent([agentMessage('u1', 'user', 'go')], {
+          activity: { label: 'Starting Hermes Agent…' },
+        }),
+      ],
+    })
+
+    expect(detailsOf(items[0]).live).toEqual({ kind: 'activity', label: 'Starting Hermes Agent…' })
+    expect(liveTextOf(items[0])).toBe('Starting Hermes Agent…')
+  })
+
+  it("names an Agent Turn's running tool over what it waits on", () => {
+    const items = sessionTimelineItems([], {
+      agents: [
+        liveAgent([agentMessage('u1', 'user', 'go'), agentAnswer([runningTool('searchWeb')])], {
+          activity: { label: 'Loading model…' },
+        }),
+      ],
+    })
+
+    expect(liveTextOf(items[0])).toBe('Running searchWeb…')
+  })
+
   it('says a chat Turn is reasoning while its reasoning streams', () => {
     const items = sessionTimelineItems([], {
       chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([streamingReasoning])],
@@ -2581,7 +2615,7 @@ describe('the live status line of a running Turn', () => {
     })
 
     expect(items[0]).toMatchObject({
-      result: [{ kind: 'failure', state: 'failed', reason: 'HTTP 500: the model crashed' }],
+      result: [{ kind: 'failure', state: 'failed', reason: error }],
       details: { error },
     })
     expect(detailsOf(items[0]).live).toBeUndefined()
@@ -2661,7 +2695,6 @@ describe('the live status line of a running Turn', () => {
           ],
           {
             live: false,
-            open: true,
             error: 'backend died',
           },
         ),
@@ -3138,7 +3171,7 @@ describe('failed and cancelled artifacts on every Turn', () => {
   const resultOf = (item: SessionTimelineItem) => ('result' in item ? item.result : [])
   const errorOf = (item: SessionTimelineItem) => ('details' in item ? item.details.error : '')
 
-  it('settles a failed generation into a card of its size with a one-line reason', () => {
+  it('settles a failed generation into a card of its size with its full reason', () => {
     const surfaces = [
       chatToolTurn(chatFailure('failed', [slot('f1', 'failed')])),
       agentToolTurn(agentFailure('failed', [slot('f1', 'failed')])),
@@ -3150,7 +3183,7 @@ describe('failed and cancelled artifacts on every Turn', () => {
         expect.objectContaining({
           state: 'failed',
           size: { width: 1024, height: 768 },
-          reason: 'CUDA out of memory',
+          reason: fullError,
           actions: ['info'],
         }),
       ])
@@ -3214,12 +3247,12 @@ describe('failed and cancelled artifacts on every Turn', () => {
       expect(artifact).toMatchObject({
         state: 'failed',
         size: { width: 1024, height: 768 },
-        reason: 'CUDA out of memory',
+        reason: fullError,
       })
     }
   })
 
-  it('says in one line why a Turn failed before it generated anything', () => {
+  it('says why a Turn failed before it generated anything', () => {
     const backendError = 'ComfyUI did not start\nexit code 1'
     const chat = turnOf(
       itemsOf(
@@ -3244,7 +3277,7 @@ describe('failed and cancelled artifacts on every Turn', () => {
     for (const turn of [chat, agent, media]) {
       expect(artifactsOf(turn)).toEqual([])
       expect(resultOf(turn).filter((part) => part.kind === 'failure')).toEqual([
-        expect.objectContaining({ state: 'failed', reason: 'ComfyUI did not start' }),
+        expect.objectContaining({ state: 'failed', reason: backendError }),
       ])
       expect(errorOf(turn)).toBe(backendError)
     }

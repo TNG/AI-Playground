@@ -7,7 +7,9 @@ import { artifactReferenceOf } from './historyArtifacts'
 import { readSessionFolders } from './sessionFolders'
 import { settleTurn } from './sessionSettlement'
 import { mutateSession, sessionDocumentOf } from './sessions'
-import { afterTurn } from './sessionTitle'
+import { markAssistantTurn } from './sessionHarness'
+import { afterTurn, autoTitle } from './sessionTitle'
+import type { AgentHarness } from '@/lib/agentHarness'
 import type { AgentFollowUpTag } from '@/types/agentSessionIpc'
 import type { ArtifactMediaType, HistoryArtifact, Summariser } from '@/types/sessionIpc'
 
@@ -37,6 +39,7 @@ export type AgentTurnInSession = {
   workspaceDir: string
   prompt: string
   harnessSessionId: string
+  harness: AgentHarness
   /** The harness turn, stamped on the entry so delete/regenerate can remove it. */
   turnId: string
   taskRun?: { taskName: string; input?: string }
@@ -45,6 +48,8 @@ export type AgentTurnInSession = {
   summariser?: Summariser
   /** The turn ran on a cloud model: the summary waits for the next local turn. */
   cloudTurn?: boolean
+  /** Media the turn saved before it was tracked: a Hermes dashboard turn is recorded afterwards. */
+  mediaFiles?: string[]
 }
 
 /** An Agent Run is recorded as what was run, not as the run prompt holding every Step. */
@@ -52,6 +57,17 @@ function recordedPrompt(turn: AgentTurnInSession): string {
   if (!turn.taskRun) return turn.prompt
   const { taskName, input } = turn.taskRun
   return input?.trim() ? `Run Agent ${taskName}: ${input.trim()}` : `Run Agent ${taskName}`
+}
+
+/** The Title this turn gives a Session that has none, known before the turn runs. */
+export function agentTurnTitle(
+  turn: Pick<AgentTurnInSession, 'presetName' | 'prompt' | 'taskRun'>,
+): string {
+  return autoTitle({
+    kind: 'agent',
+    preset: turn.presetName,
+    prompt: recordedPrompt(turn as AgentTurnInSession),
+  })
 }
 
 async function artifactsOf(sessionId: string, files: string[]): Promise<HistoryArtifact[]> {
@@ -68,8 +84,17 @@ export function trackAgentTurnInSession(turn: AgentTurnInSession): {
   settle: (end: AgentTurnEnd) => Promise<void>
 } {
   const workspace = path.resolve(turn.workspaceDir)
-  const files: string[] = []
+  const files: string[] = (turn.mediaFiles ?? []).map((file) => path.resolve(file))
   const prompt = recordedPrompt(turn)
+  const mark = () =>
+    markAssistantTurn(turn.sessionRef, turn.harnessSessionId, turn.harness).then(
+      () => true,
+      (error) => {
+        appLoggerInstance.warn(`agent turn's Harness not marked: ${error}`, 'sessions')
+        return false
+      },
+    )
+  const marked = mark()
   const stop = onGeneratedMedia((workspaceDir, relativePaths, sessionCopies) => {
     if (path.resolve(workspaceDir) !== workspace) return
     const saved =
@@ -83,6 +108,7 @@ export function trackAgentTurnInSession(turn: AgentTurnInSession): {
   return {
     settle: async (end) => {
       stop()
+      if (!(await marked)) await mark()
       try {
         const artifacts = await artifactsOf(turn.sessionRef, files)
         await settleTurn(

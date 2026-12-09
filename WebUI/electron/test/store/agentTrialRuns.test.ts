@@ -34,6 +34,11 @@ const GAME_AGENT: ChatPreset = {
 
 const activePreset = vi.hoisted(() => ({ state: null as { preset: unknown } | null }))
 
+vi.mock('@/assets/js/speech/speechIO', () => ({
+  synthesizeToolAvailable: () => true,
+  transcriptionAvailable: () => true,
+}))
+
 vi.mock('@/assets/js/store/presets', async () => {
   const { reactive } = await import('vue')
   activePreset.state = reactive({ preset: AGENT as unknown })
@@ -64,6 +69,7 @@ const inference = vi.hoisted(() => {
     effectiveContextWindow: 8192,
     getCurrentDeviceId: () => '0',
     getCurrentDeviceName: () => 'Arc B580',
+    readinessDeviceChoice: () => undefined,
     activeLlmModel: null,
     embeddingBackend: 'llamaCPP' as const,
   }
@@ -98,6 +104,7 @@ vi.mock('@/assets/js/store/textInference', () => ({
       return inference.live.activeModel
     },
     settingsPerPreset: {},
+    readinessDeviceChoice: () => undefined,
     ensureReadyForInference: vi.fn(),
     getMissingLlmModels,
     bindSessionSettings: vi.fn(),
@@ -1072,6 +1079,68 @@ async function reloadWindow(
   return readyStores()
 }
 
+describe('a thin client connecting during a Trial Run', () => {
+  function asThinClient(): void {
+    Object.assign(window.electronAPI, {
+      remoteKernel: {
+        getStatus: vi.fn(async () => ({ activeMode: 'client', configuredMode: 'client' })),
+      },
+    })
+  }
+
+  it('leaves a run it cannot see a turn for to the workstation, unfailed', async () => {
+    storedDrafts = [draftOf('t1', ['one'])]
+    const first = await readyStores()
+    await first.trials.startTrialRun('t1')
+    await turnIdOf(0)
+    const harness = first.trials.trialRuns.t1.harnessSessionId
+    const record = JSON.parse(JSON.stringify(first.agentMode.sessions[harness]))
+    const saveTrialRun = vi.mocked(window.electronAPI.agentMode.saveTrialRun)
+    saveTrialRun.mockClear()
+
+    asThinClient()
+    const { trials } = await reloadWindow([record], [])
+
+    await settleMicrotasks()
+    expect(trials.trialRuns.t1).toMatchObject({ state: 'running' })
+    expect(saveTrialRun).not.toHaveBeenCalled()
+  })
+
+  it('shows a live run end, and leaves saving how it ended to the workstation', async () => {
+    storedDrafts = [draftOf('t1', ['one'])]
+    const first = await readyStores()
+    await first.trials.startTrialRun('t1')
+    const turnId = await turnIdOf(0)
+    const harness = first.trials.trialRuns.t1.harnessSessionId
+    const record = JSON.parse(JSON.stringify(first.agentMode.sessions[harness]))
+    const saveTrialRun = vi.mocked(window.electronAPI.agentMode.saveTrialRun)
+    saveTrialRun.mockClear()
+
+    asThinClient()
+    const { trials } = await reloadWindow(
+      [record],
+      [
+        {
+          sessionId: harness,
+          turnId,
+          state: 'running',
+          chunks: [],
+          toolProgress: {},
+          toolImages: {},
+        },
+      ],
+    )
+    for (const chunk of [{ type: 'start' }, { type: 'finish' }]) {
+      pushEvent({ type: 'agent-chunk', sessionId: harness, turnId, chunk })
+    }
+    pushEvent({ type: 'agent-turn-done', sessionId: harness, turnId })
+
+    await vi.waitFor(() => expect(trials.trialRuns.t1?.state).toBe('completed'))
+    await settleMicrotasks()
+    expect(saveTrialRun).not.toHaveBeenCalled()
+  })
+})
+
 describe('a Trial Run outliving the Agent Library', () => {
   it('is In-flight Work while it runs, and no longer once it ended', async () => {
     storedDrafts = [draftOf('t1', ['one', 'two'])]
@@ -1356,5 +1425,24 @@ describe('a Trial Run outliving the Agent Library', () => {
 
     expect(trials.trialRuns.t1).toMatchObject({ state: 'completed', harnessSessionId: harness })
     expect(trialRunItems(trials.trialRunView('t1')!)).toHaveLength(1)
+  })
+})
+
+describe('the Trial Run prompt drafts', () => {
+  it('keeps each Agent typed-but-unsent prompt, empty before one is typed', async () => {
+    storedDrafts = [draftOf('t1', ['one'])]
+    const { trials } = await readyStores()
+
+    expect(trials.draftInputOf('t1')).toBe('')
+
+    trials.setDraftInput('t1', 'check the invoices')
+    trials.setDraftInput('t2', 'draft a reply')
+
+    expect(trials.draftInputOf('t1')).toBe('check the invoices')
+    expect(trials.draftInputOf('t2')).toBe('draft a reply')
+
+    trials.setDraftInput('t1', '')
+
+    expect(trials.draftInputOf('t1')).toBe('')
   })
 })

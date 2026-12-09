@@ -17,7 +17,7 @@ import type { AgentFolderOverrides } from '@/types/agentSessionIpc'
 import { catalogModelToolUse } from '@/lib/modelToolUse'
 import type { ReasoningEffort } from '@/types/shared'
 import { extractMessage } from '../errors/appError'
-import { getAgentToolSpecs } from '../tools/agentBridge'
+import { getAgentToolSpecs, type SpeechReadiness } from '../tools/agentBridge'
 import { useDeveloperSettings } from './developerSettings'
 import { registerAgentModeIpc } from './agentModeIpc'
 import { CLOUD_DEFAULT_MODEL } from './cloudMode'
@@ -25,7 +25,14 @@ import type { AgentAnswerOrigin, AgentModeTurnConfig } from '@/types/agentIpc'
 import type { OverviewChrome } from '@/types/overviewChrome'
 import type { CloudForTurn, InferenceForTurn, ToolsForTurn } from '@/lib/storedSessionInference'
 import { turnMediaToolSettings } from '@/lib/mediaToolSettings'
-import type { AgentTurnSnapshot, AgentTurnState, PauseReason } from '@/types/kernelEvents'
+import { hermesContextSize } from '@/lib/agentHarness'
+import { SESSION_SHAPING_CAPABILITY_IDS } from '@/types/agentCapabilities'
+import type {
+  AgentTurnOrigin,
+  AgentTurnSnapshot,
+  AgentTurnState,
+  PauseReason,
+} from '@/types/kernelEvents'
 
 type ActiveTurn = {
   sessionId: string
@@ -59,6 +66,16 @@ export function userMessagePrompt(message: UIMessage | undefined): string {
   )
 }
 
+/** An edited prompt's text in place of the old one; its attachments stay. */
+function withPromptText(parts: UIMessage['parts'], text: string): UIMessage['parts'] {
+  const at = parts.findIndex((part) => part.type === 'text')
+  const others = parts.filter((part) => part.type !== 'text')
+  if (!text) return others
+  const textPart = { type: 'text' as const, text }
+  if (at < 0) return [...others, textPart]
+  return [...parts.slice(0, at), textPart, ...others.slice(at)]
+}
+
 export function buildSamplingParams(textInference: InferenceForTurn): Record<string, unknown> {
   const params: Record<string, unknown> = {
     ...textInference.samplingRequestBody,
@@ -85,6 +102,28 @@ function folderOverridesOf(overrides: AgentFolderOverrides | undefined) {
   return overrides ? { folderOverrides: overrides } : {}
 }
 
+// A turn on a model nobody marked agentic is allowed (it is offered as
+// unverified), but not silently: the store is told once per session + model,
+// and it surfaces the warning through the error sink.
+const unverifiedAgenticWarned = new Set<string>()
+
+function warnUnverifiedAgentic(options: {
+  sessionId: string
+  taskRun?: AgentModeTurnConfig['taskRun']
+  textInference: InferenceForTurn
+  notifyUnverifiedAgentic?: (model: string) => void
+}) {
+  // Task Runs are unattended: an advisory about the model would only be noise. Without a sink
+  // the config is built for something other than a turn, which must not use up the warning.
+  if (options.taskRun || !options.notifyUnverifiedAgentic) return
+  const model = options.textInference.activeModel
+  if (!model || options.textInference.activeLlmModel?.supportsAgentic !== undefined) return
+  const key = `${options.sessionId}:${options.textInference.backend}:${model}`
+  if (unverifiedAgenticWarned.has(key)) return
+  unverifiedAgenticWarned.add(key)
+  options.notifyUnverifiedAgentic?.(model)
+}
+
 export async function buildTurnConfig(options: {
   sessionId: string
   /** The Session a Harness Session belongs to. */
@@ -98,6 +137,7 @@ export async function buildTurnConfig(options: {
   instructions: string
   /** The preset's `agentOwnsPrompt`. */
   ownsPrompt?: boolean
+  harness?: 'pi' | 'hermes'
   capabilities: string[]
   unsandboxed: boolean
   /** An Agent Run's folder overrides; absent inherits the Session's folders. */
@@ -111,20 +151,31 @@ export async function buildTurnConfig(options: {
   overviewChrome?: OverviewChrome
   /** Tool settings stored on the session; the live ones when absent. */
   tools?: ToolsForTurn
+  /** Whether the speech engines are set up; absent counts them as set up. */
+  speech?: SpeechReadiness
   answer?: AgentAnswerOrigin
   /** The preset shows max tokens and temperature, so they bound every request. */
   userSampling?: boolean
+  /** The store's sink for the unverified-agentic warning; absent stays silent. */
+  notifyUnverifiedAgentic?: (model: string) => void
 }): Promise<AgentModeTurnConfig> {
-  const toolSpecs = getAgentToolSpecs(options.tools)
+  const offer = {
+    offerSwitchedOff: !options.capabilities.some((id) =>
+      SESSION_SHAPING_CAPABILITY_IDS.includes(id),
+    ),
+  }
+  const toolSpecs = getAgentToolSpecs(options.tools, options.speech, offer)
   const mediaAgent = toolSpecs.some((spec) => spec.name === 'media')
     ? (await import('../agents/mediaAgent')).serializeMediaAgentInner(
         options.tools && turnMediaToolSettings(options.tools),
+        offer,
       )
     : undefined
   const { textInference, cloudMode } = options
   const userMaxTokens = Math.floor(textInference.effectiveMaxTokens ?? 0)
   const maxOutputTokens =
     options.userSampling && userMaxTokens > 0 ? { maxOutputTokens: userMaxTokens } : {}
+  warnUnverifiedAgentic(options)
   if (textInference.backend === 'cloud') {
     const upstreamBaseUrl = cloudMode.activeProviderBaseUrl
     if (!upstreamBaseUrl) {
@@ -170,6 +221,7 @@ export async function buildTurnConfig(options: {
       presetName: options.presetName,
       instructions: options.instructions,
       ...(options.ownsPrompt ? { ownsPrompt: true } : {}),
+      ...(options.harness === 'hermes' ? { harness: 'hermes' as const } : {}),
       capabilities: options.capabilities,
       unsandboxed: options.unsandboxed,
       ...folderOverridesOf(options.folderOverrides),
@@ -188,8 +240,21 @@ export async function buildTurnConfig(options: {
     )
   }
   const activeModel = textInference.activeModel
+  // Only llama.cpp allocates the window it is asked for; OVMS sizes it itself or caps it on NPU.
+  const hermesWindow = (size: number) =>
+    options.harness === 'hermes' && textInference.backend === 'llamaCPP'
+      ? hermesContextSize(
+          size,
+          typeof textInference.maxContextSizeFromModel === 'number'
+            ? textInference.maxContextSizeFromModel
+            : undefined,
+        )
+      : size
   const toolUse = catalogModelToolUse(textInference.backend, textInference.activeLlmModel)
   const embeddingModelName = readinessEmbeddingModel(textInference, options.capabilities)
+  const readinessServiceName =
+    textInference.backend === 'openVINO' ? 'openvino-backend' : 'llamacpp-backend'
+  const readinessDevice = textInference.readinessDeviceChoice(readinessServiceName)
   return {
     sessionId: options.sessionId,
     ...(options.sessionRef ? { sessionRef: options.sessionRef } : {}),
@@ -204,7 +269,7 @@ export async function buildTurnConfig(options: {
       device: textInference.getCurrentDeviceId() ?? undefined,
       deviceName: textInference.getCurrentDeviceName() ?? undefined,
       baseUrl: openAiApiBase(baseUrl),
-      contextWindow: textInference.effectiveContextWindow,
+      contextWindow: hermesWindow(textInference.effectiveContextWindow),
       supportsVision: textInference.modelSupportsVision,
       supportsToolCalling: toolUse.toolCalling,
       supportsAgentic: toolUse.agentic,
@@ -216,6 +281,7 @@ export async function buildTurnConfig(options: {
     presetName: options.presetName,
     instructions: options.instructions,
     ...(options.ownsPrompt ? { ownsPrompt: true } : {}),
+    ...(options.harness === 'hermes' ? { harness: 'hermes' as const } : {}),
     capabilities: options.capabilities,
     unsandboxed: options.unsandboxed,
     ...folderOverridesOf(options.folderOverrides),
@@ -231,14 +297,17 @@ export async function buildTurnConfig(options: {
     ...(activeModel
       ? {
           readiness: {
-            serviceName:
-              textInference.backend === 'openVINO' ? 'openvino-backend' : 'llamacpp-backend',
+            serviceName: readinessServiceName,
             llmModelName: activeModel,
-            contextSize: textInference.contextSize,
+            contextSize:
+              textInference.contextSize !== undefined
+                ? hermesWindow(textInference.contextSize)
+                : undefined,
             modelArgs:
               textInference.backend === 'llamaCPP'
                 ? textInference.activeLlmModel?.llamaCppArgs
                 : undefined,
+            ...(readinessDevice ? { device: readinessDevice } : {}),
             ...(embeddingModelName ? { embeddingModelName } : {}),
           },
         }
@@ -309,6 +378,7 @@ type SessionRuntime = AgentSessionRuntime & {
   onTurnDone: (turnId: string) => void
   onQueuePosition: (turnId: string, position: number | undefined) => void
   resume: (turn: AgentTurnSnapshot) => void
+  observe: (turnId: string, origin?: AgentTurnOrigin, turn?: AgentTurnSnapshot) => void
   dispose: () => void
 }
 
@@ -346,6 +416,10 @@ function createSessionRuntime(options: {
   // resumed stream has been consumed.
   let pendingResume: { turn: AgentTurnSnapshot; chunks: unknown[] } | null = null
   let adoptedTurnId: string | null = null
+  // A turn another window started, followed live from its first event. The window that
+  // started it saves the transcript, so this one only shows it.
+  let observedTurnId: string | null = null
+  let observedRewind: { turnId: string; rewindTurnId: string; before: UIMessage[] } | null = null
 
   const transport: ChatTransport<UIMessage> = {
     sendMessages: async ({ messages, abortSignal, body }) => {
@@ -357,8 +431,12 @@ function createSessionRuntime(options: {
       const built = await options.buildTurnConfig(sessionId)
       const rewindBody = body as RegenerateBody | undefined
       const rewindTurnId = rewindBody?.rewindTurnId
-      const editedPrompt = rewindBody?.editedPrompt === true ? { editedPrompt: true } : {}
-      const config = rewindTurnId ? { ...built, rewindTurnId, ...editedPrompt } : built
+      const config = {
+        ...built,
+        ...(rewindTurnId ? { rewindTurnId } : {}),
+        ...(rewindTurnId && rewindBody?.editedPrompt === true ? { editedPrompt: true } : {}),
+        ...(lastUserMessage ? { userMessageId: lastUserMessage.id } : {}),
+      }
 
       return new ReadableStream<UIMessageChunk>({
         start: (controller) => {
@@ -581,6 +659,8 @@ function createSessionRuntime(options: {
           adoptedTurnId = null
           processing.value = false
         }
+        if (observedTurnId === turn.turnId) observedTurnId = null
+        settleObservedRewind(turn.turnId)
         options.errors.report(error, {
           category: 'inference',
           code: 'agent/resume-failed',
@@ -596,9 +676,76 @@ function createSessionRuntime(options: {
         // The stream is fully consumed here, so the transcript is complete; it
         // is saved before the turn counts as settled.
         adoptedTurnId = null
-        options.onAdoptedTurnDone?.(sessionId)
+        settleObservedRewind(turn.turnId)
+        if (observedTurnId === turn.turnId) observedTurnId = null
+        else options.onAdoptedTurnDone?.(sessionId)
         processing.value = false
       })
+  }
+
+  /**
+   * Follow a turn another window started (the remote kernel's other device): from its first
+   * event, ahead of every chunk, or from the kernel snapshot halfway through. The asking
+   * message goes in first: a resumed stream otherwise continues whatever assistant message
+   * came last.
+   */
+  function observe(
+    turnId: string,
+    origin: AgentTurnOrigin | undefined,
+    turn: AgentTurnSnapshot = {
+      sessionId,
+      turnId,
+      state: 'queued',
+      chunks: [],
+      toolProgress: {},
+      toolImages: {},
+    },
+  ): void {
+    if (activeTurn || pendingResume || finishedTurns.has(turnId)) return
+    if (origin) showAskingMessage(turnId, origin)
+    observedTurnId = turnId
+    resume(turn)
+  }
+
+  /**
+   * The asking message as its window sent it. A known one is a regenerate or a resend, which
+   * drops what followed it there, and an edit also changed its text.
+   */
+  function showAskingMessage(turnId: string, origin: AgentTurnOrigin): void {
+    const at = chat.messages.findIndex((message) => message.id === origin.userMessageId)
+    if (at < 0) {
+      chat.messages = [
+        ...chat.messages,
+        { id: origin.userMessageId, role: 'user', parts: [{ type: 'text', text: origin.prompt }] },
+      ]
+      return
+    }
+    const before = chat.messages
+    const asked = before[at]
+    const dropped = before.slice(at + 1)
+    const shown =
+      userMessagePrompt(asked) === origin.prompt
+        ? asked
+        : { ...asked, parts: withPromptText(asked.parts, origin.prompt) }
+    if (dropped.length === 0 && shown === asked) return
+    chat.messages = [...before.slice(0, at), shown]
+    if (origin.rewindTurnId) observedRewind = { turnId, rewindTurnId: origin.rewindTurnId, before }
+    if (dropped.length > 0) {
+      options.onAdoptedRewound?.(
+        sessionId,
+        dropped.map((message) => message.id),
+      )
+    }
+  }
+
+  /** Main refused a followed regenerate before its rewind: the view gets its answers back. */
+  function settleObservedRewind(turnId: string): void {
+    const rewind = observedRewind
+    if (rewind?.turnId !== turnId) return
+    observedRewind = null
+    if (rewoundTurnIds.has(rewind.rewindTurnId)) return
+    if (chat.messages.at(-1)?.role === 'assistant') return
+    chat.messages = rewind.before
   }
 
   async function cancel(): Promise<void> {
@@ -629,6 +776,7 @@ function createSessionRuntime(options: {
     onTurnDone,
     onQueuePosition,
     resume,
+    observe,
     dispose: () => scope.stop(),
   })
 }
@@ -661,6 +809,8 @@ export function createAgentTurnRuntimes(options: {
   onTurnPaused?: (sessionId: string) => void
   /** A failed turn whose caller records the failure itself is not toasted. */
   quietTurnErrors?: (sessionId: string) => boolean
+  /** A session record file was written, by this window or another one. */
+  onSessionStored?: (sessionId: string) => void
 }) {
   const runtimes = shallowRef<Record<string, SessionRuntime>>({})
   const runningTools = new Map<string, { sessionId: string; abort: AbortController }>()
@@ -728,7 +878,9 @@ export function createAgentTurnRuntimes(options: {
     onToolImage: (image) => {
       runtimes.value[image.sessionId]?.onToolImage(image)
     },
-    onTurnState: ({ sessionId, turnId, state, pauseReason }) => {
+    onTurnState: ({ sessionId, turnId, state, pauseReason, origin }) => {
+      // A turn's first event names what asked it; a window that did not start it follows it.
+      if (origin && !finishedTurns.has(turnId)) ensureRuntime(sessionId).observe(turnId, origin)
       runtimes.value[sessionId]?.onTurnState(turnId, state, pauseReason)
     },
     onTurnRewound: ({ sessionId, rewoundTurnId }) => {
@@ -766,10 +918,13 @@ export function createAgentTurnRuntimes(options: {
         runningTools.delete(requestId)
       }
     },
+    onSessionStored: (sessionId) => options.onSessionStored?.(sessionId),
     onSnapshot: (snapshot) => {
       for (const turn of snapshot.state.agentTurns) {
         if (finishedTurns.has(turn.turnId)) continue
-        ensureRuntime(turn.sessionId).resume(turn)
+        const runtime = ensureRuntime(turn.sessionId)
+        if (turn.startedElsewhere) runtime.observe(turn.turnId, turn.origin, turn)
+        else runtime.resume(turn)
       }
     },
   })

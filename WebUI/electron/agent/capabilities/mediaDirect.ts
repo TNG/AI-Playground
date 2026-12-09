@@ -7,6 +7,10 @@ import {
 } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
 import type { AgentToolSpec, CapabilityHost } from './types.ts'
+import { directMediaTurnOf } from './directMediaTurn.ts'
+import { switchedOffMediaPresetsSection } from '@/types/agentCapabilities'
+import { presetNamedIn } from '@/lib/comfyToolRepair'
+import { appLoggerInstance } from '../../observability/logger.ts'
 import {
   runInProcessComfyTool,
   setMediaCatalogProvider,
@@ -25,6 +29,21 @@ export { setMediaCatalogProvider, resetMediaCatalogProviderForTest }
 
 type DirectArgs = InProcessComfyArgs & { sourceImagePath?: unknown }
 
+// A call without a workflow would get the default, even when the user named a preset.
+function presetNamedInPrompt(
+  args: DirectArgs,
+  spec: AgentToolSpec,
+  prompt: string | undefined,
+): string | undefined {
+  if (!prompt || (typeof args.workflow === 'string' && args.workflow.trim() !== '')) {
+    return undefined
+  }
+  return presetNamedIn(prompt, [
+    ...(spec.allowedWorkflows ?? []),
+    ...(spec.switchedOffWorkflows ?? []),
+  ])
+}
+
 async function runDirectTool(
   host: CapabilityHost,
   spec: AgentToolSpec,
@@ -34,12 +53,27 @@ async function runDirectTool(
   signal?: AbortSignal,
 ): Promise<unknown> {
   const isEdit = spec.name === 'editImage'
+  const turn = directMediaTurnOf(host.sessionId)
+  const current = turn?.specs.get(spec.name) ?? spec
+  const named = presetNamedInPrompt(rawArgs, current, turn?.prompt)
+  if (named) {
+    appLoggerInstance.info(
+      `${spec.name} named no workflow; using "${named}" from the prompt`,
+      'mediaDirect',
+      true,
+    )
+  }
   return await runInProcessComfyTool({
     kind: isEdit ? 'edit' : 'create',
     toolName: spec.name,
     declinedWorkflows,
-    ...(spec.allowedWorkflows ? { allowedWorkflows: spec.allowedWorkflows } : {}),
-    args: { ...rawArgs, defaultWorkflow: spec.defaultWorkflow },
+    ...(current.allowedWorkflows ? { allowedWorkflows: current.allowedWorkflows } : {}),
+    ...(turn ? { enableGate: turn.gate } : {}),
+    args: {
+      ...rawArgs,
+      ...(named ? { workflow: named } : {}),
+      defaultWorkflow: current.defaultWorkflow,
+    },
     source: isEdit ? (rawArgs.sourceImagePath as string | undefined) : undefined,
     origin: 'agent',
     ...(toolCallId ? { owner: { kind: 'tool' as const, toolCallId } } : {}),
@@ -47,6 +81,7 @@ async function runDirectTool(
     // key the nested run waits for that occupancy to clear and deadlocks.
     conversationKey: host.sessionId,
     keepModelsLoaded: host.keepModelsLoaded,
+    ...(host.sessionDevice ? { sessionDevice: host.sessionDevice } : {}),
     signal,
   })
 }
@@ -65,7 +100,9 @@ export async function buildDirectMediaTools(
         pi.defineTool({
           name: spec.name,
           label: spec.name,
-          description: spec.description,
+          description:
+            spec.description +
+            switchedOffMediaPresetsSection(spec.switchedOffWorkflows ?? [], 'this tool'),
           parameters: jsonSchemaParameters(spec.inputSchema),
           execute: async (toolCallId, params, signal) => {
             const args = { ...(params as DirectArgs) }

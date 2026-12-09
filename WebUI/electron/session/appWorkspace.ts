@@ -139,6 +139,30 @@ export async function followSessionTitle(sessionId: string): Promise<void> {
   if (rename) emitWorkspaceRenamed(rename.from, rename.to)
 }
 
+/**
+ * Names an untitled Session's Workspace for the turn about to run, with the Title that turn will
+ * give it. Renamed after the turn instead, the folder would move under a harness that already
+ * holds its absolute paths, and the next turn would write into a folder that no longer exists.
+ */
+export async function nameWorkspaceForTurn(sessionId: string, title: string): Promise<void> {
+  const moved: { from: string; to: string }[] = []
+  await changeEntries(sessionId, async (current) => {
+    if (current.renamed || current.title || !title) return null
+    const list = sessionFolderListOf(current)
+    const workspace = workspaceEntryOf(list)
+    if (!workspace || !followsTitle(workspace)) return null
+    const name = nameFor({ createdAt: current.createdAt, title })
+    const renamed = workspace.planned
+      ? await created({ ...workspace, hostPath: path.join(path.dirname(workspace.hostPath), name) })
+      : await followed(workspace, name)
+    if (renamed === workspace) return null
+    if (!workspace.planned) moved.push({ from: workspace.hostPath, to: renamed.hostPath })
+    return list.folders.map((folder) => (folder === workspace ? renamed : folder))
+  })
+  const [rename] = moved
+  if (rename) emitWorkspaceRenamed(rename.from, rename.to)
+}
+
 const pendingRenames = new Set<Promise<void>>()
 
 onSessionTurnReleased((sessionId) => {

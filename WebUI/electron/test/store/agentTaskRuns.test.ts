@@ -6,6 +6,7 @@ import type { AgentModeTurnConfig } from '@/types/agentIpc'
 import type { AgentTask } from '@/types/agentTaskIpc'
 import type { KernelEvent, KernelSnapshot } from '@/types/kernelEvents'
 import { runPrompt } from '@/lib/taskSteps'
+import { resolveSessionDevice } from '@/lib/deviceChoice'
 
 // Running a Task: the Tasks store creates a Task Session in the background and
 // sends all its Steps at once, in one turn; the run ends when that turn settles.
@@ -35,6 +36,11 @@ const GAME_AGENT: ChatPreset = {
 const IMAGE_GEN = { type: 'comfy', category: 'create-images', name: 'Flux' }
 
 const activePreset = vi.hoisted(() => ({ state: null as { preset: unknown } | null }))
+
+vi.mock('@/assets/js/speech/speechIO', () => ({
+  synthesizeToolAvailable: () => true,
+  transcriptionAvailable: () => true,
+}))
 
 vi.mock('@/assets/js/store/presets', async () => {
   const { reactive } = await import('vue')
@@ -66,6 +72,7 @@ const inference = vi.hoisted(() => {
     effectiveContextWindow: 8192,
     getCurrentDeviceId: () => '0',
     getCurrentDeviceName: () => 'Arc B580',
+    readinessDeviceChoice: () => undefined,
     activeLlmModel: null,
     embeddingBackend: 'llamaCPP' as const,
   }
@@ -76,8 +83,16 @@ const inference = vi.hoisted(() => {
     /** Models not on disk, as the models store would report them. */
     missing: new Set<string>(),
     cloudProviderIds: [] as string[],
+    /** The services' device lists, as the catalog would carry them. */
+    services: [] as Array<{
+      backend: 'llamaCPP' | 'openVINO'
+      isSetUp: boolean
+      devices: Array<{ id: string; name: string; uuid?: string | null; selected?: boolean }>
+    }>,
     /** What the Assistant preset's Default Settings fill in where a template is silent. */
     defaults: { model: 'Default-4B', contextWindow: 4096 },
+    /** The Session's own device picks, keyed by service, as textInference keeps them. */
+    sessionChoice: {} as Record<string, { id: string; uuid?: string | null } | undefined>,
   }
 })
 
@@ -106,6 +121,8 @@ vi.mock('@/assets/js/store/textInference', () => ({
       return inference.live.activeModel
     },
     settingsPerPreset: {},
+    readinessDeviceChoice: () => undefined,
+    sessionDeviceChoice: (service: string) => inference.sessionChoice[service],
     ensureReadyForInference: vi.fn(),
     getMissingLlmModels,
     bindSessionSettings: vi.fn(),
@@ -114,7 +131,7 @@ vi.mock('@/assets/js/store/textInference', () => ({
       return {
         models: inference.catalog,
         embeddingModels: [],
-        services: [],
+        services: inference.services,
         cloudEnabled: inference.cloudProviderIds.length > 0,
         cloudProviderIds: inference.cloudProviderIds,
         embeddingBackend: 'llamaCPP',
@@ -127,6 +144,15 @@ vi.mock('@/assets/js/store/textInference', () => ({
         activeModel: settings.model ?? inference.defaults.model,
         contextSize: settings.contextSize,
         effectiveContextWindow: settings.contextSize ?? inference.defaults.contextWindow,
+        // The real one resolves the settings' device pick over the service's device
+        // list; mirrored so a turn's modelConfig names the GPU its settings chose.
+        getCurrentDeviceId: () => {
+          const backend = settings.backend ?? 'llamaCPP'
+          const service = inference.services.find((entry) => entry.backend === backend)
+          const key = backend === 'openVINO' ? 'openvino-backend' : 'llamacpp-backend'
+          const chosen = resolveSessionDevice(service?.devices ?? [], settings.devices?.[key])
+          return chosen?.id ?? '0'
+        },
       },
       cloud: {
         selectedProviderId: 'custom',
@@ -242,6 +268,8 @@ beforeEach(() => {
   inference.catalog = []
   inference.missing = new Set()
   inference.cloudProviderIds = []
+  inference.services = []
+  for (const key of Object.keys(inference.sessionChoice)) delete inference.sessionChoice[key]
   requestDownload.mockImplementation(async () => {})
   startTurn.mockImplementation(async () => ({ success: true, error: undefined }))
   const storage = new Map<string, string>()
@@ -281,6 +309,11 @@ beforeEach(() => {
             harnessSessionId: `aipg-agent-run-${++runHarnesses}`,
             workspaceDir: '/work/task',
           },
+        })),
+        readSettings: vi.fn(async () => ({
+          success: true as boolean,
+          settings: {} as Record<string, never>,
+          selectedPreset: null,
         })),
         saveTimelineMessages: vi.fn(async () => ({ success: true })),
         harnessSession: vi.fn(async (sessionRef: string, key: string) => ({
@@ -415,6 +448,11 @@ const sentPrompts = () => startTurn.mock.calls.map(([, prompt]) => prompt)
 const sentSteps = () =>
   sentPrompts().map((prompt) => [...prompt.matchAll(/^\d+\. (.*)$/gm)].map((line) => line[1]))
 const sentConfig = (call: number) => startTurn.mock.calls[call][2]
+/** The GPU a local turn's model config names; a cloud turn has none. */
+const localTurnDevice = (call: number) => {
+  const { modelConfig } = sentConfig(call)
+  return modelConfig.source === 'local' ? modelConfig.device : undefined
+}
 
 async function turnIdOf(call: number): Promise<string> {
   await vi.waitFor(() => expect(startTurn.mock.calls.length).toBeGreaterThan(call))
@@ -1690,6 +1728,62 @@ describe('the app closing during a run', () => {
   })
 })
 
+describe('a thin client connecting during a run', () => {
+  function asThinClient(): void {
+    Object.assign(window.electronAPI, {
+      remoteKernel: {
+        getStatus: vi.fn(async () => ({ activeMode: 'client', configuredMode: 'client' })),
+      },
+    })
+  }
+
+  it('leaves a run waiting for its Session to the workstation, unfailed', async () => {
+    asThinClient()
+    const { tasks } = await readyStores(
+      task('t1', ['one'], { activeRuns: [{ sessionId: 'session-waiting', sessionRef: SESSION }] }),
+    )
+
+    await settleMicrotasks()
+    expect(saveTask).not.toHaveBeenCalled()
+    expect(tasks.taskState('t1')).not.toHaveProperty('idle.reason', 'app-closed')
+  })
+
+  it('follows a run whose turn the workstation holds, and leaves its outcome to it', async () => {
+    asThinClient()
+    const sessionId = 'session-old'
+    const turnId = 'turn-live'
+    vi.mocked(window.electronAPI.getKernelSnapshot).mockResolvedValue({
+      scope: { kind: 'global' },
+      sequence: 5,
+      state: {
+        services: [],
+        agentTurns: [
+          { sessionId, turnId, state: 'running', chunks: [], toolProgress: {}, toolImages: {} },
+        ],
+        activeArtifactRun: null,
+        chatTurns: [],
+        activities: [],
+        inferenceProfile: null,
+      },
+    })
+    const { agentMode, tasks } = await readyStores(
+      task('t1', ['one'], { activeRuns: [{ sessionId, sessionRef: SESSION, scheduled: true }] }),
+    )
+
+    expect(tasks.taskState('t1')).toEqual({
+      running: { taskId: 't1', sessionId, sessionRef: SESSION },
+    })
+    await vi.waitFor(() => expect(agentMode.sessionTurns[sessionId]?.state).toBe('running'))
+    pushEvent({ type: 'agent-chunk', sessionId, turnId, chunk: { type: 'start' } })
+    pushEvent({ type: 'agent-chunk', sessionId, turnId, chunk: { type: 'finish' } })
+    pushEvent({ type: 'agent-turn-done', sessionId, turnId })
+
+    await vi.waitFor(() => expect(tasks.taskState('t1')).not.toHaveProperty('running'))
+    await settleMicrotasks()
+    expect(saveTask).not.toHaveBeenCalled()
+  })
+})
+
 describe('locking the Task Session', () => {
   it('locks only the Task Session, for the whole run, and lifts on completion', async () => {
     const { tasks } = await readyStores(task('t1', ['one', 'two']))
@@ -2013,6 +2107,138 @@ describe('what the next send runs on', () => {
   })
 })
 
+describe('the prompt bar’s device chip', () => {
+  it('shows the Session’s pick while no Agent is picked', async () => {
+    inference.sessionChoice['llamacpp-backend'] = { id: 'GPU.1', uuid: 'uuid-1' }
+    const { tasks } = await readyStores(task('t1', ['one']))
+
+    expect(tasks.nextSendInference.deviceChoice).toEqual({ id: 'GPU.1', uuid: 'uuid-1' })
+  })
+
+  it('shows the picked Agent’s pin over the Session’s pick', async () => {
+    inference.sessionChoice['llamacpp-backend'] = { id: 'GPU.1', uuid: 'uuid-1' }
+    const pinned = {
+      ...TEMPLATE,
+      devices: { 'llamacpp-backend': { id: 'GPU.9', uuid: 'uuid-9' } },
+    }
+    const { tasks } = await readyStores(task('t1', ['one'], { settingsTemplate: pinned }))
+
+    await tasks.pickAgent('t1')
+
+    expect(tasks.nextSendInference.deviceChoice).toEqual({ id: 'GPU.9', uuid: 'uuid-9' })
+  })
+
+  it('shows the Session’s pick for an unpinned Agent, as its run inherits it', async () => {
+    inference.sessionChoice['llamacpp-backend'] = { id: 'GPU.1', uuid: 'uuid-1' }
+    const { tasks } = await readyStores(task('t1', ['one']))
+
+    await tasks.pickAgent('t1')
+
+    expect(tasks.nextSendInference.deviceChoice).toEqual({ id: 'GPU.1', uuid: 'uuid-1' })
+  })
+
+  it('shows no pick while neither the Session nor the Agent chose one', async () => {
+    const { tasks } = await readyStores(task('t1', ['one']))
+
+    await tasks.pickAgent('t1')
+
+    expect(tasks.nextSendInference.deviceChoice).toBeUndefined()
+  })
+})
+
+describe('an Agent Run’s device pick', () => {
+  /** The services' device lists: GPU.0 is the machine selection, GPU.1 and GPU.9 are picks. */
+  const HOST_PICK = { id: 'GPU.1', uuid: 'uuid-1' }
+  const PINNED = { id: 'GPU.9', uuid: 'uuid-9' }
+
+  function seedDevices(): void {
+    inference.services = [
+      {
+        backend: 'llamaCPP',
+        isSetUp: true,
+        devices: [
+          { id: 'GPU.0', name: 'Machine default', uuid: 'uuid-0', selected: true },
+          { id: 'GPU.1', name: 'Chosen', uuid: 'uuid-1' },
+          { id: 'GPU.9', name: 'Pinned', uuid: 'uuid-9' },
+        ],
+      },
+    ]
+  }
+
+  /** The open Session's own pick, as `sessions:readSettings` reports it. */
+  const hostSession = async () => ({
+    success: true as const,
+    settings: {
+      Assistant: {
+        bags: {
+          Assistant: {
+            values: { devices: { 'llamacpp-backend': HOST_PICK } },
+            fromDefaults: false,
+          },
+        },
+      },
+    },
+    selectedPreset: { preset: 'Assistant' },
+  })
+
+  it('inherits the host Session’s pick where the Settings Template is unpinned', async () => {
+    seedDevices()
+    vi.mocked(window.electronAPI.sessions.readSettings).mockImplementation(hostSession)
+    const { agentMode, tasks } = await readyStores(task('t1', ['one']))
+
+    expect(await tasks.runTask('t1')).toEqual({ ok: true })
+
+    await turnIdOf(0)
+    expect(agentMode.sessions[sentConfig(0).sessionId]?.settings?.devices).toEqual({
+      'llamacpp-backend': HOST_PICK,
+    })
+    expect(localTurnDevice(0)).toBe('GPU.1')
+  })
+
+  it('runs a template pin on it, without reading the host Session', async () => {
+    seedDevices()
+    vi.mocked(window.electronAPI.sessions.readSettings).mockImplementation(hostSession)
+    const pinned = { ...TEMPLATE, devices: { 'llamacpp-backend': PINNED } }
+    const { agentMode, tasks } = await readyStores(
+      task('t1', ['one'], { settingsTemplate: pinned }),
+    )
+
+    const readBefore = vi.mocked(window.electronAPI.sessions.readSettings).mock.calls.length
+    expect(await tasks.runTask('t1')).toEqual({ ok: true })
+
+    await turnIdOf(0)
+    expect(agentMode.sessions[sentConfig(0).sessionId]?.settings?.devices).toEqual({
+      'llamacpp-backend': PINNED,
+    })
+    expect(localTurnDevice(0)).toBe('GPU.9')
+    expect(vi.mocked(window.electronAPI.sessions.readSettings).mock.calls.length).toBe(readBefore)
+  })
+
+  it('falls back to the machine selection when the host Session has no pick', async () => {
+    seedDevices()
+    const { tasks } = await readyStores(task('t1', ['one']))
+
+    expect(await tasks.runTask('t1')).toEqual({ ok: true })
+
+    await turnIdOf(0)
+    expect(localTurnDevice(0)).toBe('GPU.0')
+  })
+
+  it('starts a run anyway when the host Session’s settings cannot be read', async () => {
+    seedDevices()
+    vi.mocked(window.electronAPI.sessions.readSettings).mockImplementation(async () => ({
+      success: false as const,
+      error: 'gone',
+    }))
+    const { tasks } = await readyStores(task('t1', ['one']))
+
+    expect(await tasks.runTask('t1')).toEqual({ ok: true })
+
+    await turnIdOf(0)
+    expect(localTurnDevice(0)).toBe('GPU.0')
+  })
+})
+
 describe('following up on a picked Agent’s run', () => {
   const FOLLOW_UP = { agentId: 't1', agentName: 'Task t1' }
 
@@ -2104,6 +2330,51 @@ describe('following up on a picked Agent’s run', () => {
     expect(agentMode.sessions[run].taskRun?.input).toBe('only news from Germany')
     // The turn config crosses IPC: it must survive Electron's structured clone.
     expect(() => structuredClone(config)).not.toThrow()
+  })
+
+  it('keeps the device pick a run inherited, on every Follow-up', async () => {
+    inference.services = [
+      {
+        backend: 'llamaCPP',
+        isSetUp: true,
+        devices: [
+          { id: 'GPU.0', name: 'Machine default', uuid: 'uuid-0', selected: true },
+          { id: 'GPU.1', name: 'Chosen', uuid: 'uuid-1' },
+        ],
+      },
+    ]
+    const hostPick = { id: 'GPU.1', uuid: 'uuid-1' }
+    vi.mocked(window.electronAPI.sessions.readSettings).mockImplementation(async () => ({
+      success: true as const,
+      settings: {
+        Assistant: {
+          bags: {
+            Assistant: {
+              values: { devices: { 'llamacpp-backend': hostPick } },
+              fromDefaults: false,
+            },
+          },
+        },
+      },
+      selectedPreset: { preset: 'Assistant' },
+    }))
+    const { agentMode, tasks } = await readyStores(task('t1', ['one']))
+    await tasks.pickAgent('t1')
+    await tasks.runPickedAgent('')
+    const run = await runToEnd(0)
+    expect(localTurnDevice(0)).toBe('GPU.1')
+    // The host Session's pick moves on: the run stays on the device it started with.
+    vi.mocked(window.electronAPI.sessions.readSettings).mockImplementation(async () => ({
+      success: true as const,
+      settings: {},
+      selectedPreset: null,
+    }))
+
+    await tasks.followUpPickedAgent('and now?')
+
+    await turnIdOf(1)
+    expect(localTurnDevice(1)).toBe('GPU.1')
+    expect(agentMode.sessions[run]?.settings?.devices).toEqual({ 'llamacpp-backend': hostPick })
   })
 
   it('keeps continuing the same run until the Agent is run again', async () => {

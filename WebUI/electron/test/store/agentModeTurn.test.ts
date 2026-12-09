@@ -26,14 +26,14 @@ const chatResume = vi.hoisted(() => {
   }
 })
 
-const toolSpecsMock = vi.hoisted(() => vi.fn((_tools?: unknown): unknown[] => []))
+const toolSpecsMock = vi.hoisted(() => vi.fn((..._args: unknown[]): unknown[] => []))
 vi.mock('@/assets/js/tools/agentBridge', () => ({
-  getAgentToolSpecs: (tools?: unknown) => toolSpecsMock(tools),
+  getAgentToolSpecs: (...args: unknown[]) => toolSpecsMock(...args),
 }))
 
-const serializeInnerMock = vi.hoisted(() => vi.fn((_settings?: unknown) => undefined))
+const serializeInnerMock = vi.hoisted(() => vi.fn((..._args: unknown[]) => undefined))
 vi.mock('@/assets/js/agents/mediaAgent', () => ({
-  serializeMediaAgentInner: (settings?: unknown) => serializeInnerMock(settings),
+  serializeMediaAgentInner: (...args: unknown[]) => serializeInnerMock(...args),
 }))
 
 vi.mock('@/assets/js/store/developerSettings', () => ({
@@ -78,18 +78,19 @@ function localInference(overrides: Record<string, unknown> = {}) {
     getCurrentDeviceName: () => 'Intel Arc',
     contextSize: 8192,
     activeLlmModel: { llamaCppArgs: '--jinja' },
+    readinessDeviceChoice: () => undefined,
     ...overrides,
   }
 }
 
 describe('buildTurnConfig media specialist', () => {
-  const turn = (tools?: ToolsForTurn) =>
+  const turn = (tools?: ToolsForTurn, capabilities: string[] = []) =>
     buildTurnConfig({
       sessionId: 'aipg-agent-1',
       workspaceDir: '/tmp/ws',
       presetName: 'Agent',
       instructions: 'Be helpful.',
-      capabilities: [],
+      capabilities,
       unsandboxed: false,
       planningThinkingOnly: false,
       textInference: localInference() as never,
@@ -120,8 +121,21 @@ describe('buildTurnConfig media specialist', () => {
   it("builds a live turn's specialist from the window's settings", async () => {
     toolSpecsMock.mockReturnValueOnce([{ name: 'media' }])
     await turn()
-    expect(serializeInnerMock).toHaveBeenLastCalledWith(undefined)
+    expect(serializeInnerMock).toHaveBeenLastCalledWith(undefined, { offerSwitchedOff: true })
   })
+
+  it.each(['game-studio', 'game-studio-quick'])(
+    'offers a session %s shapes nothing switched off',
+    async (shaper) => {
+      toolSpecsMock.mockReturnValueOnce([{ name: 'media' }])
+      await turn(undefined, [shaper, 'media'])
+
+      expect(toolSpecsMock).toHaveBeenLastCalledWith(undefined, undefined, {
+        offerSwitchedOff: false,
+      })
+      expect(serializeInnerMock).toHaveBeenLastCalledWith(undefined, { offerSwitchedOff: false })
+    },
+  )
 })
 
 describe('buildTurnConfig readiness (step 15)', () => {
@@ -169,7 +183,57 @@ describe('buildTurnConfig readiness (step 15)', () => {
     expect(config.ownsPrompt).toBe(true)
   })
 
-  it('tells main what the local model can be given, an untagged one getting no tools', async () => {
+  it('tells main to run a local turn on the Hermes harness', async () => {
+    const turn = (harness?: 'pi' | 'hermes') =>
+      buildTurnConfig({
+        sessionId: 'aipg-agent-1',
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: '',
+        harness,
+        capabilities: ['media'],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        textInference: localInference() as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+      })
+    expect((await turn('hermes')).harness).toBe('hermes')
+    expect((await turn()).harness).toBeUndefined()
+  })
+
+  it('gives a Hermes turn on llama.cpp at least a 64k window, within the model', async () => {
+    const turn = (harness: 'pi' | 'hermes', maxContextSizeFromModel?: number) =>
+      buildTurnConfig({
+        sessionId: 'aipg-agent-1',
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: '',
+        harness,
+        capabilities: [],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        textInference: localInference({
+          contextSize: 32768,
+          maxContextSizeFromModel,
+        }) as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+      })
+    const hermes = await turn('hermes', 262144)
+    expect(hermes.readiness?.contextSize).toBe(64000)
+    expect(hermes.modelConfig.contextWindow).toBe(64000)
+    expect((await turn('hermes', 40960)).readiness?.contextSize).toBe(40960)
+    expect((await turn('pi', 262144)).readiness?.contextSize).toBe(32768)
+  })
+
+  it('tells main what the local model can be given, an unverified one still granted tools', async () => {
     const turn = (activeLlmModel: Record<string, unknown>) =>
       buildTurnConfig({
         sessionId: 'aipg-agent-1',
@@ -191,8 +255,35 @@ describe('buildTurnConfig readiness (step 15)', () => {
     const untagged = await turn({})
     expect(untagged.modelConfig).toMatchObject({
       supportsToolCalling: false,
-      supportsAgentic: false,
+      // Unknown agentic is offered as unverified, not withheld.
+      supportsAgentic: true,
     })
+  })
+
+  it('warns once per session and model about an unverified-agentic model', async () => {
+    const notified: string[] = []
+    const turn = (sessionId: string, activeLlmModel: Record<string, unknown>) =>
+      buildTurnConfig({
+        sessionId,
+        workspaceDir: '/tmp/ws',
+        presetName: 'Assistant',
+        instructions: 'Be helpful.',
+        capabilities: [],
+        unsandboxed: false,
+        planningThinkingOnly: false,
+        textInference: localInference({ activeLlmModel }) as never,
+        cloudMode: {
+          selectedProviderId: 'openai',
+          activeProviderAuthStyle: 'bearer',
+          capabilitiesFor: () => ({ reasoningAdvertised: false }),
+        },
+        notifyUnverifiedAgentic: (model) => notified.push(model),
+      })
+    await turn('aipg-agent-warn-1', {})
+    await turn('aipg-agent-warn-1', {})
+    await turn('aipg-agent-warn-2', {})
+    await turn('aipg-agent-warn-2', { supportsAgentic: true })
+    expect(notified).toEqual(['Qwen3-9B', 'Qwen3-9B'])
   })
 
   it("sends Assistant's max tokens, and its temperature to a cloud model too", async () => {

@@ -1,4 +1,6 @@
 import { test, expect } from './fixtures'
+import { onNvidiaMachine } from './hardware'
+import { chooseChatBackend, LLAMACPP } from './chatBackend'
 
 // Model management, exercised against the real app as ONE test: launching the app,
 // installing the backends and verifying their versions costs minutes, so everything
@@ -25,22 +27,24 @@ import { test, expect } from './fixtures'
  */
 const TARGETS = {
   'llamaCPP - GGUF': {
-    label: 'Qwen3.5-4B-Q4_K_M.gguf',
+    label: 'Qwen3.5-4B · Q4_K_M',
+    file: 'Qwen3.5-4B-Q4_K_M.gguf',
     repo: 'unsloth/Qwen3.5-4B-GGUF',
     /** The "Assistant" preset's `preferredModels` entries for this backend. */
-    presetDefaults: ['Qwen3.5-9B-Q4_K_M.gguf'],
+    presetDefaults: ['Qwen3.5-9B · Q4_K_M'],
   },
   OpenVINO: {
-    label: 'Qwen3.5-4B-int4-ov',
+    label: 'Qwen3.5-4B · int4',
+    file: 'Qwen3.5-4B-int4-ov',
     repo: 'OpenVINO',
     /**
      * The picker offers exactly one of these, decided by the inference device:
      * ModelSelector hides `npuSupport` models on GPU and everything else on NPU.
-     * Qwen3.5-9B is the GPU OpenVINO model; `Qwen3-8B-int4-cw-ov` is the NPU build
-     * Assistant switches to on the NPU. The unload step above may have switched devices,
-     * so the restore takes whichever of the two this device is listing.
+     * Qwen3.5-9B is the GPU OpenVINO model; `Qwen3-8B · int4-cw` is the NPU build
+     * Assistant switches to on the NPU. Whichever of the two this machine's
+     * inference device lists, the restore takes that one.
      */
-    presetDefaults: ['Qwen3.5-9B-int4-ov', 'Qwen3-8B-int4-cw-ov'],
+    presetDefaults: ['Qwen3.5-9B · int4', 'Qwen3-8B · int4-cw'],
   },
 } as const
 
@@ -57,34 +61,27 @@ test('the model library lists, filters and round-trips a model through download,
   await app.installAllBackends()
 
   // Which backend the library is exercised for decides which model is downloaded, so
-  // it is settled first. As in the preset specs: llama.cpp on NVIDIA (where the
-  // app filters OpenVINO out and the picker may not even be shown), and a random one
-  // of the two on Intel/OpenVINO modes.
+  // it is settled first, the same way as every other test (chooseChatBackend).
   const presetActive = await app.main.selectPreset('Assistant', 'Assistant')
   test.skip(!presetActive, 'The "Assistant" preset is not available in this product mode')
 
   let offered: string[] = []
-  let backend: BackendLabel = 'llamaCPP - GGUF'
-  await test.step('Pin the chat backend for this run', async () => {
+  let backend: BackendLabel = LLAMACPP.label
+  await test.step("Pin the run's chat backend", async () => {
     await app.settings.open()
     offered = await app.settings.availableBackends()
-    backend = offered.includes('OpenVINO')
-      ? Math.random() < 0.5
-        ? 'OpenVINO'
-        : 'llamaCPP - GGUF'
-      : 'llamaCPP - GGUF'
+    backend = chooseChatBackend(offered).label
     if (offered.includes(backend)) {
       await app.settings.selectBackend(backend)
     }
     await app.settings.close()
-    test.info().annotations.push({ type: 'chat-backend', description: backend })
   })
 
   const target = TARGETS[backend]
   // OpenVINO on offer means this is not an NVIDIA install, which decides how many
   // backends a category can hold: NVIDIA builds drop every OpenVINO row, so
   // categories that span both backends collapse to one there and not here.
-  const isNvidia = !offered.includes('OpenVINO')
+  const isNvidia = onNvidiaMachine() || !offered.includes('OpenVINO')
 
   await test.step('Open the model library', async () => {
     await app.models.open()
@@ -221,8 +218,8 @@ test('the model library lists, filters and round-trips a model through download,
   await test.step(`Download ${target.label} from the library`, async () => {
     await app.models.downloadSelectedButton.click()
     const listed = await app.downloads.listedModels()
-    // The dialog keys rows on the full repo id, of which the label is the tail.
-    expect(listed.some((id) => id.includes(target.label))).toBe(true)
+    // The dialog keys rows on the full repo id, of which the file name is the tail.
+    expect(listed.some((id) => id.includes(target.file))).toBe(true)
     expect(listed.some((id) => id.startsWith(target.repo))).toBe(true)
 
     const outcome = await app.downloads.resolve()
@@ -254,25 +251,6 @@ test('the model library lists, filters and round-trips a model through download,
     await app.main.assertWellFormedResponse()
   })
 
-  await test.step('Unload the model so its files can be deleted', async () => {
-    // The turn above left the model loaded in the backend, and a backend that still
-    // holds the weights open makes the delete below fail on Windows ("stop the backend
-    // and try again"). Nothing in the UI stops a backend, but changing the inference
-    // device restarts one, which is enough to release the files. Best-effort: a
-    // machine with a single device has nothing to switch to, and llama.cpp loads
-    // without mmap anyway, so the delete is asserted either way. The next spec's
-    // installAllBackends() re-pins every preset to the default GPU.
-    await app.settings.open()
-    const switched = await app.settings.selectOtherDevice()
-    await app.settings.close()
-    test.info().annotations.push({
-      type: 'model-unload',
-      description: switched
-        ? 'switched inference device to restart the backend'
-        : 'no second inference device — backend left running',
-    })
-  })
-
   await test.step('Deleting the model from the library reclaims it', async () => {
     await app.models.open()
     await app.models.search(target.label)
@@ -293,9 +271,8 @@ test('the model library lists, filters and round-trips a model through download,
     // own default explicitly, the way the Text-to-Speech flow
     // re-pins its voice, so a later spec is not left on the 4B this one downloaded.
     //
-    // Whichever build this device offers: the step above deliberately moved the
-    // inference device to unload the model, and on OpenVINO that decides which
-    // variant the picker lists at all (see TARGETS).
+    // Whichever build this machine offers: on OpenVINO the inference device decides
+    // which variant the picker lists at all (see TARGETS).
     await app.settings.open()
     const restored = await app.settings.selectFirstOfferedModel(target.presetDefaults)
     test.info().annotations.push({ type: 'preset-default-restored', description: restored })

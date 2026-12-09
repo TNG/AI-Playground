@@ -5,9 +5,20 @@
 const FRIENDLY_LABELS: Record<string, string> = {
   captureScreenshot: 'Capture screenshot',
   synthesizeTextToSpeech: 'Synthesize speech',
+  transcribeAudio: 'Transcribe audio',
   comfyUI: 'Generate media',
   comfyUiImageEdit: 'Transform image',
   visualizeObjectDetections: 'Visualize detections',
+}
+
+const SESSION_SETTINGS_LABELS: Record<string, string> = {
+  synthesizeTextToSpeech: 'Text To Speech',
+  transcribeAudio: 'Speech To Text',
+}
+
+/** A Tool's name as Session Settings lists it. */
+export function toolSettingsLabel(name: string): string {
+  return SESSION_SETTINGS_LABELS[name] ?? toolDisplayLabel(name)
 }
 
 /**

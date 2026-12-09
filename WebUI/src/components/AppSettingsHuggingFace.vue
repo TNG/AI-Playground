@@ -41,6 +41,9 @@
         >
           {{ languages.SETTINGS_MODEL_HUGGINGFACE_APPLY }}
         </Button>
+        <Button variant="outline" size="sm" :disabled="!dirty" @click="discard">
+          {{ languages.SETTINGS_MODEL_HUGGINGFACE_DISCARD }}
+        </Button>
       </div>
       <div
         v-if="verificationMessage"
@@ -54,7 +57,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useModels } from '@/assets/js/store/models'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useDialogStore } from '@/assets/js/store/dialogs'
@@ -74,9 +77,24 @@ const errors = useErrors()
 const i18nState = useI18N().state
 const languages = i18nState
 
-const mirrorUrl = ref(models.hfEndpoint)
+// The mirror-URL draft lives in the models store (memory-only), so an unsaved
+// edit survives App Settings closing mid-setup.
+const mirrorUrl = computed({
+  get: () => models.seededMirrorUrl(),
+  set: (value: string) => models.setMirrorUrlDraft(value),
+})
+
+const dirty = computed(() => mirrorUrl.value !== models.hfEndpoint)
 const verificationMessage = ref('')
 const verificationSuccess = ref(false)
+
+function discard() {
+  // The draft reset also invalidates any in-flight verification — the guard in
+  // verifyMirror drops its result — so no feedback for the discarded URL appears.
+  models.discardMirrorUrlDraft()
+  verificationMessage.value = ''
+  verificationSuccess.value = false
+}
 
 function isValidUrl(url: string): boolean {
   try {
@@ -88,7 +106,8 @@ function isValidUrl(url: string): boolean {
 }
 
 async function verifyMirror() {
-  if (!mirrorUrl.value || !isValidUrl(mirrorUrl.value)) {
+  const url = mirrorUrl.value
+  if (!url || !isValidUrl(url)) {
     return
   }
 
@@ -96,7 +115,10 @@ async function verifyMirror() {
   verificationSuccess.value = false
 
   try {
-    const isValid = await models.verifyHfEndpoint(mirrorUrl.value)
+    const isValid = await models.verifyHfEndpoint(url)
+    // A discard or edit while the request was in flight makes this result
+    // describe a URL the field no longer shows — write it only if it is current.
+    if (mirrorUrl.value !== url) return
     if (isValid.success) {
       verificationMessage.value = i18nState.SETTINGS_MODEL_HUGGINGFACE_VERIFICATION_SUCCESS
       verificationSuccess.value = true
@@ -108,6 +130,7 @@ async function verifyMirror() {
       verificationSuccess.value = false
     }
   } catch (error: unknown) {
+    if (mirrorUrl.value !== url) return
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
     verificationMessage.value = i18nState.SETTINGS_MODEL_HUGGINGFACE_VERIFICATION_FAILED.replace(
       '{error}',

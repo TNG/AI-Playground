@@ -1,4 +1,4 @@
-import { type Locator, type Page, expect } from '@playwright/test'
+import { type ElectronApplication, type Locator, type Page, expect, test } from '@playwright/test'
 import { reportingAppErrors } from '../appErrors'
 
 /** Prompt-area mode labels (accessible names of the mode buttons). */
@@ -26,7 +26,7 @@ export class MainPage {
 
   /** Visible only when idle; replaced by a Stop button while a turn is running. */
   get sendButton(): Locator {
-    return this.page.getByRole('button', { name: 'Send' })
+    return this.page.getByRole('button', { name: 'Send', exact: true })
   }
 
   /**
@@ -38,12 +38,22 @@ export class MainPage {
    * button and the transient disabled "Stopping" button.
    */
   get busyButton(): Locator {
-    return this.page.getByRole('button', { name: 'Stop generating' }).or(this.stoppingButton)
+    return this.page
+      .getByRole('button', { name: 'Stop generating', exact: true })
+      .or(this.stoppingButton)
+  }
+
+  /**
+   * A model download a running turn is waiting on. Stop is not offered meanwhile, so
+   * {@link busyButton} alone would read the turn as finished.
+   */
+  get downloadInProgress(): Locator {
+    return this.page.getByRole('region', { name: 'Downloading models' })
   }
 
   /** The disabled spinner between Stop and Send, while main releases a stopped Turn. */
   get stoppingButton(): Locator {
-    return this.page.getByRole('button', { name: 'Stopping' })
+    return this.page.getByRole('button', { name: 'Stopping', exact: true })
   }
 
   /**
@@ -160,14 +170,14 @@ export class MainPage {
   }
 
   /**
-   * Fingerprint of a rendered TTS result's audio — the player's `src` is a data URI
-   * holding the whole WAV, so equal fingerprints mean byte-identical audio.
+   * Fingerprint of a rendered TTS result's audio — a hash of the bytes the player's `src`
+   * serves, so equal fingerprints mean byte-identical audio.
    * `index` counts from the end when negative (-1 = the most recent result).
    *
    * Used to prove a saved voice is reproducible: the same text spoken by the same
    * saved voice must come back identical, because the voice's seed is pinned
    * (`ttsVoiceSeed.ts` → `/api/synthesize` `seed` → `torch.manual_seed`). Hashed
-   * in-page (djb2 over the data URI, prefixed with its length) so multi-MB WAVs
+   * in-page (djb2 over the bytes, prefixed with their length) so multi-MB WAVs
    * aren't shipped across the CDP bridge.
    */
   async ttsAudioFingerprint(index: number = -1): Promise<string> {
@@ -177,13 +187,14 @@ export class MainPage {
     await expect(target, 'expected a rendered TTS audio player to fingerprint').toBeVisible({
       timeout: 15_000,
     })
-    return target.evaluate((el) => {
+    return target.evaluate(async (el) => {
       const src = (el as HTMLAudioElement).getAttribute('src') ?? ''
+      const bytes = new Uint8Array(await (await fetch(src)).arrayBuffer())
       let hash = 5381
-      for (let i = 0; i < src.length; i++) {
-        hash = ((hash * 33) ^ src.charCodeAt(i)) >>> 0
+      for (let i = 0; i < bytes.length; i++) {
+        hash = ((hash * 33) ^ bytes[i]) >>> 0
       }
-      return `${src.length}:${hash.toString(16)}`
+      return `${bytes.length}:${hash.toString(16)}`
     })
   }
 
@@ -257,6 +268,41 @@ export class MainPage {
     }
   }
 
+  /**
+   * Click the last answer's first code-block Copy button and assert the system clipboard then
+   * holds that code. Skips the test when this desktop session has no usable clipboard.
+   */
+  async expectCodeBlockCopies(electronApp: ElectronApplication): Promise<void> {
+    const codeBlock = this.assistantAnswer.getByRole('figure', { name: 'Code block' }).first()
+    const copyButton = codeBlock.getByRole('button', { name: 'Copy', exact: true })
+    await expect(
+      copyButton,
+      'the answer should contain a code block with a Copy button',
+    ).toBeVisible()
+
+    const readClipboard = () => electronApp.evaluate(({ clipboard }) => clipboard.readText())
+    const sentinel = `aipg-e2e-${Date.now()}`
+    await electronApp.evaluate(({ clipboard }, text) => clipboard.writeText(text), sentinel)
+    // A locked or disconnected Windows session refuses every clipboard call, not just ours.
+    test.skip(
+      (await readClipboard()) !== sentinel,
+      'The system clipboard is unavailable in this desktop session',
+    )
+
+    // The rendered answer drops the trailing spaces models leave on blank lines.
+    const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
+    const code = squash(await codeBlock.getByRole('code').innerText())
+    // Windows drops a clipboard write while a clipboard watcher (KeePassXC, RDP) holds it.
+    await expect(async () => {
+      await copyButton.click()
+      await expect(this.page.getByText('Copy Success').first()).toBeVisible()
+      const copied = squash(await readClipboard())
+      expect(copied, 'Copy should put the code on the clipboard').not.toEqual('')
+      expect(copied).not.toEqual(sentinel)
+      expect(copied).toEqual(code)
+    }).toPass({ timeout: 30_000 })
+  }
+
   /** The "Source Docs" badge on the last assistant turn, shown when it searched documents. */
   get sourceDocsBadge(): Locator {
     return this.assistantResponses.last().getByRole('button', { name: 'Source Docs' })
@@ -302,11 +348,11 @@ export class MainPage {
    * Deliberately NOT the accessible name: that is `oemBranding.presetLabel()`,
    * which prefixes the co-branded presets on Acer systems ("Acer Game Agent"), so
    * a test looking one up by name would find nothing on exactly the hardware the
-   * preset ships on. `data-aipg-preset-name` is the unbranded name. Only the open
-   * picker is mounted, so this stays unambiguous across modes.
+   * preset ships on. `data-aipg-preset-name` is the unbranded name. The hidden
+   * Inferencing tab's preset card carries it too, so only visible matches count.
    */
   private presetCard(name: string): Locator {
-    return this.page.locator(`[data-aipg-preset-name="${name}"]`)
+    return this.page.locator(`[data-aipg-preset-name="${name}"]`).filter({ visible: true })
   }
 
   /**
@@ -342,12 +388,17 @@ export class MainPage {
   async selectPreset(mode: PromptBarMode, preset: string): Promise<boolean> {
     // Hovering the button opens the picker; it stays open while the pointer
     // rests there, and moving onto a preset card keeps it open too.
-    await this.modeButton(mode).hover()
     const card = this.presetCard(preset)
-    const present = await card
-      .waitFor({ state: 'visible', timeout: 15_000 })
-      .then(() => true)
-      .catch(() => false)
+    const openPicker = async () => {
+      // The picker opens on pointerenter, so the pointer has to arrive from outside the button.
+      await this.page.mouse.move(0, 0)
+      await this.modeButton(mode).hover()
+      return card
+        .waitFor({ state: 'visible', timeout: 10_000 })
+        .then(() => true)
+        .catch(() => false)
+    }
+    const present = (await openPicker()) || (await openPicker())
     if (!present) {
       // Not available in this mode — close the picker (Escape) and bail.
       await this.page.keyboard.press('Escape')
@@ -369,6 +420,30 @@ export class MainPage {
     // Selecting closes the popover and kicks off an async preset switch (a
     // backend reload can take a while); the indicator flips once it lands.
     await expect(this.activePresetIndicator(label)).toBeVisible({ timeout: 30_000 })
+    return true
+  }
+
+  /** Replaces Send while a saved Agent is picked: runs it with the prompt as input. */
+  get runAgentButton(): Locator {
+    return this.page.getByRole('button', { name: 'Run agent', exact: true })
+  }
+
+  /** Pick a saved Agent from the Assistant picker, where it is listed after the presets. */
+  async pickAgent(name: string): Promise<boolean> {
+    await this.modeButton('Assistant').hover()
+    const card = this.page.getByRole('dialog').getByRole('button', { name, exact: true }).first()
+    if (
+      !(await card.waitFor({ state: 'visible', timeout: 15_000 }).then(
+        () => true,
+        () => false,
+      ))
+    ) {
+      await this.page.keyboard.press('Escape')
+      return false
+    }
+    await card.hover()
+    await card.click()
+    await expect(this.runAgentButton).toBeVisible({ timeout: 30_000 })
     return true
   }
 
@@ -407,7 +482,7 @@ export class MainPage {
     } catch {
       // A very fast turn may finish before the busy state is observed.
     }
-    await expect(this.busyButton).toBeHidden({ timeout })
+    await expect(this.busyButton.or(this.downloadInProgress)).toBeHidden({ timeout })
     await expect(this.sendButton).toBeVisible({ timeout: 20_000 })
   }
 
@@ -426,7 +501,11 @@ export class MainPage {
 
   /** True while a turn is running (the busy/Stop control is present). */
   async isBusy(): Promise<boolean> {
-    return this.busyButton.isVisible().catch(() => false)
+    return this.busyButton
+      .or(this.downloadInProgress)
+      .first()
+      .isVisible()
+      .catch(() => false)
   }
 
   /** Short pause between poll iterations. */
@@ -504,16 +583,17 @@ export class MainPage {
   }
 
   /** Open the last turn's details, where an agent turn shows its tool calls. */
-  async openLastTurnDetails(): Promise<void> {
-    const details = this.page.getByRole('button', { name: /^Turn Details:/ }).last()
+  async openLastTurnDetails(scope: Page | Locator = this.page): Promise<void> {
+    const details = scope.getByRole('button', { name: /^Turn Details:/ }).last()
     await expect(details, 'the turn should list what it did').toBeVisible({ timeout: 15_000 })
     if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click()
   }
 
   /** Tool-call cards named after one of `toolNames`, in the open turn details. */
-  toolCallCards(toolNames: readonly string[]): Locator {
-    return this.page.getByRole('group', {
-      name: new RegExp(`^Tool call: (${toolNames.join('|')})$`),
+  toolCallCards(toolNames: readonly string[], scope: Page | Locator = this.page): Locator {
+    // An MCP tool is labelled with its server first, e.g. "Tool call: datetime - get_current_time".
+    return scope.getByRole('group', {
+      name: new RegExp(`^Tool call: (?:\\S+ - )?(${toolNames.join('|')})$`),
     })
   }
 

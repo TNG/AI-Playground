@@ -14,7 +14,7 @@
             <ArrowPathIcon v-if="pending" class="size-3.5 animate-spin" aria-hidden="true" />
             <ExclamationTriangleIcon v-else-if="failed" class="size-3.5" aria-hidden="true" />
             <DocumentTextIcon v-else class="size-3.5" aria-hidden="true" />
-            <span>{{ languages.SESSIONS_IN_OVERVIEWS_CHIP }}</span>
+            <span class="hidden @4xl:inline">{{ languages.SESSIONS_IN_OVERVIEWS_CHIP }}</span>
           </button>
         </TooltipTrigger>
         <TooltipContent side="top" class="max-w-64">

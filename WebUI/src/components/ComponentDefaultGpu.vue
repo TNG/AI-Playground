@@ -171,7 +171,7 @@ function onSelectDevice(key: unknown) {
             <DialogDescription>
               {{
                 languages.COMPONENT_MANAGER_DEFAULT_GPU_DESCRIPTION ||
-                'New presets use this GPU. Existing Sessions keep the device they were set up with.'
+                'New Sessions use this GPU. Existing Sessions keep the device they were set up with.'
               }}
             </DialogDescription>
           </DialogHeader>

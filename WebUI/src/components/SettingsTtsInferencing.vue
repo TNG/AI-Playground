@@ -40,27 +40,11 @@
       ></drop-down-new>
     </div>
 
-    <!-- Hardware: which accelerator the TTS model loads on. Changing it restarts
-         the backend only if it is already running. -->
-    <div
-      v-if="textToSpeech.selectedEngine === 'qwen3' && qwen3BackendSetUp"
-      class="grid grid-cols-[120px_1fr] items-center gap-4"
-    >
-      <Label class="whitespace-nowrap">{{ languages.SETTINGS_INFERENCE_DEVICE }}</Label>
-      <device-selector backend="qwen3-tts-backend" name-only></device-selector>
-    </div>
-
-    <div
-      v-else-if="textToSpeech.selectedEngine === 'kokoro'"
-      class="grid grid-cols-[120px_1fr] items-center gap-4"
-    >
-      <Label class="whitespace-nowrap">{{ languages.SETTINGS_INFERENCE_DEVICE }}</Label>
-      <device-selector backend="openvino-backend" name-only></device-selector>
-    </div>
+    <!-- The device row moved to the Session area — see SettingsAudioInferencing. -->
 
     <!-- Enabled via the checkbox in App Settings; the endpoint itself is configured
          here. Points at any OpenAI-compatible /v1/audio/speech server. -->
-    <template v-else-if="textToSpeech.selectedEngine === 'external'">
+    <template v-if="textToSpeech.selectedEngine === 'external'">
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
         <Label class="whitespace-nowrap">Base URL</Label>
         <Input v-model="textToSpeech.fallback.baseUrl" placeholder="http://127.0.0.1:8080/v1" />
@@ -87,7 +71,6 @@ import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import DropDownNew from '@/components/DropDownNew.vue'
-import DeviceSelector from '@/components/DeviceSelector.vue'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useQwen3TextToSpeech } from '@/assets/js/store/qwen3TextToSpeech'
 import { useTextToSpeech } from '@/assets/js/store/textToSpeech'

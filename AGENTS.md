@@ -112,6 +112,16 @@ backends, so runs take minutes. Separate from Vitest: `.spec.ts` files, config
 runs the whole suite — the full agentic reference flow (`assistant-media-flow.spec.ts`, image →
 edit → video) plus one smoke test per chat/image/video preset in `preset-*.spec.ts` — and
 excludes the quick smoke (`--grep-invert "Agentic smoke"`) so backends aren't installed twice.
+Every chat test takes its backend from `chooseChatBackend` (`e2e/chatBackend.ts`): the
+backend scripts pin it with `E2E_BACKEND` — `e2e:llama` / `e2e:openvino`, plus `:heavy` for
+the `@heavy` tests (skipped below 16 GB of GPU memory), which the first two exclude — and a
+test whose pinned backend is not offered skips. `e2e:full` pins nothing: each test picks one
+backend at random, llama.cpp alone on NVIDIA. `@openvino` marks a test that needs OpenVINO
+(gated by `skipOpenVinoOnNvidia`), kept out of the llama.cpp scripts; `@llamacpp` one that
+needs no backend and runs once, in the llama.cpp scripts only. A test that needs no backend and
+carries neither runs in both. The Hermes harness suite (`e2e/hermes/`, tagged `@hermes`) is
+kept out of `e2e:full` and split the same way: `e2e:hermes:llama` / `e2e:hermes:openvino`,
+their `:heavy` twins, and `e2e:hermes:full`, one random backend per test.
 
 **"Smoke test" means `npm run e2e:fast`.** When a change asks to be smoke-tested — a
 dependency bump, a backend change, anything whose breakage a unit test wouldn't catch —
@@ -126,6 +136,16 @@ main (`dist/main`, built on demand) pointed at that dev server via `VITE_DEV_SER
 mutex on Windows) makes a second launch attach to the existing instance instead of
 starting fresh. The suite never runs the app in parallel: it is serial (`workers: 1`,
 `fullyParallel: false`) and each test launches then closes its own Electron.
+The lock is per userData folder, which is what `remote-kernel.spec.ts` relies on: it runs a
+workstation and a thin client side by side, each launched with `launchElectronApp({
+userDataDir })` on a seeded temp folder, and never uses the default one.
+Every other test runs on its own userData, `ai-playground-e2e` beside the app's
+(`E2E_USER_DATA_DIR` in `fixtures.ts`). Preferences, Sessions, media and games live in
+`Documents\AI-Playground`, not in userData, so the fixture also sets `AIPG_USER_DATA_ROOT`
+(`persist/userDataPaths.ts`) to an `AI-Playground` folder inside that userData. A dev
+session's settings — a backend switched off, a version override, media delegation off, a saved
+per-preset knob — therefore never reach a test. Delete that folder to start the suite from a
+clean slate.
 
 **Required before every e2e run — check nothing is already running, and close it if it is:**
 
@@ -156,13 +176,15 @@ Channel setup + title-bar master toggle), `backends.ts` (parametric model + type
 reference spec: install + image → edit → video), and for the LAN chat channel
 `localWebBrowser.ts` (drives the _served page_ in a real BrowserWindow, so a break in the
 page's own JS — login, EventSource, send, reply/media rendering — is caught) and
-`channels-local-web.spec.ts`.
+`channels-local-web.spec.ts`, and for the remote kernel `RemoteKernelPage` (App Settings →
+Remote inference) and `remote-kernel.spec.ts` (pair, connect, a turn on the workstation, revoke).
 
 **Rules:**
 
 - **Start every test with the shared setup method:** `await app.installAllBackends()`. It's
   idempotent (handles fresh-wizard and already-running starts) and is where reusable setup
-  belongs. Keep flows on the driver / page objects, not inlined in specs.
+  belongs. It ends on a new Session, so no test inherits the turns or agent history of the
+  Session an earlier run left open. Keep flows on the driver / page objects, not inlined in specs.
 - **Selectors = interact like a user: role + accessible name/text only.** Use `getByRole`,
   `getByText`, `getByLabel`. **No test-ids, no CSS classes/`#id`, no xpath/ancestor walking.**
   If an element has no accessible name (icon-only buttons, anonymous rows), **add minimal
@@ -179,6 +201,11 @@ page's own JS — login, EventSource, send, reply/media rendering — is caught)
 - **Fresh app per test** (fixture launches+closes Electron each test): don't depend on
   prior-test state and don't over-engineer end-of-test cleanup.
 - **Use long timeouts** for install/update waits (`SetupWizardPage.INSTALL_TIMEOUT`).
+- **Heavy tests skip on a small GPU.** `skipIfTooHeavy()` (`e2e/hardware.ts`) skips below 16 GB
+  of GPU memory: the app's high-memory presets, every video preset, the 128k-context game agents
+  and the two image → edit → video flows. Memory comes from `nvidia-smi`, or `E2E_GPU_MEMORY_GB`
+  (set it on Intel shared memory, which is not detected). Call it at describe scope — inside a
+  test body the `app` fixture has already launched Electron.
 
 **Domain gotchas (learned the hard way):**
 
@@ -212,7 +239,7 @@ page's own JS — login, EventSource, send, reply/media rendering — is caught)
 - **Per-preset smoke tests** (`preset-chat/image/video.spec.ts`) are data-driven: each selects
   one preset via `AppDriver.runChatPreset`/`runComfyPreset`, which `test.skip`s presets absent
   in the running product mode. Reference-image presets load `e2e/fixtures/input.png` into the
-  Attributes tab's `LoadImage` inputs (accessible name = the field label); chat vision/RAG
+  Attributes tab's `LoadImage` inputs (accessible name "Load Image: <field label>"); chat vision/RAG
   presets attach a fixture via the prompt-area "+" input (`aria-label="Attach image or document"`).
 - **Settings are tabs, not a sidebar.** The open Session's view (`SessionTabView.vue`) is a
   `tablist` named "Session" whose tabs are Viewport, Inferencing, Attributes, Artifacts
@@ -792,6 +819,12 @@ and the next llama.cpp request still overflows `n_ctx`. We pass window-scaled se
 capped so the post-compact tail plus generation still fits. A 32k session that did not auto-compact,
 or compacted a split Game Agent turn to "No prior history.", is this mismatch — not dropped context.
 
+**pi-ai starves small windows of output.** It clamps each request's `max_tokens` to
+`window − estimated prompt − 4096`, floored at 1, so at 8k any prompt past ~4k gets one token: the
+step ends empty, with no error anywhere, long before compaction fires. `electron/agent/piOutputBudget.ts`
+re-sizes it per request (local models only) with the window-scaled slack of `piCompaction.ts`. An
+agent turn that "just stops" right after a capability activation at 8k is this.
+
 ### Error & generation state architecture
 
 Errors and long-running operations converge on a few shared primitives instead of being handled
@@ -830,7 +863,10 @@ modeled as an explicit FSM rather than loose flags.
 - **Watchdog**: a single stall owner — the main-process artifact runner's re-arming 5-minute idle
   watchdog (covers backend boot, installs, model load and execution). On stall the runner fails the
   run and cancels it; the renderer's projected `failed` phase settles the items. Model-consent waits
-  re-arm the watchdog through progress pings the renderer bridge sends.
+  re-arm the watchdog through progress pings the renderer bridge sends. Any recognised ComfyUI
+  message or preview frame re-arms it too, and when it expires the runner first asks `/queue`:
+  a prompt ComfyUI still holds for this run's client id is work, not a stall (loading a video
+  model with offloading plus its first step can be silent for longer than 5 minutes).
 - **Crash detection**: the main-process runner fails the run if the ComfyUI service leaves
   `running` unexpectedly (it subscribes before `start()`, so a fast start without a status event
   can't hang it either). The main-process `service.ts` also reports unexpected child exits.
@@ -917,7 +953,7 @@ before the kernel move or as a small fix.
 
 **Conversations** (steps 8 + 11): `conversations:bootstrap`, `conversations:migrate` (one-shot legacy upload), `conversations:save`, `conversations:delete`, `conversations:saveLastMainKey` (R→M — user mutations; chat-turn transcripts are written by `turnEngine` via `saveConversation` on start and end, under `AI-Playground/conversations/`)
 
-**Agent sessions** (steps 8 + 11): `agentMode:bootstrapSessions`, `agentMode:migrateSessions` (one-shot legacy upload from the old Pinia key), `agentMode:saveSession`, `agentMode:saveActiveSessionId` (R→M — session records under `AI-Playground/agent-sessions/`, written on turn complete / capability rewrite, not a sessions-map watch); the record-file delete folds into the existing `agentMode:deleteSession`. UIMessage assembly still lives in the renderer Chat. **Agent workspace state** (step 8): `agentMode:readWorkspaceState`, `agentMode:migrateWorkspaceState`, `agentMode:writeWorkspaceState` (R→M — the last-used workspace pointers under `AI-Playground/agent-workspace.json`)
+**Agent sessions** (steps 8 + 11): `agentMode:bootstrapSessions`, `agentMode:migrateSessions` (one-shot legacy upload from the old Pinia key), `agentMode:saveSession`, `agentMode:saveActiveSessionId` (R→M — session records under `AI-Playground/agent-sessions/`, written on turn complete / capability rewrite, not a sessions-map watch), and `agentMode:readSession` (one record, re-read on its `stored` event so a window takes what another one saved); the record-file delete folds into the existing `agentMode:deleteSession`. UIMessage assembly still lives in the renderer Chat. **Agent workspace state** (step 8): `agentMode:readWorkspaceState`, `agentMode:migrateWorkspaceState`, `agentMode:writeWorkspaceState` (R→M — the last-used workspace pointers under `AI-Playground/agent-workspace.json`)
 
 **Media gallery records** (steps 8 + 11): `mediaItems:bootstrap`, `mediaItems:migrate` (idempotent legacy merge-upload), `mediaItems:save`, `mediaItems:delete` (R→M — user add/delete; completed renderer-origin items are written by `artifact/runner.finish()` via `saveMediaItems`, one JSON per gallery item plus an ordered index under `media/records/`, beside the media files)
 
@@ -1117,16 +1153,37 @@ only take effect on new VM sessions — a running VM will not pick up changes.
 
 A Channel reaches ordinary Sessions (ADR 0010): the user marks a Session reachable, its Agent
 Notifications fan out to every active Channel, an Answer goes back to the Session it came from, and
-a plain message goes to that Channel's Channel Session. The renderer half is the Channels store
-(`store/channels.ts`, `useChannels`: polling, the title-bar master toggle, per-Channel
-enabled/verified state, remote speech) and the router in `store/channels/` (`answerRouter.ts`,
-the command table, the per-Session queue, `channelInbound.ts` for files and voice before routing,
-`downloadConsent.ts` for remote download consent); the desktop's copy of the queue is
-`store/queuedChannelMessages.ts`. Only a Reachable Session reaches a Channel; Channels off, or a
-Channel off or unverified, sends nothing. The internal service is still named
-`home-agent-backend` and lives in `home-agent/`.
+a plain message goes to that Channel's Channel Session. Only a Reachable Session reaches a
+Channel; Channels off, or a Channel off or unverified, sends nothing. The internal service is still
+named `home-agent-backend` and lives in `home-agent/`.
 
-Each channel is one renderer `ChannelAdapter` (`src/assets/js/store/channels/`) plus one Python
+**The kernel reads and routes every Channel message** (`electron/channels/`), so there is one
+dispatcher however many windows are open (a remote-kernel thin client included):
+
+- `channelState.ts` owns the title-bar switch (`preferences.json` section `channels`), each
+  Channel's verified/enabled/identity, injecting credentials into the backend, and which Channels
+  are active; every window projects it from the `channels-state` kernel event and changes it
+  through the `channelHost:*` rows.
+- `channelHost.ts` polls each active Channel and runs the router from `store/channels/`
+  (`answerRouter.ts`, the command table, the per-Session queue, `channelInbound.ts`) in main. It
+  keeps the Channel Session pointers (`preferences.json` section `channelSessions`) and publishes
+  the queue as `channel-queues`, which `store/queuedChannelMessages.ts` projects; the close
+  question and the quit notice read the queue from main.
+- **Sessions are still reached through the workstation's window** (`windowPort.ts` ↔
+  `src/lib/channelWindowPort.ts`), because sending a turn, starting an Agent Run and the speech
+  engine live in Agent Mode's renderer stores. What the router reads synchronously (activity,
+  labels, Trial Runs, real-shell folders, Agent names, open typed questions) is a mirror the window
+  sends whenever it changes and with every answer, so a send that started a turn already reads
+  busy; anything that changes a Session is a `channelHost:portAsk` call to that window. Main
+  compares mirrors to tell the router a Session settled, lost reachability or was deleted. Nothing
+  is polled until the window has sent its first mirror: the backend's queue is cleared on read.
+- The window keeps what only a window can do for a Channel turn it runs: download consent
+  (`downloadConsent.ts`, `channelQuestions.ts` — a tap or typed yes/no is forwarded to it) and
+  voice (`remoteSpeech.ts`), sending through its own adapters.
+
+The adapters send through `channelTransport.ts`, which main points at the backend and the window
+leaves on the IPC bridge. Each channel is one `ChannelAdapter` (`src/assets/js/store/channels/`)
+plus one Python
 module (`home-agent/channels/`), wired together by `ChannelKind` in both languages and dispatched
 through the generic `/channel/<kind>/*` Flask routes — adding a platform touches no shared logic.
 
@@ -1369,6 +1426,176 @@ model (and ComfyUI for media) — see "Testing inference end-to-end" above to ge
 Automated coverage: `electron/test/channels/` and
 `electron/test/adapters/backends/localWebConfig.test.ts` for the units,
 `e2e/channels-local-web.spec.ts` for the whole page in a real browser window.
+
+### Remote kernel (thin client ↔ workstation, PoC)
+
+One AI Playground can render another's kernel over the LAN: Settings → App → **Remote inference**
+picks `off` / `host` (workstation) / `client` (thin client), stored as `remoteKernel*` keys in
+`settings.json`; a change applies on restart. It is a developer preview: outside developer mode main
+treats the saved mode as `off` (`effectiveMode` in `remoteKernel.ts`), and the section follows this
+device's own developer mode (`remoteKernel:getStatus`), not a paired workstation's. The workstation's certificate, its paired devices and
+the client's paired host are three files in userData (`remote-kernel-tls.json`, `-devices.json`,
+`-paired-host.json`), encrypted with safeStorage when a keyring exists, and replaced whole (temp
+file + rename). Only a missing file reads as empty: one that cannot be decrypted (a locked keyring)
+throws, so host mode refuses to start and shows why in Settings — whose Reset pairing is then the
+deliberate way out — instead of minting a new certificate and forgetting every device.
+
+- **Routing is a typed table**, `src/types/ipcRouting.ts`: every invoke/send row is `local` or
+  `remote` (`satisfies Record<…>`, so a new manifest row fails the build until classified), every
+  push row `local` / `broadcast` / `driver`. The host dispatches `remote` rows only. Handlers that
+  read the caller's window off `event.sender` must stay `local` — remote calls get a synthetic
+  event whose `sender` is the workstation window. That event carries `remotePeerId`
+  (`remoteCallerOf` in `dispatch.ts`): `getLocalSettings` drops the demo passcode for it, and
+  `updateLocalSettings` lets it change only the allow-list in `remoteKernel/remoteSettings.ts`.
+- **Seams:** `typedHandle`/`typedOn` record every handler (`kernel/remoteKernel/dispatch.ts`) and,
+  in client mode, register forwarders for `remote` rows instead; `typedSend` goes through
+  `kernel/rendererSinks.ts`. Pushes that make a renderer _execute_ work (`agentMode:executeTool`,
+  `chat:ask`, `artifact:request`) are `driver` pushes: each goes to the renderer that started the
+  turn or run it belongs to, so a tool never runs twice and turns on both machines keep their own
+  prompts; prompts broadcast and the first answer wins. Ownership is keyed by ids, not by "who
+  called last" or async context (queued media runs resume in another run's context): a
+  driver-channel call records the ids it names (`DRIVER_WORK_KEYS` in `ipcRouting.ts`: session id,
+  conversation key, run id) for its caller, and every driver push carries one of them
+  (`PUSH_WORK_KEYS`) — a new driver push must carry its turn's id or it lands on the window. A
+  disconnected peer's driver pushes are held 30 s for its reconnect, then go to the window; a
+  revoked device's go to the window at once.
+- **Pairing** (`pairing.ts`, `spake2.ts`): the workstation shows a 4-digit code for two minutes;
+  the client types it and both run SPAKE2 (RFC 9382, P-256, tested against the RFC vectors) with
+  the code hashed together with the certificate fingerprint the client sees, and that fingerprint
+  bound into the transcript. The code never crosses the wire, a device in the middle fails the key
+  confirmation, and every started session spends one of five attempts (the host's confirmation
+  already answers whether a guess was right). Success seals a per-device token under the SPAKE2
+  key; the host keeps only its hash, and Revoke cuts every connection that device holds at once —
+  its stream, RPCs in flight, tunnel and media requests (the host tracks sockets per device).
+- **TLS** (`tlsIdentity.ts`): the workstation serves HTTPS with a self-signed P-256 certificate and
+  the client trusts exactly that certificate (`ca` + a fingerprint `checkServerIdentity`; the LAN
+  IP is not checked). The certificate is marked `CA:TRUE` because Electron's BoringSSL refuses a
+  pinned self-signed root without it while Node's OpenSSL accepts either — so Vitest cannot catch
+  that regression; the store test asserts the flag instead.
+- **Discovery** (`adapters/lanDiscovery.ts`, `bonjour-service`): a workstation advertises
+  `_aipg-kernel._tcp` with TXT `v`, `name`, a 16-hex fingerprint hint and `pairing` (re-published
+  when a window opens or closes, one advertise or stop at a time so a re-publish never leaves a
+  second or stale record); the client's "Search the network" browses for 3 s. Multicast is
+  blocked on many guest/corporate networks and does not cross subnets, so manual address entry
+  stays. What is advertised is a hint; trust comes only from pairing.
+- **Transport** (`kernel/remoteKernel/host.ts` / `client.ts`): HTTPS + SSE on port 47800,
+  `x-aipg-remote-token` header carrying the device token. `/rpc` (JSON via `wireCodec.ts`, which keeps bytes and `undefined`),
+  `/events` (kernel events with a replay buffer, pushes, a `bootId` so a host restart re-hydrates
+  the client), `/media` (the client's `aipg-media` handler), `/svc/<port>` (the renderer's direct
+  backend fetches: the client rewrites loopback service URLs onto a local tunnel). The tunnel adds
+  the device token, so it answers only under a per-boot secret (`/svc/<secret>/<port>`, carried by
+  the rewritten URLs) and a `127.0.0.1`/`localhost` Host; the host proxies only ports the service
+  registry runs (`servesPort`, child servers included via `subServerPorts`).
+- **A dead link is noticed by silence, not by an error.** A Wi-Fi drop or a sleeping workstation
+  sends no FIN, so the client treats 40 s without a byte on `/events` (the host pings every 15 s)
+  as a lost stream and reconnects with `since`. The `hello` frame carries the bus's seq
+  (`kernelSequence`), and every reconnect after the first hello sends `since` — `0` included — so a
+  gap is replayed or answered with `resync`, never skipped because nothing had arrived yet.
+- **The host bounds what it holds for peers** (tool images ride events as data URIs, megabytes
+  each). A peer whose unsent backlog passes 8 MB is cut and comes back with `since`; the replay
+  buffer is capped at 32 MB (and 5000 events) and is kept only while a peer is connected or for 10
+  minutes after the last one left — with nobody to replay to it is dropped, and a client returning
+  later resyncs. A replay may exceed the backlog cap on its own; only what piles up after it counts. An RPC fails after 60 s of _silence_, not 60 s in
+  total: a handler still running after one heartbeat answers `200` early and pads the body with
+  whitespace every 15 s, so installs, downloads and prompts that wait on the user never time out
+  while the host is alive — no per-row exemption list to keep up to date. RPCs share a pooled
+  keep-alive agent carrying the same pin (`pinnedAgent`, idle 20 s, under the host's 30 s
+  keep-alive so a socket is never reused as the host closes it); the event stream keeps its own.
+- **Both windows follow an agent turn live.** The window that sends passes its user message's id
+  (`AgentModeTurnConfig.userMessageId`); main puts the prompt, that id and a regenerate's
+  `rewindTurnId` on the turn's first `agent-turn-state` event (`origin`, ahead of every chunk),
+  and any other window with that Harness Session follows the stream (`observe` in
+  `agentModeTurn.ts`, the reconnect path). A follower that already has the message is watching a
+  regenerate or an edit: it drops what followed the message, shows its current text, and forgets
+  the dropped answers from its timeline, as the sender does. The reply is named by main
+  (`<turnId>-reply` on the `start` chunk), so both windows build one message; only the sending
+  window saves the record. Every other window takes the saved record from its `stored` event
+  (`agentMode:readSession`, `refreshStoredSession` in `agentMode.ts`), or its next save would drop
+  the turns it only watched; a read waits for that window's own save of the record, and a runtime
+  holding a turn keeps its live transcript. A window that joins mid-turn learns from the kernel
+  snapshot whether another connected renderer sent the turn (`startedElsewhere`, from the driver
+  owner in `rendererSinks.ts`, with the same `origin`): it then follows rather than adopts, so it
+  does not save; a window that reloaded mid-turn of its own, or whose sender is gone, still adopts
+  and saves. Agent Mode's event listeners are registered once per renderer, so an HMR of that
+  store keeps the old handlers — restart the window after changing them.
+- **Channels run on the workstation only.** Its kernel polls them and routes their messages
+  (see Channels); a client's `channel:*`, `channelHost:*` and `safeStorage:*` rows are `remote`,
+  so setting up LAN chat or flipping the switch on the client configures the workstation's bots,
+  and the client sees the same state through `channels-state`.
+- **Schedules fire on the workstation only** (interim, until the kernel owns Agent Runs —
+  `docs/architecture-target.md` §8.4). The tasks
+  file is the workstation's, and every renderer used to tick it, so a connected client fired each
+  slot a second time and, on connect, failed the workstation's run markers it saw no turn for (a
+  run waiting for a busy Session has a marker but no turn). A thin client (`isThinClient`,
+  `src/lib/thinClient.ts`) therefore starts no schedule ticker and skips no missed slots, leaves
+  markers without a turn alone, and follows the live ones for display only — their outcome, like
+  a restored Trial Run's, is the workstation's to save. Still open: each renderer keeps its own
+  copy of the tasks and saves whole tasks, so an edit on one side can be overwritten by the other's
+  next save (a re-read before saving would not help: the workstation's copy is just as stale).
+- **Device or workstation: decide it per row.** Kernel state (Sessions, media, models, presets,
+  backends, GPU metrics, Channels, secrets) is the workstation's; the screen, the mouse, the local
+  disk and the person's look-and-feel are the device's. A row whose effect lands on "the" desktop
+  must not run on the workstation for a client. Rules, with their seams:
+  - **Client overrides** (`setClientOverrides`, `kernel/remoteKernel/thinClientOverrides.ts`) are
+    how a thin client handles a row itself instead of forwarding it: `typedHandle`/`typedOn` use
+    one only while a forwarder is set, and it can call the local handler or any remote row. Add one
+    when a remote row would open, reveal or play something, or would send the workstation a path
+    from this device.
+  - **Open, reveal, drag, save act on a local copy.** Workstation files reach the client through
+    `/media` (or the `/svc` tunnel for backend URLs) into a temp folder (`mediaCopies.ts`; the local
+    media rows take it as `thinClientMediaCopy`); an agent's written files come over
+    `agentMode:sessionFileBytes`. Games and the arcade open in a sandboxed client window whose own
+    session serves only `aipg-media://games`.
+  - **What cannot work on the client is refused, and its control says why.** Opening a workstation
+    folder, ComfyUI's own UI, the MCP config file, or picking a folder the workstation will use
+    (`pickWorkstationFolder` opens no dialog on a client): the override answers
+    `OPENS_ON_WORKSTATION` and the UI disables the control with a tooltip
+    (`WorkstationOnly.vue`, `useRendersWorkstation()`; `REMOTE_OPENS_ON_WORKSTATION` /
+    `REMOTE_FOLDERS_ON_WORKSTATION`), or leaves it out (Show in folder on a model, Show window
+    while the agent browses). `rendersWorkstation()` means connected now; `isThinClient()` also
+    counts a client that fell back to local, which matters only for Schedules.
+  - **Send bytes, never a client path.** A picked RAG document is uploaded
+    (`ragDocuments:upload`, kept under `rag/uploads/<hash>/`) and indexed by the workstation path
+    it answers; attachments already travel as bytes (`agentMode:importAttachment`).
+  - **Device preferences are the device's.** `DEVICE_PREFERENCE_SECTIONS` in `ipcRouting.ts`
+    (theme, promptBarStyle, chatAware, messageHiding, mediaModes, developerSettings) live in each
+    device's own preferences file — the client overrides merge them over the workstation's other
+    sections, and the workstation refuses a peer's write of them. Every other section is the
+    workstation's. Cloud Mode providers are workstation sections because their keys are
+    (`cloudProvider:*` is remote): a provider never exists without its key. A thin client never
+    uploads or drops its legacy localStorage key of a workstation section. A new section is
+    workstation-scoped unless it only describes how this device looks or behaves.
+- **A thin client decides at startup, before any window**, because its remote rows become
+  forwarders when the registries register (`startClient` runs before `initEventHandle`; reordering
+  that would let the renderer call rows before they are bound). So the probe is short — two tries,
+  ~6 s at most — and a workstation that does not answer leaves the client running locally while
+  `retryInBackground` probes again (5 s doubling to 60 s) and, once it answers, restarts the app
+  through the close coordinator (In-flight Work still asks first; an unpackaged dev client relaunches
+  without its entry script, see below). A revoked token or a swapped certificate is final: no retry,
+  at startup or on a live stream (`noteRevoked`), and the reason stays in the status until the device
+  pairs again. The connection state is shown only in Settings → Remote inference; the title bar has
+  no chip for it yet. Those client states travel as `RemoteKernelStatus.problem` codes that
+  Settings words with its own i18n keys (`src/lib/remoteKernelStatus.ts`); every other error —
+  pairing failures included, whose text comes from the workstation — still shows main's English
+  inside a translated sentence.
+- **A device set to client mode starts no backends and reaps no orphans**, paired or not
+  (`isThinClientDevice`) — on one box the reap would kill the workstation's processes — and once
+  connected its kernel bus only relays (`setKernelRelayOnly`).
+- **Two instances on one VM:** run the workstation with `npm run dev` (host mode), write
+  `"remoteKernelMode": "client"` into the client's userData settings _before_ its first launch (an
+  `off` client would start the shared backends), start it against the same dev server, then pair
+  in Settings. "Save and restart" relaunches an unpackaged client without its entry script, so
+  start it again by hand after that click:
+
+  ```bash
+  XAUTHORITY=~/.Xauthority HOME=/tmp/aipg-client-home DISPLAY=:1 \
+    VITE_DEV_SERVER_URL=http://localhost:25413 VITE_DEBUG_TOOLS=true NODE_ENV=development \
+    ./node_modules/.bin/electron --no-sandbox dist/main/main.js \
+    --user-data-dir=/tmp/aipg-client-home/.config/ai-playground
+  ```
+
+- The LFM2.5 test model's 1024-token window is too small for the Pi-backed chat presets (one-token
+  replies, with or without the remote kernel); demo with Qwen3.5-4B, thinking off.
 
 ### Tracing agent and chat turns (Laminar)
 

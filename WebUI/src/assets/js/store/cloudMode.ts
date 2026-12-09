@@ -169,6 +169,9 @@ export type CloudSetupDraft = {
   baseUrl: string
   apiKey: string
   authStyle: CloudAuthStyle
+  // Only the OFFs are stored: an absent key means ON, so an untouched draft (or
+  // a provider saved before this existed) sends every shape — the default.
+  thinkingOffToggles: CloudThinkingOffToggles
 }
 
 /** A positive integer token count, or undefined for anything else. */
@@ -291,6 +294,7 @@ export const useCloudMode = defineStore('cloudMode', () => {
         baseUrl: provider?.baseUrl ?? '',
         apiKey: '',
         authStyle: provider?.authStyle ?? 'bearer',
+        thinkingOffToggles: { ...(provider?.thinkingOffToggles ?? {}) },
       }
       setupDrafts.value[id] = draft
     }
@@ -412,6 +416,16 @@ export const useCloudMode = defineStore('cloudMode', () => {
       provider.authStyle ?? 'bearer',
     )
     if (!result.success) {
+      if ('missingKey' in result) {
+        throw createAppError({
+          category: 'inference',
+          code: 'cloud/fetch-models-missing-key',
+          surface: 'inline',
+          userMessage: 'No API key is stored for this provider. Enter an API key and fetch again.',
+          technicalMessage: `GET ${base}/v1/models refused: no key stored for ${id}`,
+          context: { providerId: id, upstream: base },
+        })
+      }
       if (typeof result.status === 'number') {
         const snippet = (result.body ?? '').trim().slice(0, 300)
         throw createAppError({

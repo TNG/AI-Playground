@@ -45,8 +45,6 @@ import {
   setAgentTraceContext,
 } from '../observability/laminarAttributes.ts'
 import type { AgentModeModelConfig, AgentModeTurnConfig, AgentToolSpec } from '@/types/agentIpc'
-import { chatModelFromAgentConfig } from './chatModelFromAgent.ts'
-import { setMediaSpecialistTurn } from './capabilities/mediaDelegation.ts'
 import { releaseMediaSpecialist } from './capabilities/mediaSpecialistCatalog.ts'
 import { releaseDirectMediaTurn } from './capabilities/directMediaTurn.ts'
 import {

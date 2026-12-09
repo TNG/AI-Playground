@@ -221,16 +221,6 @@ const saving = ref(false)
 const justSaved = ref(false)
 const hasStoredKey = ref(false)
 
-const form = reactive({
-  name: '',
-  baseUrl: '',
-  apiKey: '',
-  authStyle: 'bearer' as CloudAuthStyle,
-  // Only the OFFs are stored: an absent key means ON, so an untouched form (or
-  // a provider saved before this existed) sends every shape — the default.
-  thinkingOffToggles: {} as Partial<Record<CloudThinkingOffShape, boolean>>,
-  models: [] as string[],
-})
 // Store-held per-provider draft, so unsaved edits — a pasted API key included —
 // survive switching providers and App Settings closing mid-setup.
 const form = computed(() => cloudMode.setupDraft(selectedId.value))
@@ -279,20 +269,8 @@ function setAuthStyle(style: string) {
 // Checking a shape back on removes its entry entirely — default-on leaves no
 // trace in storage, so an all-on provider stores nothing at all.
 function setThinkingOffToggle(shape: CloudThinkingOffShape, on: boolean | string): void {
-  if (on === true) delete form.thinkingOffToggles[shape]
-  else form.thinkingOffToggles[shape] = false
-}
-
-function loadForm(id: string) {
-  const provider = cloudMode.providers.find((p) => p.id === id)
-  if (!provider) return
-  form.name = provider.name
-  form.baseUrl = provider.baseUrl
-  form.authStyle = provider.authStyle ?? 'bearer'
-  form.thinkingOffToggles = { ...(provider.thinkingOffToggles ?? {}) }
-  form.apiKey = ''
-  form.models = [...provider.models]
-  resetTransientState()
+  if (on === true) delete form.value.thinkingOffToggles[shape]
+  else form.value.thinkingOffToggles[shape] = false
 }
 
 function resetTransientState() {
@@ -347,7 +325,9 @@ function applyFormToStore() {
     // Always sent, even as undefined: the patch merge keeps absent keys, so an
     // all-on form must explicitly clear a provider's previous OFFs.
     thinkingOffToggles:
-      Object.keys(form.thinkingOffToggles).length > 0 ? { ...form.thinkingOffToggles } : undefined,
+      Object.keys(form.value.thinkingOffToggles).length > 0
+        ? { ...form.value.thinkingOffToggles }
+        : undefined,
   })
 }
 

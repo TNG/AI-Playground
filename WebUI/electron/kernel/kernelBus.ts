@@ -25,6 +25,7 @@ import type {
   KernelStoredEvent,
 } from '@/types/kernelEvents'
 import type { ChannelQueuesState, ChannelsState } from '@/types/channelHostIpc'
+import type { HermesDashboardState } from '@/types/agentIpc'
 import type { SessionDocument, SessionGroupsState, SessionTurns } from '@/types/sessionIpc'
 import type { HeldComponent } from '@/types/componentChange'
 import type { MediaItem } from '@/types/mediaItem'
@@ -517,6 +518,13 @@ export function emitHermesModelPicked(pick: Omit<KernelHermesModelPickedEvent, '
   emit({ type: 'hermes-model-picked', ...pick }, { kind: 'global' })
 }
 
+let hermesDashboard: HermesDashboardState = { status: 'idle' }
+
+export function emitHermesDashboard(state: HermesDashboardState): void {
+  hermesDashboard = state
+  emit({ type: 'hermes-dashboard', state }, { kind: 'global' })
+}
+
 export function setInferenceProfileSnapshot(profile: KernelInferenceProfile | null): void {
   inferenceProfile = profile
   emitStored('inference-profile', undefined, profile)
@@ -702,6 +710,7 @@ export function getKernelSnapshot(viewer: RendererActor = 'window'): KernelSnaps
       anyInFlightWork,
       channels: channelsState,
       channelQueues,
+      hermesDashboard,
     },
   }
 }
@@ -731,4 +740,5 @@ export function resetKernelBusForTest(): void {
   componentHoldsSignature = ''
   channelsState = null
   channelQueues = { queued: {}, sending: [] }
+  hermesDashboard = { status: 'idle' }
 }

@@ -4,6 +4,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { appLoggerInstance } from '../../observability/logger.ts'
 import {
   beginAgentTurnSnapshot,
+  emitActivity,
   emitAgentChunk,
   emitAgentTurnDone,
   emitAgentTurnState,
@@ -258,8 +259,22 @@ export async function startHermesTurn(
       fileTools: hermesFileTools(config),
       toolSearch: modelConfig.source === 'cloud',
     })
-    if ((await service.startForRun(turnTools.catalog)) !== 'running') {
-      throw new Error('Hermes Agent failed to start.')
+    const starting = {
+      id: `hermes-start-${turnId}`,
+      category: 'backend' as const,
+      label: 'Starting Hermes Agent…',
+      scope: { kind: 'chat' as const, conversationKey: sessionId },
+      state: 'active' as const,
+    }
+    let startedGateway = false
+    try {
+      const status = await service.startForRun(turnTools.catalog, () => {
+        startedGateway = true
+        emitActivity('begin', starting)
+      })
+      if (status !== 'running') throw new Error('Hermes Agent failed to start.')
+    } finally {
+      if (startedGateway) emitActivity('end', { ...starting, state: 'done' })
     }
     gateway = { baseUrl: service.baseUrl, key: service.getApiKey() }
 

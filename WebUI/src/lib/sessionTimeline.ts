@@ -959,7 +959,7 @@ function markLiveAgentTurns(
           ? null
           : last.queued
             ? { kind: 'queued' }
-            : (partsLiveStatus('agent', last.answers, mediaSteps) ?? { kind: 'working' })
+            : agentLiveStatus(last, agent, mediaSteps)
     const error = joinErrors([last.details.error, agent.error])
     const errorLine = agent.error?.trim() || undefined
     last.details = {
@@ -970,6 +970,20 @@ function markLiveAgentTurns(
     }
     last.questionKey = id
   }
+}
+
+/** A running tool first, then what the turn waits on (a backend starting), then its parts. */
+function agentLiveStatus(
+  turn: AgentTurn,
+  agent: LiveAgentTurn,
+  mediaSteps: Readonly<Record<string, MediaStepStatus>>,
+): TurnLiveStatus {
+  const fromParts = partsLiveStatus('agent', turn.answers, mediaSteps)
+  return (
+    (fromParts?.kind === 'tool' ? fromParts : null) ??
+    (agent.activity ? { kind: 'activity', ...agent.activity } : null) ??
+    fromParts ?? { kind: 'working' }
+  )
 }
 
 /** A run in flight is live on its Harness Session's newest turn, even before that one streams. */

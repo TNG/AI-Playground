@@ -11,6 +11,7 @@ import type { SerializedAppError } from '@/assets/js/errors/types'
 import type { SessionDocument, SessionGroupsState, SessionTurns } from './sessionIpc'
 import type { HeldComponent } from './componentChange'
 import type { ChannelQueuesState, ChannelsState } from './channelHostIpc'
+import type { HermesDashboardState } from './agentIpc'
 
 export type KernelEventScope =
   { kind: 'global' } | { kind: 'chat'; conversationKey: string } | { kind: 'run'; runId: string }
@@ -325,6 +326,12 @@ export type KernelHermesModelPickedEvent = {
   providerId?: string
 }
 
+/** Where opening the Hermes dashboard stands; every window shows the same. */
+export type KernelHermesDashboardEvent = {
+  type: 'hermes-dashboard'
+  state: HermesDashboardState
+}
+
 /** Last successful local chat load — kernel memory, not the settings dropdown. */
 export type KernelInferenceProfile = {
   serviceName: string
@@ -361,6 +368,7 @@ export type KernelEventPayload =
   | KernelChannelsStateEvent
   | KernelChannelQueuesEvent
   | KernelHermesModelPickedEvent
+  | KernelHermesDashboardEvent
 
 export type KernelEvent = KernelEventPayload & KernelEventEnvelope
 
@@ -460,6 +468,7 @@ export type KernelSnapshotState = {
   /** Null on a machine whose kernel runs no Channels. */
   channels?: ChannelsState | null
   channelQueues?: ChannelQueuesState
+  hermesDashboard?: HermesDashboardState
 }
 
 export type KernelSnapshot = {

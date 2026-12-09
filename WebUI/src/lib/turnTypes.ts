@@ -265,6 +265,8 @@ export type LiveAgentTurn = {
   notRunMessageId?: string
   canResend?: boolean
   error?: string
+  /** What the turn waits on before it streams, e.g. a backend starting. */
+  activity?: LiveChatStatus['activity']
 }
 
 export type PendingMedia = {

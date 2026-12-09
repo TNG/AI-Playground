@@ -33,6 +33,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useActivities } from '@/assets/js/store/activities'
+import type { Activity } from '@/assets/js/activities/types'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import { useArtifactRuns } from '@/assets/js/store/artifactRuns'
@@ -96,22 +97,28 @@ const agentLive = computed(() => {
   return agentMode.liveTurnsIn(sessions.openSessionId).map((turn) => ({
     ...turn,
     messages: visibleLiveMessages(turn.messages, hidden),
+    activity: liveActivity(activities.chatActivity(turn.tag.harnessSessionId, ['generation'])),
   }))
 })
+
+function liveActivity(activity: Activity | null): LiveChatStatus['activity'] {
+  return (
+    activity && {
+      label: activity.label,
+      ...(activity.progress !== undefined ? { progress: activity.progress } : {}),
+      ...(activity.category === 'browsing' ? { browsing: true } : {}),
+    }
+  )
+}
 
 const chatActivity = computed(() => activities.chatActivity(chatKey.value, ['generation']))
 const chatConfirmation = computed(() => confirmations.forConversation(chatKey.value) !== null)
 const chatBusy = computed(() => !!chatActivity.value || chatConfirmation.value)
 
 const chatStatus = computed<LiveChatStatus>(() => {
-  const activity = chatActivity.value
   return {
     running: chatConfirmation.value || chat.answeringIn(chatKey.value),
-    activity: activity && {
-      label: activity.label,
-      ...(activity.progress !== undefined ? { progress: activity.progress } : {}),
-      ...(activity.category === 'browsing' ? { browsing: true } : {}),
-    },
+    activity: liveActivity(chatActivity.value),
     questionKey: chatKey.value,
     error: chat.turnErrorIn(chatKey.value),
     cancelled: chat.cancelledIn(chatKey.value),

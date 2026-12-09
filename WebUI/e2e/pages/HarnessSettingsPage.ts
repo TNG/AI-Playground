@@ -31,6 +31,19 @@ export class HarnessSettingsPage {
     return this.group.getByRole('radio', { name: new RegExp(`^${label}`) })
   }
 
+  /** Opens the Hermes dashboard; disabled while it starts. */
+  get openDashboardButton(): Locator {
+    return this.where.panel().getByRole('button', { name: 'Open Hermes', exact: true })
+  }
+
+  /** What the dashboard's start waits on, shown beside the button while it starts. */
+  get dashboardStartStatus(): Locator {
+    return this.where
+      .panel()
+      .getByRole('status')
+      .filter({ hasText: /(Starting Hermes Agent|Building the dashboard|Starting the dashboard)/ })
+  }
+
   get lockedNotice(): Locator {
     return this.where.panel().getByText('This Session has already run on this harness')
   }

@@ -8,6 +8,7 @@ import type {
   AttachmentTarget,
   GameLibraryEntry,
   HermesIdleTargetRequest,
+  HermesOpenDashboardResult,
   SessionFileAction,
   SessionFileBytesResult,
   SessionFileReadResult,
@@ -2113,13 +2114,13 @@ export const CHANNELS = {
   },
   /**
    * Open the Hermes Agent dashboard in the OS browser, starting it on first use; on the given
-   * Harness Session's chat when Hermes has it.
+   * Harness Session's chat when Hermes has it. Its progress is the `hermes-dashboard` kernel event.
    */
   'hermes:openDashboard': {
     kind: 'invoke',
     owner: 'main',
     args: [] as unknown as readonly [harnessSessionId?: string],
-    result: null as unknown as IpcMutationResult,
+    result: null as unknown as HermesOpenDashboardResult,
   },
   /**
    * The open Hermes Session's model, which serves the dashboard's own chats between AIPG turns

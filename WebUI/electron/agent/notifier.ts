@@ -253,6 +253,19 @@ function sessionRefOf(sessionId: string): Promise<string | null> {
   return turn.sessionRef
 }
 
+/**
+ * True while a turn of this Session is still reporting to a Channel: its draft or reply has
+ * not finished being delivered, so a repaint of the Channel could eat the one or duplicate
+ * the other. A turn's entry is deleted only after delivery (`startAutoNotifications`), so
+ * once this answers false the reply has been sent.
+ */
+export async function replyDeliveryInFlight(sessionRef: string): Promise<boolean> {
+  for (const [sessionId] of reportedTurns) {
+    if ((await sessionRefOf(sessionId)) === sessionRef) return true
+  }
+  return false
+}
+
 /** Its Reachable Session, or else a live Trial Run holding it that may notify (ADR 0011). */
 async function senderOf(sessionId: string): Promise<Sender | null> {
   const sessionRef = await sessionRefOf(sessionId)

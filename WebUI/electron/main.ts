@@ -242,6 +242,7 @@ import {
 } from './permissions/promptAdapter'
 import { clearRendererWaits, setAwaitingUser } from './kernel/userWait'
 import {
+  replyDeliveryInFlight,
   setNotificationChannel,
   setNotificationConfig,
   tellQueuesDroppedOnQuit,
@@ -656,6 +657,7 @@ let channelBackend: ChannelBackend | null = null
 const channelsKernel = createChannelsKernel({
   backend: () => channelBackend,
   window: getKernelEventWindow,
+  channelReplyInFlight: replyDeliveryInFlight,
 })
 
 const inFlightWork = createInFlightWork({

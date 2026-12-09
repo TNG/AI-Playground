@@ -207,7 +207,7 @@ export function createChannelSessions(deps: ChannelSessionDeps) {
     return (await current(adapter, meta)) ?? (await startSession(adapter, meta))
   }
 
-  return { plainMessage, current, moveToNew, moveTo, sessionButtons, commands, callbacks }
+  return { plainMessage, current, moveToNew, moveTo, sessionButtons, commands, callbacks, repaint }
 }
 
 function plainText(parts: RawPart[]): string {

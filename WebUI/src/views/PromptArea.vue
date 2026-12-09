@@ -405,9 +405,9 @@ const canAttachDocuments = computed(
 const downloadGroup = computed(() => {
   const mode = promptStore.getCurrentMode()
   const key =
-    mode === 'agent'
+    mode === 'agent' || mode === 'chat'
       ? agentMode.openSessionId
-      : mode === 'chat' || mode === 'audio'
+      : mode === 'audio'
         ? conversations.activeKey
         : ''
   const harnesses = sessions.openSessionId
@@ -643,10 +643,6 @@ function getTextAreaPlaceholder() {
       : 'Describe a task for the agent to perform in the selected folder...'
   }
   switch (promptStore.getCurrentMode()) {
-    case 'chat':
-      return languages?.COM_PROMPT_CHAT || ''
-    case 'agent':
-      return 'Describe a task for the agent to perform in the selected folder...'
     case 'audio':
       return languages?.COM_PROMPT_TTS || ''
     case 'imageGen':

@@ -28,7 +28,7 @@ turns ship `documentContext` (`buildDocumentContextRequest`, `src/lib/documentCo
 - A KM turn offers no tools — Qwen3.5's template renders the tool list ahead of the system text
   and gpt-oss flags tools in its header, so a warmup sent at upload time, which cannot know the
   turn's tools, would share almost nothing with the question. An answer's metrics line names its
-  first call's cache hits.
+  prompt-cache hits.
 - llama-server picks the warmed slot only when the shared prefix is a tenth of the prompt, so a
   tiny document is not reused even when it matches.
 

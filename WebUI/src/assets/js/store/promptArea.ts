@@ -147,7 +147,7 @@ export const usePromptStore = defineStore('prompt', () => {
       // Only chat-type presets are followed. A stale ComfyUI preset is reconciled to
       // a chat preset on startup (see textInference), so following it would land the
       // app in a mode whose active preset is about to be replaced anyway.
-      if (mode !== 'chat' && mode !== 'audio') return true
+      if (mode !== 'agent' && mode !== 'audio') return true
       if (mode !== currentMode.value) setCurrentMode(mode, { skipPresetSwitch: true })
       return true
     }

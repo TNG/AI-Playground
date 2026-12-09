@@ -1,5 +1,6 @@
 import type { ExtensionFactory } from '@earendil-works/pi-coding-agent'
-import { withDocumentContext, type DocumentContext } from '../rag/documentContext.ts'
+import type { DocumentContext } from '../rag/documentContext.ts'
+import { augmentSystemPrompt } from '@/lib/ragSources'
 
 // ── A turn's document context ────────────────────────────────────────────────
 //
@@ -15,7 +16,9 @@ import { withDocumentContext, type DocumentContext } from '../rag/documentContex
 
 type ChatMessage = { role?: unknown; content?: unknown }
 
-function isInstruction(message: ChatMessage | undefined): boolean {
+function isInstruction(
+  message: ChatMessage | undefined,
+): message is { role: string; content: string } {
   return (
     (message?.role === 'system' || message?.role === 'developer') &&
     typeof message.content === 'string'
@@ -31,10 +34,13 @@ export function createDocumentContextExtension(
       const payload = event.payload as
         ({ messages?: ChatMessage[] } & Record<string, unknown>) | null
       if (!context || !payload || !Array.isArray(payload.messages)) return
+      // Under KM the context leads the prompt, the prefix its warmup cached; otherwise it trails.
+      const withContext = (prompt: string) =>
+        augmentSystemPrompt(prompt, context.pageContents, context.useGroupRetrieval)
       const [first, ...rest] = payload.messages
       const messages = isInstruction(first)
-        ? [{ ...first, content: withDocumentContext(first!.content as string, context) }, ...rest]
-        : [{ role: 'system', content: withDocumentContext('', context) }, ...payload.messages]
+        ? [{ ...first, content: withContext(first.content) }, ...rest]
+        : [{ role: 'system', content: withContext('') }, ...payload.messages]
       if (!context.useGroupRetrieval) return { ...payload, messages }
       const {
         tools: _tools,

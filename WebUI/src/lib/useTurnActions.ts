@@ -8,13 +8,13 @@ import { isCancellation } from '@/assets/js/errors/appError'
 import type { TurnFooter } from '@/lib/turnTypes'
 
 /** Which store re-runs and deletes a turn; a chat-engine turn is history, which none does. */
-export type TurnOwner = 'media' | 'audio' | 'harness' | 'chat'
+export type TurnOwner = 'media' | 'audio' | 'harness'
 
-export function turnOwnerOf(footer: TurnFooter): TurnOwner {
+export function turnOwnerOf(footer: TurnFooter): TurnOwner | null {
   if (footer.rerun || footer.deletion?.owner === 'media') return 'media'
   if (footer.audioRerun || footer.deletion?.owner === 'audio') return 'audio'
   if (footer.harnessTurn) return 'harness'
-  return 'chat'
+  return null
 }
 
 /** An edit re-runs the turn from new prompt text. */
@@ -34,13 +34,9 @@ export function useTurnActions(footer: () => TurnFooter) {
     media: () => imageGeneration.processing,
     audio: () => sessionAudio.processing,
     harness: () => agentMode.isSessionProcessing(footer().harnessTurn?.harnessSessionId ?? ''),
-    chat: () => false,
   }
-  /** The owning store is mid-run. */
-  const busy = computed(() => busyBy[owner.value]())
-
-  // A delete or redo mid-run would race the settle that records the turn it takes out.
-  const blocked = computed(() => busy.value)
+  /** The owning store is mid-run; a delete or redo then would race the settle it takes out. */
+  const busy = computed(() => (owner.value ? busyBy[owner.value]() : false))
 
   function report(error: unknown, code: string, userMessage?: string): void {
     if (isCancellation(error)) return
@@ -101,5 +97,5 @@ export function useTurnActions(footer: () => TurnFooter) {
     }
   }
 
-  return { busy, blocked, regenerate, remove }
+  return { busy, blocked: busy, regenerate, remove }
 }

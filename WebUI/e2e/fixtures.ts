@@ -12,6 +12,28 @@ import { AppDriver } from './appDriver'
 import { watchAppErrors } from './appErrors'
 import { noteMainProcessOutput, resetMainProcessLog } from './mainProcessLog'
 import { E2E_USER_DATA_DIR } from './e2eUserDataDir'
+import { onNvidiaMachine } from './hardware'
+
+/** A launch's Hardware Mode: a real mode, or 'auto' for the machine default. */
+export type E2EProductMode = ProductMode | 'auto'
+
+/**
+ * The mode a launch runs in: the test's pick first, else `E2E_PRODUCT_MODE` (a
+ * whole-suite override that needs no code edits), else the machine's own full
+ * mode — agent-box, or nvidia where the CUDA mode is the only NVIDIA one.
+ */
+function resolveLaunchProductMode(pick: E2EProductMode = 'auto'): ProductMode {
+  if (pick !== 'auto') return pick
+  const fromEnv = process.env.E2E_PRODUCT_MODE
+  if (
+    fromEnv === 'studio' ||
+    fromEnv === 'essentials' ||
+    fromEnv === 'nvidia' ||
+    fromEnv === 'agent-box'
+  )
+    return fromEnv
+  return onNvidiaMachine() ? 'nvidia' : 'agent-box'
+}
 
 export const VITE_PORT = 25413
 export const VITE_URL = `http://127.0.0.1:${VITE_PORT}`
@@ -87,6 +109,8 @@ function cleanupSingletonLock(): void {
 export type LaunchOptions = {
   /** A userData folder instead of E2E_USER_DATA_DIR; the single-instance lock is per folder. */
   userDataDir?: string
+  /** The Hardware Mode to pin; 'auto' resolves the machine default. */
+  productMode?: E2EProductMode
 }
 
 /**
@@ -110,10 +134,30 @@ function pinEnglishLocale(userDataDir: string): void {
   fs.writeFileSync(file, JSON.stringify(settings, null, 2))
 }
 
+/**
+ * Which features exist depends on the Hardware Mode, so a test must not run in
+ * whatever the machine happens to recommend or an earlier test left persisted.
+ * Pin the mode in the same dev settings overlay, rewriting it on every launch:
+ * the app writes the file back, so a pin from a previous launch is not enough.
+ */
+function pinProductMode(userDataDir: string, mode: ProductMode): void {
+  const file = path.join(userDataDir, 'ai-playground-local-settings.json')
+  let settings: Record<string, unknown> = {}
+  try {
+    settings = JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    // absent or unreadable — start fresh; the app merges its defaults over it
+  }
+  settings.productMode = mode
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(settings, null, 2))
+}
+
 async function launchOnce(options: LaunchOptions): Promise<ElectronApplication> {
   if (!options.userDataDir) cleanupSingletonLock()
   const userDataDir = options.userDataDir ?? E2E_USER_DATA_DIR
   pinEnglishLocale(userDataDir)
+  pinProductMode(userDataDir, resolveLaunchProductMode(options.productMode))
   const app = await electron.launch({
     // On Linux the dev `node_modules/electron/dist/chrome-sandbox` helper isn't
     // setuid-root (only the packaged build fixes that, via after-pack.cjs), so the
@@ -260,9 +304,13 @@ type E2EFixtures = {
   app: AppDriver
 }
 
-export const test = base.extend<E2EFixtures>({
-  electronApp: async ({}, use) => {
-    const app = await launchElectronApp()
+export const test = base.extend<E2EFixtures & { productMode: E2EProductMode }>({
+  // The Hardware Mode a launch runs in. Override per test/describe with
+  // test.use({ productMode: 'studio' }), per whole suite with E2E_PRODUCT_MODE.
+  productMode: ['auto', { option: true }],
+
+  electronApp: async ({ productMode }, use) => {
+    const app = await launchElectronApp({ productMode })
     await use(app)
     await closeApp(app)
   },

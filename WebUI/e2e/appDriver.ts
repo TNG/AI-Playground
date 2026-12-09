@@ -1,7 +1,6 @@
 import { type Page, test, expect } from '@playwright/test'
 import path from 'path'
 import { SetupWizardPage } from './pages/SetupWizardPage'
-import { onNvidiaMachine } from './hardware'
 import { chooseChatBackend, LLAMACPP, type ChatBackend } from './chatBackend'
 import { AppShellPage } from './pages/AppShellPage'
 import { SessionsPanelPage } from './pages/SessionsPanelPage'
@@ -169,13 +168,8 @@ export class AppDriver {
           })
         })
 
-        // A test that switches the Hardware Mode can fail before switching back, which left an
-        // NVIDIA machine on an Intel mode with OpenVINO offered; every run starts from its own.
-        if (onNvidiaMachine()) {
-          await test.step('Keep the NVIDIA Hardware Mode', async () => {
-            await this.wizard.selectHardwareMode('agent box for NVIDIA CUDA')
-          })
-        }
+        // The Hardware Mode is pinned at launch by the fixture (see fixtures.ts),
+        // so there is no mode left by an earlier test to correct here.
 
         await this.wizard.continueOut()
         await this.shell.expectRunning()

@@ -2,6 +2,7 @@ import { expect, test } from './fixtures'
 import type { BackendDisplayName } from './backends'
 import { ChannelsPage } from './pages/ChannelsPage'
 import { onNvidiaMachine } from './hardware'
+import { modeLabelFor, modeOptionNameFor } from './modeCards'
 
 // One test: launching the app and installing backends costs minutes, so every
 // Component Manager assertion rides the single installed state that
@@ -292,19 +293,3 @@ test('Channels and Hybrid Cloud setup open inside the Component Manager tab', as
     await app.components.close()
   })
 })
-
-/** The mode option name that matches the Hardware Mode row's current text. */
-function modeOptionNameFor(rowText: string): string {
-  if (/NVIDIA|CUDA/i.test(rowText)) return 'AI PLAYGROUND agent box for NVIDIA CUDA'
-  if (/essentials/i.test(rowText)) return 'AI PLAYGROUND essentials'
-  if (/agent box/i.test(rowText)) return 'AI PLAYGROUND agent box'
-  return 'AI PLAYGROUND studio'
-}
-
-function modeLabelFor(optionName: string): RegExp {
-  if (/essentials/.test(optionName)) return /essentials/i
-  if (/NVIDIA/.test(optionName)) return /NVIDIA|CUDA/i
-  if (/agent box/i.test(optionName)) return /agent box/i
-  // The row's text content runs its parts together ("AI PLAYGROUNDstudio"), so no \b here.
-  return /studio/i
-}

@@ -185,6 +185,14 @@ Remote inference) and `remote-kernel.spec.ts` (pair, connect, a turn on the work
   idempotent (handles fresh-wizard and already-running starts) and is where reusable setup
   belongs. It ends on a new Session, so no test inherits the turns or agent history of the
   Session an earlier run left open. Keep flows on the driver / page objects, not inlined in specs.
+- **The Hardware Mode is pinned per launch.** The `electronApp` fixture writes `productMode`
+  into the launch's dev settings overlay before every launch (`e2e/fixtures.ts`), so no test
+  runs in whatever the machine recommends or an earlier test left persisted — the default is
+  `agent-box`, or `nvidia` on an NVIDIA machine. Override per test/describe with
+  `test.use({ productMode: 'studio' })`, per whole suite with `E2E_PRODUCT_MODE`.
+  `e2e/product-mode.spec.ts` pins the reduced modes and asserts what they hide (Agent Library
+  button, Agent Schedules tab, Overviews chip, Hermes row), and that switching to agent box
+  in-app reveals them without a restart.
 - **Selectors = interact like a user: role + accessible name/text only.** Use `getByRole`,
   `getByText`, `getByLabel`. **No test-ids, no CSS classes/`#id`, no xpath/ancestor walking.**
   If an element has no accessible name (icon-only buttons, anonymous rows), **add minimal

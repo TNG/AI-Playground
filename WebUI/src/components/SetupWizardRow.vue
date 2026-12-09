@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip'
 import { useI18N } from '@/assets/js/store/i18n'
 import InfoHint from '@/components/InfoHint.vue'
+import PhisonPascariMark from '@/components/PhisonPascariMark.vue'
 
 export type SetupWizardRowView = {
   displayName: string
@@ -32,7 +33,7 @@ export type SetupWizardRowView = {
   repairDisabled?: boolean
   /** Show the "View error log" button. */
   showError?: boolean
-  /** Phison aiDAPTIV components share the green frame and icon of the Llama.cpp aiDAPTIV row. */
+  /** Phison aiDAPTIV components share the green frame and PASCARI mark of the Llama.cpp aiDAPTIV row. */
   accent?: 'phison'
 }
 
@@ -98,25 +99,7 @@ const available = computed(() => props.row.availableInCurrentMode ?? true)
          toggle column — those stay lined up with every other row. -->
     <div class="flex-1 min-w-0">
       <div class="flex min-w-0 items-center gap-1.5">
-        <span
-          v-if="row.accent === 'phison'"
-          class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-emerald-600 dark:text-emerald-400"
-          aria-hidden="true"
-        >
-          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M4 7a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V7z"
-              stroke="currentColor"
-              stroke-width="1.75"
-            />
-            <path
-              d="M8 11h8M8 15h5"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-            />
-          </svg>
-        </span>
+        <PhisonPascariMark v-if="row.accent === 'phison'" class="h-6 w-6 rounded" />
         <!-- Truncate: nested rows sit in CollapsibleContent (overflow:hidden). A
              name that won't shrink pushes the row past that clip, and an ON
              switch loses the thumb on its right edge. -->

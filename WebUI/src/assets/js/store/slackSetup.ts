@@ -209,7 +209,9 @@ export const useSlackSetup = defineStore('slackSetup', () => {
   }
 
   function syncSetupFieldsFromStore() {
-    if (channelStore.slackUserId) detectedUserId.value = channelStore.slackUserId
+    if (!detectedUserId.value && channelStore.slackUserId) {
+      detectedUserId.value = channelStore.slackUserId
+    }
   }
 
   async function clearConfig() {

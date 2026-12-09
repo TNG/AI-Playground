@@ -169,7 +169,7 @@ export const useTelegramSetup = defineStore('telegramSetup', () => {
   }
 
   function syncSetupFieldsFromStore() {
-    if (channelStore.telegramChatId) {
+    if (!detectedChatId.value && channelStore.telegramChatId) {
       detectedChatId.value = channelStore.telegramChatId
     }
   }

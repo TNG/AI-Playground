@@ -21,21 +21,37 @@ describe('resolveProductMode', () => {
 describe('studioToAgentBoxUpgrade', () => {
   it('moves a saved full-featured Studio to Agent Box, once', () => {
     const upgraded = studioToAgentBoxUpgrade(settings('studio'))!
-    expect(upgraded.productMode).toBe('agent-box')
-    expect(upgraded.studioMigratedToAgentBox).toBe(true)
-    expect(studioToAgentBoxUpgrade(upgraded)).toBeNull()
+    expect(upgraded.migrated).toBe(true)
+    expect(upgraded.settings.productMode).toBe('agent-box')
+    expect(upgraded.settings.studioMigratedToAgentBox).toBe(true)
+    expect(studioToAgentBoxUpgrade(upgraded.settings)).toBeNull()
   })
 
-  it('leaves every other choice alone, and a fresh install untouched', () => {
-    expect(studioToAgentBoxUpgrade(settings('agent-box'))).toBeNull()
-    expect(studioToAgentBoxUpgrade(settings('essentials'))).toBeNull()
-    expect(studioToAgentBoxUpgrade(settings('nvidia'))).toBeNull()
-    expect(studioToAgentBoxUpgrade(settings())).toBeNull()
+  it('stamps the marker on a boot with nothing to migrate, changing no mode', () => {
+    for (const input of [
+      settings(),
+      settings('agent-box'),
+      settings('essentials'),
+      settings('nvidia'),
+    ]) {
+      const stamped = studioToAgentBoxUpgrade(input)!
+      expect(stamped.migrated).toBe(false)
+      expect(stamped.settings.productMode).toBe(input.productMode)
+      expect(stamped.settings.studioMigratedToAgentBox).toBe(true)
+      expect(studioToAgentBoxUpgrade(stamped.settings)).toBeNull()
+    }
+  })
+
+  it('does not migrate a Studio picked after a fresh first boot', () => {
+    const firstBoot = studioToAgentBoxUpgrade(settings())!
+    expect(firstBoot.migrated).toBe(false)
+    const afterWizardPick = { ...firstBoot.settings, productMode: 'studio' as const }
+    expect(studioToAgentBoxUpgrade(afterWizardPick)).toBeNull()
   })
 
   it('does not re-migrate a deliberate later re-pick of the reduced Studio', () => {
     const migrated = studioToAgentBoxUpgrade(settings('studio'))!
-    const rePicked = { ...migrated, productMode: 'studio' as const }
+    const rePicked = { ...migrated.settings, productMode: 'studio' as const }
     expect(studioToAgentBoxUpgrade(rePicked)).toBeNull()
   })
 })

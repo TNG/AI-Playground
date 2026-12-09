@@ -108,13 +108,28 @@ export function resolveProductMode(s: LocalSettings): string {
         : 'studio'
 }
 
+export type StudioToAgentBoxResult = {
+  settings: LocalSettings
+  // True only for the studio -> agent-box migration; false when just stamping.
+  migrated: boolean
+}
+
 /**
  * One-shot upgrade: "studio" meant the full feature set when it was chosen,
  * which is what "agent-box" is now — an install that picked full-featured
  * Studio keeps every feature. The marker stops a later deliberate re-pick of
- * the reduced Studio from being migrated away. Null when nothing to do.
+ * the reduced Studio from being migrated away. It is also stamped (and saved)
+ * on the first boot of any install that has nothing to migrate — no
+ * productMode yet, or any mode other than studio — so a Studio picked after
+ * that boot is a deliberate choice, not a leftover to upgrade. Null when the
+ * marker is already set: nothing to write.
  */
-export function studioToAgentBoxUpgrade(s: LocalSettings): LocalSettings | null {
-  if (s.productMode !== 'studio' || s.studioMigratedToAgentBox) return null
-  return { ...s, productMode: 'agent-box', studioMigratedToAgentBox: true }
+export function studioToAgentBoxUpgrade(s: LocalSettings): StudioToAgentBoxResult | null {
+  if (s.studioMigratedToAgentBox) return null
+  if (s.productMode === 'studio')
+    return {
+      settings: { ...s, productMode: 'agent-box', studioMigratedToAgentBox: true },
+      migrated: true,
+    }
+  return { settings: { ...s, studioMigratedToAgentBox: true }, migrated: false }
 }

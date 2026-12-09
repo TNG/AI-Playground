@@ -1038,12 +1038,16 @@ async function loadSettings() {
   }
 
   // One-shot upgrade: a saved "studio" meant the full feature set when it was
-  // chosen, which is what "agent-box" is now — keep those users on it.
+  // chosen, which is what "agent-box" is now — keep those users on it. Also
+  // stamps the marker on the first boot of an install with nothing to migrate,
+  // so a Studio picked later is deliberate and never upgraded away.
   const upgraded = studioToAgentBoxUpgrade(settings)
   if (upgraded) {
-    settings = upgraded
+    settings = upgraded.settings
     persistLocalSettingsToDisk()
-    appLogger.info('migrated product mode studio -> agent-box', 'electron-backend')
+    if (upgraded.migrated) {
+      appLogger.info('migrated product mode studio -> agent-box', 'electron-backend')
+    }
   }
 
   demoModeConfig.applyEffectiveDemoConfig()

@@ -100,6 +100,17 @@ def inbound_text_item(message) -> QueueItem:
     return inbound_item(message, message.text or "")
 
 
+def addressed_command_text(text: str, bot_username: str) -> str | None:
+    """`text` with this bot's `@name` dropped from its command; None when it names another bot."""
+    command, sep, rest = text.partition(" ")
+    name, at, target = command.partition("@")
+    if not at:
+        return text
+    if target.lower() != bot_username.lower():
+        return None
+    return name + sep + rest
+
+
 def refused_document_item(message, notice: str) -> QueueItem:
     """A document refused unread, queued so the renderer tells the sender `notice`."""
     return inbound_item(
@@ -490,12 +501,8 @@ class TelegramChannel(ChannelBase):
         self._allowed_chat_id = (initial_chat_id or "").strip()
         self._bot_chat_id = self._allowed_chat_id
 
-        async def handle_message(
-            update: Update, context: ContextTypes.DEFAULT_TYPE
-        ) -> None:
-            if update.message is None:
-                return
-            chat_id = str(update.message.chat_id)
+        def queue_text(message, item: QueueItem) -> None:
+            chat_id = str(message.chat_id)
             allow = self._allowed_chat_id
             self._record_authorized_chat_id(chat_id)
             if not allow:
@@ -509,14 +516,31 @@ class TelegramChannel(ChannelBase):
                     "Ignoring message from unauthorized chat_id: %s", chat_id
                 )
                 return
-            user_text = update.message.text or ""
             logger.info(
                 "Telegram message received: chat_id=%s message_id=%s length=%d",
                 chat_id,
-                update.message.message_id,
-                len(user_text),
+                message.message_id,
+                len(item["text"]),
             )
-            self.queue_append(inbound_text_item(update.message))
+            self.queue_append(item)
+
+        async def handle_message(
+            update: Update, context: ContextTypes.DEFAULT_TYPE
+        ) -> None:
+            if update.message is None:
+                return
+            queue_text(update.message, inbound_text_item(update.message))
+
+        async def handle_unknown_command(
+            update: Update, context: ContextTypes.DEFAULT_TYPE
+        ) -> None:
+            if update.message is None:
+                return
+            text = addressed_command_text(
+                update.message.text or "", context.bot.username
+            )
+            if text is not None:
+                queue_text(update.message, inbound_item(update.message, text))
 
         def make_command_handler(command_name: str, full_text_builder=None):
             """Factory: build a /command handler that queues a uniform message.
@@ -823,7 +847,9 @@ class TelegramChannel(ChannelBase):
                 )
             # Registered after the commands so it gets only the unknown ones, which the
             # router answers like every other channel instead of Telegram dropping them.
-            application.add_handler(MessageHandler(filters.COMMAND, handle_message))
+            application.add_handler(
+                MessageHandler(filters.COMMAND, handle_unknown_command)
+            )
             for prefix in COMMAND_CALLBACKS:
                 application.add_handler(
                     CallbackQueryHandler(

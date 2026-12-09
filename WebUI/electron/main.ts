@@ -44,6 +44,7 @@ import {
 } from './kernel/localSettings.ts'
 import { localConfigFile, writableConfigFile } from './kernel/userConfig.ts'
 import { isDeveloperMode, setDeveloperModeSettings } from './kernel/developerMode.ts'
+import { setProductModeReader } from './kernel/productModeReader.ts'
 import { appLoggerInstance } from './observability/logger.ts'
 import {
   aiplaygroundApiServiceRegistry,
@@ -841,6 +842,7 @@ function getModeDemoDir(s: LocalSettings): string {
 
 let settings = LocalSettingsSchema.parse({})
 setDeveloperModeSettings(() => settings.showDebugSettingsInUI)
+setProductModeReader(() => settings.productMode)
 let demoProfile: DemoProfile | null = null
 
 /** Packaged read-only default: `resources/settings.json` (dev: `external/settings-dev.json`). */

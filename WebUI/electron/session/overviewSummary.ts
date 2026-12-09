@@ -35,6 +35,8 @@ import type {
   OverviewSummaryUpdate,
   SessionDocument,
 } from '@/types/sessionIpc'
+import { currentProductMode } from '../kernel/productModeReader'
+import { overviewsAvailable } from '@/lib/productModeFeatures'
 
 // The Overview Summary update: the whole Session's history (or a chunked read of
 // it) becomes one stored account. It has no tools, no harness messages and writes
@@ -560,6 +562,8 @@ export async function retryOverviewUpdate(
   initialRequest: Summariser,
 ): Promise<SessionDocument> {
   const file = await readSession(sessionId)
+  // A reduced mode ships no Overviews: the retry is not offered and must do nothing.
+  if (!overviewsAvailable(currentProductMode())) return sessionDocumentOf(file)
   if (!file.includedInOverviews) return sessionDocumentOf(file)
   const entries = await readHistoryEntries(sessionId)
   if (!entries.some((entry) => entry.id === entryId)) return sessionDocumentOf(file)
@@ -585,6 +589,8 @@ export async function retryOverviewUpdate(
  */
 export async function resumePendingOverviewUpdates(request: Summariser): Promise<string[]> {
   const resumed: string[] = []
+  // A reduced mode ships no Overviews: launch resumes nothing while it lasts.
+  if (!overviewsAvailable(currentProductMode())) return resumed
   if (!localSummaryModel(request)) return resumed
   const sessions = await listSessions()
   for (const session of sessions) {

@@ -200,16 +200,18 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { storeToRefs } from 'pinia'
 import StepBadge from '@/components/StepBadge.vue'
-import { useSlackSetup } from '@/assets/js/store/useSlackSetup'
+import { useChannels } from '@/assets/js/store/channels'
+import { useSlackSetup } from '@/assets/js/store/slackSetup'
 
 const emit = defineEmits<{
   verified: []
 }>()
 
 const setup = useSlackSetup()
+const channelStore = useChannels()
 const {
-  channelStore,
   botTokenInput,
   appTokenInput,
   showTokens,
@@ -224,11 +226,8 @@ const {
   tokensFormatOk,
   canDetect,
   canVerify,
-  runDetectUserId,
-  verify,
-  clearConfig,
-  syncSetupFieldsFromStore,
-} = setup
+} = storeToRefs(setup)
+const { runDetectUserId, verify, clearConfig, syncSetupFieldsFromStore } = setup
 
 async function onVerify() {
   await verify()

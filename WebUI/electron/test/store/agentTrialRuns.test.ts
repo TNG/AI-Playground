@@ -1427,3 +1427,22 @@ describe('a Trial Run outliving the Agent Library', () => {
     expect(trialRunItems(trials.trialRunView('t1')!)).toHaveLength(1)
   })
 })
+
+describe('the Trial Run prompt drafts', () => {
+  it('keeps each Agent typed-but-unsent prompt, empty before one is typed', async () => {
+    storedDrafts = [draftOf('t1', ['one'])]
+    const { trials } = await readyStores()
+
+    expect(trials.draftInputOf('t1')).toBe('')
+
+    trials.setDraftInput('t1', 'check the invoices')
+    trials.setDraftInput('t2', 'draft a reply')
+
+    expect(trials.draftInputOf('t1')).toBe('check the invoices')
+    expect(trials.draftInputOf('t2')).toBe('draft a reply')
+
+    trials.setDraftInput('t1', '')
+
+    expect(trials.draftInputOf('t1')).toBe('')
+  })
+})

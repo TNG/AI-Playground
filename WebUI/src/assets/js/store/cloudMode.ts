@@ -151,6 +151,17 @@ export type CloudProvider = {
   modelCapabilities?: Record<string, CloudModelCapabilities>
 }
 
+/** The setup page's per-provider form draft — editable fields only; the model
+ *  preview derives from the provider's live list. `apiKey` holds a
+ *  pasted-but-unsaved key; it is memory-only and never reaches the file-backed
+ *  preferences. */
+export type CloudSetupDraft = {
+  name: string
+  baseUrl: string
+  apiKey: string
+  authStyle: CloudAuthStyle
+}
+
 /** A positive integer token count, or undefined for anything else. */
 function tokenCount(value: unknown): number | undefined {
   const parsed = typeof value === 'string' ? Number(value) : value
@@ -252,6 +263,31 @@ export const useCloudMode = defineStore('cloudMode', () => {
   // in the renderer). Populated lazily from safeStorage via loadApiKey().
   const apiKeyCache = reactive<Record<string, string>>({})
 
+  // Per-provider setup drafts, keyed by provider id. Memory-only — deliberately
+  // outside the file-backed prefs — so an unsaved API key cannot outlive the
+  // app session, but does survive switching providers or App Settings closing
+  // mid-setup. (A ref<Record> is kept across HMR by the global
+  // piniaHmrStatePreservation plugin.)
+  const setupDrafts = ref<Record<string, CloudSetupDraft>>({})
+
+  /** The provider's draft, seeded from its stored record on first touch. A
+   *  provider keeps its own unsaved edits — a pasted API key included — while
+   *  the user switches between providers or closes App Settings. */
+  function setupDraft(id: string): CloudSetupDraft {
+    let draft = setupDrafts.value[id]
+    if (!draft) {
+      const provider = providers.value.find((p) => p.id === id)
+      draft = {
+        name: provider?.name ?? '',
+        baseUrl: provider?.baseUrl ?? '',
+        apiKey: '',
+        authStyle: provider?.authStyle ?? 'bearer',
+      }
+      setupDrafts.value[id] = draft
+    }
+    return draft
+  }
+
   const selectedProvider = computed<CloudProvider | undefined>(() =>
     providers.value.find((p) => p.id === selectedProviderId.value),
   )
@@ -315,6 +351,7 @@ export const useCloudMode = defineStore('cloudMode', () => {
   async function removeProvider(id: string) {
     providers.value = providers.value.filter((p) => p.id !== id)
     delete apiKeyCache[id]
+    delete setupDrafts.value[id]
     await window.electronAPI.cloudProvider.deleteKey(id).catch(() => undefined)
     if (selectedProviderId.value === id) {
       selectedProviderId.value = providers.value[0]?.id ?? ''
@@ -497,6 +534,7 @@ export const useCloudMode = defineStore('cloudMode', () => {
     removeProvider,
     saveApiKey,
     loadApiKey,
+    setupDraft,
     fetchModels,
     capabilitiesFor,
     refreshSelectedProviderModels,

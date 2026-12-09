@@ -1,3 +1,4 @@
+import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useChannels } from './channels'
 
@@ -12,7 +13,10 @@ const APP_TOKEN_RE = /^xapp-\d+-[A-Z0-9]+-[A-Za-z0-9]+$/
  * setup-wizard UI can be a thin shell over the same wizard-step pattern
  * (paste tokens → detect user → verify → save).
  */
-export function useSlackSetup() {
+// Deliberately not persisted: a pasted-but-unsaved token should survive the
+// Component Manager unmounting when App Settings closes, but only in memory —
+// saved tokens live in safeStorage, never in a persisted store.
+export const useSlackSetup = defineStore('slackSetup', () => {
   const channelStore = useChannels()
 
   const botTokenInput = ref('')
@@ -205,7 +209,9 @@ export function useSlackSetup() {
   }
 
   function syncSetupFieldsFromStore() {
-    if (channelStore.slackUserId) detectedUserId.value = channelStore.slackUserId
+    if (!detectedUserId.value && channelStore.slackUserId) {
+      detectedUserId.value = channelStore.slackUserId
+    }
   }
 
   async function clearConfig() {
@@ -225,7 +231,6 @@ export function useSlackSetup() {
   }
 
   return {
-    channelStore,
     botTokenInput,
     appTokenInput,
     showTokens,
@@ -245,4 +250,8 @@ export function useSlackSetup() {
     clearConfig,
     syncSetupFieldsFromStore,
   }
+})
+
+if (import.meta.hot) {
+  import.meta.hot.accept(acceptHMRUpdate(useSlackSetup, import.meta.hot))
 }

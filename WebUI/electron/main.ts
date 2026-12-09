@@ -283,7 +283,7 @@ import {
   submitChatTurn,
 } from './chat/turnEngine'
 import { setChatModelDeps } from './chat/chatModelMain'
-import { setRagRetrievalDeps } from './chat/ragRetrieval'
+import { setDocumentContextDeps } from './rag/documentContext'
 import { activeMediaAgentRunKeys, cancelMediaAgentRun } from './chat/mediaAgentRunner'
 import {
   bootstrapConversations,
@@ -1775,7 +1775,7 @@ function wireChatEngine(): void {
     localPathOf: getLocalPathFromAipgMediaUrl,
     toolCallingAllowed: () => allowsToolCalling(settings),
   })
-  setRagRetrievalDeps({
+  setDocumentContextDeps({
     ensureEmbeddingServerReady: async (serviceName, embeddingModel) => {
       const service = serviceRegistry?.getService(serviceName)
       if (!hostsEmbeddingServer(service)) {

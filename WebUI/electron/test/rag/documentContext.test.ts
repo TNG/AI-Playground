@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ChatRagRequest } from '@/types/chatIpc'
+import type { DocumentContextRequest } from '@/types/agentIpc'
 import { PHISON_KM_RAG_PREFIX } from '@/types/phisonKmRag'
 
 vi.mock('../../observability/logger.ts', () => ({
   appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
-const { retrieveRagForTurn, setRagRetrievalDeps, resetRagRetrievalDepsForTest } =
-  await import('../../chat/ragRetrieval')
+const {
+  retrieveDocumentContext,
+  withDocumentContext,
+  setDocumentContextDeps,
+  resetDocumentContextDepsForTest,
+} = await import('../../rag/documentContext')
 
-const rag: ChatRagRequest = {
-  query: 'what is the warranty',
+const request: DocumentContextRequest = {
   documentHashes: ['hash-a'],
   useGroupRetrieval: false,
   embeddingServiceName: 'llamacpp-backend',
@@ -18,6 +21,7 @@ const rag: ChatRagRequest = {
   maxResults: 8,
   perDocResults: 5,
 }
+const query = 'what is the warranty'
 
 const matchedDoc = {
   hash: 'hash-a',
@@ -38,7 +42,7 @@ function wire(overrides: Record<string, unknown> = {}) {
     },
   ])
   const loadDocuments = vi.fn(async () => [matchedDoc, { hash: 'other', splitDB: [] }])
-  setRagRetrievalDeps({
+  setDocumentContextDeps({
     ensureEmbeddingServerReady,
     getEmbeddingServerUrl,
     embed,
@@ -48,69 +52,65 @@ function wire(overrides: Record<string, unknown> = {}) {
   return { ensureEmbeddingServerReady, getEmbeddingServerUrl, embed, loadDocuments }
 }
 
-describe('retrieveRagForTurn', () => {
+describe('retrieveDocumentContext', () => {
   beforeEach(() => {
-    resetRagRetrievalDepsForTest()
+    resetDocumentContextDepsForTest()
   })
 
   afterEach(() => {
-    resetRagRetrievalDepsForTest()
+    resetDocumentContextDepsForTest()
   })
 
   it('matches hashes, embeds, and formats sources', async () => {
     const d = wire()
-    const prepared = await retrieveRagForTurn(rag, 'Be brief.')
+    const context = await retrieveDocumentContext(request, query)
 
     expect(d.ensureEmbeddingServerReady).toHaveBeenCalledWith('llamacpp-backend', 'bge')
     expect(d.embed).toHaveBeenCalledWith(
       expect.objectContaining({
-        prompt: 'what is the warranty',
+        prompt: query,
         backendBaseUrl: 'http://127.0.0.1:39200',
         embeddingModel: 'bge',
         ragList: [matchedDoc],
       }),
     )
-    expect(prepared.sourceText).toBe('warranty.pdf (Lines 3-5)')
-    expect(prepared.systemPrompt).toContain('two years parts')
-    expect(prepared.systemPrompt.startsWith('Be brief.')).toBe(true)
+    expect(context?.sourceText).toBe('warranty.pdf (Lines 3-5)')
+    const prompt = withDocumentContext('Be brief.', context!)
+    expect(prompt).toContain('two years parts')
+    expect(prompt.startsWith('Be brief.')).toBe(true)
   })
 
-  it('uses the KM prefix when group retrieval is on', async () => {
+  it('leads the prompt with the KM prefix when group retrieval is on', async () => {
     wire()
-    const prepared = await retrieveRagForTurn({ ...rag, useGroupRetrieval: true }, 'Be brief.')
-    expect(prepared.systemPrompt.startsWith(PHISON_KM_RAG_PREFIX)).toBe(true)
+    const context = await retrieveDocumentContext({ ...request, useGroupRetrieval: true }, query)
+    expect(withDocumentContext('Be brief.', context!).startsWith(PHISON_KM_RAG_PREFIX)).toBe(true)
   })
 
-  it('skips RAG when the embedding URL is missing', async () => {
+  it('has no context when the embedding URL is missing', async () => {
     const d = wire({ getEmbeddingServerUrl: vi.fn(async () => null) })
-    const prepared = await retrieveRagForTurn(rag, 'Be brief.')
+    expect(await retrieveDocumentContext(request, query)).toBeNull()
     expect(d.embed).not.toHaveBeenCalled()
-    expect(prepared).toEqual({ systemPrompt: 'Be brief.', sourceText: null })
   })
 
-  it('skips RAG when no document hashes match', async () => {
+  it('has no context when no document hashes match', async () => {
     const d = wire({ loadDocuments: vi.fn(async () => [{ hash: 'nope' }]) })
-    const prepared = await retrieveRagForTurn(rag, 'Be brief.')
+    expect(await retrieveDocumentContext(request, query)).toBeNull()
     expect(d.embed).not.toHaveBeenCalled()
-    expect(prepared.sourceText).toBeNull()
   })
 
-  it('skips RAG when embed throws, so the turn still answers', async () => {
+  it('has no context when embed throws, so the turn still answers', async () => {
     wire({
       embed: vi.fn(async () => {
         throw new Error('langchain down')
       }),
     })
-    await expect(retrieveRagForTurn(rag, 'Be brief.')).resolves.toEqual({
-      systemPrompt: 'Be brief.',
-      sourceText: null,
-    })
+    await expect(retrieveDocumentContext(request, query)).resolves.toBeNull()
   })
 
-  it('skips RAG when the turn was already aborted', async () => {
+  it('searches nothing for an aborted turn or an empty prompt', async () => {
     const d = wire()
-    const prepared = await retrieveRagForTurn(rag, 'Be brief.', AbortSignal.abort())
+    expect(await retrieveDocumentContext(request, query, AbortSignal.abort())).toBeNull()
+    expect(await retrieveDocumentContext(request, '  ')).toBeNull()
     expect(d.ensureEmbeddingServerReady).not.toHaveBeenCalled()
-    expect(prepared.sourceText).toBeNull()
   })
 })

@@ -8,6 +8,7 @@ import type { ResolvedMountedFolder } from '@/lib/mountedFolders'
 import type { AgentFiles, AttachmentsFolder } from './workspaceAttachments.ts'
 import type { TurnFolders } from './turnFolders.ts'
 import type { CapabilityResolution } from './capabilities/index.ts'
+import type { DocumentContext } from '../rag/documentContext.ts'
 
 export type ActiveSession = {
   configKey: string
@@ -46,6 +47,8 @@ export type ActiveSession = {
   planPending: boolean
   /** Whether the session offers `rag`, so its turns name the Session's documents. */
   documentSearch: boolean
+  /** What the running turn's prompt matched in its preset's documents, put into every request. */
+  documentContext: { current: DocumentContext | null }
   /** Its Capabilities, followed to Session Settings when the session is reused. */
   capabilities: Pick<CapabilityResolution, 'followSettings' | 'isOn'>
   /** The realpathed folders this session's sandbox mounts: its Workspace and the rest. */

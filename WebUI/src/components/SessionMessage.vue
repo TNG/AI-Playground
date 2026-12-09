@@ -98,7 +98,9 @@ const showRagSource = ref(false)
 
 const chatMessage = computed(() => props.message as AipgUiMessage)
 const ragSource = computed(() =>
-  props.engine === 'chat' ? chatMessage.value.metadata?.ragSource : agentRagSource(props.message),
+  props.engine === 'chat'
+    ? chatMessage.value.metadata?.ragSource
+    : (agentRagSource(props.message) ?? chatMessage.value.metadata?.ragSource),
 )
 
 const modelLabel = computed(() => {

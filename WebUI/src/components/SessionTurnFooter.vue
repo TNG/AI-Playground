@@ -118,6 +118,11 @@ const metricLines = computed(() => {
     }),
     fillTemplate(languages.SESSION_TURN_METRIC_FIRST_TOKEN, { ms: timings.prompt_ms.toFixed(2) }),
   ]
+  if (timings.cache_n > 0) {
+    lines.push(
+      fillTemplate(languages.SESSION_TURN_METRIC_PROMPT_CACHE, { count: String(timings.cache_n) }),
+    )
+  }
   const gpuPeak = metrics.compute?.gpuMemPeakMiB
   const hostPeak = metrics.compute?.hostMemPeakMiB
   if (gpuPeak != null) {

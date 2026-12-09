@@ -39,6 +39,8 @@ import { useI18N } from './i18n'
 import { useErrors } from './errors'
 import { createAppError } from '../errors/appError'
 import { buildChatModelConfig } from '@/lib/chatModel'
+import { developerMode } from './debugSettings'
+import { DEV_KM_PRESET_NAME } from '@/lib/devKmPreset'
 import { useUIStore } from './ui'
 import { renamePresetSettings } from '@/lib/presetRenames'
 import { npuModelFor, repairChatSettings } from '@/lib/chatSettingsRepair'
@@ -1000,6 +1002,7 @@ export const useTextInference = defineStore(
       backend,
       backendServices,
       isLoadingSettings: () => isLoadingSettings,
+      simulatesPhison: () => developerMode() && activePreset.value?.name === DEV_KM_PRESET_NAME,
       warmup: {
         ragList,
         activeModel: () => activeModel.value,

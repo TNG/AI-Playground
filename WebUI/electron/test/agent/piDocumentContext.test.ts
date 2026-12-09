@@ -13,7 +13,7 @@ function handlerFor(context: DocumentContext | null): Handler {
   return handler!
 }
 
-const km: DocumentContext = {
+const context: DocumentContext = {
   pageContents: ['Group one text.'],
   useGroupRetrieval: true,
   sourceText: 'manual.pdf',
@@ -21,7 +21,7 @@ const km: DocumentContext = {
 
 describe('the document context on an agent request', () => {
   it('leads the system prompt with the KM prefix its warmup cached', () => {
-    const body = handlerFor(km)({
+    const body = handlerFor(context)({
       payload: {
         model: 'gpt-oss',
         messages: [
@@ -38,12 +38,30 @@ describe('the document context on an agent request', () => {
   })
 
   it('adds a system message to a request that has none', () => {
-    const body = handlerFor(km)({
+    const body = handlerFor(context)({
       payload: { messages: [{ role: 'user', content: 'Hi' }] },
     }) as { messages: { role: string; content: string }[] }
     expect(body.messages[0].role).toBe('system')
     expect(body.messages[0].content.startsWith(phisonKmContextPrefix('Group one text.'))).toBe(true)
     expect(body.messages).toHaveLength(2)
+  })
+
+  it('offers no tools under KM, so the turn renders the prompt its warmup did', () => {
+    const tools = [{ type: 'function', function: { name: 'session_history' } }]
+    const request = (context: DocumentContext) =>
+      handlerFor(context)({
+        payload: {
+          messages: [{ role: 'user', content: 'Hi' }],
+          tools,
+          tool_choice: 'auto',
+          parallel_tool_calls: true,
+        },
+      }) as Record<string, unknown>
+    const km = request({ ...context, useGroupRetrieval: true })
+    expect(km.tools).toBeUndefined()
+    expect(km.tool_choice).toBeUndefined()
+    expect(km.parallel_tool_calls).toBeUndefined()
+    expect(request({ ...context, useGroupRetrieval: false }).tools).toEqual(tools)
   })
 
   it('leaves the request alone without a context', () => {

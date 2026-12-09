@@ -72,6 +72,8 @@ export type PhisonKmRagDeps = {
   backendServices: ReturnType<typeof useBackendServices>
   /** Same reasoning as getActivePreset — isLoadingSettings is a `let` declared later. */
   isLoadingSettings: () => boolean
+  /** The developer test preset, which runs KM on the standard llama.cpp build with no Phison SSD. */
+  simulatesPhison?: () => boolean
   /** KV warmup of uploaded documents; absent where only the context-size rules are wanted. */
   warmup?: PhisonKmWarmupDeps
 }
@@ -133,7 +135,9 @@ export function createPhisonKmRag(deps: PhisonKmRagDeps) {
   const ragMode = ref<'standard' | 'phisonKm'>('standard')
 
   // Whether Phison SSD hardware is detected — controls VISIBILITY of the KM toggle.
-  const phisonSsdPresent = computed(() => deps.backendServices.phisonSsdDetected)
+  const phisonSsdPresent = computed(
+    () => deps.backendServices.phisonSsdDetected || deps.simulatesPhison?.() === true,
+  )
 
   // True when the active model's own context ceiling can accommodate the KM floor
   // (16 384), or when the model's ceiling isn't known yet. This is what keeps the
@@ -161,10 +165,11 @@ export function createPhisonKmRag(deps: PhisonKmRagDeps) {
     () =>
       deps.getActivePreset()?.supportsPhisonKmRag === true &&
       deps.backend.value === 'llamaCPP' &&
-      deps.backendServices.llamaCppBuildVariant === 'ssd-offload' &&
-      (deps.backendServices.info.find((s) => s.serviceName === 'llamacpp-backend')
-        ?.llamaCppPhisonArtifactReady ??
-        false) &&
+      (deps.simulatesPhison?.() === true ||
+        (deps.backendServices.llamaCppBuildVariant === 'ssd-offload' &&
+          (deps.backendServices.info.find((s) => s.serviceName === 'llamacpp-backend')
+            ?.llamaCppPhisonArtifactReady ??
+            false))) &&
       kmContextFloorReachable.value,
   )
 

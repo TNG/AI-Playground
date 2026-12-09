@@ -124,10 +124,10 @@ describe('piCallTiming per turn', () => {
     return new Response(`data: ${JSON.stringify({ choices: [], timings })}\n\ndata: [DONE]\n\n`)
   }
 
-  it('sums generation over a turn and keeps the first prefill as time to first token', async () => {
+  it('sums generation over a turn and keeps the first prefill and its cache hits', async () => {
     const call = (predictedN: number, predictedMs: number, promptMs: number) =>
       finalChunk({
-        cache_n: 1,
+        cache_n: promptMs,
         prompt_n: 100,
         prompt_ms: promptMs,
         prompt_per_token_ms: promptMs / 100,
@@ -156,7 +156,7 @@ describe('piCallTiming per turn', () => {
       predicted_per_second: 20,
       prompt_ms: 200,
       prompt_n: 200,
-      cache_n: 2,
+      cache_n: 200,
     })
   })
 

@@ -42,7 +42,8 @@ export function callTimer(startedAt: number, streaming = true): CallTimer {
 
 /**
  * A turn's calls in the shape of a chat answer's timings: generation summed over
- * every call, and the first call's prefill as the time to the first token.
+ * every call, and the first call's prefill as the time to the first token — with the
+ * prompt tokens it took from the cache, which is what a document warmup saves.
  */
 export function turnTimings(calls: LlamaCppTimings[]): LlamaCppTimings | undefined {
   const first = calls[0]
@@ -52,7 +53,7 @@ export function turnTimings(calls: LlamaCppTimings[]): LlamaCppTimings | undefin
   const promptMs = sum('prompt_ms')
   return {
     ...rates(promptN, promptMs, sum('predicted_n'), sum('predicted_ms')),
-    cache_n: sum('cache_n'),
+    cache_n: first.cache_n,
     prompt_ms: first.prompt_ms,
   }
 }

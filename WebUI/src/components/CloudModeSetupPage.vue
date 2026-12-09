@@ -303,26 +303,34 @@ function reportKeySaveFailure(technicalMessage: string | undefined): void {
 }
 
 async function fetchModels() {
+  // Bind results to the provider this operation started for: `form` follows the
+  // selection, so an await straddling a provider switch would otherwise write
+  // A's results into B's draft and show A's status under B.
+  const id = selectedId.value
+  const draft = form.value
   fetchError.value = ''
   fetchSuccess.value = false
   fetching.value = true
   try {
     applyFormToStore()
     // Persist a freshly-entered key first so fetch can authenticate.
-    if (form.value.apiKey.trim()) {
-      const saved = await cloudMode.saveApiKey(selectedId.value, form.value.apiKey.trim())
+    const pastedKey = draft.apiKey.trim()
+    if (pastedKey) {
+      const saved = await cloudMode.saveApiKey(id, pastedKey)
       if (saved.success) {
-        hasStoredKey.value = true
-        form.value.apiKey = ''
+        if (draft.apiKey.trim() === pastedKey) draft.apiKey = ''
+        if (selectedId.value === id) hasStoredKey.value = true
       } else {
         // An older stored key may still authenticate, so fetch anyway.
         reportKeySaveFailure(saved.error)
       }
     }
-    const models = await cloudMode.fetchModels(selectedId.value)
-    form.value.models = models
-    fetchSuccess.value = models.length > 0
-    if (!models.length) toast.warning?.('Provider returned no models.')
+    const models = await cloudMode.fetchModels(id)
+    draft.models = models
+    if (selectedId.value === id) {
+      fetchSuccess.value = models.length > 0
+      if (!models.length) toast.warning?.('Provider returned no models.')
+    }
   } catch (e) {
     // Route through the central error sink: it logs the technical detail + cause
     // to the console once and returns the normalized AppError. Rendered inline
@@ -332,21 +340,26 @@ async function fetchModels() {
       code: 'cloud/fetch-models-failed',
       surface: 'inline',
     })
-    fetchError.value = appError.userMessage
+    if (selectedId.value === id) fetchError.value = appError.userMessage
   } finally {
     fetching.value = false
   }
 }
 
 async function persist(): Promise<boolean> {
+  // Same capture pattern as fetchModels: results belong to the provider the
+  // save started for, not to whatever is selected when it resolves.
+  const id = selectedId.value
+  const draft = form.value
   saving.value = true
   try {
     applyFormToStore()
-    if (form.value.apiKey.trim()) {
-      const saved = await cloudMode.saveApiKey(selectedId.value, form.value.apiKey.trim())
+    const pastedKey = draft.apiKey.trim()
+    if (pastedKey) {
+      const saved = await cloudMode.saveApiKey(id, pastedKey)
       if (saved.success) {
-        hasStoredKey.value = true
-        form.value.apiKey = ''
+        if (draft.apiKey.trim() === pastedKey) draft.apiKey = ''
+        if (selectedId.value === id) hasStoredKey.value = true
       } else {
         reportKeySaveFailure(saved.error)
         return false

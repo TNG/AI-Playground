@@ -123,20 +123,20 @@
             </Button>
             <span v-if="fetchError" class="text-xs text-destructive">{{ fetchError }}</span>
             <span v-else-if="fetchSuccess" class="text-xs text-success">
-              ✓ Fetched {{ form.models.length }} models
+              ✓ Fetched {{ previewModels.length }} models
             </span>
           </div>
 
           <!-- Fetched models preview -->
           <div
-            v-if="form.models.length"
+            v-if="previewModels.length"
             class="rounded-md border border-success/30 bg-success/5 p-3"
           >
             <p class="text-xs font-semibold text-success pb-2">
-              Available models ({{ form.models.length }})
+              Available models ({{ previewModels.length }})
             </p>
             <ul class="flex flex-col gap-1 max-h-48 overflow-y-auto">
-              <li v-for="m in form.models" :key="m" class="text-sm text-foreground">{{ m }}</li>
+              <li v-for="m in previewModels" :key="m" class="text-sm text-foreground">{{ m }}</li>
             </ul>
           </div>
         </div>
@@ -199,6 +199,13 @@ const hasStoredKey = ref(false)
 // Store-held per-provider draft, so unsaved edits — a pasted API key included —
 // survive switching providers and App Settings closing mid-setup.
 const form = computed(() => cloudMode.setupDraft(selectedId.value))
+
+// The model preview derives from the provider's live list — fetched models
+// belong to an endpoint + credential, so the store drops them on a key/URL
+// change and the preview follows without a draft copy to go stale.
+const previewModels = computed(
+  () => cloudMode.providers.find((p) => p.id === selectedId.value)?.models ?? [],
+)
 
 // One-shot "prefill from a known provider" selector. It isn't persisted — it
 // just stamps name/baseUrl/authStyle onto the form — so it resets per provider.
@@ -277,17 +284,13 @@ async function removeSelectedProvider() {
 
 /** Write the in-form name/baseURL back onto the selected provider. */
 function applyFormToStore() {
-  // Don't push `models` here: the store owns the fetched list (written by
-  // fetchModels) and drops it when the base URL changes — round-tripping the
-  // form's copy would resurrect a stale list under the new URL. Mirror the
-  // store's list back into the form afterwards so the UI reflects any drop.
+  // `models` is store-owned and shown live (previewModels) — never round-tripped
+  // through the form, so a drop on a key/URL change reflects immediately.
   cloudMode.updateProvider(selectedId.value, {
     name: form.value.name.trim() || 'Custom',
     baseUrl: form.value.baseUrl.trim(),
     authStyle: form.value.authStyle,
   })
-  const provider = cloudMode.providers.find((p) => p.id === selectedId.value)
-  if (provider) form.value.models = [...provider.models]
 }
 
 function reportKeySaveFailure(technicalMessage: string | undefined): void {
@@ -326,7 +329,6 @@ async function fetchModels() {
       }
     }
     const models = await cloudMode.fetchModels(id)
-    draft.models = models
     if (selectedId.value === id) {
       fetchSuccess.value = models.length > 0
       if (!models.length) toast.warning?.('Provider returned no models.')

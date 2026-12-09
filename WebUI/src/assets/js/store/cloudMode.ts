@@ -151,14 +151,15 @@ export type CloudProvider = {
   modelCapabilities?: Record<string, CloudModelCapabilities>
 }
 
-/** The setup page's per-provider form draft. `apiKey` holds a pasted-but-unsaved
- *  key; it is memory-only and never reaches the file-backed preferences. */
+/** The setup page's per-provider form draft — editable fields only; the model
+ *  preview derives from the provider's live list. `apiKey` holds a
+ *  pasted-but-unsaved key; it is memory-only and never reaches the file-backed
+ *  preferences. */
 export type CloudSetupDraft = {
   name: string
   baseUrl: string
   apiKey: string
   authStyle: CloudAuthStyle
-  models: string[]
 }
 
 /** A positive integer token count, or undefined for anything else. */
@@ -281,7 +282,6 @@ export const useCloudMode = defineStore('cloudMode', () => {
         baseUrl: provider?.baseUrl ?? '',
         apiKey: '',
         authStyle: provider?.authStyle ?? 'bearer',
-        models: [...(provider?.models ?? [])],
       }
       setupDrafts.value[id] = draft
     }

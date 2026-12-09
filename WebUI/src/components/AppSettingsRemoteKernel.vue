@@ -414,17 +414,21 @@ function useHost(found: DiscoveredHost) {
 async function pair() {
   pairing.value = true
   pairMessage.value = ''
+  // The request owns the value it submitted: a close/reopen or field edit can
+  // replace the shared draft while the handshake is in flight, and this
+  // continuation must not then erase the newer code.
+  const submittedCode = code.value
   try {
     const result = await window.electronAPI.remoteKernel.pair({
       host: clientHost.value.trim(),
       port: clientPort.value,
-      code: code.value,
+      code: submittedCode,
     })
     pairOk.value = result.success
     pairMessage.value = result.success
       ? languages.SETTINGS_REMOTE_KERNEL_PAIRED_WITH.replace('{hostname}', result.hostname)
       : languages.SETTINGS_REMOTE_KERNEL_PAIR_FAILED.replace('{error}', result.error)
-    if (result.success) code.value = ''
+    if (result.success && code.value === submittedCode) code.value = ''
     await refresh()
   } catch (error) {
     reportFailure(error, 'settings/remote-kernel-pair-failed')

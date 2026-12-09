@@ -7,10 +7,9 @@ import { useSetupWizard } from '@/assets/js/store/setupWizard'
 import { useUIStore } from '@/assets/js/store/ui'
 import { useI18N } from '@/assets/js/store/i18n'
 import type { BackendServiceName } from '@/assets/js/store/backendServices'
-import { CORE_DEPENDENT_BACKENDS } from '@/lib/wizardInstallDefaults'
+import { groupComponentRows } from '@/lib/componentRowGroups'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
 import { fillTemplate } from '@/lib/fillTemplate'
-import { mapStatusToColor } from '@/lib/utils'
 import ComponentPanel, {
   type ComponentPanelBackendRow,
   type ComponentPanelOptionsRow,
@@ -53,24 +52,7 @@ function t(key: string): string {
   return languages[key] ?? key
 }
 
-const AI_PLAYGROUND_GROUP = ['ai-backend', 'home-agent-backend']
-const CORE_DEPENDENTS: BackendServiceName[] = [...CORE_DEPENDENT_BACKENDS]
-
-const coreRow = computed(() => manager.rows.find((row) => row.serviceName === 'ai-backend') ?? null)
-const coreDependentRows = computed(() =>
-  manager.rows.filter((row) => CORE_DEPENDENTS.includes(row.serviceName)),
-)
-const aiPlaygroundOptionalRows = computed(() =>
-  manager.rows.filter(
-    (row) => AI_PLAYGROUND_GROUP.includes(row.serviceName) && row.serviceName !== 'ai-backend',
-  ),
-)
-const ungroupedRows = computed(() =>
-  manager.rows.filter(
-    (row) =>
-      !AI_PLAYGROUND_GROUP.includes(row.serviceName) && !CORE_DEPENDENTS.includes(row.serviceName),
-  ),
-)
+const rowGroups = computed(() => groupComponentRows(manager.rows))
 
 function toRowView(row: ComponentRow): SetupWizardRowView {
   return {
@@ -101,32 +83,15 @@ function toPanelRows(rows: ComponentRow[]): ComponentPanelBackendRow[] {
   return rows.map((row) => ({ serviceName: row.serviceName, view: toRowView(row) }))
 }
 
-const coreRowData = computed<ComponentPanelBackendRow | null>(() =>
-  coreRow.value ? { serviceName: coreRow.value.serviceName, view: toRowView(coreRow.value) } : null,
+const coreRowData = computed<ComponentPanelBackendRow | null>(() => {
+  const core = rowGroups.value.core
+  return core ? { serviceName: core.serviceName, view: toRowView(core) } : null
+})
+const coreDependentRowData = computed(() => toPanelRows(rowGroups.value.coreDependents))
+const aiPlaygroundOptionalRowData = computed(() =>
+  toPanelRows(rowGroups.value.aiPlaygroundOptional),
 )
-const coreDependentRowData = computed(() => toPanelRows(coreDependentRows.value))
-const aiPlaygroundOptionalRowData = computed(() => toPanelRows(aiPlaygroundOptionalRows.value))
-const ungroupedRowData = computed(() => toPanelRows(ungroupedRows.value))
-
-const cloudModeReady = computed(
-  () => cloudMode.isFeatureEnabled && !!cloudMode.activeProviderBaseUrl,
-)
-const cloudRow = computed<SetupWizardRowView>(() => ({
-  displayName: HYBRID_CLOUD_NAME,
-  infoTooltip: languages.COMPONENT_MANAGER_CLOUD_INFO,
-  statusColor: !cloudMode.isFeatureEnabled
-    ? mapStatusToColor('notInstalled')
-    : cloudModeReady.value
-      ? mapStatusToColor('running')
-      : mapStatusToColor('notYetStarted'),
-  statusText: !cloudMode.isFeatureEnabled
-    ? languages.COM_DISABLED
-    : cloudModeReady.value
-      ? languages.COM_ENABLED
-      : languages.COMPONENT_MANAGER_CLOUD_NEEDS_PROVIDER,
-  versionDisplay: '',
-  enabled: cloudMode.isFeatureEnabled,
-}))
+const ungroupedRowData = computed(() => toPanelRows(rowGroups.value.ungrouped))
 
 const modeOptions = computed(() => {
   const catalog = productModeStore.hardwareRecommendation?.modeCatalog ?? []
@@ -252,7 +217,6 @@ function openCloudSetup() {
         :core-row="coreRowData"
         :core-dependent-rows="coreDependentRowData"
         :group-rows="aiPlaygroundOptionalRowData"
-        :cloud-row="cloudRow"
         :demo-mode-row="null"
         :ungrouped-rows="ungroupedRowData"
         :phison-row="wizard.phisonAidaptivRow"

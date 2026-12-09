@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18N } from '@/assets/js/store/i18n'
+import { useCloudMode } from '@/assets/js/store/cloudMode'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip'
@@ -20,6 +21,8 @@ import SetupWizardRow, { type SetupWizardRowView } from '@/components/SetupWizar
 import SetupWizardGroup from '@/components/SetupWizardGroup.vue'
 import type { BackendServiceName } from '@/assets/js/store/backendServices'
 import type { PhisonAidaptivRowViewModel } from '@/assets/js/store/setupWizard'
+import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
+import { mapStatusToColor } from '@/lib/utils'
 
 export type ComponentPanelApplyMode = 'draft' | 'live'
 
@@ -66,7 +69,6 @@ const props = defineProps<{
   coreRow: ComponentPanelBackendRow | null
   coreDependentRows: ComponentPanelBackendRow[]
   groupRows: ComponentPanelBackendRow[]
-  cloudRow: SetupWizardRowView
   /** Live mode has no Demo Mode row: that setting stays in App Settings. */
   demoModeRow: SetupWizardRowView | null
   ungroupedRows: ComponentPanelBackendRow[]
@@ -101,6 +103,7 @@ const emit = defineEmits<{
 }>()
 
 const languages = useI18N().state
+const cloudMode = useCloudMode()
 
 const modeDialogOpen = ref(false)
 const draftMode = ref<ProductMode | null>(null)
@@ -134,6 +137,28 @@ function confirmModeChange() {
   modeDialogOpen.value = false
 }
 
+// Hybrid Cloud installs nothing, so its dot borrows the backend colours: grey off,
+// orange on without a configured provider base URL, green once one is set.
+const cloudRow = computed<SetupWizardRowView>(() => {
+  const enabled = cloudMode.isFeatureEnabled
+  const ready = enabled && !!cloudMode.activeProviderBaseUrl
+  return {
+    displayName: HYBRID_CLOUD_NAME,
+    infoTooltip: languages.COMPONENT_MANAGER_CLOUD_INFO,
+    statusColor: mapStatusToColor(!enabled ? 'notInstalled' : ready ? 'running' : 'notYetStarted'),
+    statusText: !enabled
+      ? languages.COM_DISABLED
+      : ready
+        ? languages.COM_ENABLED
+        : languages.COMPONENT_MANAGER_CLOUD_NEEDS_PROVIDER,
+    versionDisplay: '',
+    enabled,
+    toggleTooltip: enabled
+      ? `Toggle off to disable ${HYBRID_CLOUD_NAME}`
+      : `Toggle on to enable ${HYBRID_CLOUD_NAME}`,
+  }
+})
+
 const AI_PLAYGROUND_INFO_URL = 'https://github.com/intel/ai-playground'
 
 function backendOptionsRow(row: ComponentPanelBackendRow): ComponentPanelOptionsRow {
@@ -141,7 +166,7 @@ function backendOptionsRow(row: ComponentPanelBackendRow): ComponentPanelOptions
 }
 
 function featureOptionsRow(kind: 'cloud' | 'demo'): ComponentPanelOptionsRow {
-  if (kind === 'cloud') return { kind, view: props.cloudRow }
+  if (kind === 'cloud') return { kind, view: cloudRow.value }
   return { kind, view: props.demoModeRow! }
 }
 

@@ -158,11 +158,13 @@ export async function buildTurnConfig(options: {
   userSampling?: boolean
   /** The store's sink for the unverified-agentic warning; absent stays silent. */
   notifyUnverifiedAgentic?: (model: string) => void
+  /** False when nobody can answer an Enable Request: only switched-on Tools and Media Presets ship. */
+  enableRequests?: boolean
 }): Promise<AgentModeTurnConfig> {
   const offer = {
-    offerSwitchedOff: !options.capabilities.some((id) =>
-      SESSION_SHAPING_CAPABILITY_IDS.includes(id),
-    ),
+    offerSwitchedOff:
+      options.enableRequests !== false &&
+      !options.capabilities.some((id) => SESSION_SHAPING_CAPABILITY_IDS.includes(id)),
   }
   const toolSpecs = getAgentToolSpecs(options.tools, options.speech, offer)
   const mediaAgent = toolSpecs.some((spec) => spec.name === 'media')

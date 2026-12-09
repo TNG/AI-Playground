@@ -59,7 +59,13 @@ import {
 } from '@/lib/agentSessionSettings'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 import { hydrateStoredPreferredDevice } from '@/lib/preferredDevice'
-import { sessionHarness, type AgentHarness } from '@/lib/agentHarness'
+import type { SessionSettingsBag } from '@/types/sessionSettings'
+import {
+  NO_ASSISTANT_TURNS,
+  sessionHarness,
+  sessionHarnessOf,
+  type AgentHarness,
+} from '@/lib/agentHarness'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { runPrompt, stepPrompts } from '@/lib/taskSteps'
 import { harnessInstructions } from '@/lib/presetPrompt'
@@ -998,7 +1004,18 @@ export const useAgentMode = defineStore(
     const harness = computed<AgentHarness>(() =>
       sessionHarness(sessionScoped.value ? openSettings.value : null, activeAgentPreset.value),
     )
-    const harnessLocked = computed(() => sessionSent.value)
+    /** Fixed by the Session's own Assistant turns, not by settings copied in as sent. */
+    const harnessLocked = computed(() => {
+      if (!sessionOwnsSettings()) return sessionSent.value
+      // Main marks the Harness when the turn is queued; until that reaches here, the turn holds it.
+      if (processing.value) return true
+      const stored = settingsPort.value?.read(agentPresetName.value)
+      const bags: Record<string, SessionSettingsBag> = stored
+        ? { [HARNESS_CHAT_PRESET]: { values: stored.settings, fromDefaults: !stored.sent } }
+        : {}
+      const turns = sessionsStore.openSession ?? NO_ASSISTANT_TURNS
+      return sessionHarnessOf({ [HARNESS_CHAT_PRESET]: { bags } }, turns).harnessLocked
+    })
 
     function setHarness(next: AgentHarness): void {
       if (!sessionScoped.value || harnessLocked.value || next === harness.value) return

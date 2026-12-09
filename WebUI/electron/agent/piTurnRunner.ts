@@ -508,6 +508,7 @@ export async function startAgentTurn(
         workspaceDir: config.workspaceDir,
         prompt,
         harnessSessionId: sessionId,
+        harness: 'pi',
         turnId,
         ...(config.taskRun
           ? { taskRun: { taskName: config.taskRun.taskName, input: config.taskRun.input } }

@@ -272,6 +272,7 @@ async function mirrorNow(sessionId: string, access: HermesApiAccess): Promise<vo
         workspaceDir: record.workspaceDir,
         prompt,
         harnessSessionId: sessionId,
+        harness: 'hermes',
         turnId,
         ...(mediaFiles.length > 0 ? { mediaFiles } : {}),
       }).settle({ sessionId, turnId, outcome: 'completed', reply })

@@ -8,9 +8,25 @@
     >
       <section v-if="binding.harnessSupported" class="flex flex-col gap-2">
         <SettingsHeading>{{ languages.AGENT_SETTINGS_HARNESS }}</SettingsHeading>
+        <div
+          v-if="binding.harnessLocked && lockedHarness"
+          role="group"
+          :aria-label="languages.AGENT_SETTINGS_HARNESS"
+          class="flex items-start gap-2 rounded-sm border border-border px-2 py-1.5 text-sm"
+        >
+          <LockClosedIcon
+            class="mt-0.5 size-4 flex-none text-muted-foreground"
+            role="img"
+            :aria-label="languages.AGENT_SETTINGS_HARNESS_LOCKED_LABEL"
+          />
+          <span class="flex flex-col">
+            <span class="text-foreground">{{ lockedHarness.label }}</span>
+            <span class="text-xs text-muted-foreground">{{ lockedHarness.hint }}</span>
+          </span>
+        </div>
         <RadioGroup
+          v-else
           :model-value="binding.harness"
-          :disabled="binding.harnessLocked"
           :aria-label="languages.AGENT_SETTINGS_HARNESS"
           class="gap-3"
           @update:model-value="(value) => binding.setHarness(value as AgentHarness)"
@@ -103,12 +119,7 @@
         </p>
       </section>
 
-      <template v-else-if="!template">
-        <SessionFolderList />
-        <p v-if="binding.harness === 'hermes'" class="text-xs text-muted-foreground">
-          {{ languages.AGENT_SETTINGS_HARNESS_HERMES_FOLDERS }}
-        </p>
-      </template>
+      <SessionFolderList v-else-if="!template" />
 
       <!-- Consent is stored per workspace folder, so it only ever affects the folder shown above. -->
       <section v-if="showShellOption" class="flex flex-col gap-2">
@@ -147,6 +158,7 @@
       <AgentFolderOverrides
         v-if="template"
         :overrides="binding.folderOverrides ?? {}"
+        :harness="binding.harness"
         @change="(overrides) => binding.setFolderOverrides?.(overrides)"
       />
 
@@ -239,6 +251,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { LockClosedIcon } from '@heroicons/vue/24/outline'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -307,6 +320,9 @@ const hermesHasShell = computed(
 )
 
 const { options: harnessOptions } = useHarnessSwitch()
+const lockedHarness = computed(() =>
+  harnessOptions.value.find((option) => option.value === binding.value.harness),
+)
 
 async function openHermesDashboard() {
   const result = await window.electronAPI.hermes.openDashboard(

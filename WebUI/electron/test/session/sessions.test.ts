@@ -64,6 +64,7 @@ async function settleAgentTurn(sessionRef: string, prompt: string) {
   const turn = trackAgentTurnInSession({
     sessionRef,
     harnessSessionId: 'agent-session',
+    harness: 'pi',
     turnId: 'turn-1',
     presetName: 'Agent',
     workspaceDir: path.join(dirs.real, sessionRef, 'files'),

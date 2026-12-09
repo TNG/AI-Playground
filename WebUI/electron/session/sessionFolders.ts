@@ -21,6 +21,8 @@ import {
   workspaceEntryOf,
   type MountedFolderRefusal,
 } from '@/lib/mountedFolders'
+import { sessionHarnessOf } from '@/lib/agentHarness'
+import { parseSessionSettings } from '@/types/sessionSettings'
 import type { AgentWorkspaceEntry, MountedFolderAccess } from '@/types/agentSessionIpc'
 import type {
   AgentOwnedFolderEntry,
@@ -124,7 +126,7 @@ export async function removeSessionFolder(
   return sessionFolderListOf(file)
 }
 
-function detachFolder(
+export function detachFolder(
   file: SessionFile,
   list: SessionFolderList,
   entry: SessionFolderEntry,
@@ -198,6 +200,14 @@ export const APP_CREATED_FOLDER_MESSAGE =
 export const WORKSPACE_BUSY_MESSAGE =
   'The Workspace cannot change while something is running in this Session.'
 
+export const HERMES_WORKSPACE_LOCKED_MESSAGE =
+  'Hermes keeps the Workspace it started with. To work in another folder, start a new Session and choose it there before the first turn.'
+
+function hermesHarnessOf(file: SessionFile): { onHermes: boolean; locked: boolean } {
+  const { harness, locked } = sessionHarnessOf(parseSessionSettings(file.settings), file)
+  return { onHermes: harness === 'hermes', locked }
+}
+
 /** The file with `folderId` starred, and read-write, as the Workspace always is. */
 function withStar(file: SessionFile, folderId: string): SessionFile {
   return {
@@ -211,7 +221,8 @@ function withStar(file: SessionFile, folderId: string): SessionFile {
 
 /**
  * Stars a listed folder as the Workspace: new Artifacts land there from now on. Nothing already
- * written moves, and the old Workspace stays listed, read-write, so its Artifacts keep resolving.
+ * written moves. The old Workspace stays listed, read-write, except under Hermes, which has no
+ * other folders and detaches it; its Artifacts keep resolving either way.
  */
 export async function starSessionFolder(
   id: string,
@@ -224,8 +235,15 @@ export async function starSessionFolder(
     const list = sessionFolderListOf(listed)
     const target = requireEntry(list, folderId)
     if (isDemoSessions() && !target.appCreated) throw new Error(DEMO_USER_FOLDER_MESSAGE)
+    const moved = folderId !== list.workspaceId
+    const hermes = hermesHarnessOf(listed)
+    if (moved && hermes.locked) throw new Error(HERMES_WORKSPACE_LOCKED_MESSAGE)
     madeReadWrite = target.access !== 'read-write'
-    return withStar(listed, folderId)
+    const starred = withStar(listed, folderId)
+    const previous = workspaceEntryOf(list)
+    return moved && hermes.onHermes && previous
+      ? detachFolder(starred, sessionFolderListOf(starred), previous)
+      : starred
   })
   emitSessionChanged(sessionDocumentOf(file))
   return { list: sessionFolderListOf(file), madeReadWrite }

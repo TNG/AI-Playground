@@ -1,9 +1,11 @@
+import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 import {
   enabledCapabilityIds,
   FILES_CAPABILITY_ID,
   HERMES_UNSUPPORTED_CAPABILITY_IDS,
 } from '@/types/agentCapabilities'
+import type { SessionSettingsMap } from '@/types/sessionSettings'
 
 export type AgentHarness = 'pi' | 'hermes'
 
@@ -21,6 +23,43 @@ export function sessionHarness(
   preset?: { harness?: AgentHarness } | null,
 ): AgentHarness {
   return settings?.harness ?? preset?.harness ?? 'pi'
+}
+
+/** What `sessionHarnessOf` needs of the Session beyond its settings. */
+export type SessionAssistantTurns = {
+  presetsUsed: readonly string[]
+  assistantHarness?: AgentHarness | 'none'
+}
+
+/** The Session's own turns name its Harness, so its settings are not needed to resolve it. */
+export function harnessRecorded(session: SessionAssistantTurns): boolean {
+  return session.assistantHarness === 'pi' || session.assistantHarness === 'hermes'
+}
+
+/** No open Session: nothing has run, so nothing is fixed. */
+export const NO_ASSISTANT_TURNS: SessionAssistantTurns = {
+  presetsUsed: [],
+  assistantHarness: 'none',
+}
+
+/**
+ * The Session's Harness, and whether its own Assistant turns have fixed it (ADR-0018): the
+ * Harness always, the Workspace only on Hermes. A Session from before the turns were marked
+ * counts a sent Assistant bag instead.
+ */
+export function sessionHarnessOf(
+  settings: SessionSettingsMap,
+  session: SessionAssistantTurns,
+): { harness: AgentHarness; locked: boolean; harnessLocked: boolean } {
+  const bag = settings[HARNESS_CHAT_PRESET]?.bags[HARNESS_CHAT_PRESET]
+  const chosen: AgentHarness = bag?.values.harness === 'hermes' ? 'hermes' : 'pi'
+  const marked = session.assistantHarness
+  const legacy =
+    session.presetsUsed.includes(HARNESS_CHAT_PRESET) && bag?.fromDefaults === false
+      ? chosen
+      : undefined
+  const ran = marked === undefined ? legacy : marked === 'none' ? undefined : marked
+  return { harness: ran ?? chosen, locked: ran === 'hermes', harnessLocked: ran !== undefined }
 }
 
 export function hermesInstalled(

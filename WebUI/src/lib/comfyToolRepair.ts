@@ -1,8 +1,8 @@
 // Pure core of the comfy tool-call repair (see tools/comfyUi.ts /
 // tools/comfyUiImageEdit.ts for the renderer wrappers). The workflow lists and
 // the resolved default live in renderer state, so they travel as data — which
-// also lets the main-process turn engine run the same repair with the lists
-// shipped on the turn request.
+// also lets the main-process media specialist run the same repair with the lists
+// shipped on its catalog.
 
 export type WorkflowRepairData = {
   /** Every enabled workflow name the tool accepts. */

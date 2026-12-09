@@ -7,8 +7,8 @@ import { slimMediaModelOutput } from '@/lib/mediaModelOutput'
 //
 // The only media surface the parent chat model sees when tool delegation is
 // enabled (textInference.toolDelegationEnabled): a natural-language request.
-// Chat parent turns run that specialist in main (`electron/chat/chatMediaTool.ts`);
-// this object is schema-only so the turn request can serialize it.
+// The specialist runs in main (`electron/chat/mediaAgentRunner.ts`); this object
+// is schema-only.
 //
 // UI vs model payload: `output` keeps the condensed `images[]` (the Chat
 // renderer and the Agent Mode workspace saver consume it), while

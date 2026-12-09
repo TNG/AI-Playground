@@ -1,5 +1,5 @@
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent'
-import type { LlamaCppTimings } from '../chat/turnEngine.ts'
+import type { LlamaCppTimings } from '@/types/llamaCppTimings'
 import type { ComputeWindowStats } from '@/types/computeMetrics'
 
 // ── Pi event stream → AI SDK UI message chunks ───────────────────────────────

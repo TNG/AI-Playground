@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai'
-import type { AipgMetadata } from '@/assets/js/store/openAiCompatibleChat'
+import type { AipgMetadata } from '@/types/aipgMessage'
 import type { ChannelKind } from '@/assets/js/store/channels/types'
 import type { ArtifactRunsState } from '@/lib/artifactRunProjection'
 import type { AudioArtifact } from '@/lib/audioArtifacts'
@@ -266,7 +266,7 @@ export type LiveAgentTurn = {
   canResend?: boolean
   error?: string
   /** What the turn waits on before it streams, e.g. a backend starting. */
-  activity?: LiveChatStatus['activity']
+  activity?: LiveActivity | null
 }
 
 export type PendingMedia = {
@@ -287,15 +287,8 @@ export type PendingAudio = {
   phase?: AudioPhase
 }
 
-export type LiveChatStatus = {
-  running: boolean
-  activity?: { label: string; progress?: number; browsing?: boolean } | null
-  questionKey?: string
-  /** Why the newest chat turn failed, until the next one starts. */
-  error?: string
-  /** The newest chat turn was stopped by the user, until the next one starts. */
-  cancelled?: boolean
-}
+/** What a live turn waits on before it streams. */
+export type LiveActivity = { label: string; progress?: number; browsing?: boolean }
 
 export type MediaStepStatus = { label: string; progress?: number }
 
@@ -304,18 +297,15 @@ export type AgentStopping = { harnessSessionId: string; at: number }
 
 /** When the user asked to stop each kind of live Turn, while main has not released it. */
 export type LiveStopping = {
-  chatStoppingAt?: number
   agentStopping?: AgentStopping
   mediaStoppingAt?: number
   audioStoppingAt?: number
 }
 
 export type LiveTurns<M extends PendingMedia, A extends PendingAudio> = LiveStopping & {
-  chat?: readonly { id: string }[]
   agents?: readonly LiveAgentTurn[]
   /** Run keys of the Agent Runs still in flight. */
   agentRunsInFlight?: readonly string[]
-  chatStatus?: LiveChatStatus
   /** The time the Stopping escalation is measured against; a view supplies its ticking clock. */
   now?: number
   media?: M | null

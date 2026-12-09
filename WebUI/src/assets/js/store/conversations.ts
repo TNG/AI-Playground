@@ -1,8 +1,7 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { computed, ref, watch, watchEffect } from 'vue'
 import { demoAwareStorage } from '../demoAwareStorage'
-import { AipgUiMessage } from './openAiCompatibleChat'
-import { completeOrphanedToolParts, sanitizeBulkyToolOutputs } from '@/lib/toolMessageSanitize'
+import type { AipgUiMessage } from '@/types/aipgMessage'
 import { currentPresetName } from '@/lib/presetRenames'
 import { makeForwardPersist } from '@/lib/ipcPersist'
 import { cloneForIpc } from '@/lib/cloneForIpc'
@@ -83,19 +82,6 @@ export const useConversations = defineStore('conversations', () => {
     )
   }
 
-  function applyConversationMessages(messages: AipgUiMessage[], conversationKey: string) {
-    // Never persist an orphaned tool call (interrupted/stopped turn): it would
-    // brick the thread on the next generation. See src/lib/toolMessageSanitize.ts.
-    conversationList.value[conversationKey] = sanitizeBulkyToolOutputs(
-      completeOrphanedToolParts(messages),
-    )
-  }
-
-  function updateConversation(messages: AipgUiMessage[], conversationKey: string) {
-    applyConversationMessages(messages, conversationKey)
-    saveThread(conversationKey)
-  }
-
   function deleteConversation(conversationKey: string) {
     modelDownloads().detachGroup(conversationKey)
     delete conversationList.value[conversationKey]
@@ -120,19 +106,6 @@ export const useConversations = defineStore('conversations', () => {
     }
     // The index entry carries the title, so a rename must reach the writer.
     saveThread(conversationKey)
-  }
-
-  function ensureConversationBucket(conversationKey: string) {
-    if (!(conversationKey in conversationList.value)) {
-      conversationList.value[conversationKey] = []
-    }
-  }
-
-  function setThreadMeta(conversationKey: string, meta: ConversationThreadMeta) {
-    conversationThreadMeta.value[conversationKey] = {
-      ...conversationThreadMeta.value[conversationKey],
-      ...meta,
-    }
   }
 
   function getThreadMeta(conversationKey: string): ConversationThreadMeta | undefined {
@@ -292,11 +265,7 @@ export const useConversations = defineStore('conversations', () => {
     deleteConversation,
     clearConversation,
     isNewConversation,
-    updateConversation,
-    applyConversationMessages,
     renameConversationTitle,
-    ensureConversationBucket,
-    setThreadMeta,
     getThreadMeta,
     getThreadRagHashes,
     setThreadRagHashes,

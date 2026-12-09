@@ -1,12 +1,10 @@
-import { nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import type { UIMessage } from 'ai'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import { useErrors } from '@/assets/js/store/errors'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets'
-import { useMediaAgentRuns } from '@/assets/js/store/mediaAgentRuns'
-import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { usePresets } from '@/assets/js/store/presets'
 import { usePromptStore } from '@/assets/js/store/promptArea'
 import { useSessionAudio } from '@/assets/js/store/sessionAudio'
@@ -16,7 +14,6 @@ import { ensureMediaAgentEventWiring } from '@/assets/js/agents/mediaAgentProgre
 import { createAppError, isCancellation } from '@/assets/js/errors/appError'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { pendingVoiceTurn, speak, speakRepliesAvailable } from '@/assets/js/speech/speechIO'
-import { toolPartNameOf } from '@/lib/agentTranscript'
 import { messageText } from '@/lib/chatMessageText'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { useAgentRunHold } from '@/lib/useAgentRunHold'
@@ -29,9 +26,7 @@ const MEDIA_MODES: WorkflowModeType[] = ['imageGen', 'imageEdit', 'video']
  */
 export function useModePromptHandlers(options: { scrollToBottom: () => void }) {
   const promptStore = usePromptStore()
-  const chat = useOpenAiCompatibleChat()
   const textInference = useTextInference()
-  const mediaAgentRuns = useMediaAgentRuns()
   const agentMode = useAgentMode()
   const agentTasks = useAgentTasks()
   const imageGeneration = useImageGenerationPresets()
@@ -41,36 +36,6 @@ export function useModePromptHandlers(options: { scrollToBottom: () => void }) {
   const afterAgentRun = useAgentRunHold()
   const errors = useErrors()
   const languages = useI18N().state
-
-  async function submitChat(prompt: string): Promise<void> {
-    const question = prompt.trim()
-    if (question === '') {
-      errors.report(
-        createAppError({
-          category: 'validation',
-          code: 'inference/empty-prompt',
-          userMessage: languages.ANSWER_ERROR_NOT_PROMPT,
-          surface: 'toast',
-        }),
-      )
-      promptStore.promptSubmitted = false
-      return
-    }
-    try {
-      void nextTick(options.scrollToBottom)
-      await chat.generate(question)
-    } catch (error) {
-      // generate() already reported through the sink, which dedupes this one.
-      promptStore.promptSubmitted = false
-      errors.report(error, { category: 'inference', code: 'inference/generate-failed' })
-    }
-  }
-
-  // Only this conversation's turn: a bare artifact cancel would kill whichever run holds the GPU.
-  function cancelChat(): void {
-    if (chat.processing) chat.stop()
-    promptStore.promptSubmitted = false
-  }
 
   function submitAgent(prompt: string): void {
     options.scrollToBottom()
@@ -134,26 +99,6 @@ export function useModePromptHandlers(options: { scrollToBottom: () => void }) {
     await sessionAudio.synthesize(text)
   }
 
-  watch(
-    () => chat.messages,
-    (messages) => {
-      for (const message of messages ?? []) {
-        if (message.role !== 'assistant' || !Array.isArray(message.parts)) continue
-        for (const part of message.parts) {
-          if (toolPartNameOf(part) !== 'media') continue
-          const id = (part as { toolCallId?: string }).toolCallId
-          if (!id) continue
-          const state = (part as { state?: string }).state
-          if (state === 'output-available' && (part as { output?: unknown }).output != null) {
-            mediaAgentRuns.endRun(id, 'done')
-          }
-          if (state === 'output-error') mediaAgentRuns.endRun(id, 'failed')
-        }
-      }
-    },
-    { deep: true, immediate: true },
-  )
-
   // Auto-play the assistant reply when the user's input came from speech.
   function speakVoiceReply(messages: UIMessage[] | undefined): void {
     if (!speakRepliesAvailable() || !textInference.speakRepliesAllowed()) return
@@ -164,13 +109,6 @@ export function useModePromptHandlers(options: { scrollToBottom: () => void }) {
     const text = messageText(last)
     if (text.trim().length > 0) void speak({ text, messageId: last.id })
   }
-
-  watch(
-    () => chat.processing,
-    (processing, wasProcessing) => {
-      if (wasProcessing && !processing) speakVoiceReply(chat.messages)
-    },
-  )
 
   // Opening another Harness Session also flips `processing`, which is not a turn ending.
   watch(
@@ -194,10 +132,11 @@ export function useModePromptHandlers(options: { scrollToBottom: () => void }) {
 
   onMounted(() => {
     ensureMediaAgentEventWiring()
-    promptStore.registerSubmitCallback('chat', heldBehindAgentRun(submitChat))
-    promptStore.registerCancelCallback('chat', cancelChat)
-    promptStore.registerSubmitCallback('agent', heldBehindAgentRun(submitAgent))
-    promptStore.registerCancelCallback('agent', cancelAgent)
+    // `chat` is the Assistant button's mode; every preset under it runs on the agent harness.
+    for (const mode of ['chat', 'agent'] as ModeType[]) {
+      promptStore.registerSubmitCallback(mode, heldBehindAgentRun(submitAgent))
+      promptStore.registerCancelCallback(mode, cancelAgent)
+    }
     promptStore.registerSubmitCallback('audio', heldBehindAgentRun(synthesize))
     promptStore.registerCancelCallback('audio', cancelAudio)
     for (const mode of MEDIA_MODES) {

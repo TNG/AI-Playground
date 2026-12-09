@@ -1,5 +1,5 @@
 import type { Preset } from '@/lib/presetSchemas'
-import { MODE_TO_CATEGORIES, listModeFor, presetToMode } from '@/lib/presetModes'
+import { MODE_TO_CATEGORIES, listModeFor } from '@/lib/presetModes'
 import { HARNESS_CHAT_PRESET, isHarnessChatPreset } from '@/lib/harnessChatPreset'
 import type { AgentHarness } from '@/lib/agentHarness'
 import { hasChatAffordances } from '@/lib/chatAffordances'
@@ -174,8 +174,8 @@ function modeListing(
       manageAgents: false,
     }
   }
-  const isAgentPreset = (preset: Preset) => presetToMode(preset) === 'agent'
-  const main = listed.filter((preset) => !isAgentPreset(preset) || isHarnessChatPreset(preset.name))
+  // Chats first, the purpose-built agents in a group of their own.
+  const main = listed.filter((preset) => hasChatAffordances(preset))
   const agentPresets = listed.filter((preset) => !main.includes(preset))
   const ordered = [
     ...main.filter((preset) => isHarnessChatPreset(preset.name)),

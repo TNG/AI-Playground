@@ -135,12 +135,13 @@ describe('sessionTimelineItems destructive actions at the visible end', () => {
     expect(editableOf(items, 'agent', 0)).toBe(false)
   })
 
-  it('offers regenerate, edit and delete on the last chat turn', () => {
+  it('offers no regenerate, edit or delete on the last chat turn, which is read-only', () => {
     const rows = chatRows('u1', 'a1', 'first question', 'answer first question')
     const items = sessionTimelineItems(rows, {})
     const actions = actionsOf(items, 'chat', 0)
-    for (const action of DESTRUCTIVE) expect(actions).toContain(action)
-    expect(editableOf(items, 'chat', 0)).toBe(true)
+    for (const action of DESTRUCTIVE) expect(actions).not.toContain(action)
+    expect(actions).toContain('copy')
+    expect(editableOf(items, 'chat', 0)).toBe(false)
   })
 
   it('withholds the actions from the last visible chat turn when a hidden turn trails it', () => {
@@ -151,16 +152,6 @@ describe('sessionTimelineItems destructive actions at the visible end', () => {
     expect(actions).toContain('copy')
     expect(actions).toContain('hide')
     expect(editableOf(items, 'chat', 0)).toBe(false)
-  })
-
-  it('still deletes a failed empty chat answer at the true end, but not before a hidden tail', () => {
-    const rows = chatRows('u1', 'a1', 'first question', '')
-
-    const atTrueEnd = actionsOf(sessionTimelineItems(rows, {}), 'chat', 0)
-    expect(atTrueEnd).toContain('delete')
-
-    const beforeHiddenTail = actionsOf(sessionTimelineItems(rows, {}, {}, false), 'chat', 0)
-    expect(beforeHiddenTail).not.toContain('delete')
   })
 
   it('offers regenerate, edit and delete on the last media turn', () => {

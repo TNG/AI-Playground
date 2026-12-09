@@ -1,5 +1,3 @@
-import type { AipgUiMessage } from '@/assets/js/store/openAiCompatibleChat'
-
 function slugifySegment(value: string, maxLen: number): string {
   const slug = value
     .trim()
@@ -18,22 +16,6 @@ export function formatTtsAudioTimestamp(date: Date): string {
     `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_` +
     `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}${pad(date.getMilliseconds(), 3)}`
   )
-}
-
-export function conversationLabelForTtsFile(args: {
-  conversationKey: string
-  messages: AipgUiMessage[] | undefined
-}): string {
-  const { conversationKey, messages } = args
-  const titled = messages?.[0]?.metadata?.conversationTitle
-  if (typeof titled === 'string' && titled.trim()) {
-    return titled.trim()
-  }
-  const firstText = messages?.[0]?.parts?.find((p) => p.type === 'text')
-  if (firstText && firstText.type === 'text' && firstText.text?.trim()) {
-    return firstText.text.trim().slice(0, 50)
-  }
-  return `chat_${conversationKey.slice(-8)}`
 }
 
 /**

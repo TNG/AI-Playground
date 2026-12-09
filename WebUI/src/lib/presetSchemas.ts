@@ -214,7 +214,7 @@ export const ChatPresetSchema = BasePresetFieldsSchema.omit({ backend: true }).e
   // chat: selecting it turns the prompt box into a synthesizer (typed text -> Qwen3-TTS
   // audio, no LLM loaded). The `backends` array is a schema-required placeholder and is
   // unused. Lives in the `audio` category (the Audio mode), not `chat`.
-  // See SettingsTtsInferencing.vue and the direct-synthesis branch in openAiCompatibleChat.
+  // See SettingsTtsInferencing.vue and store/sessionAudio.ts.
   ttsPreset: z.boolean().optional(),
   // When true, this "chat" preset runs on the agent harness (Pi coding agent in the
   // main process) instead of plain chat inference: selecting it switches the app to
@@ -240,7 +240,7 @@ export const ChatPresetSchema = BasePresetFieldsSchema.omit({ backend: true }).e
   // (recorded or uploaded audio -> Whisper transcript, no LLM loaded). Like `ttsPreset`,
   // the `backends` array is a schema-required placeholder and is unused, and it lives
   // in the `audio` category. OpenVINO-only, so it is filtered out in NVIDIA product mode.
-  // See SettingsStt.vue and the direct-transcribe branch in openAiCompatibleChat.
+  // See SettingsStt.vue and store/sessionAudio.ts.
   sttPreset: z.boolean().optional(),
   // UI visibility controls
   enableRAG: z.boolean().optional(), // Show "Add Documents" + embeddings selector (default: false)

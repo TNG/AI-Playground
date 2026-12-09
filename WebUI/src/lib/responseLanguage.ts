@@ -63,12 +63,3 @@ export function isConversationStart(messages: ReadonlyArray<{ role: string }>): 
   }
   return true
 }
-
-export function withResponseLanguageAtStart(
-  systemPrompt: string,
-  language: ResponseLanguage,
-  messages: ReadonlyArray<{ role: string }>,
-): string {
-  if (!isConversationStart(messages)) return systemPrompt
-  return withResponseLanguage(systemPrompt, language)
-}

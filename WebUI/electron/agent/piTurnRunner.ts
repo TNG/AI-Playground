@@ -103,7 +103,7 @@ import {
   turnJournalHostShell,
 } from './workspaceJournal.ts'
 import { computeWindowSince } from '../adapters/hardware/computeMetrics.ts'
-import type { LlamaCppTimings } from '../chat/turnEngine.ts'
+import type { LlamaCppTimings } from '@/types/llamaCppTimings'
 import { documentsLine } from './sessionDocuments.ts'
 import { retrieveDocumentContext } from '../rag/documentContext.ts'
 

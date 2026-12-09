@@ -624,30 +624,11 @@ describe('hidden messages against the live conversation copies', () => {
     chatMessage('u2', 'user', 'again'),
     chatMessage('a2', 'assistant', 'hello again'),
   ]
-  const idsOf = (items: ReturnType<typeof sessionTimelineItems>) =>
-    items.flatMap((item) =>
-      item.kind === 'chat' || item.kind === 'agent'
-        ? [item.id, ...item.answers.map((answer) => answer.id)]
-        : [item.id],
-    )
 
   it('drops only the named ids and keeps the rest in order', () => {
     expect(visibleLiveMessages(conversation, ['u1', 'a1']).map((m) => m.id)).toEqual(['u2', 'a2'])
     expect(visibleLiveMessages(conversation, ['a2']).map((m) => m.id)).toEqual(['u1', 'a1', 'u2'])
     expect(visibleLiveMessages(conversation, []).map((m) => m.id)).toEqual(['u1', 'a1', 'u2', 'a2'])
-  })
-
-  it('keeps a hidden chat pair out though the store still holds its copy', () => {
-    const hidden = ['u1', 'a1']
-    const saved = conversation.filter((message) => !hidden.includes(message.id))
-
-    // What the view does: the store's full copy, filtered the way the file's
-    // hidden ids already filtered the saved timeline, overlays the view.
-    const items = sessionTimelineItems(saved, {
-      chat: visibleLiveMessages(conversation, hidden),
-    })
-
-    expect(idsOf(items)).toEqual(['u2', 'a2'])
   })
 
   it('keeps a hidden Agent pair out though its conversation copy still holds it', () => {
@@ -734,54 +715,14 @@ describe('the one Session timeline with every live turn in it', () => {
   const pendingAudio = { kind: 'tts' as const, prompt: 'read this', preset: 'Text to Speech' }
   const kinds = (items: { kind: string }[]) => items.map((item) => item.kind)
 
-  it('shows a media run in flight after a streaming chat turn of the same Session', () => {
-    const items = sessionTimelineItems([chatMessage('u1', 'user', 'hi')], {
-      chat: [live('u1', 'user', 'hi'), live('a1', 'assistant', 'hel')],
-      media: pendingMedia,
-    })
+  it('shows a media run in flight after a chat turn of the same Session', () => {
+    const items = sessionTimelineItems(
+      [chatMessage('u1', 'user', 'hi'), chatMessage('a1', 'assistant', 'hello')],
+      { media: pendingMedia },
+    )
 
     expect(kinds(items)).toEqual(['chat', 'pending-media'])
     expect(items[1]).toMatchObject({ kind: 'pending-media', id: 'r2', pending: pendingMedia })
-  })
-
-  it('shows a streaming chat turn that the Session has not saved yet, after its media turns', () => {
-    const items = sessionTimelineItems([mediaPrompt, mediaCard], {
-      chat: [live('u1', 'user', 'describe it'), live('a1', 'assistant', 'a cas')],
-    })
-
-    expect(kinds(items)).toEqual(['media', 'chat'])
-    const chat = items[1]
-    expect(chat).toMatchObject({ kind: 'chat', id: 'u1', answers: [{ id: 'a1' }] })
-  })
-
-  it('shows the live copy of a saved chat message in place, once', () => {
-    const items = sessionTimelineItems(
-      [
-        chatMessage('u1', 'user', 'hi'),
-        chatMessage('a1', 'assistant', 'hel'),
-        mediaPrompt,
-        mediaCard,
-      ],
-      { chat: [live('u1', 'user', 'hi'), live('a1', 'assistant', 'hello there')] },
-    )
-
-    expect(kinds(items)).toEqual(['chat', 'media'])
-    const chat = items[0]
-    expect(chat).toMatchObject({
-      prompt: { text: 'hi' },
-      answers: [{ parts: [{ type: 'text', text: 'hello there' }] }],
-    })
-  })
-
-  it('drops the answer a regenerate truncates away as soon as the live copy does', () => {
-    const items = sessionTimelineItems(
-      [chatMessage('u1', 'user', 'hi'), chatMessage('a1', 'assistant', 'First.')],
-      { chat: [live('u1', 'user', 'hi'), live('a2', 'assistant', 'Second.')] },
-    )
-
-    expect(kinds(items)).toEqual(['chat'])
-    expect(items[0]).toMatchObject({ kind: 'chat', id: 'u1', answers: [{ id: 'a2' }] })
-    expect(JSON.stringify(items)).not.toContain('First.')
   })
 
   it('drops the in-flight media run once its result card is in the timeline', () => {
@@ -1597,20 +1538,16 @@ describe('the footer of every Turn', () => {
     mode: 'imageGen' as const,
   }
 
-  it('offers Copy, Speak, Regenerate, Edit and Delete on the last chat Turn', () => {
+  it('offers only Copy, Speak and Hide on the last chat Turn, whose prompt stays read-only', () => {
     const items = sessionTimelineItems(
       [chatMessage('u1', 'user', 'hi'), chatMessage('a1', 'assistant', 'hello')],
       {},
     )
 
     expect(items[0]).toMatchObject({
-      footer: {
-        actions: ['copy', 'speak', 'regenerate', 'delete', 'hide'],
-        text: 'hello',
-        messageId: 'a1',
-      },
-      prompt: { editable: true },
+      footer: { actions: ['copy', 'speak', 'hide'], text: 'hello', messageId: 'a1' },
     })
+    expect(items[0]).not.toMatchObject({ prompt: { editable: true } })
   })
 
   it('carries what Hide needs: the whole pair of the Turn, prompt and answer together', () => {
@@ -1653,7 +1590,7 @@ describe('the footer of every Turn', () => {
     expect(items[2]).toMatchObject({ footer: { actions: ['delete'] } })
   })
 
-  it('offers Regenerate on the last chat Turn only', () => {
+  it('offers the same read-only actions on every chat Turn, the last one included', () => {
     const items = sessionTimelineItems(
       [
         chatMessage('u1', 'user', 'hi'),
@@ -1666,11 +1603,11 @@ describe('the footer of every Turn', () => {
 
     expect(items.map(actionsOf)).toEqual([
       ['copy', 'speak', 'hide'],
-      ['copy', 'speak', 'regenerate', 'delete', 'hide'],
+      ['copy', 'speak', 'hide'],
     ])
   })
 
-  it('offers Delete on the newest Turn only', () => {
+  it('offers Delete on the newest Assistant Turn only, and never on a chat Turn', () => {
     const offersDelete = (item: unknown) => actionsOf(item).includes('delete')
     const chat = sessionTimelineItems(
       [
@@ -1691,14 +1628,8 @@ describe('the footer of every Turn', () => {
       {},
     )
 
-    expect(chat.map(offersDelete)).toEqual([false, true])
+    expect(chat.map(offersDelete)).toEqual([false, false])
     expect(assistant.map(offersDelete)).toEqual([false, true])
-  })
-
-  it('offers Regenerate but no Edit on a chat answer that resumed without its prompt', () => {
-    const items = sessionTimelineItems([chatMessage('a1', 'assistant', 'hello')], {})
-
-    expect(actionsOf(items[0])).toEqual(['copy', 'speak', 'regenerate', 'delete', 'hide'])
   })
 
   it('offers no Regenerate on a chat Turn that another Turn followed', () => {
@@ -1716,34 +1647,12 @@ describe('the footer of every Turn', () => {
     expect(actionsOf(items[0])).toEqual(['hide'])
   })
 
-  it('offers only Hide on a chat answer that has shown nothing yet', () => {
-    const answer = { id: 'a1', role: 'assistant', parts: [] }
-    const items = sessionTimelineItems([chatMessage('u1', 'user', 'hi')], {
-      chat: [chatMessage('u1', 'user', 'hi'), answer],
-      chatStatus: { running: true },
-    })
+  it('offers neither Copy nor Delete on a chat answer that only called a tool', () => {
+    const tool = { type: 'tool-comfyUI', toolCallId: 't1', state: 'input-available', input: {} }
+    const answer = { id: 'a1', role: 'assistant', parts: [tool], metadata: { chatTurn: true } }
+    const items = sessionTimelineItems([chatMessage('u1', 'user', 'hi'), answer], {})
 
     expect(actionsOf(items[0])).toEqual(['hide'])
-  })
-
-  it('offers Delete on a chat answer that settled before it showed anything', () => {
-    const answer = { id: 'a1', role: 'assistant', parts: [] }
-    const items = sessionTimelineItems([chatMessage('u1', 'user', 'hi')], {
-      chat: [chatMessage('u1', 'user', 'hi'), answer],
-    })
-
-    expect(actionsOf(items[0])).toEqual(['delete', 'hide'])
-  })
-
-  it('offers Delete without Copy on a chat answer that only called a tool', () => {
-    const tool = { type: 'tool-comfyUI', toolCallId: 't1', state: 'input-available', input: {} }
-    const answer = { id: 'a1', role: 'assistant', parts: [tool] }
-    const items = sessionTimelineItems([chatMessage('u1', 'user', 'hi')], {
-      chat: [chatMessage('u1', 'user', 'hi'), answer],
-    })
-
-    expect(actionsOf(items[0])).toEqual(['regenerate', 'delete', 'hide'])
-    expect(items[0]).toMatchObject({ prompt: { editable: true } })
   })
 
   it("carries a chat answer's metrics", () => {
@@ -2354,12 +2263,6 @@ describe('the live status line of a running Turn', () => {
     state: 'input-available',
     input,
   })
-  const chatAnswer = (parts: object[]) => ({
-    id: 'a1',
-    role: 'assistant',
-    parts,
-    metadata: { chatTurn: true },
-  })
   const agentAnswer = (parts: object[]) => ({
     id: 'a1',
     role: 'assistant',
@@ -2371,25 +2274,6 @@ describe('the live status line of a running Turn', () => {
     messages: messages as { id: string }[],
     live: true,
     ...extra,
-  })
-
-  it('shows what a chat Turn waits on before its answer exists', () => {
-    const items = sessionTimelineItems([], {
-      chat: [chatMessage('u1', 'user', 'hi')],
-      chatStatus: {
-        running: true,
-        activity: { label: 'Loading model…', progress: 0.4 },
-        questionKey: 'session:s1',
-      },
-    })
-
-    expect(detailsOf(items[0]).live).toEqual({
-      kind: 'activity',
-      label: 'Loading model…',
-      progress: 0.4,
-    })
-    expect(liveTextOf(items[0])).toBe('Loading model…')
-    expect(items[0]).toMatchObject({ questionKey: 'session:s1' })
   })
 
   it('shows what an Agent Turn waits on before it streams', () => {
@@ -2417,28 +2301,21 @@ describe('the live status line of a running Turn', () => {
     expect(liveTextOf(items[0])).toBe('Running searchWeb…')
   })
 
-  it('says a chat Turn is reasoning while its reasoning streams', () => {
+  it('says an Agent Turn is reasoning while its reasoning streams', () => {
     const items = sessionTimelineItems([], {
-      chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([streamingReasoning])],
-      chatStatus: { running: true },
+      agents: [liveAgent([agentMessage('u1', 'user', 'hi'), agentAnswer([streamingReasoning])])],
     })
 
     expect(liveTextOf(items[0])).toBe('Reasoning…')
   })
 
-  it('names the tool a chat Turn is running', () => {
+  it("prefers the media specialist's current step over the agent's activity", () => {
     const items = sessionTimelineItems([], {
-      chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([runningTool('searchWeb')])],
-      chatStatus: { running: true },
-    })
-
-    expect(liveTextOf(items[0])).toBe('Running searchWeb…')
-  })
-
-  it("prefers the media specialist's current step over the chat activity", () => {
-    const items = sessionTimelineItems([], {
-      chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([runningTool('media')])],
-      chatStatus: { running: true, activity: { label: 'Creating media…' } },
+      agents: [
+        liveAgent([agentMessage('u1', 'user', 'hi'), agentAnswer([runningTool('media')])], {
+          activity: { label: 'Creating media…' },
+        }),
+      ],
       mediaSteps: { 'call-media': { label: 'Generating 2/8', progress: 0.25 } },
     })
 
@@ -2450,72 +2327,8 @@ describe('the live status line of a running Turn', () => {
     })
   })
 
-  it('switches a chat Turn to its summary once it settles', () => {
-    const items = sessionTimelineItems([], {
-      chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([{ type: 'text', text: 'hello' }])],
-      chatStatus: { running: false, questionKey: 'session:s1' },
-    })
-
-    expect(detailsOf(items[0]).live).toBeUndefined()
-    expect(items[0]).not.toHaveProperty('questionKey')
-  })
-
-  it('says a chat Turn is Stopping while it is still in the ledger', () => {
-    const items = sessionTimelineItems([], {
-      chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([{ type: 'text', text: 'hel' }])],
-      chatStatus: { running: false },
-      chatStoppingAt: 1_000,
-      now: 2_000,
-    })
-
-    expect(detailsOf(items[0]).live).toEqual({ kind: 'stopping', stillStopping: false })
-    expect(liveTextOf(items[0])).toBe('Stopping…')
-  })
-
-  it('drops the Stopping line once the chat Turn settles', () => {
-    const items = sessionTimelineItems([], {
-      chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([{ type: 'text', text: 'hel' }])],
-      chatStatus: { running: false },
-      now: 2_000,
-    })
-
-    expect(detailsOf(items[0]).live).toBeUndefined()
-    expect(liveTextOf(items[0])).toBeUndefined()
-  })
-
-  it('says Cancelled once a stopped chat Turn settles', () => {
-    const items = sessionTimelineItems([], {
-      chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([{ type: 'text', text: 'hel' }])],
-      chatStatus: { running: false, cancelled: true },
-      now: 2_000,
-    })
-
-    expect((items[0] as { result: object[] }).result).toContainEqual({
-      kind: 'failure',
-      state: 'cancelled',
-    })
-  })
-
   it('escalates the Stopping line once the release takes a while', () => {
     expect(turnLiveText({ kind: 'stopping', stillStopping: true }, labels)).toBe('Still stopping…')
-  })
-
-  it('escalates a chat Turn to Still stopping at ten seconds, not before', () => {
-    const at = 1_000
-    const build = (now: number) =>
-      sessionTimelineItems([], {
-        chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([{ type: 'text', text: 'hel' }])],
-        chatStatus: { running: false },
-        chatStoppingAt: at,
-        now,
-      })
-
-    const before = build(at + STILL_STOPPING_AFTER_MS - 1)
-    expect(liveTextOf(before[0])).toBe('Stopping…')
-
-    const after = build(at + STILL_STOPPING_AFTER_MS)
-    expect(detailsOf(after[0]).live).toEqual({ kind: 'stopping', stillStopping: true })
-    expect(liveTextOf(after[0])).toBe('Still stopping…')
   })
 
   it('escalates a media Turn the same way', () => {
@@ -2607,33 +2420,10 @@ describe('the live status line of a running Turn', () => {
     expect(liveTextOf(items[0])).toBe('Stopping…')
   })
 
-  it('says in its Result why a chat Turn failed before it produced anything', () => {
-    const error = 'HTTP 500: the model crashed\n  at llama-server'
-    const items = sessionTimelineItems([], {
-      chat: [chatMessage('u1', 'user', 'hi')],
-      chatStatus: { running: false, error },
-    })
-
-    expect(items[0]).toMatchObject({
-      result: [{ kind: 'failure', state: 'failed', reason: error }],
-      details: { error },
-    })
-    expect(detailsOf(items[0]).live).toBeUndefined()
-  })
-
-  it('leaves the Result of a chat Turn that answered before failing to its answer', () => {
-    const items = sessionTimelineItems([], {
-      chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([{ type: 'text', text: 'hel' }])],
-      chatStatus: { running: false, error: 'connection reset' },
-    })
-
-    expect(items[0]).toMatchObject({ result: [{ kind: 'prose', messageId: 'a1', index: 0 }] })
-  })
-
-  it('shows the live status on the running chat Turn only', () => {
+  it('shows the live status on the running Agent Turn only', () => {
     const items = sessionTimelineItems(
-      [chatMessage('u0', 'user', 'old'), chatMessage('a0', 'assistant', 'done')],
-      { chat: [chatMessage('u1', 'user', 'hi')], chatStatus: { running: true } },
+      [agentMessage('u0', 'user', 'old'), agentMessage('a0', 'assistant', 'done')],
+      { agents: [liveAgent([agentMessage('u1', 'user', 'hi')])] },
     )
 
     expect(detailsOf(items[0]).live).toBeUndefined()

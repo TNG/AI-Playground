@@ -1,11 +1,7 @@
 <template>
-  <!-- v-if per mode: the chat ModelSelector auto-selects for the active chat-type preset,
+  <!-- v-if per mode: a ModelSelector auto-selects for the active chat-type preset,
        so a copy left mounted under another mode would override that mode's model. -->
-  <template v-if="mode === 'chat'">
-    <SettingsChatInferencing v-if="tab === 'inferencing'" />
-    <SettingsChatAttributes v-else />
-  </template>
-  <template v-else-if="mode === 'agent'">
+  <template v-if="mode === 'agent' || mode === 'chat'">
     <PickedAgentSettings v-if="pickedAgent" :key="pickedAgent.id" :agent="pickedAgent" :tab="tab" />
     <SettingsAgentInferencing v-else-if="tab === 'inferencing'" />
     <SettingsAgentAttributes v-else />
@@ -33,8 +29,6 @@ import SettingsAgentAttributes from '@/components/SettingsAgentAttributes.vue'
 import SettingsAgentInferencing from '@/components/SettingsAgentInferencing.vue'
 import SettingsAudioAttributes from '@/components/SettingsAudioAttributes.vue'
 import SettingsAudioInferencing from '@/components/SettingsAudioInferencing.vue'
-import SettingsChatAttributes from '@/components/SettingsChatAttributes.vue'
-import SettingsChatInferencing from '@/components/SettingsChatInferencing.vue'
 import SettingsWorkflowAttributes from '@/components/SettingsWorkflowAttributes.vue'
 import SettingsWorkflowInferencing from '@/components/SettingsWorkflowInferencing.vue'
 import { MODE_TO_CATEGORIES } from '@/lib/presetModes'

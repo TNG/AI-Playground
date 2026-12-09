@@ -260,19 +260,6 @@ export async function saveAudioToMediaInput(dataUri: string): Promise<string> {
   return mediaUrl(await window.electronAPI.saveAudioToMediaInput(dataUri))
 }
 
-/** Reads a picked file as a `data:` URI, whatever its type. */
-export function fileToDataUri(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () =>
-      typeof reader.result === 'string'
-        ? resolve(reader.result)
-        : reject(new Error('Failed to read the file'))
-    reader.onerror = () => reject(reader.error ?? new Error('Failed to read the file'))
-    reader.readAsDataURL(file)
-  })
-}
-
 /**
  * Converts a blob URL (or any image URL) to a base64 data URI.
  * If the URL is already a base64 data URI, it returns it unchanged.
@@ -416,36 +403,6 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
     img.onload = () => resolve(img)
     img.onerror = () => reject(new Error('Failed to load image'))
     img.src = src
-  })
-}
-
-export async function downscaleImageTo1MP(file: File): Promise<File> {
-  return new Promise((resolve) => {
-    const img = new Image()
-    const url = URL.createObjectURL(file)
-
-    img.onload = async () => {
-      URL.revokeObjectURL(url)
-      const blob = await downscaleLoadedImageToBlob(img, file.type)
-      if (!blob) {
-        resolve(file)
-        return
-      }
-      resolve(
-        new File([blob], file.name, {
-          type: blob.type,
-          lastModified: file.lastModified,
-        }),
-      )
-    }
-
-    img.onerror = () => {
-      URL.revokeObjectURL(url)
-      console.error('Failed to load image for downscaling, using original file')
-      resolve(file)
-    }
-
-    img.src = url
   })
 }
 

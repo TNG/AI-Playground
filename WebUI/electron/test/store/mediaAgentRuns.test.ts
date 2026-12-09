@@ -24,7 +24,6 @@ vi.stubGlobal('window', {
         services: [],
         agentTurns: [],
         activeArtifactRun: null,
-        chatTurns: [],
         activities: [],
         inferenceProfile: null,
       },

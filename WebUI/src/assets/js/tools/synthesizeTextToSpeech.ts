@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { QWEN3_TTS_LANGUAGES, QWEN3_TTS_SPEAKERS } from '@/assets/js/qwen3TtsConstants'
 import { ToolConversationContextSchema } from './toolContext'
 
-// Schema + description only: the body runs in main (`chat/chatSpeechTools.ts`),
+// Schema + description only: the body runs in main (`agent/capabilities/mediaSpeech.ts`),
 // which reaches back here for the engine call alone — that is where a missing
 // voice model opens the download prompt.
 

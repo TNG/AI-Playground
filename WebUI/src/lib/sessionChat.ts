@@ -13,10 +13,6 @@ export type ChatTranscriptMessage = {
   metadata?: { chatTurn?: boolean; sessionUpdate?: string } & Record<string, unknown>
 } & Record<string, unknown>
 
-export function sessionChatKey(sessionId: string): string {
-  return `${SESSION_CHAT_PREFIX}${sessionId}`
-}
-
 export function sessionIdOfChatKey(conversationKey: string): string | null {
   return conversationKey.startsWith(SESSION_CHAT_PREFIX)
     ? conversationKey.slice(SESSION_CHAT_PREFIX.length) || null

@@ -35,11 +35,8 @@ import { sessionDeviceFromTrace } from '../artifact/mediaDeviceGate.ts'
 // ── Nested media specialist, run in main (docs/architecture-target.md §8) ───
 //
 // The nested LLM loop runs here. Its catalog is Comfy only (comfyUI /
-// comfyUiImageEdit), executed in-process against the Artifact runner — the same
-// `executeChatComfyTool` Chat parent turns use when delegation is off. Live
-// progress is `media-agent-event` kernel events. Inner tools are built here so
-// this file does not import turnEngine (that cycle dropped `media` execute
-// returns as `output: null`).
+// comfyUiImageEdit), executed in-process against the Artifact runner through
+// `executeChatComfyTool`. Live progress is `media-agent-event` kernel events.
 
 const appLogger = appLoggerInstance
 

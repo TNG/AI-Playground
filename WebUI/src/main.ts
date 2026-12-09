@@ -9,7 +9,6 @@ import { usePromptStore } from './assets/js/store/promptArea'
 import { useCloudMode } from './assets/js/store/cloudMode'
 import { useConversations } from './assets/js/store/conversations'
 import { useSessions } from './assets/js/store/sessions'
-import { useSessionChat } from './assets/js/store/sessionChat'
 import { useSessionSettings } from './assets/js/store/sessionSettings'
 import { useSetupWizard } from './assets/js/store/setupWizard'
 import { useSessionLifecycle } from './assets/js/store/sessionLifecycle'
@@ -125,8 +124,6 @@ await useCloudMode().init()
 // The Sessions panel lists what is on disk from first paint, with a Session open.
 const sessions = useSessions()
 const sessionsListed = await sessions.hydrate()
-// Non-agent chat presets write into the open Session's chat transcript.
-useSessionChat()
 
 // Before Agent Mode resumes turns, so a Trial Run's Step ending meanwhile is not missed.
 const agentTrialRuns = useAgentTrialRuns()

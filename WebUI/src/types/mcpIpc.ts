@@ -1,8 +1,7 @@
 /**
  * MCP registry IPC (`mcp:*` channels): the mcp.json config shape and the
- * runtime registry state main keeps in `electron/adapters/mcp/`. Tool bodies
- * for chat turns run in main (`chatMcpTool.ts`); these channels drive the
- * settings surface.
+ * runtime registry state main keeps in `electron/adapters/mcp/`; these channels
+ * drive the settings surface.
  */
 
 export type McpConnectionState = 'stopped' | 'starting' | 'running' | 'error'

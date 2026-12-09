@@ -13,11 +13,10 @@ import { isTerminalPhase, type ArtifactRunsState } from '@/lib/artifactRunProjec
 import { audioTurnArtifacts, pendingAudioArtifacts, ttsToolArtifacts } from '@/lib/audioArtifacts'
 import { messageText } from '@/lib/chatMessageText'
 import { isChatMediaToolPart } from '@/lib/chatToolParts'
-import { isHarnessChatPreset } from '@/lib/harnessChatPreset'
 import { harnessTurnEndOf } from '@/lib/harnessTurnEnd'
 import { mediaRerun } from '@/lib/mediaRerun'
 import { reasoningElapsedMsFromParts } from '@/lib/reasoningTimings'
-import { asChatTranscriptMessage, chatTranscriptOf } from '@/lib/sessionChat'
+import { asChatTranscriptMessage } from '@/lib/sessionChat'
 import { runInputOf } from '@/lib/taskSteps'
 import { turnMessageIds, turnRemovalOf } from '@/lib/turnRemoval'
 import {
@@ -55,7 +54,6 @@ import type {
   HarnessTurnRef,
   ArtifactKind,
   LiveAgentTurn,
-  LiveChatStatus,
   LiveStopping,
   LiveTurns,
   MediaStepStatus,
@@ -178,34 +176,6 @@ export function withLiveAgentTurn(
   return [...merged, ...tagged.values()]
 }
 
-/**
- * A live list that starts where the stored transcript does is the whole chat, so a saved message
- * it lacks was truncated by a regenerate; one that starts mid-way (a resumed turn) keeps the rest.
- */
-function withLiveChatTurn(
-  timeline: readonly unknown[],
-  live: readonly { id: string }[],
-): unknown[] {
-  if (live.length === 0) return [...timeline]
-  const tagged = new Map(
-    live.map((message) => {
-      const metadata = (message as { metadata?: object }).metadata
-      return [message.id, { ...message, metadata: { ...metadata, chatTurn: true } }]
-    }),
-  )
-  const saved = chatTranscriptOf(timeline)
-  const wholeHistory = saved.length === 0 || saved[0].id === live[0].id
-  const merged = timeline.flatMap((value) => {
-    const stored = asChatTranscriptMessage(value)
-    if (!stored) return [value]
-    const copy = tagged.get(stored.id)
-    if (!copy) return wholeHistory ? [] : [value]
-    tagged.delete(stored.id)
-    return [{ ...copy, metadata: { ...stored.metadata, ...copy.metadata } }]
-  })
-  return [...merged, ...tagged.values()]
-}
-
 type OverviewUpdateTurnKind = 'chat' | 'agent' | 'media' | 'audio'
 
 /** Which History Entry kinds belong to a turn kind, so a media or audio turn finds its own row. */
@@ -310,7 +280,7 @@ export function sessionTimelineItems<M extends PendingMedia, A extends PendingAu
   atTrueEnd = true,
   overviewUpdates: readonly OverviewSummaryUpdateRow[] = [],
 ): SessionTimelineItem<M, A>[] {
-  let merged = withLiveChatTurn(timeline, live.chat ?? [])
+  let merged = [...timeline]
   for (const agent of live.agents ?? []) {
     merged = withLiveAgentTurn(merged, agent.tag, agent.messages)
   }
@@ -326,7 +296,6 @@ export function sessionTimelineItems<M extends PendingMedia, A extends PendingAu
     turn.footer = noFooter()
     if (turn.prompt?.editable) turn.prompt.editable = false
   }
-  markLiveChatTurn(turns, live.chatStatus, mediaSteps, live.chatStoppingAt, now)
   attachOverviewUpdates(turns, overviewUpdates)
 
   const items: SessionTimelineItem<M, A>[] = [...turns]
@@ -392,27 +361,6 @@ export function sessionTimelineItems<M extends PendingMedia, A extends PendingAu
       (action) => action !== 'regenerate' && action !== 'delete',
     )
     if (item.prompt?.editable) item.prompt.editable = false
-  }
-  if (atTrueEnd && last?.kind === 'chat') {
-    // An answer that settled empty (failed or interrupted) can still be deleted, unless replayed.
-    const answer = last.answers.at(-1)
-    const replayed = last.answers.some((message) =>
-      isHarnessChatPreset((message.metadata as { preset?: string } | undefined)?.preset),
-    )
-    let footer = chatAnswerFooter(last.answers, true)
-    if (
-      footer.actions.length === 0 &&
-      answer &&
-      !last.details.live &&
-      !live.chatStatus?.running &&
-      !replayed
-    ) {
-      footer = { actions: ['delete'], text: '', messageId: answer.id }
-    }
-    last.footer = withHide(footer, last)
-    if (last.prompt && last.footer.actions.includes('regenerate')) {
-      last.prompt.editable = true
-    }
   }
   if (atTrueEnd && last?.kind === 'media') {
     const rerun = mediaRerun(last)
@@ -884,7 +832,7 @@ export function liveStopping(
   if (!turn || stoppingAt === undefined) return {}
   switch (turn.kind) {
     case 'chat':
-      return { chatStoppingAt: stoppingAt }
+      return {}
     case 'media':
       return { mediaStoppingAt: stoppingAt }
     case 'audio':
@@ -894,43 +842,6 @@ export function liveStopping(
         ? { agentStopping: { harnessSessionId: turn.harnessSessionId, at: stoppingAt } }
         : {}
   }
-}
-
-function markLiveChatTurn(
-  entries: TimelineTurn[],
-  status: LiveChatStatus | undefined,
-  mediaSteps: Readonly<Record<string, MediaStepStatus>>,
-  stoppingAt: number | undefined,
-  now: number,
-): void {
-  const turn = entries.findLast((entry) => entry.kind === 'chat')
-  if (turn?.kind !== 'chat') return
-  if (stoppingAt !== undefined) {
-    turn.details = { ...turn.details, live: stoppingLive(stoppingAt, now) }
-    if (status?.questionKey) turn.questionKey = status.questionKey
-    return
-  }
-  if (!status) return
-  if (!status.running) {
-    if (status.error && turn.result.length === 0) {
-      turn.result = [
-        { kind: 'failure', ...generationFailure({ state: 'failed', error: status.error }) },
-      ]
-      turn.details = { ...turn.details, error: joinErrors([turn.details.error, status.error]) }
-    } else if (status.cancelled && !turn.result.some((part) => part.kind === 'failure')) {
-      turn.result = [
-        ...turn.result,
-        { kind: 'failure', ...generationFailure({ state: 'cancelled' }) },
-      ]
-    }
-    return
-  }
-  const fromParts = partsLiveStatus('chat', turn.answers, mediaSteps)
-  const live: TurnLiveStatus = (fromParts?.kind === 'tool' && fromParts.label ? fromParts : null) ??
-    (status.activity ? { kind: 'activity', ...status.activity } : null) ??
-    fromParts ?? { kind: 'working' }
-  turn.details = { ...turn.details, live }
-  if (status.questionKey) turn.questionKey = status.questionKey
 }
 
 function markLiveAgentTurns(

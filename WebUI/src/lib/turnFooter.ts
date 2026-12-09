@@ -1,7 +1,6 @@
 import type { UIMessage } from 'ai'
-import type { AipgMetadata } from '@/assets/js/store/openAiCompatibleChat'
+import type { AipgMetadata } from '@/types/aipgMessage'
 import { messageHasVisibleContent, messageText } from '@/lib/chatMessageText'
-import { isHarnessChatPreset } from '@/lib/harnessChatPreset'
 import type { HarnessTurnRef, TurnFooter, TurnFooterAction, TurnMetrics } from '@/lib/turnTypes'
 import type { AudioTurnData } from '@/types/sessionTimeline'
 
@@ -81,20 +80,12 @@ export function agentFooter(
   }
 }
 
-/** Regenerate and Delete only reach the newest answer of a conversation, so only `last` offers them. */
-export function chatAnswerFooter(answers: UIMessage[], last = false): TurnFooter {
+/** A chat-engine answer is history: it is copied and spoken, never re-run or deleted. */
+export function chatAnswerFooter(answers: UIMessage[]): TurnFooter {
   const answer = answers.at(-1)
   if (!answer || !answers.some(messageHasVisibleContent)) return noFooter()
   const text = answersText(answers)
-  // Assistant's chat-engine turns are replayed into its Harness Session, out of Delete's reach.
-  const replayed = answers.some((message) =>
-    isHarnessChatPreset((message.metadata as { preset?: string } | undefined)?.preset),
-  )
-  const actions: TurnFooterAction[] = [
-    ...(text ? (['copy', 'speak'] as const) : []),
-    ...(last ? (['regenerate'] as const) : []),
-    ...(last && !replayed ? (['delete'] as const) : []),
-  ]
+  const actions: TurnFooterAction[] = text ? ['copy', 'speak'] : []
   const metrics = answerMetrics(answer)
   return { actions, text, messageId: answer.id, ...(metrics ? { metrics } : {}) }
 }

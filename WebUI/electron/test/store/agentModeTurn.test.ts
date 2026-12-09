@@ -555,7 +555,6 @@ function snapshotOf(turns: AgentTurnSnapshot[]) {
       services: [],
       agentTurns: turns,
       activeArtifactRun: null,
-      chatTurns: [],
       activities: [],
       inferenceProfile: null,
     },

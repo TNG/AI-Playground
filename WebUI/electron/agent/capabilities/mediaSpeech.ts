@@ -9,8 +9,7 @@ import {
   trialMediaUrl,
 } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
-import { askRenderer } from '../../chat/chatAsk.ts'
-import { speechFailure } from '../../chat/chatSpeechTools.ts'
+import { askRenderer, isDeclinedDownload } from '../../chat/chatAsk.ts'
 import { saveGeneratedAudioFile } from '../../persist/audioFiles.ts'
 import { freeName } from '../../persist/fileOps.ts'
 import { noteGeneratedMedia } from '../generatedMedia.ts'
@@ -28,11 +27,32 @@ import type { AgentToolSpec, CapabilityHost } from './types.ts'
 // of a conversation: the clip lands in `<workspace>/generated/` for the agent and
 // in the app's audio folder for the transcript, and the file to transcribe is
 // named by workspace path because an agent turn has no message history to find
-// an attachment in. The
-// engine call itself is the window's either way, over the same `chat:ask` seam
-// the chat bodies use (chat/chatSpeechTools.ts).
+// an attachment in. The engine call itself is the window's, over the `chat:ask` seam.
 
 export const SPEECH_TOOL_NAMES = new Set(['synthesizeTextToSpeech', 'transcribeAudio'])
+
+const DECLINED_CAPABILITY: Record<string, string> = {
+  synthesizeTextToSpeech: 'Text To Speech',
+  transcribeAudio: 'Speech To Text',
+}
+
+/** A speech tool's failure; a declined model download tells the model not to ask again. */
+function speechFailure(
+  error: unknown,
+  toolName: string,
+): { ok: false; message: string; declined?: true } {
+  if (!isDeclinedDownload(error)) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
+  const capability = DECLINED_CAPABILITY[toolName] ?? toolName
+  return {
+    ok: false,
+    declined: true,
+    message:
+      `The user declined the download of the ${capability} model, so ${capability} is ` +
+      `unavailable. Do not call ${toolName} again; continue without it or tell the user.`,
+  }
+}
 
 const AUDIO_MIME_BY_EXT: Record<string, string> = {
   '.wav': 'audio/wav',

@@ -433,7 +433,7 @@ WebUI/                      # Electron + Vue.js frontend (all npm commands here)
     kernel/                 # Bus, orchestrator (GPU queue), shutdown, install roots, settings schema
     persist/                # Kernel-owned user-data files: where and how they are written
     session/                # Session module: Session Folder, History, Session Update, Harness Sessions, turn ledger
-    chat/                   # Text capability: turn engine, RAG retrieval, tool bridge, media specialist
+    chat/                   # Main-side model calls: readiness, chat:ask, media specialist, KM warmup
     agent/                  # Agent capability (Pi harness, capabilities/) + games/ library
     artifact/               # Artifact capability: ComfyUI runner, workflow rewrite, catalog
     permissions/            # Consent policy + the renderer prompt adapter
@@ -595,11 +595,11 @@ This section eliminates the need for codebase exploration at the start of each s
 There is **no Vue Router**. Navigation is state-driven:
 
 - `App.vue` checks `globalSetup.loadingState` (`verifyBackend` → `manageInstallations` → `loading` → `running`/`failed`)
-- Once running, the main area is **one view in every mode**: `SessionTimeline.vue`, the open Session's timeline, which is never remounted or restyled by a mode or preset switch. `sessionTimelineItems()` (`src/lib/sessionTimeline.ts`) lays every live turn over the saved timeline — the streaming chat turn, the open and running Harness Sessions (`agentMode.liveTurnsIn`, Task Runs included), the in-flight media run and the running audio turn — so each one shows whichever mode is active. Chat and agent messages, live or settled, render through one `SessionMessage.vue` (shared `SessionUserBubble` / `SessionAssistantBubble`, which `MediaTurnBlock` / `AudioTurnBlock` use too; the answer body is `ChatMessageParts` or `AgentMessageParts` by the engine that produced it). Mode only decides the edges: the prompt bar's submit/cancel per mode (`src/lib/useModePromptHandlers.ts`, registered once from `App.vue`), the Game Agent bar, the agent empty state and status line. `Chat.vue` remains only for a chat while no Session is open. Turns settle ( a panel run settles into its Session Folder and Session History from `electron/session/sessionMediaTurn.ts`, a TTS/STT turn — driven by `store/sessionAudio.ts` — from `electron/session/sessionAudioTurn.ts` over `sessions:recordAudioTurn`)
+- Once running, the main area is **one view in every mode**: `SessionTimeline.vue`, the open Session's timeline, which is never remounted or restyled by a mode or preset switch. `sessionTimelineItems()` (`src/lib/sessionTimeline.ts`) lays every live turn over the saved timeline — the open and running Harness Sessions (`agentMode.liveTurnsIn`, Task Runs included), the in-flight media run and the running audio turn — so each one shows whichever mode is active. Chat and agent messages, live or settled, render through one `SessionMessage.vue` (shared `SessionUserBubble` / `SessionAssistantBubble`, which `MediaTurnBlock` / `AudioTurnBlock` use too; the answer body is `AgentMessageParts`, or `ChatMessageParts` for a turn saved before the chat engine was retired — those are history: copy and speak only). Mode only decides the edges: the prompt bar's submit/cancel per mode (`src/lib/useModePromptHandlers.ts`, registered once from `App.vue`), the Game Agent bar, the agent empty state and status line. Turns settle ( a panel run settles into its Session Folder and Session History from `electron/session/sessionMediaTurn.ts`, a TTS/STT turn — driven by `store/sessionAudio.ts` — from `electron/session/sessionAudioTurn.ts` over `sessions:recordAudioTurn`)
 - Each mode maps to a preset category (`chat`, `audio`, `create-images`, `edit-images`, `create-videos`). `chat`, `agent` and `audio` all run on `chat`-type presets; `audio` holds the speech presets (Text to Speech / Speech to Text) and gets its own settings tabs (`SettingsAudioInferencing.vue` / `SettingsAudioAttributes.vue`)
 - `PromptArea.vue` is the shared prompt input bar across all modes. It sits in the Viewport tab of `SessionTabView.vue`, the open Session's tab view: Viewport (timeline + prompt bar), **Inferencing** and **Attributes** (the active preset's settings, `ModeSettingsTab.vue` dispatching per mode to `Settings<Mode>Inferencing` / `Settings<Mode>Attributes`, each built on `SettingsTabLayout.vue`; Machine Settings sit in its `MachineSettingsGroup`), **Artifacts** (`SessionArtifacts.vue`) — the same tabs under every preset. Agents are made, edited and scheduled in the Agent Library overlay (`views/AgentLibrary.vue`, ADR 0007), never in a Session; an Agent Run's Turn offers Stop while it runs and Edit Agent. Which tabs exist and which one shows is `sessionTabs()` in `src/lib/sessionTabs.ts`, held by `store/sessionTabs.ts`. There is no settings sidebar and no prompt-bar settings button; App Settings is a centred dialog opened from the header (`AppSettingsDialog.vue`)
 - **The prompt bar lists one Assistant Mode** (internal key `chat`) for every conversational
-  preset: the Assistant preset, aiDAPTIV™ and other non-agent presets, then an Agent group
+  preset: the Assistant preset, aiDAPTIV™ and other chat presets, then an Agent group
   holding Game Agent and Quick Coder, then the saved Agents behind a separator, then "Manage
   Agents…". A New Session switches to the Assistant preset (`newSession()` in
   `store/sessionLifecycle.ts`) unless it is gated. Where a preset is
@@ -607,11 +607,13 @@ There is **no Vue Router**. Navigation is state-driven:
   (`src/lib/promptBarModel.ts`). Only the Modern bar draws those groups: the Classic bar
   (`ClassicBottomBar.vue`) flattens the Assistant listing into one row of cards in model order
   and offers no Manage Agents entry (the header's Agent Library button remains).
-- **The preset picks the render mode**, via `presetToMode()` in `src/lib/presetModes.ts`: a chat
-  preset with `agentPreset: true` (Assistant, Game Agent, Quick Coder) renders the agent view
-  (Agent Mode, on Pi), any other one the chat view on the chat turn engine. Assistant, the
-  general chat preset, runs on the agent harness too, with the chat UI on top
-  (`hasChatAffordances`, `src/lib/chatAffordances.ts`; ADR 0009).
+- **The preset picks the render mode**, via `presetToMode()` in `src/lib/presetModes.ts`: every
+  chat preset outside the Audio category renders Agent Mode, on Pi. There is no chat turn engine
+  any more; a preset written without `agentPreset` (a user or remote preset) is put on the
+  harness owning its prompt (`onAgentHarness`, `src/lib/presetSchemas.ts`). Every one but the
+  purpose-built agents (Game Agent, Quick Coder, Overview Agent) keeps the chat UI on top
+  (`hasChatAffordances`, `src/lib/chatAffordances.ts`; ADR 0009). The prompt bar's `chat` mode is
+  only the Assistant button's key.
 
 ### Backend Services (4 services, dynamic ports)
 
@@ -631,23 +633,27 @@ Managed by `electron/adapters/backends/apiServiceRegistry.ts`. Each service spaw
 2. **Direct HTTP**: For actual AI operations after service is ready:
    - **Model management**: `fetch()` → Flask ai-backend `/api/*` (download, check, size)
    - **Image generation**: `fetch()` → ComfyUI `/prompt`, `/upload/image`, `/interrupt`, `/free`
-   - **Chat inference** runs in the **main process** (step 6, `electron/chat/`): the renderer store
-     ships a resolved turn (`chat:submitTurn` — messages, model config, prompt, serialized tool
-     specs) and consumes the stream as coalesced kernel `chat-chunk` events through its transport
-     (`src/lib/kernelChatTransport.ts`); the engine (`electron/chat/turnEngine.ts`) calls the
-     backend's `/v1/chat/completions` directly. Tool bodies run in main too, in a module beside
-     the engine; an unhandled tool name throws rather than falling back to the renderer. A tool
-     that needs this window asks for that one answer over `chat:ask` → `chat:answer`.
+   - **Conversational inference** runs in the **main process**, on the Pi agent harness
+     (`electron/agent/`), which calls the backend's `/v1/chat/completions` directly. Tool bodies
+     run in main; a tool that needs this window asks for that one answer over `chat:ask` →
+     `chat:answer`.
 
 3. **Utility process** (main ↔ langchain worker): `electron/adapters/backends/langchain.ts` for RAG document processing via `process.parentPort` messaging.
 
-### Chat Inference Flow
+### Document context (aiDAPTIV, Phison KM)
 
-Assistant does not take this path: it runs on Pi (Agent Mode, `electron/agent/`), and its attached
-documents are searched by the `rag` tool rather than injected. The chat turn engine below serves
-the other chat presets — aiDAPTIV, whose global document list it keeps.
-
-User sends message → download consent (`checkModelAvailability` / `requestDownload`) → the chat store resolves the turn (model config via `buildChatModelConfig`, optional `ChatRagRequest` via `buildChatRagRequest`, tools via the registry, `persist` via `buildTurnExtras`) and submits it over `chat:submitTurn` → main's turn engine writes the conversation file (`saveConversation`: user messages on turn start, assembled assistant on turn end), admits the GPU, loads the local LLM when `model.readiness` is present, retrieves RAG after that admit when `rag` is set, then runs Vercel AI SDK `streamText()` against the backend's `/v1/chat/completions` → chunks cross the kernel bus as `chat-chunk` events (adjacent deltas coalesced); RAG sources as `chat-rag` → the renderer's `Chat` consumes them through `kernelChatTransport` and updates the live Pinia copy only (`applyConversationMessages`, not `saveThread`). A reload mid-turn resumes from the kernel snapshot (`chat:resumeTurn`). The nested media specialist runs in main too (`electron/chat/mediaAgentRunner.ts`), its inner Comfy tools in-process against the Artifact runner. Agent Mode ships `readiness` on the turn and `startAgentTurn` occupies + loads the same way (Pi stays a second harness).
+Assistant searches its attached documents with the `rag` tool. A preset with `enableRAG`
+(aiDAPTIV) keeps a global document list instead (`textInference.ragList`, indexed by the langchain
+worker); its turns ship `documentContext` (`buildDocumentContextRequest`,
+`src/lib/documentContextRequest.ts`). After the turn's admit and model load, `piTurnRunner`
+searches the checked documents with the prompt (`electron/rag/documentContext.ts`) and a
+`before_provider_request` extension (`electron/agent/piDocumentContext.ts`) writes the matches into
+the system prompt of every request the turn makes, never into the session's records: Pi would diff
+a changed system prompt into a message further down. Under Phison KM the whole merged group leads
+the prompt (`phisonKmContextPrefix`), byte-identical to what the warmup prefilled
+(`electron/chat/phisonKmWarmup.ts`), so the KV cache is reused; the warmup's
+`chat_template_kwargs` come from the same `chatTemplateKwargs()` the agent turn sends. Its sources
+ride the reply's metadata as Source Docs (`ragSource`).
 
 ### Model catalog (`WebUI/external/models.json`)
 
@@ -842,7 +848,7 @@ diagram and conventions for adding new state). The summary below is the quick ve
 - `store/errors.ts` (`useErrors`) — the only place errors are surfaced. `report()` normalizes, logs,
   de-duplicates (by `AppError` instance, via a `WeakSet`), and surfaces per `surface`.
 - `main.ts` wires global capture (Vue `errorHandler`, `unhandledrejection`, `window.error`) into the
-  sink, so nothing falls through silently. Chat (`openAiCompatibleChat`), preset switching, and boot
+  sink, so nothing falls through silently. Agent turns, preset switching, and boot
   all route through it.
 
 **App boot state machine:** `globalSetup.loadingState` (`verifyBackend → manageInstallations →
@@ -905,7 +911,7 @@ modeled as an explicit FSM rather than loose flags.
 app busy with right now". Long-running steps report a typed `Activity`
 (`assets/js/activities/types.ts`: `category`, `label`, `progress?`, `scope`, `parentId?`, `state`).
 Producers: backend/model prep + RAG (`textInference`), MCP/tool resolution + image conversion +
-"Processing prompt…"/"Processing results…" inference waits (`openAiCompatibleChat`), MCP/ComfyUI tool execution (`tools/*`), and the
+MCP/ComfyUI tool execution (`tools/*`), and the
 generation FSM bridge (`comfyUiPresets`, fed by the projected artifact-phase events). Consumers:
 `ChatActivityIndicator.vue` (anchored to the in-progress chat turn; replaced the old
 `isPreparingBackend` bar) and `PromptArea.vue` busy state. `begin/update/end/track` manage lifecycle;
@@ -933,7 +939,7 @@ before the kernel move or as a small fix.
 
 ### Key IPC Channels by Category
 
-**Kernel stream (M→R notifications)**: `kernel:event` — service status, agent-turn events (chunk / tool progress / tool image / turn done), artifact-phase/item events, chat turns (`chat-chunk` — delta-coalesced — and `chat-turn-done`), media-specialist progress (`media-agent-event`), and orchestrator queue events (`queue-event` — enqueued/started/finished per run; the renderer relabels the queued tool's activity with its queue position, `src/lib/queueActivityProjection.ts`), all stamped with one monotonic `seq`; `kernel:getSnapshot` (R→M) hydrates a (re)connecting renderer, which resumes a running agent or chat turn via `Chat.resumeStream()`. Remaining event types, leftover `webContents.send` channels, and resume-gap buffering are parked in `docs/architecture-target.md` §8.2.
+**Kernel stream (M→R notifications)**: `kernel:event` — service status, agent-turn events (chunk / tool progress / tool image / turn done), artifact-phase/item events, media-specialist progress (`media-agent-event`), and orchestrator queue events (`queue-event` — enqueued/started/finished per run; the renderer relabels the queued tool's activity with its queue position, `src/lib/queueActivityProjection.ts`), all stamped with one monotonic `seq`; `kernel:getSnapshot` (R→M) hydrates a (re)connecting renderer, which resumes a running agent turn via `Chat.resumeStream()`. Remaining event types, leftover `webContents.send` channels, and resume-gap buffering are parked in `docs/architecture-target.md` §8.2.
 
 **Service lifecycle**: `getServices`, `startService`, `stopService`, `setUpService`, `serviceSetUpProgress` (M→R), `uninstall`, `updateServiceSettings`, `detectDevices`, `selectDevice`, `ensureBackendReadiness` (6th arg `skipGpuAdmission` = Keep Models Loaded; optional 7th `{ remember?: boolean }`), `setLastChatBackendLoadActive`, `rememberChatBackendLoad` (dropdown → last-load snapshot, no service start)
 
@@ -949,9 +955,9 @@ before the kernel move or as a small fix.
 
 **Artifact pipeline** (step 5): `artifact:run`, `artifact:cancel`, `artifact:respond` (R→M), `artifact:request` (M→R — model checks and download consent; replies keyed by requestId, `{progress: true}` pings re-arm the runner's watchdog)
 
-**Chat turns** (step 6): `chat:submitTurn`, `chat:resumeTurn`, `chat:cancelTurn` (R→M), `chat:ask` (M→R) + `chat:answer` (R→M — the question channel a main-side tool uses when it needs the window: the speech engine, Chromium's audio decoder, a Channel's spoken reply, a 3D thumbnail; the nested media specialist runs in-process in main)
+**Chat asks**: `chat:ask` (M→R) + `chat:answer` (R→M — the question channel a main-side tool uses when it needs the window: the speech engine, Chromium's audio decoder, a Channel's spoken reply, a 3D thumbnail; the nested media specialist runs in-process in main)
 
-**Conversations** (steps 8 + 11): `conversations:bootstrap`, `conversations:migrate` (one-shot legacy upload), `conversations:save`, `conversations:delete`, `conversations:saveLastMainKey` (R→M — user mutations; chat-turn transcripts are written by `turnEngine` via `saveConversation` on start and end, under `AI-Playground/conversations/`)
+**Conversations** (steps 8 + 11): `conversations:bootstrap`, `conversations:migrate` (one-shot legacy upload), `conversations:save`, `conversations:delete`, `conversations:saveLastMainKey` (R→M — user mutations, under `AI-Playground/conversations/`)
 
 **Agent sessions** (steps 8 + 11): `agentMode:bootstrapSessions`, `agentMode:migrateSessions` (one-shot legacy upload from the old Pinia key), `agentMode:saveSession`, `agentMode:saveActiveSessionId` (R→M — session records under `AI-Playground/agent-sessions/`, written on turn complete / capability rewrite, not a sessions-map watch), and `agentMode:readSession` (one record, re-read on its `stored` event so a window takes what another one saved); the record-file delete folds into the existing `agentMode:deleteSession`. UIMessage assembly still lives in the renderer Chat. **Agent workspace state** (step 8): `agentMode:readWorkspaceState`, `agentMode:migrateWorkspaceState`, `agentMode:writeWorkspaceState` (R→M — the last-used workspace pointers under `AI-Playground/agent-workspace.json`)
 
@@ -978,7 +984,6 @@ renderer reports its own In-flight Work. A crashed or missing window quits witho
 **Domain stores** (core business logic):
 
 - `textInference` — LLM backend/model selection, RAG config, system prompt, context size. Per-preset settings live in the kernel-owned preferences file and the RAG document list in `rag/documents.json` (both hydrated by `init()`). Deps: `backendServices`, `models`, `dialogs`, `presets`
-- `openAiCompatibleChat` — Vercel AI SDK chat instances, message streaming, tool calling, vision, token tracking. Chat-turn durability is the engine's (`persist` on `chat:submitTurn`); this store updates the live conversation copy only. Deps: `textInference`, `conversations`
 - `imageGenerationPresets` — Image/video generation state (prompt, seed, dimensions, batch), ComfyUI dynamic inputs. The generated-media gallery is a live projection of kernel-owned files (`media/records/`, hydrated by `init()`); completed renderer-origin items persist from the artifact runner, and the store writes user add/delete only — the per-preset settings/inputs live in the kernel-owned preferences file. Deps: `presets`, `comfyUiPresets`, `backendServices`, `ui`, `dialogs`, `i18n`
 - `comfyUiPresets` — Settings-side ComfyUI store: preset requirement checks, freeing ComfyUI memory (`free`), and the generation-activity bridge. The WebSocket engine moved to main (`electron/artifact/runner.ts`, §8 step 5). Deps: `imageGenerationPresets`, `i18n`, `backendServices`
 - `models` — Model discovery, download checking, HuggingFace integration, path management. Deps: `backendServices`
@@ -1047,11 +1052,11 @@ env var, which stays only as a one-shot override for a launch with no UI yet.
 
 ### Feature → File Map
 
-**Chat/LLM**: `views/SessionTimeline.vue` (`components/SessionMessage.vue`) → stores: `openAiCompatibleChat`, `textInference`, `conversations`, `presets` → electron: `ensureBackendReadiness` IPC → backend: `llamacpp`/`openvino` via Vercel AI SDK
+**Chat/LLM**: `views/SessionTimeline.vue` (`components/SessionMessage.vue`) → stores: `agentMode`, `textInference`, `presets` → electron: `agentMode:*` IPC → Pi (`electron/agent/`) → backend: `llamacpp`/`openvino`
 
 **Image/Video Generation**: `views/SessionTimeline.vue` → `src/assets/js/artifact/runArtifact.ts` (one resolved `ArtifactRequest` in, one settled `ArtifactResult` out; no preset switch, no UI-state mutation) → IPC `artifact:run` → `electron/artifact/runner.ts` (engine, readiness, watchdog) → backend: `comfyui-backend` via direct HTTP. Chat and Agent Mode submit in-process through the orchestrator's queue (`electron/kernel/orchestrator.ts`, which owns the GPU window): Pi `generateImage`/`editImage` via `electron/agent/capabilities/mediaDirect.ts`, Chat parent `comfyUI`/`comfyUiImageEdit` via `electron/chat/chatComfyTool.ts`, and the NL `media` specialist (`electron/chat/mediaAgentRunner.ts`) — all inner Comfy through `electron/artifact/inProcessComfy.ts`. Progress reaches the UI through kernel `artifact-phase`/`artifact-item` events (renderer-originated runs only)
 
-**Speech (STT/TTS)**: every driver (mic + STT preset in `views/PromptArea.vue`, speak-replies in `lib/useModePromptHandlers.ts` + Speak button in `components/ChatMessageActions.vue`, `tools/transcribeAudio`, `tools/synthesizeTextToSpeech`, the Audio mode's TTS/STT preset turns in `store/sessionAudio.ts`, Channel voice paths, and both main-side tool bodies — `electron/chat/chatSpeechTools.ts` for a chat turn, `electron/agent/capabilities/mediaSpeech.ts` for an agent one, which reach this side over `chat:ask`) → `src/assets/js/speech/speechIO.ts` — the one engine seam: interactive vs dialog-free unattended readiness, endpoint resolution, the Qwen3/Kokoro/external branch, and desktop playback state. Drivers import no TTS/STT store; the stores (`speechToText`, `textToSpeech`, `qwen3TextToSpeech`) keep engine config, persistence and the engine clients, consumed by the adapter (settings panels read them directly)
+**Speech (STT/TTS)**: every driver (mic + STT preset in `views/PromptArea.vue`, speak-replies in `lib/useModePromptHandlers.ts` + Speak button in `components/ChatMessageActions.vue`, `tools/transcribeAudio`, `tools/synthesizeTextToSpeech`, the Audio mode's TTS/STT preset turns in `store/sessionAudio.ts`, Channel voice paths, and the main-side tool body — `electron/agent/capabilities/mediaSpeech.ts`, which reaches this side over `chat:ask`) → `src/assets/js/speech/speechIO.ts` — the one engine seam: interactive vs dialog-free unattended readiness, endpoint resolution, the Qwen3/Kokoro/external branch, and desktop playback state. Drivers import no TTS/STT store; the stores (`speechToText`, `textToSpeech`, `qwen3TextToSpeech`) keep engine config, persistence and the engine clients, consumed by the adapter (settings panels read them directly)
 
 **Download consent**: every download prompt (chat models in `textInference`, ComfyUI models via the artifact runner + `imageGenerationPresets`, Whisper/Kokoro/Qwen3-TTS readiness, the model library) → `src/assets/js/permissions/permissions.ts` (`requestDownload`) — desktop download modal, Channel in-channel approval, pre-grants. Gated-preset VRAM warnings (`presetSwitching`) and install-needed notices go through it too (`requestVramWarning` / `notify`)
 
@@ -1084,7 +1089,6 @@ env var, which stays only as a one-shot override for a launch with no UI yet.
 | `electron/adapters/backends/comfyUIBackendService.ts`  | ComfyUI Python server                                                                                                                                        |
 | `electron/adapters/backends/langchain.ts`              | RAG utility process (document splitting, embedding, vector search)                                                                                           |
 | `electron/adapters/hardware/deviceDetection.ts`        | Intel GPU device detection and env var setup                                                                                                                 |
-| `electron/chat/turnEngine.ts`                          | Main-side chat turn engine (step 6): streamText, tool bridge, turn lifecycle                                                                                 |
 | `electron/chat/mediaAgentRunner.ts`                    | Nested media specialist (step 12): tool loop in main, inner Comfy in-process                                                                                 |
 | `electron/artifact/inProcessComfy.ts`                  | Shared in-process Comfy for generateImage/editImage and specialist inner tools                                                                               |
 | `electron/chat/chatModelMain.ts`                       | Chat model factory for main (backend routing, readiness)                                                                                                     |
@@ -1675,13 +1679,13 @@ something a user picks per session. One trace per run: `pi agent run` → `LLM c
   changing anything that rewrites prompt history (see "Reasoning is set for the expensive
   case" above for why).
 
-**Chat turns** run in main (step 6), so their traces start there too. `electron/observability/laminar.ts`
-initializes the SDK, registers Laminar's `LaminarAiSdkTelemetry` against the AI SDK's global
-telemetry registry (`registerMainChatTelemetry`), and repeats what the old IPC replay did
-before the engine moved: call stats and llama.cpp timings are handed to the stamping processor
-just before the call's span ends, and a run marked delegated (the nested media specialist) is
-created inside the open media tool span. The turn engine stamps each turn's context from the
-request's `trace` field (`buildChatModelConfig` ships it); `src/lib/laminarTelemetry.ts` is
+**AI SDK runs** (the nested media specialist, Overview summaries) run in main, so their traces
+start there too. `electron/observability/laminar.ts` initializes the SDK, registers Laminar's
+`LaminarAiSdkTelemetry` against the AI SDK's global telemetry registry
+(`registerMainChatTelemetry`): call stats are handed to the stamping processor just before the
+call's span ends, and a run marked delegated (the media specialist) is created inside the open
+media tool span. The specialist stamps its context from the request's `trace` field
+(`buildChatModelConfig` ships it); `src/lib/laminarTelemetry.ts` is
 now only the renderer's span send-half (ComfyUI phases and GPU swaps,
 `src/lib/laminarSpans.ts`), gated on the same config.
 

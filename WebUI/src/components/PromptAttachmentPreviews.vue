@@ -81,19 +81,17 @@ import {
   PaperClipIcon,
   XMarkIcon,
 } from '@heroicons/vue/24/outline'
-import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { usePromptStore } from '@/assets/js/store/promptArea'
 import { useI18N } from '@/assets/js/store/i18n'
 import { fillTemplate } from '@/lib/fillTemplate'
 
-const openAiCompatibleChat = useOpenAiCompatibleChat()
 const agentMode = useAgentMode()
 const promptArea = usePromptStore()
 const languages = useI18N().state
 
 const attachmentPreview = computed(() =>
-  openAiCompatibleChat.fileInput.map((part, id) => ({ id, url: part.url, part })),
+  promptArea.fileInput.map((part, id) => ({ id, url: part.url, part })),
 )
 
 const imagePreview = computed(() =>
@@ -113,6 +111,6 @@ function documentName(file: string): string {
 }
 
 function removeImage(index: number) {
-  openAiCompatibleChat.fileInput = openAiCompatibleChat.fileInput.filter((_, i) => i !== index)
+  promptArea.fileInput = promptArea.fileInput.filter((_, i) => i !== index)
 }
 </script>

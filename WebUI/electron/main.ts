@@ -271,13 +271,6 @@ import {
   revoke as revokePermission,
 } from './permissions/permissionsService'
 import { setPermissionGrantsDeps, wipeDemoPermissionGrants } from './persist/grantsStore'
-import {
-  cancelChatTurn,
-  openChatTurns,
-  resumeChatTurn,
-  setChatEngineDeps,
-  submitChatTurn,
-} from './chat/turnEngine'
 import { setChatModelDeps } from './chat/chatModelMain'
 import { setDocumentContextDeps } from './rag/documentContext'
 import { activeMediaAgentRunKeys, cancelMediaAgentRun } from './chat/mediaAgentRunner'
@@ -522,8 +515,6 @@ import {
   handleChatTelemetryEvent,
   initLaminarTracing,
   laminarConfig,
-  noteLlamaCppChatTimings,
-  noteMainChatTurnContext,
   shutdownLaminarTracing,
 } from './observability/laminar.ts'
 import {
@@ -663,7 +654,6 @@ const channelsKernel = createChannelsKernel({
 const inFlightWork = createInFlightWork({
   openAgentTurnSessionIds,
   readAgentSessionTitle,
-  openChatTurns,
   openTextRequests,
   openArtifactRuns,
   readAgentTasks,
@@ -1675,11 +1665,9 @@ function wireChannelMessageMap(settings: LocalSettings): void {
 }
 
 /**
- * Chat turns run in main (architecture-target §8 step 6): the renderer submits
- * a typed request over `chat:submitTurn` and consumes kernel `chat-chunk`
- * events. These deps are the only pieces of that engine that live outside the
- * chat modules — the service registry, last-load memory, the Channels
- * loopback token, and on-disk aipg-media bytes.
+ * The main-side model calls (agent readiness, the media specialist, the KM
+ * warmup) reach the service registry, last-load memory and document search
+ * through these deps.
  */
 function wireChatEngine(): void {
   setChatReadinessDeps({
@@ -1704,19 +1692,6 @@ function wireChatEngine(): void {
     readCloudProviderKey,
   })
   setOverviewSummaryComplete(runOverviewSummaryCompletion)
-  // Reuses the main-side aipg-media reader the agent attachments already use;
-  // the engine contract throws on failure (the ported customFetch behavior).
-  setChatEngineDeps({
-    readMediaAsDataUri: async (url) => {
-      const dataUri = await readAipgMediaAsDataUri(url)
-      if (!dataUri) throw new Error(`Could not read media ${url}`)
-      return dataUri
-    },
-    // Tracing hooks: no-ops in laminar.ts unless a Laminar config is present.
-    noteTimings: (timings) => noteLlamaCppChatTimings(timings),
-    noteTraceContext: (context) => noteMainChatTurnContext(context),
-    localPathOf: getLocalPathFromAipgMediaUrl,
-  })
   setDocumentContextDeps({
     ensureEmbeddingServerReady: async (serviceName, embeddingModel) => {
       const service = serviceRegistry?.getService(serviceName)
@@ -2133,9 +2108,6 @@ function initEventHandle() {
 
   registerInvokeHandlers(
     buildChatRegistry({
-      submitChatTurn,
-      resumeChatTurn,
-      cancelChatTurn,
       handleChatAnswer,
     }),
   )

@@ -119,7 +119,6 @@ function snapshotWithTurn(sequence: number, turn: typeof RUNNING_TURN | null) {
       services: [],
       agentTurns: turn ? [turn] : [],
       activeArtifactRun: null,
-      chatTurns: [],
       activities: [],
       inferenceProfile: null,
     },

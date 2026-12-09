@@ -30,7 +30,7 @@ import type {
 import type { AgentDraft, AgentTask, TrialRunRecord } from '@/types/agentTaskIpc'
 import type { PresetSessionSettings, SelectedPreset } from '@/types/sessionSettings'
 import type { ArtifactRunRequest } from '@/types/artifactIpc'
-import type { ChatTurnRequest, DeviceChoice } from '@/types/chatIpc'
+import type { DeviceChoice } from '@/types/chatIpc'
 import type { PreferencesFlushPayload } from '@/types/preferencesIpc'
 import type { ChatAnswerPayload, ChatAskPayload } from '@/types/chatRequests'
 import type { ComfyUICustomNodeRepoId } from '@/types/comfyuiIpc'
@@ -306,10 +306,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       invoke('notifications:recordStartPromptRequest', kind, ref),
   },
   chat: {
-    submitTurn: (request: ChatTurnRequest) => invoke('chat:submitTurn', cloneForIpc(request)),
-    resumeTurn: (conversationKey: string) => invoke('chat:resumeTurn', conversationKey),
-    cancelTurn: (conversationKey: string, turnId: string) =>
-      invoke('chat:cancelTurn', conversationKey, turnId),
     answer: (payload: ChatAnswerPayload) => invoke('chat:answer', cloneForIpc(payload)),
     onAsk: (callback: (payload: ChatAskPayload) => void) => onPush('chat:ask', callback),
   },

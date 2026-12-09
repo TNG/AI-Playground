@@ -116,8 +116,8 @@ export function repairEditToolInput(rawInput: string): string | null {
 }
 
 /**
- * Edit-tool twin of `createToolRepairData` (comfyUi.ts): shipped as the turn
- * request's `repairData.comfyUiImageEdit` for the main-side turn engine.
+ * Edit-tool twin of `createToolRepairData` (comfyUi.ts): shipped as the media
+ * specialist catalog's `repairData.comfyUiImageEdit`.
  */
 export function createEditToolRepairData(
   settings?: WorkflowSettings,

@@ -196,10 +196,6 @@ export const useSessionLifecycle = defineStore('sessionLifecycle', () => {
       await window.electronAPI.artifact.cancel(turn.turnId)
       return true
     }
-    if (turn.kind === 'chat' && turn.conversationKey) {
-      await window.electronAPI.chat.cancelTurn(turn.conversationKey, turn.turnId)
-      return true
-    }
     if (turn.kind === 'audio') return sessionAudio.cancel(sessionId)
     return false
   }

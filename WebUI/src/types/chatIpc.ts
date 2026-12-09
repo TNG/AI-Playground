@@ -1,19 +1,14 @@
 import { z } from 'zod'
-import type { UIMessageChunk } from 'ai'
-import { ConversationThreadMetaSchema } from './conversationIpc'
 import {
   CLOUD_THINKING_OFF_MECHANISMS,
   CLOUD_THINKING_OFF_SHAPES,
   type CloudThinkingOffSelection,
 } from '@/lib/cloudReasoning'
 
-// The chat-turn IPC contract (docs/architecture-target.md §7, step 6): the
-// renderer's Chat keeps message state and tool cards, but the AI SDK call
-// (`streamText`) lives in main. A turn is submitted as resolved data — model
-// config, system prompt, serialized tool specs — and streams back as kernel
-// `chat-chunk` events (coalesced at the bus). Tool bodies run in main too; the
-// ones that need a human answer or the window itself ask for that one answer
-// over `chat:ask` (see `chatRequests.ts`) rather than handing the body back.
+// What a main-side model call is resolved with in the renderer: the model config a
+// turn's readiness and the media specialist use, and the tool catalogs main runs.
+// A tool that needs a human answer or the window itself asks for that one answer
+// over `chat:ask` (see `chatRequests.ts`).
 
 /** `textInference.backend` — which inference surface the turn runs on. */
 export const ChatBackendSchema = z.enum(['llamaCPP', 'openVINO', 'cloud'])
@@ -31,22 +26,6 @@ export const DeviceChoiceSchema = z.object({
   uuid: z.string().nullable().optional(),
 })
 export type DeviceChoice = z.infer<typeof DeviceChoiceSchema>
-
-/**
- * Document ids + query for kernel RAG retrieval after GPU admit (step 9).
- * The renderer does not precompute context; main reads the kernel-owned
- * document file, embeds, and augments the system prompt.
- */
-export const ChatRagRequestSchema = z.object({
-  query: z.string(),
-  documentHashes: z.array(z.string()).min(1),
-  useGroupRetrieval: z.boolean(),
-  embeddingServiceName: ChatEmbeddingServiceSchema,
-  embeddingModel: z.string().min(1),
-  maxResults: z.number().int().positive(),
-  perDocResults: z.number().int().positive(),
-})
-export type ChatRagRequest = z.infer<typeof ChatRagRequestSchema>
 
 /**
  * How a cloud turn switches a model's thinking off (lib/cloudReasoning): the
@@ -175,105 +154,6 @@ export const MediaAgentCatalogSchema = z.object({
     .optional(),
 })
 export type MediaAgentCatalog = z.infer<typeof MediaAgentCatalogSchema>
-
-/** UI messages cross as-is; the engine trusts the app's own Chat shapes. */
-export const ChatMessageSchema = z.object({ id: z.string(), role: z.string() }).passthrough()
-
-/**
- * Thread fields the engine writes with the messages (step 11). The renderer
- * still holds the live meta; this snapshot is what makes the file durable.
- */
-export const ChatTurnPersistSchema = z.object({
-  meta: ConversationThreadMetaSchema.nullable(),
-  ragHashes: z.array(z.string()),
-  lastMainKey: z.string().nullable().optional(),
-})
-export type ChatTurnPersist = z.infer<typeof ChatTurnPersistSchema>
-
-export const ChatTurnRequestSchema = z.object({
-  conversationKey: z.string().min(1),
-  trigger: z.enum(['submit-message', 'regenerate-message']),
-  /** Regenerate: the message id to redo; submit: absent. */
-  messageId: z.string().optional(),
-  messages: z.array(ChatMessageSchema),
-  /** Base system prompt. RAG augmentation happens in main when `rag` is set. */
-  systemPrompt: z.string().nullable(),
-  model: ChatModelConfigSchema,
-  tools: z.array(ChatToolSpecSchema),
-  /** Engine-owned transcript write (step 11). Absent in tests that do not persist. */
-  persist: ChatTurnPersistSchema.optional(),
-  /** Present when the preset has RAG on and documents are checked. */
-  rag: ChatRagRequestSchema.optional(),
-  repairData: z
-    .object({
-      comfyUI: WorkflowRepairDataSchema.optional(),
-      comfyUiImageEdit: WorkflowRepairDataSchema.optional(),
-    })
-    .optional(),
-  /** MCP tools are exposed: append running servers' instructions to the prompt. */
-  includeMcpInstructions: z.boolean().optional(),
-  /** The session's selected MCP servers; instructions follow the selection when set. */
-  mcpServerIds: z.array(z.string()).optional(),
-  /**
-   * Inner specialist catalog, shipped when the turn has the NL `media` tool.
-   * Main runs that tool in-process; the renderer only resolves enabled workflows.
-   */
-  mediaAgent: MediaAgentCatalogSchema.optional(),
-  /** Developer setting: skip the GPU swap around in-process media calls. */
-  keepModelsLoaded: z.boolean().optional(),
-  /** The window `captureScreenshot` is bound to; the tool takes no arguments. */
-  screenshotWindow: z.object({ id: z.string(), name: z.string() }).optional(),
-  /** Thread title for the TTS file name — the title lives in the renderer's thread list. */
-  conversationLabel: z.string().optional(),
-  /** The Session whose chat transcript this is; its file replaces the conversation file. */
-  sessionRef: z.string().optional(),
-  /** The chat preset (and variant) the turn ran with, for its History Entry. */
-  presetName: z.string().optional(),
-  variant: z.string().optional(),
-  /** The reply language the turn was held with, for its Overview Summary update. */
-  responseLocale: z.string().optional(),
-})
-export type ChatTurnRequest = z.infer<typeof ChatTurnRequestSchema>
-
-export const ChatTurnSubmitResultSchema = z.object({
-  turnId: z.string(),
-})
-export type ChatTurnSubmitResult = z.infer<typeof ChatTurnSubmitResultSchema>
-
-/**
- * A running turn's coalesced chunk log at a bus sequence — the resume
- * handshake's replay data. Null when the conversation has no live turn.
- */
-export const ChatTurnResumeSchema = z.object({
-  turnId: z.string(),
-  chunks: z.array(z.record(z.string(), z.unknown())),
-  /** Bus sequence the chunks were captured at; apply only events above it. */
-  sequence: z.number(),
-})
-// Chunks cross IPC as records (a full UIMessageChunk zod mirror would dwarf
-// the contract); the engine produces them via toUIMessageStream, so the TS
-// side states the real element type.
-export type ChatTurnResume = Omit<z.infer<typeof ChatTurnResumeSchema>, 'chunks'> & {
-  chunks: UIMessageChunk[]
-}
-
-/** `chat:resumeTurn` reply: the replay data when a turn is live, else a no-op. */
-export const ChatTurnResumeResultSchema = z.object({
-  success: z.literal(true),
-  active: z.boolean(),
-  turnId: z.string().optional(),
-  chunks: z.array(z.record(z.string(), z.unknown())).optional(),
-  sequence: z.number().optional(),
-})
-export type ChatTurnResumeResult = Omit<z.infer<typeof ChatTurnResumeResultSchema>, 'chunks'> & {
-  chunks?: UIMessageChunk[]
-}
-
-export const ChatCancelTurnRequestSchema = z.object({
-  conversationKey: z.string().min(1),
-  turnId: z.string().min(1),
-})
-export type ChatCancelTurnRequest = z.infer<typeof ChatCancelTurnRequestSchema>
 
 // ── Nested media specialist run (in-process) ─────────────────────────────────
 

@@ -214,8 +214,7 @@
 
       <SessionTabView>
         <template #viewport>
-          <Chat v-if="showsThreadView" ref="threadView" />
-          <SessionTimeline v-else ref="timelineView" />
+          <SessionTimeline ref="timelineView" />
           <PromptArea />
         </template>
         <template #inferencing>
@@ -324,7 +323,6 @@ import TrialRunIndicator from '@/components/TrialRunIndicator.vue'
 import { useColorMode } from '@vueuse/core'
 import { useDemoMode } from './assets/js/store/demoMode.ts'
 import SessionTimeline from '@/views/SessionTimeline.vue'
-import Chat from '@/views/Chat.vue'
 import { computed, ref, watch } from 'vue'
 import SessionsPanel from '@/components/SessionsPanel.vue'
 import SessionTabView from '@/components/SessionTabView.vue'
@@ -351,7 +349,6 @@ import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useHermesModelSync } from '@/assets/js/store/hermesModelSync'
 import { usesSessionSettings } from '@/lib/agentSessionSettings'
 import { useModePromptHandlers } from '@/lib/useModePromptHandlers'
-import { useSessions } from '@/assets/js/store/sessions'
 import { useSessionTabs } from '@/assets/js/store/sessionTabs'
 import { useSessionOverviews } from '@/lib/useSessionOverviews'
 
@@ -381,7 +378,6 @@ const presetSwitching = usePresetSwitching()
 const oemBranding = useOemBranding()
 const agentMode = useAgentMode()
 useHermesModelSync()
-const sessions = useSessions()
 const sessionTabs = useSessionTabs()
 const sessionOverviews = useSessionOverviews()
 
@@ -417,16 +413,10 @@ const showChannelsToggle = computed(() => {
 })
 
 const demoModeOverlayDriverJs = ref<InstanceType<typeof DemoModeOverlayDriverJsRef>>()
-const threadView = ref<InstanceType<typeof Chat> | null>(null)
 const timelineView = ref<InstanceType<typeof SessionTimeline> | null>(null)
 
-// A chat with no Session open is no Session's, so it keeps a view of its own.
-const showsThreadView = computed(
-  () => promptStore.getCurrentMode() === 'chat' && !sessions.openSessionId,
-)
-
 useModePromptHandlers({
-  scrollToBottom: () => (timelineView.value ?? threadView.value)?.scrollToBottom(),
+  scrollToBottom: () => timelineView.value?.scrollToBottom(),
 })
 
 const isOpen = ref(false)

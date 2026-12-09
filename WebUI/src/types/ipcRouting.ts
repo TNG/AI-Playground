@@ -120,9 +120,6 @@ export const INVOKE_ROUTES = {
   'agentMode:sessionFileBytes': 'remote',
   'agentMode:listCapabilities': 'remote',
   'agentMode:toolResult': 'remote',
-  'chat:submitTurn': 'remote',
-  'chat:resumeTurn': 'remote',
-  'chat:cancelTurn': 'remote',
   'chat:answer': 'remote',
   'artifact:run': 'remote',
   'artifact:cancel': 'remote',
@@ -187,6 +184,7 @@ export const INVOKE_ROUTES = {
   addDocumentToRAGList: 'remote',
   embedInputUsingRag: 'remote',
   warmupKVCacheForDocument: 'remote',
+  cancelKmWarmup: 'remote',
   getEmbeddingServerUrl: 'remote',
   ensureEmbeddingServerReady: 'remote',
   getLaminarConfig: 'local',
@@ -370,8 +368,6 @@ const field = (value: unknown, key: string): unknown =>
  * them and go back to the renderer that made the call.
  */
 const DRIVER_WORK_KEYS = {
-  'chat:submitTurn': ([request]) => [field(request, 'conversationKey')],
-  'chat:resumeTurn': ([conversationKey]) => [conversationKey],
   'agentMode:startTurn': ([, , config]) => [field(config, 'sessionId')],
   'artifact:run': ([request]) => [
     field(request, 'runId'),

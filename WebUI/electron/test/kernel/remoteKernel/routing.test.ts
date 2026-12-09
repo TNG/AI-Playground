@@ -50,7 +50,6 @@ describe('remote-kernel routing table', () => {
   it('serves the kernel, chat, agent, media and session stores from the workstation', () => {
     for (const channel of [
       'kernel:getSnapshot',
-      'chat:submitTurn',
       'chat:answer',
       'agentMode:startTurn',
       'agentMode:toolResult',

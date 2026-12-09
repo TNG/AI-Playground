@@ -80,14 +80,11 @@ export function chatTraceContext(): ChatTraceContext {
 // ── Turn-request model config (step 6: chat inference in main) ────────────────
 
 /**
- * The renderer-resolved half of a chat turn: everything the main-side model
- * factory (`electron/chat/chatModelMain.ts`) needs, captured at submit time
- * from the same store reads `createChatModel` performs — backend selection,
- * the encoded model id, cloud routing, recommended sampling,
+ * The renderer-resolved model config: everything the main-side model factory
+ * (`electron/chat/chatModelMain.ts`) needs, captured from the live store —
+ * backend selection, the encoded model id, cloud routing, recommended sampling,
  * thinking kwargs, and the local-backend readiness facts so main can load
- * (and relaunch) without another Pinia read. Chat turns ship this over
- * `chat:submitTurn`; the media specialist (electron/chat/mediaAgentRunner.ts)
- * — every main-side caller receives this on its request.
+ * (and relaunch) without another Pinia read. The Phison KM warmup ships it.
  */
 export function buildChatModelConfig(): ChatModelConfig {
   const textInference = useTextInference()

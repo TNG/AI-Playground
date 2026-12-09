@@ -180,10 +180,9 @@ export function repairCreateToolInput(rawInput: string): string | null {
 }
 
 /**
- * The repair data the main-side turn engine needs: shipped with the turn
- * request (chatIpc `repairData.comfyUI`) so the engine can validate the
- * model's `workflow` pick and coerce an unknown one to the default before
- * executing in-process. Null when no workflow is available (no repair
+ * The repair data the media specialist needs: shipped with its catalog
+ * (chatIpc `repairData.comfyUI`) so main can validate the model's `workflow`
+ * pick and coerce an unknown one to the default before executing in-process. Null when no workflow is available (no repair
  * possible — the call fails visibly).
  */
 export function createToolRepairData(

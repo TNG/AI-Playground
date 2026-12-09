@@ -1,5 +1,5 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
-import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { demoAwareStorage } from '../demoAwareStorage'
 import {
@@ -9,11 +9,7 @@ import {
 import { useBackendServices } from './backendServices'
 import { useModels } from './models'
 import type { EmbedInquiry, IndexedDocument } from '@/types/rag'
-import {
-  deriveGroupContent,
-  type PhisonKmIngestConfig,
-  type WarmupRequest,
-} from '@/types/phisonKmRag'
+import type { PhisonKmIngestConfig } from '@/types/phisonKmRag'
 import {
   llmBackendTypes,
   npuPromptLen,
@@ -39,8 +35,12 @@ import { useDeveloperSettings } from './developerSettings'
 import { useCloudMode, CLOUD_DEFAULT_MODEL, ASSUME_ALL_CAPABILITIES } from './cloudMode'
 import { useConversations } from './conversations'
 import * as toast from '@/assets/js/toast.ts'
-import { useActivities } from './activities'
 import { useI18N } from './i18n'
+import { useErrors } from './errors'
+import { createAppError } from '../errors/appError'
+import { buildChatModelConfig } from '@/lib/chatModel'
+import { developerMode } from './debugSettings'
+import { DEV_KM_PRESET_NAME } from '@/lib/devKmPreset'
 import { useUIStore } from './ui'
 import { renamePresetSettings } from '@/lib/presetRenames'
 import { repairChatSettings } from '@/lib/chatSettingsRepair'
@@ -72,11 +72,7 @@ import {
   resolveThinkingOffSelection,
   type CloudThinkingOffSelection,
 } from '@/lib/cloudReasoning'
-import {
-  createPhisonKmRag,
-  PHISON_KM_CONTEXT_FLOOR,
-  PHISON_KM_RAG_PREFIX,
-} from '@/assets/js/phisonKmRag'
+import { createPhisonKmRag, PHISON_KM_CONTEXT_FLOOR } from '@/assets/js/phisonKmRag'
 import { useModelPreferences } from './modelPreferences'
 import { pathKeyForCatalogModel } from '../models/library'
 import { CLOUD_MODEL_PATH_KEY } from '../models/types'
@@ -208,7 +204,6 @@ export const useTextInference = defineStore(
     const developerSettings = useDeveloperSettings()
     const cloudMode = useCloudMode()
     const conversations = useConversations()
-    const activities = useActivities()
     const modelPreferences = useModelPreferences()
     const activePreset = computed(() => {
       if (!presetsStore.activePresetName) return null
@@ -217,10 +212,8 @@ export const useTextInference = defineStore(
       return null
     })
     const i18nState = useI18N().state
+    const errors = useErrors()
     const uiStore = useUIStore()
-    // Tracks the in-flight backend-preparation activity (begin/end are paired with
-    // start/completeBackendPreparation).
-    let backendPrepActivityId: string | null = null
     const backend = ref<LlmBackend>('llamaCPP')
     const selectionMemoryPaused = ref(0)
     function pauseChatBackendSelectionMemory(): () => void {
@@ -271,23 +264,6 @@ export const useTextInference = defineStore(
     ): void {
       loadedInferenceProfile.value = profile
     }
-
-    // Backend readiness state tracking
-    const backendReadinessState = reactive({
-      lastUsedModel: {
-        llamaCPP: null,
-        openVINO: null,
-        cloud: null,
-      } as LlmBackendKV,
-      lastUsedContextSize: {
-        llamaCPP: null,
-        openVINO: null,
-        cloud: null,
-      } as Record<LlmBackend, number | null>,
-      isPreparingBackend: false,
-    })
-
-    // Track if we're currently switching presets (for UI feedback)
 
     /**
      * A model's `favorite` flag, resolved from `modelPreferences` at the
@@ -627,56 +603,6 @@ export const useTextInference = defineStore(
     const contextSizeIsDynamic = computed(
       () => backend.value === 'openVINO' && !runningOnOpenvinoNpu.value,
     )
-
-    // Backend preparation computed properties
-    const needsBackendPreparation = computed(() => {
-      const currentModel = activeModel.value
-      const currentContext = contextSize.value
-      const currentBackend = backend.value
-
-      const lastModel = backendReadinessState.lastUsedModel[currentBackend]
-      const lastContext = backendReadinessState.lastUsedContextSize[currentBackend]
-
-      return (
-        currentModel !== lastModel ||
-        (contextSizeSettingSupported.value && currentContext !== lastContext)
-      )
-    })
-
-    const preparationReason = computed(
-      (): 'model-change' | 'context-change' | 'backend-switch' | null => {
-        if (!backendReadinessState.isPreparingBackend) return null
-
-        const currentModel = activeModel.value
-        const currentContext = contextSize.value
-        const currentBackend = backend.value
-
-        const lastModel = backendReadinessState.lastUsedModel[currentBackend]
-        const lastContext = backendReadinessState.lastUsedContextSize[currentBackend]
-
-        if (currentModel !== lastModel) return 'model-change'
-        if (contextSizeSettingSupported.value && currentContext !== lastContext)
-          return 'context-change'
-        return 'backend-switch'
-      },
-    )
-
-    const preparationMessage = computed(() => {
-      const reason = preparationReason.value
-      const currentBackend = backend.value
-
-      switch (reason) {
-        case 'model-change':
-          return `Loading ${activeModel.value} model...`
-        case 'context-change':
-          return `Adjusting context size to ${contextSize.value}...`
-        case 'backend-switch':
-          return `Preparing ${textInferenceBackendDisplayName[currentBackend]} backend...`
-        default:
-          // Fallback for when needsBackendPreparation is false but we still show loading
-          return `Preparing ${textInferenceBackendDisplayName[currentBackend]} backend...`
-      }
-    })
 
     const metricsEnabled = ref(true)
     const aipgToolsEnabled = ref(true)
@@ -1044,6 +970,10 @@ export const useTextInference = defineStore(
       isPhisonKmRag,
       enforceKmContextFloor,
       contextSizeAdjust,
+      kmWarmupStatus,
+      kmWarmupBlocking,
+      indexWithKmWarmup,
+      cancelKmWarmup,
     } = createPhisonKmRag({
       contextSize,
       requestedContextSize,
@@ -1052,6 +982,31 @@ export const useTextInference = defineStore(
       backend,
       backendServices,
       isLoadingSettings: () => isLoadingSettings,
+      simulatesPhison: () => developerMode() && activePreset.value?.name === DEV_KM_PRESET_NAME,
+      warmup: {
+        ragList,
+        activeModel: () => activeModel.value,
+        warmupModel: () => {
+          const { modelId, chatTemplateKwargs, readiness } = buildChatModelConfig()
+          return { modelId, chatTemplateKwargs, readiness }
+        },
+        embeddingModel: () => activeEmbeddingModel.value,
+        embeddingService: () => backendToService[embeddingBackend.value],
+        ensureModels: () => ensureKmWarmupModels(),
+        onDone: () => toast.success(i18nState.KM_WARMUP_DONE),
+        onFailed: (cause) =>
+          errors.report(
+            createAppError({
+              category: 'inference',
+              code: 'inference/km-warmup-failed',
+              severity: 'warning',
+              surface: 'toast',
+              userMessage: i18nState.KM_WARMUP_FAILED,
+              technicalMessage: cause instanceof Error ? cause.message : String(cause),
+              cause,
+            }),
+          ),
+      },
     })
 
     // Per-preset settings persistence
@@ -1250,18 +1205,15 @@ export const useTextInference = defineStore(
       }
     }
 
-    async function addDocumentToRagList(document: IndexedDocument) {
-      // Phison KM: if active, pass the embedding server URL for token-accurate grouping.
-      let phisonKmConfig: PhisonKmIngestConfig | undefined
-      if (isPhisonKmRag.value) {
-        const embeddingUrlResult = await window.electronAPI.getEmbeddingServerUrl(
-          backendToService['llamaCPP'],
-        )
-        if (embeddingUrlResult.success && embeddingUrlResult.url) {
-          phisonKmConfig = { embeddingServerUrl: embeddingUrlResult.url }
-        }
-      }
+    /** Indexes one document and returns the list's entry for it, new or already there. */
+    function addDocumentToRagList(document: IndexedDocument): Promise<IndexedDocument> {
+      return indexWithKmWarmup((phisonKmConfig) => indexDocument(document, phisonKmConfig))
+    }
 
+    async function indexDocument(
+      document: IndexedDocument,
+      phisonKmConfig?: PhisonKmIngestConfig,
+    ): Promise<IndexedDocument> {
       const langchainDocument: IndexedDocument = await window.electronAPI.addDocumentToRAGList(
         document,
         phisonKmConfig,
@@ -1280,38 +1232,19 @@ export const useTextInference = defineStore(
           existing.isChecked = true
           persistActiveRagSelection()
         }
-        return
+        // Indexed before KM was on: adopt the groups this pass built, with the chunks they index.
+        if (!existing.mergedGroups?.length && langchainDocument.mergedGroups?.length) {
+          existing.splitDB = langchainDocument.splitDB
+          existing.mergedGroups = langchainDocument.mergedGroups
+          existing.mergedGroupsMeta = langchainDocument.mergedGroupsMeta
+        }
+        return existing
       }
       ragList.value.push(langchainDocument)
       if (langchainDocument.isChecked) {
         persistActiveRagSelection()
       }
-
-      // Phison KM: pre-warm the KV cache for each merged group (fire-and-forget).
-      // Pass ragSystemPrefix so warmup uses the identical prefix as the actual query.
-      // Content is derived here from splitDB + the boundary-only mergedGroups — this
-      // WarmupRequest payload is transient (never persisted), so carrying full text
-      // in it is fine.
-      const warmupBackendUrl = currentBackendUrl.value
-      if (
-        isPhisonKmRag.value &&
-        langchainDocument.mergedGroups?.length &&
-        warmupBackendUrl &&
-        activeModel.value
-      ) {
-        const warmupReq: WarmupRequest = {
-          llmBackendUrl: warmupBackendUrl,
-          mergedGroups: langchainDocument.mergedGroups.map((group) => ({
-            groupId: group.groupId,
-            content: deriveGroupContent(langchainDocument.splitDB, group),
-          })),
-          modelName: activeModel.value,
-          ragSystemPrefix: PHISON_KM_RAG_PREFIX,
-        }
-        window.electronAPI.warmupKVCacheForDocument(warmupReq).catch((err) => {
-          console.warn('Phison KV cache warmup failed (non-critical):', err)
-        })
-      }
+      return langchainDocument
     }
 
     async function embedInputUsingRag(prompt: string, useGroupRetrieval: boolean = false) {
@@ -1402,35 +1335,6 @@ export const useTextInference = defineStore(
       persistActiveRagSelection()
     }
 
-    // Backend preparation methods
-    function startBackendPreparation() {
-      backendReadinessState.isPreparingBackend = true
-      // Surface backend/model start as an activity on the active chat turn so the
-      // user sees "Loading <model>…" / "Preparing <backend> backend…" instead of
-      // a silent wait. (preparationMessage reflects the current reason.)
-      if (backendPrepActivityId) activities.end(backendPrepActivityId)
-      backendPrepActivityId = activities.begin({
-        category: 'backend',
-        label: preparationMessage.value,
-        scope: { kind: 'chat', conversationKey: conversations.activeKey },
-      })
-    }
-
-    function completeBackendPreparation() {
-      backendReadinessState.isPreparingBackend = false
-      if (backendPrepActivityId) {
-        activities.end(backendPrepActivityId)
-        backendPrepActivityId = null
-      }
-      updateLastUsedConfig()
-    }
-
-    function updateLastUsedConfig() {
-      const currentBackend = backend.value
-      backendReadinessState.lastUsedModel[currentBackend] = activeModel.value ?? null
-      backendReadinessState.lastUsedContextSize[currentBackend] = contextSize.value
-    }
-
     function notifyOvmsMtpStale(): void {
       const modelRepoId = backendServices.info.find(
         (service) => service.serviceName === 'openvino-backend',
@@ -1488,92 +1392,13 @@ export const useTextInference = defineStore(
       }
     }
 
-    async function checkModelAvailability(
-      options: { needsVision?: boolean; conversationKey?: string } = {},
-    ) {
-      // ToDo: the path for embedding downloads must be corrected and BAAI/bge-large-zh-v1.5 was accidentally downloaded to the wrong place
-      const requiredModelDownloads = await getDownloadParamsForCurrentModelIfRequired(
-        'llm',
-        options,
-      )
-      if (willUseRag.value) {
-        const requiredEmbeddingModelDownloads =
-          await getDownloadParamsForCurrentModelIfRequired('embedding')
-        requiredModelDownloads.push(...requiredEmbeddingModelDownloads)
-      }
-
-      // Deduplicate download list by repo_id to prevent the same model from appearing multiple times
-      const uniqueDownloads = requiredModelDownloads.filter(
-        (download, index, self) => index === self.findIndex((d) => d.repo_id === download.repo_id),
-      )
-
-      if (uniqueDownloads.length === 0) return
-      // The permissions layer owns the prompt: the download modal, or the
-      // Channel when a remote turn is active.
-      await requestDownload(uniqueDownloads, { conversationKey: options.conversationKey })
-    }
-
-    // Cloud Mode RAG: the chat LLM is remote and cannot embed, so bring up a
-    // LOCAL embedding server (embeddingBackend) to embed documents + the query
-    // before sending retrieved snippets to the remote model. No local LLM is
-    // started. Missing/undownloaded models are handled by checkModelAvailability
-    // (which prompts a download) ahead of this call; a truly absent local
-    // embedding model surfaces a toast and RAG is skipped downstream.
-    async function ensureCloudRagEmbeddingServer() {
-      const embeddingModelName = activeEmbeddingModel.value
-      if (!embeddingModelName) {
-        toast.error(
-          `RAG needs a local embedding model. Install one to use documents with ${HYBRID_CLOUD_NAME}.`,
-        )
-        return
-      }
-      const serviceName = backendToService[embeddingBackend.value]
-      startBackendPreparation()
-      try {
-        await backendServices.ensureEmbeddingServerReady(serviceName, embeddingModelName)
-        completeBackendPreparation()
-      } catch (error) {
-        completeBackendPreparation()
-        toast.error(error instanceof Error ? error.message : String(error))
-        throw error
-      }
-    }
-
-    async function prepareBackendIfNeeded(options?: { remember?: boolean }) {
-      console.log('in prepareBackendIfNeeded')
-
-      // Cloud Mode: the chat LLM is remote — nothing to start, load, or
-      // device-select for chat. But when RAG is active we still need a LOCAL
-      // embedding server running to embed docs + query (see embeddingBackend).
-      if (backend.value === 'cloud') {
-        if (willUseRag.value) await ensureCloudRagEmbeddingServer()
-        return
-      }
-
-      // Always show loading bar for llamaCPP/openVINO when ensuring backend readiness
-      // This ensures consistent UX even when switching back to a previously-used backend
-      if (backend.value === 'llamaCPP' || backend.value === 'openVINO') {
-        startBackendPreparation()
-        try {
-          await ensureBackendReadiness(options)
-          completeBackendPreparation()
-        } catch (error) {
-          completeBackendPreparation() // Reset state on error
-          throw error
-        }
-      }
-
-      // cloud returned early above, so this only runs for local backends.
-      const inferenceBackendService = backendToService[backend.value]
-      if (inferenceBackendService) {
-        await backendServices.resetLastUsedInferenceBackend(inferenceBackendService)
-        backendServices.updateLastUsedBackend(inferenceBackendService)
-      }
-    }
-
-    async function ensureReadyForInference(options?: { remember?: boolean }) {
-      await checkModelAvailability()
-      await prepareBackendIfNeeded(options)
+    /** What a KM warmup loads, asked for the way a turn asks; throws a cancellation on decline. */
+    async function ensureKmWarmupModels(): Promise<void> {
+      const downloads = [
+        ...(await getDownloadParamsForCurrentModelIfRequired('llm')),
+        ...(await getDownloadParamsForCurrentModelIfRequired('embedding')),
+      ].filter((d, index, all) => index === all.findIndex((other) => other.repo_id === d.repo_id))
+      if (downloads.length > 0) await requestDownload(downloads)
     }
 
     // ========================================================================
@@ -1982,23 +1807,8 @@ export const useTextInference = defineStore(
     }
 
     // ========================================================================
-    // Per-thread preset stamping & reactivation
+    // Preset reactivation
     // ========================================================================
-
-    /**
-     * Resolve the chat preset (+ variant) that should drive inference for a
-     * given conversation: the live settings selection.
-     */
-    function resolvePresetForConversation(
-      _conversationKey: string,
-    ): { presetName: string; variant: string | null } | null {
-      const presetName = presetsStore.activePresetName
-      if (!presetName) return null
-      return {
-        presetName,
-        variant: presetsStore.activeVariantName[presetName] ?? null,
-      }
-    }
 
     /**
      * Direct-apply preset reactivation: switch globals (active preset, variant,
@@ -2030,47 +1840,8 @@ export const useTextInference = defineStore(
       loadSettingsForActivePreset()
     }
 
-    /**
-     * Stamp `conversationThreadMeta[conversationKey]` so the thread keeps a
-     * record of which preset (+ variant) drove its most recent inference.
-     * Called from generate/regenerate before running inference.
-     */
-    function stampMetaForConversation(conversationKey: string): void {
-      const resolved = resolvePresetForConversation(conversationKey)
-      if (!resolved) return
-      conversations.setThreadMeta(conversationKey, {
-        presetName: resolved.presetName,
-        variant: resolved.variant,
-      })
-    }
-
-    /**
-     * Ensure the live `textInference` refs match the meta
-     * of the target conversation, then return what was applied. Used by
-     * `generate`/`regenerate` so the in-flight stream uses the thread's
-     * preset, not whatever was last selected for an unrelated chat.
-     */
-    function ensureGlobalsMatchConversation(
-      conversationKey: string,
-    ): { presetName: string; variant: string | null } | null {
-      const resolved = resolvePresetForConversation(conversationKey)
-      if (!resolved) return null
-      applyPresetToGlobals(resolved.presetName, resolved.variant)
-      return resolved
-    }
-
     // Track if we're currently loading settings to prevent watcher from saving during load
     let isLoadingSettings = false
-
-    /** Ticks/unticks one MCP server for the active chat preset (Attributes tab). */
-    function setMcpServerSelected(serverId: string, selected: boolean) {
-      const current = mcpServerIds.value
-      mcpServerIds.value = selected
-        ? current.includes(serverId)
-          ? current
-          : [...current, serverId]
-        : current.filter((id) => id !== serverId)
-    }
 
     /** The live settings in the shape `settingsPerPreset` stores them. */
     function currentSettingsBag(): SettingsBag {
@@ -2431,7 +2202,6 @@ export const useTextInference = defineStore(
       aipgToolsEnabled,
       mcpToolsEnabled,
       mcpServerIds,
-      setMcpServerSelected,
       toolDelegationEnabled,
       builtinToolEnablement,
       isBuiltinToolEnabled,
@@ -2465,9 +2235,11 @@ export const useTextInference = defineStore(
       kmContextFloorReachable,
       phisonKmAvailable,
       isPhisonKmRag,
+      kmWarmupStatus,
+      kmWarmupBlocking,
+      cancelKmWarmup,
       enforceKmContextFloor,
       contextSizeSettingSupported,
-      contextSizeIsDynamic,
       systemPrompt,
       selectModel,
       selectEmbeddingModel,
@@ -2487,7 +2259,6 @@ export const useTextInference = defineStore(
       deleteAllFiles,
       formatRagSources,
       ensureBackendReadiness,
-      checkModelAvailability,
 
       // NPU support
       runningOnOpenvinoNpu,
@@ -2497,10 +2268,6 @@ export const useTextInference = defineStore(
       resetActivePresetSettings,
       settingsPerPreset,
       loadSettingsForActivePreset,
-      // Per-thread stamping & reactivation
-      resolvePresetForConversation,
-      stampMetaForConversation,
-      ensureGlobalsMatchConversation,
       applyPresetToGlobals,
       pauseChatBackendSelectionMemory,
 
@@ -2545,17 +2312,6 @@ export const useTextInference = defineStore(
       reasoningEffort,
       modelSupportsReasoningEffort,
       effectiveReasoningEffort,
-
-      // Backend preparation state and methods
-      isPreparingBackend: computed(() => backendReadinessState.isPreparingBackend),
-      needsBackendPreparation,
-      preparationReason,
-      preparationMessage,
-      startBackendPreparation,
-      completeBackendPreparation,
-      updateLastUsedConfig,
-      prepareBackendIfNeeded,
-      ensureReadyForInference,
 
       // RAG state
       willUseRag,

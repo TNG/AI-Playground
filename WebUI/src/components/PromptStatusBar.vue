@@ -443,18 +443,8 @@
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <!-- Context usage. Outside the status element so the live region doesn't
-           re-announce the token percentage on every stream tick. -->
-      <Context
-        v-if="isChatMode"
-        trigger-size="xs"
-        :used-tokens="contextUsedTokens"
-        :max-tokens="contextMaxTokens"
-        :max-context-size="textInference.maxContextSizeFromModel"
-        :dynamic-context="textInference.contextSizeIsDynamic"
-        :usage="contextUsage"
-      />
-      <!-- Same gauge in agent mode, fed by Pi's context report. -->
+      <!-- Context usage, fed by Pi's context report. Outside the status element so the live
+           region doesn't re-announce the token percentage on every stream tick. -->
       <AgentTokenUsage v-if="isAgentMode" />
       <div v-if="chatAffordances" class="hidden flex-none gap-1 @lg:flex">
         <button
@@ -496,7 +486,6 @@ import {
   type LlmBackend,
 } from '@/assets/js/store/textInference'
 import { useCloudMode } from '@/assets/js/store/cloudMode'
-import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets.ts'
 import { AUDIO_CATEGORY, usePresets, type ChatPreset } from '@/assets/js/store/presets'
 import { useTextToSpeech } from '@/assets/js/store/textToSpeech'
@@ -505,7 +494,6 @@ import { useComputeMetrics } from '@/assets/js/store/computeMetrics'
 import { useAgentBackendItems } from '@/assets/js/agentBackendItems'
 import { useHarnessSwitch } from '@/assets/js/harnessSwitch'
 import { usePromptBarDevice } from '@/lib/usePromptBarDevice'
-import { Context } from '@/components/ui/context'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -544,7 +532,6 @@ import { usePromptBarAgentPick } from '@/lib/usePromptBarAgentPick'
 const promptStore = usePromptStore()
 const textInference = useTextInference()
 const cloudMode = useCloudMode()
-const openAiCompatibleChat = useOpenAiCompatibleChat()
 const imageGeneration = useImageGenerationPresets()
 const presetsStore = usePresets()
 const textToSpeech = useTextToSpeech()
@@ -844,8 +831,4 @@ function pickBackend(backend: string) {
   textInference.backend = backend as LlmBackend
   if (backend === 'cloud') cloudMode.refreshSelectedProviderModels()
 }
-
-const contextUsedTokens = computed(() => openAiCompatibleChat.usedTokens)
-const contextMaxTokens = computed(() => textInference.effectiveContextWindow)
-const contextUsage = computed(() => openAiCompatibleChat.contextUsage)
 </script>

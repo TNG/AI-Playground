@@ -3,30 +3,28 @@ import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useErrors } from '@/assets/js/store/errors'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets'
-import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { useSessionAudio } from '@/assets/js/store/sessionAudio'
 import { isCancellation } from '@/assets/js/errors/appError'
 import type { TurnFooter } from '@/lib/turnTypes'
 
-/** Which store re-runs and deletes a turn. */
-export type TurnOwner = 'media' | 'audio' | 'harness' | 'chat'
+/** Which store re-runs and deletes a turn; a chat-engine turn is history, which none does. */
+export type TurnOwner = 'media' | 'audio' | 'harness'
 
-export function turnOwnerOf(footer: TurnFooter): TurnOwner {
+export function turnOwnerOf(footer: TurnFooter): TurnOwner | null {
   if (footer.rerun || footer.deletion?.owner === 'media') return 'media'
   if (footer.audioRerun || footer.deletion?.owner === 'audio') return 'audio'
   if (footer.harnessTurn) return 'harness'
-  return 'chat'
+  return null
 }
 
-/** An edit re-runs the turn from new prompt text; a chat turn also needs its prompt message. */
-export type PromptEdit = { text: string; promptMessageId: string }
+/** An edit re-runs the turn from new prompt text. */
+export type PromptEdit = { text: string }
 
 /** Regenerate, Edit and Delete of one turn, each dispatched to the store that owns it. */
 export function useTurnActions(footer: () => TurnFooter) {
   const agentMode = useAgentMode()
   const errors = useErrors()
   const imageGeneration = useImageGenerationPresets()
-  const openAiCompatibleChat = useOpenAiCompatibleChat()
   const sessionAudio = useSessionAudio()
   const languages = useI18N().state
 
@@ -36,13 +34,9 @@ export function useTurnActions(footer: () => TurnFooter) {
     media: () => imageGeneration.processing,
     audio: () => sessionAudio.processing,
     harness: () => agentMode.isSessionProcessing(footer().harnessTurn?.harnessSessionId ?? ''),
-    chat: () => openAiCompatibleChat.processing,
   }
-  /** The owning store is mid-run. */
-  const busy = computed(() => busyBy[owner.value]())
-
-  // A delete or redo mid-run would race the settle that records the turn it takes out.
-  const blocked = computed(() => openAiCompatibleChat.processing || busy.value)
+  /** The owning store is mid-run; a delete or redo then would race the settle it takes out. */
+  const busy = computed(() => (owner.value ? busyBy[owner.value]() : false))
 
   function report(error: unknown, code: string, userMessage?: string): void {
     if (isCancellation(error)) return
@@ -75,11 +69,6 @@ export function useTurnActions(footer: () => TurnFooter) {
           if (edit) await agentMode.regenerateTurnWithPrompt(current.harnessTurn, edit.text)
           else await agentMode.regenerateTurn(current.harnessTurn)
           return
-        case 'chat':
-          if (!current.messageId) return
-          // A no-op splice (text unchanged) still re-runs: Send says re-run.
-          if (edit) openAiCompatibleChat.editPrompt(edit.promptMessageId, edit.text)
-          await openAiCompatibleChat.regenerate(current.messageId)
       }
     } catch (error) {
       report(
@@ -102,14 +91,11 @@ export function useTurnActions(footer: () => TurnFooter) {
           return
         case 'harness':
           if (current.harnessTurn) await agentMode.deleteTurns(current.harnessTurn)
-          return
-        case 'chat':
-          if (current.messageId) await openAiCompatibleChat.removeMessage(current.messageId)
       }
     } catch (error) {
       report(error, 'generation/delete-turn-failed')
     }
   }
 
-  return { busy, blocked, regenerate, remove }
+  return { busy, blocked: busy, regenerate, remove }
 }

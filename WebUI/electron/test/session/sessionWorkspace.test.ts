@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MediaItem } from '@/types/mediaItem'
 
 const dirs = vi.hoisted(() => ({ real: '', demo: '', media: '', games: '' }))
 
@@ -24,7 +25,7 @@ const { createSession, resetSessionsForTest, setSessionDeps } =
 const { ensureSessionWorkspace, isInGamesLibrary, sessionWorkspaceDir, turnWorkspaceDir } =
   await import('../../session/sessionWorkspace')
 const { addSessionFolder, sessionFolderToOpen } = await import('../../session/sessionFolders')
-const { adoptMediaFile } = await import('../../session/sessionMediaTurn')
+const { recordMediaTurn } = await import('../../session/sessionMediaTurn')
 const { harnessSessionFor } = await import('../../session/sessionHarness')
 
 beforeAll(async () => {
@@ -75,9 +76,30 @@ describe("a Session's Workspace", () => {
   it('is where adopted media lands and where its agent works', async () => {
     const { id } = await createSession()
     await fs.writeFile(path.join(dirs.media, 'fox.png'), 'fox')
-    const workspace = await ensureSessionWorkspace(id)
+    await ensureSessionWorkspace(id)
 
-    await adoptMediaFile(id, 'aipg-media://media/fox.png', localPathOf)
+    await recordMediaTurn({
+      sessionId: id,
+      runId: 'run-1',
+      mode: 'imageGen',
+      preset: 'Dummy Image (test)',
+      prompt: 'a red fox',
+      status: 'completed',
+      items: [
+        {
+          id: 'item-fox',
+          mode: 'imageGen',
+          state: 'done',
+          type: 'image',
+          imageUrl: 'aipg-media://media/fox.png',
+          settings: { preset: 'Dummy Image (test)', prompt: 'a red fox' },
+          dynamicSettings: [],
+          createdAt: 1,
+        } as MediaItem,
+      ],
+      localPathOf,
+    })
+    const workspace = sessionWorkspaceDir(id)
     const harness = await harnessSessionFor(id, 'Assistant')
 
     expect(await fs.readdir(workspace)).toEqual(['fox.png'])

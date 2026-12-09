@@ -60,7 +60,7 @@ function presetOf(images: ImageEntry[]): string | undefined {
 }
 
 /** Model-facing comfy tool output: image refs only, never the settings payload. */
-export function comfyToolModelOutput(output: unknown): ToolResultPart['output'] {
+function comfyToolModelOutput(output: unknown): ToolResultPart['output'] {
   const value = resultRecord(output) ?? (output as Record<string, unknown> | null)
   if (!value || typeof value !== 'object') {
     return { type: 'error-text', value: 'Image generation returned no result.' }

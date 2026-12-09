@@ -16,7 +16,7 @@ const fakes = vi.hoisted(() => ({
     inputPick: { mode: string; at: number } | null
     fillDefaultReference: (url: string) => boolean
   },
-  chat: null as unknown as { fileInput: { type: 'file'; url: string; mediaType: string }[] },
+  promptArea: null as unknown as { fileInput: { type: 'file'; url: string; mediaType: string }[] },
   report: (..._args: unknown[]) => {},
 }))
 
@@ -29,9 +29,7 @@ vi.mock('@/assets/js/store/presets', () => ({ usePresets: () => fakes.presets })
 vi.mock('@/assets/js/store/imageGenerationPresets', () => ({
   useImageGenerationPresets: () => fakes.imageGeneration,
 }))
-vi.mock('@/assets/js/store/openAiCompatibleChat', () => ({
-  useOpenAiCompatibleChat: () => fakes.chat,
-}))
+vi.mock('@/assets/js/store/promptArea', () => ({ usePromptStore: () => fakes.promptArea }))
 
 const { useSessionDefaultInputs } = await import('@/assets/js/store/sessionDefaultInputs')
 
@@ -81,7 +79,9 @@ beforeEach(() => {
     inputPick: null as { mode: string; at: number } | null,
     fillDefaultReference: (url: string) => fill(url),
   })
-  fakes.chat = reactive({ fileInput: [] as { type: 'file'; url: string; mediaType: string }[] })
+  fakes.promptArea = reactive({
+    fileInput: [] as { type: 'file'; url: string; mediaType: string }[],
+  })
   globalThis.window = {
     electronAPI: {
       sessions: {
@@ -149,7 +149,7 @@ describe('Session default inputs', () => {
     await settle()
     await arrive('image', artifact('e2', 'cover.png'))
     expect(fill).not.toHaveBeenCalled()
-    expect(fakes.chat.fileInput).toEqual([])
+    expect(fakes.promptArea.fileInput).toEqual([])
   })
 
   it('pre-attaches the newest audio to a Speech-to-Text preset and drops it on leaving', async () => {
@@ -157,7 +157,7 @@ describe('Session default inputs', () => {
     newest.image = artifact('e1', 'fox.png')
     useSessionDefaultInputs()
     await activate(sttPreset, null)
-    expect(fakes.chat.fileInput).toEqual([
+    expect(fakes.promptArea.fileInput).toEqual([
       {
         type: 'file',
         mediaType: 'audio/wav',
@@ -167,13 +167,13 @@ describe('Session default inputs', () => {
     ])
 
     await arrive('audio', artifact('a2', 'tts_2.mp3'))
-    expect(fakes.chat.fileInput.map((part) => part.url)).toEqual([
+    expect(fakes.promptArea.fileInput.map((part) => part.url)).toEqual([
       'aipg-media://sessions/s1/files/tts_2.mp3',
     ])
 
     fakes.presets.activePreset = imageGenPreset
     await settle()
-    expect(fakes.chat.fileInput).toEqual([])
+    expect(fakes.promptArea.fileInput).toEqual([])
   })
 
   it('treats removing the pre-attached audio as a pick', async () => {
@@ -181,14 +181,14 @@ describe('Session default inputs', () => {
     useSessionDefaultInputs()
     await activate(sttPreset, null)
 
-    fakes.chat.fileInput = []
+    fakes.promptArea.fileInput = []
     await settle()
     await activate(editPreset, null)
     await activate(sttPreset, null)
-    expect(fakes.chat.fileInput).toEqual([])
+    expect(fakes.promptArea.fileInput).toEqual([])
 
     await arrive('audio', artifact('a2', 'tts_2.wav'))
-    expect(fakes.chat.fileInput.map((part) => part.url)).toEqual([
+    expect(fakes.promptArea.fileInput.map((part) => part.url)).toEqual([
       'aipg-media://sessions/s1/files/tts_2.wav',
     ])
   })

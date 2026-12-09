@@ -304,6 +304,32 @@ export class MainPage {
   }
 
   /** The "Source Docs" badge on the last assistant turn, shown when it searched documents. */
+  /** Phison KM's notice above the prompt while uploaded documents are analyzed and pre-read. */
+  get documentPreReading(): Locator {
+    return this.page.getByRole('status', { name: 'Document pre-reading' })
+  }
+
+  /** The toast that says the uploaded documents are pre-read. */
+  get documentsPreRead(): Locator {
+    return this.page.getByText('Documents pre-read. You can ask your question now.')
+  }
+
+  /** The toast that says pre-reading failed. */
+  get documentPreReadFailed(): Locator {
+    return this.page.getByText('Pre-reading the documents failed.', { exact: false })
+  }
+
+  /**
+   * How many prompt tokens the newest turn's first model call took from the server's cache,
+   * from its metrics line; 0 when the line names none.
+   */
+  async lastTurnPromptCacheTokens(): Promise<number> {
+    const line = this.page.getByText(/\d+ prompt tokens from cache/).last()
+    if (!(await line.isVisible().catch(() => false))) return 0
+    const match = (await line.innerText()).match(/(\d+) prompt tokens from cache/)
+    return match ? Number(match[1]) : 0
+  }
+
   get sourceDocsBadge(): Locator {
     return this.assistantResponses.last().getByRole('button', { name: 'Source Docs' })
   }

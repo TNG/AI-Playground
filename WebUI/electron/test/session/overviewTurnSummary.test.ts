@@ -33,7 +33,7 @@ vi.mock('../../kernel/kernelBus', () => ({
 
 const { createSession, mutateSession, openSession, resetSessionsForTest, setSessionDeps } =
   await import('../../session/sessions')
-const { appendHistoryEntry, readHistoryEntries, removeHistoryEntry, historyOverviewUpdates } =
+const { appendHistoryEntry, readHistoryEntries, removeHistoryEntries, historyOverviewUpdates } =
   await import('../../session/sessionHistory')
 const { settleTurn } = await import('../../session/sessionSettlement')
 const summary = await import('../../session/overviewSummary')
@@ -250,8 +250,12 @@ describe('rebuilds', () => {
   })
 
   it('rebuilds when the covered entry no longer exists', async () => {
-    const { sessionId, entry: covered } = await included()
-    await removeHistoryEntry(sessionId, covered.id)
+    const { sessionId } = await included({
+      kind: 'agent',
+      harnessSessionId: 'aipg-agent-1',
+      turnId: 'turn-1',
+    })
+    await removeHistoryEntries(sessionId, 'aipg-agent-1', new Set(['turn-1']))
 
     await settleTurn(sessionId, entry({ prompt: 'a red fox' }), { summariser: DESCRIPTOR })
 
@@ -351,6 +355,8 @@ describe('cloud, cancellation and failure', () => {
 })
 
 describe('the turn details data', () => {
+  const AGENT_TAG = { presetName: 'Assistant', harnessSessionId: 'aipg-agent-1' }
+
   it('attaches a settled turn outcome to its details row, not a chat message', () => {
     const timeline = [
       {
@@ -468,32 +474,32 @@ describe('the turn details data', () => {
       {
         id: 'u1',
         role: 'user',
-        metadata: { chatTurn: true },
+        metadata: { agentTurn: AGENT_TAG },
         parts: [{ type: 'text', text: 'same prompt' }],
       },
       {
         id: 'a1',
         role: 'assistant',
-        metadata: { chatTurn: true },
+        metadata: { agentTurn: AGENT_TAG },
         parts: [{ type: 'text', text: 'old answer' }],
       },
       {
         id: 'u2',
         role: 'user',
-        metadata: { chatTurn: true },
+        metadata: { agentTurn: AGENT_TAG },
         parts: [{ type: 'text', text: 'same prompt' }],
       },
       {
         id: 'a2',
         role: 'assistant',
-        metadata: { chatTurn: true },
+        metadata: { agentTurn: AGENT_TAG },
         parts: [{ type: 'text', text: 'new answer' }],
       },
     ]
     const rows: OverviewSummaryUpdateRow[] = [
       {
         entryId: 'entry-1',
-        kind: 'chat',
+        kind: 'agent',
         prompt: 'same prompt',
         update: { state: 'ready', text: 'Old update.', coveredEntryId: 'entry-1' },
       },
@@ -501,11 +507,11 @@ describe('the turn details data', () => {
 
     const turns = sessionTimelineItems(
       timeline,
-      { chat: [], chatStatus: { running: true } } as never,
+      { agents: [{ tag: AGENT_TAG, messages: [], live: true }] },
       {},
       true,
       rows,
-    ).filter((item) => item.kind === 'chat')
+    ).filter((item) => item.kind === 'agent')
     expect(turns[0]?.details.parts).toContainEqual(
       expect.objectContaining({ kind: 'overview-update', entryId: 'entry-1' }),
     )
@@ -519,38 +525,38 @@ describe('the turn details data', () => {
       {
         id: 'u1',
         role: 'user',
-        metadata: { chatTurn: true },
+        metadata: { agentTurn: AGENT_TAG },
         parts: [{ type: 'text', text: 'old prompt' }],
       },
       {
         id: 'a1',
         role: 'assistant',
-        metadata: { chatTurn: true },
+        metadata: { agentTurn: AGENT_TAG },
         parts: [{ type: 'text', text: 'old answer' }],
       },
       {
         id: 'u2',
         role: 'user',
-        metadata: { chatTurn: true },
+        metadata: { agentTurn: AGENT_TAG },
         parts: [{ type: 'text', text: 'new prompt' }],
       },
       {
         id: 'a2',
         role: 'assistant',
-        metadata: { chatTurn: true },
+        metadata: { agentTurn: AGENT_TAG },
         parts: [{ type: 'text', text: 'new answer' }],
       },
     ]
     const rows: OverviewSummaryUpdateRow[] = [
       {
         entryId: 'entry-1',
-        kind: 'chat',
+        kind: 'agent',
         prompt: 'old prompt',
         update: { state: 'ready', text: 'Old update.', coveredEntryId: 'entry-1' },
       },
       {
         entryId: 'entry-2',
-        kind: 'chat',
+        kind: 'agent',
         prompt: 'new prompt',
         update: { state: 'pending' },
       },
@@ -558,11 +564,11 @@ describe('the turn details data', () => {
 
     const turns = sessionTimelineItems(
       timeline,
-      { chat: [], chatStatus: { running: true } } as never,
+      { agents: [{ tag: AGENT_TAG, messages: [], live: true }] },
       {},
       true,
       rows,
-    ).filter((item) => item.kind === 'chat')
+    ).filter((item) => item.kind === 'agent')
     expect(turns[0]?.details.parts).toContainEqual(
       expect.objectContaining({ kind: 'overview-update', entryId: 'entry-1' }),
     )

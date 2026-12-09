@@ -1,6 +1,7 @@
 import z from 'zod'
 import { ChannelKindSchema } from '@/assets/js/store/channels/types'
 import {
+  ChatEmbeddingServiceSchema,
   ChatModelConfigSchema,
   CloudThinkingOffSelectionSchema,
   MediaAgentCatalogSchema,
@@ -165,6 +166,18 @@ export function harnessTurnRefusal(text: string | undefined): HarnessTurnRefusal
   return Object.values(HARNESS_TURN_REFUSALS).find((key) => key === text)
 }
 
+/** The preset's document list, searched with each prompt; the matches go into the system prompt. */
+export const DocumentContextRequestSchema = z.object({
+  documentHashes: z.array(z.string()).min(1),
+  /** Phison KM: one whole merged group, in front of the prompt where its warmup cached it. */
+  useGroupRetrieval: z.boolean(),
+  embeddingServiceName: ChatEmbeddingServiceSchema,
+  embeddingModel: z.string().min(1),
+  maxResults: z.number().int().positive(),
+  perDocResults: z.number().int().positive(),
+})
+export type DocumentContextRequest = z.infer<typeof DocumentContextRequestSchema>
+
 export const AgentModeTurnConfigSchema = z.object({
   /** The Harness Session (`aipg-agent-*`) the turn continues. */
   sessionId: z.string().min(1),
@@ -195,6 +208,7 @@ export const AgentModeTurnConfigSchema = z.object({
   /** Downloaded embedding model for the `rag` capability; absent disables it. */
   embeddingModel: z.string().optional(),
   embeddingBackend: z.enum(['llamaCPP', 'openVINO']).optional(),
+  documentContext: DocumentContextRequestSchema.optional(),
   /** Developer setting: skip the GPU swap around in-process media calls. */
   keepModelsLoaded: z.boolean().optional(),
   /**

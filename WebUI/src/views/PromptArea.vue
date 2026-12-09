@@ -1,9 +1,6 @@
 <template>
   <div id="prompt-area" class="text-foreground flex flex-col w-full pt-4">
     <div class="group flex flex-col items-center gap-3 text-base px-4">
-      <div v-if="contextError" class="flex items-center gap-3">
-        <p class="text-red-500">{{ contextError }}</p>
-      </div>
       <div
         v-if="settingsProblems.length > 0"
         role="alert"
@@ -22,17 +19,30 @@
       >
         <p class="flex-1 min-w-0">{{ queuedBehindRunNote }}</p>
       </div>
+      <div
+        v-if="kmWarmupNote"
+        role="status"
+        aria-label="Document pre-reading"
+        class="w-full max-w-3xl flex items-center gap-3 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm"
+      >
+        <p class="flex-1 min-w-0">{{ kmWarmupNote }}</p>
+        <Button
+          variant="secondary"
+          size="sm"
+          class="h-7 px-2 text-xs"
+          @click="textInference.cancelKmWarmup()"
+        >
+          <StopIcon class="size-3.5" aria-hidden="true" />
+          {{ languages?.KM_WARMUP_CANCEL }}
+        </Button>
+      </div>
       <p class="text-2xl font-bold">Let's Generate</p>
       <ModelDownloadCard v-if="downloadGroup" :group="downloadGroup" />
       <div class="w-full flex flex-col">
         <PromptStatusBar />
         <!-- RAG Documents Display (only when RAG is enabled and has documents) -->
         <div
-          v-if="
-            promptStore.getCurrentMode() === 'chat' &&
-            canAttachDocuments &&
-            checkedRagDocuments.length > 0
-          "
+          v-if="canAttachDocuments && checkedRagDocuments.length > 0"
           class="text-xs relative top-11 z-5 -left-1 -mt-11 mx-2 mb-3 flex flex-wrap items-center gap-2 px-1 py-1"
         >
           <span class="text-muted-foreground flex items-center gap-1">
@@ -83,7 +93,7 @@
             ref="textareaRef"
             class="resize-none w-full h-48 px-4 pb-16 bg-background/50 rounded-md outline-none border border-border focus-visible:ring-[1px] focus-visible:ring-primary"
             :class="{
-              [`pt-${checkedRagDocuments.length > 0 && canAttachDocuments && promptStore.getCurrentMode() === 'chat' ? 8 : 3}`]: true,
+              [`pt-${checkedRagDocuments.length > 0 && canAttachDocuments ? 8 : 3}`]: true,
               'opacity-50 cursor-not-allowed text-transparent placeholder-transparent':
                 !isPromptModifiable,
               'border-primary bg-primary/10': isOverDropZone,
@@ -186,15 +196,7 @@
 
 <script setup lang="ts">
 import { getCurrentInstance, ref, computed, watch, nextTick } from 'vue'
-import type { FileUIPart } from 'ai'
-import {
-  downscaleImageTo1MP,
-  fileToDataUri,
-  fitReferenceDataUri,
-  imageUrlToDataUri,
-  saveAudioToMediaInput,
-  saveImageToMediaInput,
-} from '@/lib/utils.ts'
+import { fitReferenceDataUri, imageUrlToDataUri, saveImageToMediaInput } from '@/lib/utils.ts'
 import { referencePixelBudget } from '@/lib/referenceImageFit'
 import { useAudioRecorder } from '@/assets/js/store/audioRecorder'
 import {
@@ -209,7 +211,6 @@ import {
   useImageGenerationPresets,
   type ImageMediaItem,
 } from '@/assets/js/store/imageGenerationPresets.ts'
-import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useSessionAudio } from '@/assets/js/store/sessionAudio'
 import { useSessions } from '@/assets/js/store/sessions'
@@ -224,16 +225,17 @@ import {
 import { buttonModeFor } from '@/lib/presetModes'
 import { promptBarModes } from '@/lib/promptBarModel'
 import { useConversations } from '@/assets/js/store/conversations'
-import { useActivities } from '@/assets/js/store/activities'
 import { useErrors } from '@/assets/js/store/errors'
 import { useTextInference } from '@/assets/js/store/textInference'
+import { kmWarmupLabel } from '@/assets/js/phisonKmRag'
 import type { IndexedDocument, ValidFileExtension } from '@/types/rag'
 import { useI18N } from '@/assets/js/store/i18n'
 import { usePresets, type ChatPreset } from '@/assets/js/store/presets'
 import { useProductMode } from '@/assets/js/store/productMode'
 import { PaperClipIcon, MusicalNoteIcon, XMarkIcon } from '@heroicons/vue/24/outline'
+import { StopIcon } from '@heroicons/vue/24/solid'
 import { Label } from '@/components/ui/label'
-import { useDropZone, useEventListener } from '@vueuse/core'
+import { useDropZone, useEventListener, useNow } from '@vueuse/core'
 import { modelDownloads } from '@/assets/js/models/modelDownloadQueue'
 import ModelDownloadCard from '@/components/ModelDownloadCard.vue'
 import * as toast from '@/assets/js/toast'
@@ -260,7 +262,6 @@ const i18nState = useI18N().state
 const prompt = ref('')
 const promptStore = usePromptStore()
 const imageGeneration = useImageGenerationPresets()
-const openAiCompatibleChat = useOpenAiCompatibleChat()
 const agentMode = useAgentMode()
 const sessionAudio = useSessionAudio()
 const sessions = useSessions()
@@ -271,7 +272,6 @@ const agentTasks = useAgentTasks()
 const afterAgentRun = useAgentRunHold()
 const textInference = useTextInference()
 const conversations = useConversations()
-const activities = useActivities()
 const errors = useErrors()
 const textareaRef = ref<HTMLTextAreaElement>()
 const isTextareaFocused = ref(false)
@@ -290,7 +290,7 @@ const bottomBarProps = computed(() => ({
   readyForNewSubmit: readyForNewSubmit.value,
   pickedAgentName: pickedAgentName.value,
   agentComposer: agentComposer.value,
-  settingsBlocked: settingsProblems.value.length > 0,
+  settingsBlocked: settingsProblems.value.length > 0 || holdingForKmWarmup.value,
   isSlashCommand: isSlashCommand.value,
   isStopping: isStopping.value,
 }))
@@ -388,24 +388,12 @@ audioRecorder.registerTranscriptionCallback((text) => {
   pendingVoiceTurn.value = true
 })
 
-// Check if images can be attached (vision model selected)
-const canAttachImages = computed(() => {
-  // The Audio mode's presets take text or recorded audio, never an image.
-  if (promptStore.getCurrentMode() === 'audio') return false
-  if (promptStore.getCurrentMode() !== 'chat') return true // Allow for image modes
-  return textInference.modelSupportsVision
-})
+// The Audio mode's presets take text or recorded audio, never an image.
+const canAttachImages = computed(() => promptStore.getCurrentMode() !== 'audio')
 
-// Check if documents can be attached (RAG enabled)
-const canAttachDocuments = computed(() => {
-  if (promptStore.getCurrentMode() !== 'chat') return false
-  return activeChatPreset.value?.enableRAG === true
-})
-
-// Audio is an attachment for `transcribeAudio` to read, not something the chat
-// backend can be sent, so the control only offers it when that tool is there.
-const canAttachAudio = computed(
-  () => promptStore.getCurrentMode() === 'chat' && openAiCompatibleChat.canTranscribeAttachments,
+// A preset that searches its own document list (aiDAPTIV) indexes them instead of attaching them.
+const canAttachDocuments = computed(
+  () => promptStore.getCurrentMode() === 'agent' && activeChatPreset.value?.enableRAG === true,
 )
 
 // Should show image upload button (conditional for ComfyUI presets)
@@ -414,9 +402,9 @@ const canAttachAudio = computed(
 const downloadGroup = computed(() => {
   const mode = promptStore.getCurrentMode()
   const key =
-    mode === 'agent'
+    mode === 'agent' || mode === 'chat'
       ? agentMode.openSessionId
-      : mode === 'chat' || mode === 'audio'
+      : mode === 'audio'
         ? conversations.activeKey
         : ''
   const harnesses = sessions.openSessionId
@@ -444,10 +432,7 @@ const shouldShowImageUploadButton = computed(() => {
 
   // Agent mode saves attachments into the workspace instead of sending them to
   // the model, so any file is useful and no vision model is required.
-  if (mode === 'agent') return true
-
-  // For chat mode, use existing logic (vision model + RAG documents + audio)
-  return canAttachImages.value || canAttachDocuments.value || canAttachAudio.value
+  return mode === 'agent'
 })
 
 const modesWithPresets = computed(() => promptBarModes(presetsStore.getPresetsByCategories([])))
@@ -480,7 +465,7 @@ function getRagIconClass(type: ValidFileExtension): string {
 }
 
 const attachmentPreview = computed(() =>
-  openAiCompatibleChat.fileInput.map((part, id) => ({ id, url: part.url, part })),
+  promptStore.fileInput.map((part, id) => ({ id, url: part.url, part })),
 )
 
 const audioPreview = computed(() =>
@@ -505,6 +490,17 @@ const openSessionRunning = computed(
   () => !!sessions.openSessionId && !!agentTasks.agentRunIn(sessions.openSessionId),
 )
 
+// KM questions wait for the document warmup; the chat store enforces it, this shows it.
+const holdingForKmWarmup = computed(
+  () => isChatLikeMode.value && textInference.kmWarmupBlocking && textInference.isPhisonKmRag,
+)
+const warmupClock = useNow({ interval: 1000 })
+const kmWarmupNote = computed(() =>
+  holdingForKmWarmup.value && textInference.kmWarmupStatus
+    ? kmWarmupLabel(textInference.kmWarmupStatus, warmupClock.value.getTime(), languages ?? {})
+    : '',
+)
+
 // Busy state follows only what the prompt bar would send to (`promptBusy`). For the
 // open conversation that includes any chat activity on it (backend prep, a queued
 // turn, RAG search, tool resolution, thinking), so send/stop matches the in-turn
@@ -512,8 +508,6 @@ const openSessionRunning = computed(
 const isProcessing = computed(() =>
   promptBusy(promptStore.getCurrentMode(), {
     agentSession: agentMode.processing,
-    conversation:
-      openAiCompatibleChat.processing || activities.chatActivity(conversations.activeKey) !== null,
     panelRun: imageGeneration.processing,
     audioTurn: sessionAudio.processing,
     sessionTurn: sessionTabs.sessionTurnInFlight || openSessionRunning.value,
@@ -530,12 +524,6 @@ const readyForNewSubmit = computed(
 
 const isFirstPrompt = computed(() => {
   const mode = promptStore.getCurrentMode()
-
-  const isFirstChatPrompt =
-    mode === 'chat' &&
-    !openAiCompatibleChat.messages?.length &&
-    !openAiCompatibleChat.processing &&
-    !textInference.isPreparingBackend
 
   const isFirstImageGenPrompt =
     mode === 'imageGen' &&
@@ -557,7 +545,7 @@ const isFirstPrompt = computed(() => {
     !imageGeneration.processing &&
     (!imageGeneration.selectedEditedImageId || (demoMode.enabled && !hasCompletedImageEditOutput))
 
-  return isFirstChatPrompt || isFirstImageGenPrompt || isFirstImageEditPrompt
+  return isFirstImageGenPrompt || isFirstImageEditPrompt
 })
 
 // Check if prompt is modifiable for ComfyUI presets
@@ -590,8 +578,6 @@ watch(isTextAreaDisabled, async (disabled) => {
   const focused = document.activeElement
   if (!focused || focused === document.body) textareaRef.value?.focus()
 })
-
-const contextError = computed(() => openAiCompatibleChat.error)
 
 watch(isProcessing, (busy, wasBusy) => {
   const { clearPrompt, resetSubmitted } = promptOnBusyChange(promptStore.getCurrentMode(), {
@@ -653,10 +639,6 @@ function getTextAreaPlaceholder() {
       : 'Describe a task for the agent to perform in the selected folder...'
   }
   switch (promptStore.getCurrentMode()) {
-    case 'chat':
-      return languages?.COM_PROMPT_CHAT || ''
-    case 'agent':
-      return 'Describe a task for the agent to perform in the selected folder...'
     case 'audio':
       return languages?.COM_PROMPT_TTS || ''
     case 'imageGen':
@@ -703,6 +685,10 @@ function describeSettingsProblem(problem: SessionSettingsProblem): string {
 
 function handleSubmitPromptClick() {
   if (settingsProblems.value.length > 0 || downloadGroup.value) return
+  if (holdingForKmWarmup.value) {
+    toast.warning(languages?.KM_WARMUP_BLOCKED ?? '')
+    return
+  }
   const needsPrompt = isChatLikeMode.value || imageGeneration.requiresUserPrompt
   if (needsPrompt && !prompt.value.trim()) {
     toast.error(languages?.COM_ERROR_NO_MESSAGE || 'Please enter a message before sending.')
@@ -848,13 +834,6 @@ function isImageFile(file: File): boolean {
   return file.type.startsWith('image/')
 }
 
-const AUDIO_ATTACHMENT_UNAVAILABLE =
-  'Audio attachments need the "Transcribe audio" tool. Enable it for this preset to attach a clip.'
-
-function isAudioFile(file: File): boolean {
-  return file.type.startsWith('audio/')
-}
-
 // Check if a file is a valid document
 function isDocumentFile(file: File): boolean {
   const ext = file.name.split('.').pop()?.toLowerCase()
@@ -869,16 +848,6 @@ function getAcceptedFileTypes(): string {
   // For ComfyUI modes with image input, only accept images
   if (comfyUiModes.includes(mode) && shouldShowImageUploadButton.value) {
     return 'image/*'
-  }
-
-  // For chat mode, check capabilities
-  if (mode === 'chat') {
-    const types: string[] = []
-    if (canAttachImages.value) types.push('image/*')
-    if (canAttachAudio.value) types.push('audio/*')
-    if (canAttachDocuments.value) types.push('.txt,.doc,.docx,.md,.pdf')
-
-    return types.join(',') || 'none'
   }
 
   // An agent's attachment is just a file in its workspace — art, data, a
@@ -947,60 +916,11 @@ async function handleComfyUIImageUpload(imageFiles: File[]) {
   }
 }
 
-async function handleChatImageUpload(imageFiles: File[]) {
-  const filesToProcess = await Promise.all(
-    imageFiles.map((file) => downscaleImageTo1MP(file)),
-  ).catch((error) => {
-    console.error('Error downscaling images:', error)
-    return imageFiles
-  })
-
-  const parts: FileUIPart[] = []
-  for (const file of filesToProcess) {
-    const objectUrl = URL.createObjectURL(file)
-    try {
-      const dataUri = await imageUrlToDataUri(objectUrl)
-      const aipgUrl = await saveImageToMediaInput(dataUri)
-      parts.push({ type: 'file', mediaType: file.type, url: aipgUrl, filename: file.name })
-    } finally {
-      URL.revokeObjectURL(objectUrl)
-    }
-  }
-  openAiCompatibleChat.fileInput = parts
-}
-
-// Audio rides along with whatever images are already attached — the clip is for
-// `transcribeAudio`, which reads it off the turn rather than from the prompt.
-async function handleChatAudioUpload(audioFiles: File[]) {
-  const parts: FileUIPart[] = []
-  for (const file of audioFiles) {
-    try {
-      const url = await saveAudioToMediaInput(await fileToDataUri(file))
-      parts.push({ type: 'file', mediaType: file.type, url, filename: file.name })
-    } catch (error) {
-      errors.report(error, {
-        category: 'inference',
-        code: 'inference/audio-attach-failed',
-        userMessage: `Could not attach ${file.name}.`,
-      })
-    }
-  }
-  if (parts.length > 0) {
-    openAiCompatibleChat.fileInput = [...openAiCompatibleChat.fileInput, ...parts]
-  }
-}
-
-// Handle image files: ComfyUI upload vs chat/other → fileInput as aipg-media
+// Images go into an agent's attachments, or into the media preset's input.
 async function handleImageFiles(imageFiles: File[]) {
   if (imageFiles.length === 0) return
-
-  if (promptStore.getCurrentMode() === 'agent') {
-    await agentMode.attachFiles(imageFiles)
-  } else if (promptStore.getCurrentMode() === 'chat') {
-    await handleChatImageUpload(imageFiles)
-  } else {
-    await handleComfyUIImageUpload(imageFiles)
-  }
+  if (promptStore.getCurrentMode() === 'agent') await agentMode.attachFiles(imageFiles)
+  else await handleComfyUIImageUpload(imageFiles)
 }
 
 // Handle file input change
@@ -1009,64 +929,17 @@ async function handleFileInput(event: Event) {
   if (!target.files || target.files.length === 0) return
 
   const files = Array.from(target.files)
-  if (promptStore.getCurrentMode() === 'agent') {
-    await agentMode.attachFiles(files)
-    target.value = ''
-    return
-  }
-
-  const imageFiles: File[] = []
-  const audioFiles: File[] = []
-  const documentFiles: File[] = []
-
-  // Separate images from audio from documents
-  for (const file of files) {
-    if (isImageFile(file)) {
-      imageFiles.push(file)
-    } else if (isAudioFile(file) && promptStore.getCurrentMode() === 'chat') {
-      audioFiles.push(file)
-    } else if (isDocumentFile(file) && promptStore.getCurrentMode() === 'chat') {
-      documentFiles.push(file)
-    }
-  }
-
-  // Validate image attachments
-  if (imageFiles.length > 0 && !canAttachImages.value) {
-    toast.error(
-      'The current model does not support image attachments. Select a vision model to attach images.',
-    )
-    imageFiles.length = 0
-  }
-
-  if (audioFiles.length > 0 && !canAttachAudio.value) {
-    toast.error(AUDIO_ATTACHMENT_UNAVAILABLE)
-    audioFiles.length = 0
-  }
-
-  // Validate document attachments
-  if (documentFiles.length > 0 && !canAttachDocuments.value) {
-    toast.error(
-      'Document attachments are not enabled for this preset. Use the "Assistant" preset or similar.',
-    )
-    documentFiles.length = 0
-  }
-
-  // Handle images
-  if (imageFiles.length > 0) {
-    await handleImageFiles(imageFiles)
-  }
-
-  if (audioFiles.length > 0) {
-    await handleChatAudioUpload(audioFiles)
-  }
-
-  // Handle documents (add to RAG)
-  if (documentFiles.length > 0) {
-    await addDocumentsToRagList(documentFiles)
-  }
-
-  // Reset input
+  if (promptStore.getCurrentMode() === 'agent') await attachAgentFiles(files)
+  else await handleImageFiles(files.filter(isImageFile))
   target.value = ''
+}
+
+/** Files go into the agent's attachments, documents into the list a document preset searches. */
+async function attachAgentFiles(files: File[]) {
+  const documents = canAttachDocuments.value ? files.filter(isDocumentFile) : []
+  const others = files.filter((file) => !documents.includes(file))
+  if (others.length > 0) await agentMode.attachFiles(others)
+  if (documents.length > 0) await addDocumentsToRagList(documents)
 }
 
 // Add documents to RAG list
@@ -1090,7 +963,18 @@ async function addDocumentsToRagList(files: File[]) {
         if (!existingDoc.isChecked) {
           textInference.updateFileCheckStatus(existingDoc.hash, true)
         }
-        // If already checked, do nothing
+        // Under KM a re-upload goes through indexing, which warms it unless already warmed.
+        // A fresh stub: the list entry is reactive, and IPC cannot clone it.
+        if (textInference.isPhisonKmRag) {
+          await textInference.addDocumentToRagList({
+            filename: existingDoc.filename,
+            filepath: existingDoc.filepath,
+            type: existingDoc.type,
+            splitDB: [],
+            hash: '',
+            isChecked: true,
+          })
+        }
         continue
       }
 
@@ -1120,86 +1004,15 @@ async function onDrop(files: File[] | null) {
   if (!files || files.length === 0 || downloadGroup.value) return
 
   if (promptStore.getCurrentMode() === 'agent') {
-    await agentMode.attachFiles(files)
+    await attachAgentFiles(files)
     return
   }
 
-  const imageFiles: File[] = []
-  const audioFiles: File[] = []
-  const documentFiles: File[] = []
-
-  // Separate images from audio from documents
-  for (const file of files) {
-    if (isImageFile(file)) {
-      imageFiles.push(file)
-    } else if (isAudioFile(file) && promptStore.getCurrentMode() === 'chat') {
-      audioFiles.push(file)
-    } else if (isDocumentFile(file) && promptStore.getCurrentMode() === 'chat') {
-      documentFiles.push(file)
-    }
-  }
-
-  // For ComfyUI modes with image input, only accept images
-  const comfyUiModes: ModeType[] = ['imageGen', 'imageEdit', 'video']
-  if (comfyUiModes.includes(promptStore.getCurrentMode()) && shouldShowImageUploadButton.value) {
-    // Filter out non-image files
-    if (documentFiles.length > 0) {
-      toast.error('Only images can be uploaded in this mode.')
-    }
-    // Handle images through ComfyUI handler
-    if (imageFiles.length > 0) {
-      await handleImageFiles(imageFiles)
-    }
-    return
-  }
-
-  // Validate image attachments
-  if (imageFiles.length > 0 && !canAttachImages.value) {
-    toast.error(
-      'The current model does not support image attachments. Select a vision model to attach images.',
-    )
-    imageFiles.length = 0
-  }
-
-  if (audioFiles.length > 0 && !canAttachAudio.value) {
-    toast.error(AUDIO_ATTACHMENT_UNAVAILABLE)
-    audioFiles.length = 0
-  }
-
-  // Validate document attachments
-  if (documentFiles.length > 0 && !canAttachDocuments.value) {
-    toast.error(
-      'Document attachments are not enabled for this preset. Use the "Assistant" preset or similar.',
-    )
-    documentFiles.length = 0
-  }
-
-  // Handle images
-  if (imageFiles.length > 0) {
-    await handleImageFiles(imageFiles)
-  }
-
-  if (audioFiles.length > 0) {
-    await handleChatAudioUpload(audioFiles)
-  }
-
-  // Handle documents
-  if (documentFiles.length > 0) {
-    // Validate document extensions
-    const filePaths = documentFiles.map((file) => window.electronAPI.getFilePath(file))
-    const fileExtensions = filePaths.map(
-      (filePath) => filePath.split('.').pop()?.toLowerCase() ?? '',
-    )
-
-    if (
-      fileExtensions.some((ext) => !validDocumentExtensions.includes(ext as ValidFileExtension))
-    ) {
-      toast.error(i18nState.RAG_UPLOAD_TYPE_ERROR)
-      return
-    }
-
-    addDocumentsToRagList(documentFiles)
-  }
+  // The media modes take an image input only.
+  if (!shouldShowImageUploadButton.value) return
+  const imageFiles = files.filter(isImageFile)
+  if (imageFiles.length < files.length) toast.error('Only images can be uploaded in this mode.')
+  await handleImageFiles(imageFiles)
 }
 
 // Set up drag and drop zone

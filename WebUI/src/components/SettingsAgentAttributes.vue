@@ -116,6 +116,8 @@
         />
       </SettingsRow>
 
+      <PresetDocumentSettings v-if="!template" v-model:uploader-open="showUploader" />
+
       <!-- A Settings Template has no folder of its own: each run gets one. -->
       <section v-if="!template && isManagedWorkspace" class="flex flex-col gap-2">
         <SettingsHeading>{{ languages.AGENT_SETTINGS_GAME_FOLDER }}</SettingsHeading>
@@ -265,12 +267,16 @@
       <template v-if="!template" #reset-fallback>
         <AgentPresetDefaultsActions @reset="template || panel.refreshCapabilityCatalog()" />
       </template>
+
+      <template v-if="showUploader && !template" #after>
+        <Rag @close="showUploader = false" />
+      </template>
     </SettingsTabLayout>
   </TooltipProvider>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { ArrowPathIcon, LockClosedIcon } from '@heroicons/vue/24/outline'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -287,6 +293,8 @@ import AgentCapabilityChecklist from '@/components/AgentCapabilityChecklist.vue'
 import AgentMcpServerChecklist from '@/components/AgentMcpServerChecklist.vue'
 import AgentPresetDefaultsActions from '@/components/AgentPresetDefaultsActions.vue'
 import DropDownNew from '@/components/DropDownNew.vue'
+import PresetDocumentSettings from '@/components/PresetDocumentSettings.vue'
+import Rag from '@/components/Rag.vue'
 import SettingsBuiltinTools from '@/components/SettingsBuiltinTools.vue'
 import SettingsHeading from '@/components/SettingsHeading.vue'
 import SessionFolderList from '@/components/SessionFolderList.vue'
@@ -314,6 +322,7 @@ const props = defineProps<{
   readOnlyNote?: string
 }>()
 
+const showUploader = ref(false)
 const panel = useAgentSettingsPanel()
 const binding = computed(() => props.template ?? panel.binding)
 const locked = computed(() => (props.template ? props.readOnly : panel.readOnly.value))

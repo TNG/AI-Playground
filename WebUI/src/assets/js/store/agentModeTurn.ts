@@ -21,7 +21,11 @@ import { getAgentToolSpecs, type SpeechReadiness } from '../tools/agentBridge'
 import { useDeveloperSettings } from './developerSettings'
 import { registerAgentModeIpc } from './agentModeIpc'
 import { CLOUD_DEFAULT_MODEL } from './cloudMode'
-import type { AgentAnswerOrigin, AgentModeTurnConfig } from '@/types/agentIpc'
+import type {
+  AgentAnswerOrigin,
+  AgentModeTurnConfig,
+  DocumentContextRequest,
+} from '@/types/agentIpc'
 import type { OverviewChrome } from '@/types/overviewChrome'
 import type { CloudForTurn, InferenceForTurn, ToolsForTurn } from '@/lib/storedSessionInference'
 import { turnMediaToolSettings } from '@/lib/mediaToolSettings'
@@ -160,6 +164,7 @@ export async function buildTurnConfig(options: {
   notifyUnverifiedAgentic?: (model: string) => void
   /** False when nobody can answer an Enable Request: only switched-on Tools and Media Presets ship. */
   enableRequests?: boolean
+  documentContext?: DocumentContextRequest
 }): Promise<AgentModeTurnConfig> {
   const offer = {
     offerSwitchedOff:
@@ -232,6 +237,7 @@ export async function buildTurnConfig(options: {
       ...(options.overviewChrome ? { overviewChrome: options.overviewChrome } : {}),
       ...(options.answer ? { answer: options.answer } : {}),
       ...embeddingConfigOf(textInference),
+      ...(options.documentContext ? { documentContext: options.documentContext } : {}),
     }
   }
   const servedModelId = textInference.activeModel?.split('/').join('---') ?? ''
@@ -296,6 +302,7 @@ export async function buildTurnConfig(options: {
       textInference.thinkingEnabled &&
       options.planningThinkingOnly,
     ...embeddingConfigOf(textInference),
+    ...(options.documentContext ? { documentContext: options.documentContext } : {}),
     ...(activeModel
       ? {
           readiness: {

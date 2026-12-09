@@ -9,7 +9,6 @@ import type {
   ArtifactRunSnapshot,
   ArtifactRunTag,
   ArtifactPhase,
-  ChatTurnSnapshot,
   KernelActivity,
   KernelActivityEvent,
   KernelAgentToolImageEvent,
@@ -30,7 +29,6 @@ import type { HermesDashboardState } from '@/types/agentIpc'
 import type { SessionDocument, SessionGroupsState, SessionTurns } from '@/types/sessionIpc'
 import type { HeldComponent } from '@/types/componentChange'
 import type { MediaItem } from '@/types/mediaItem'
-import type { UIMessageChunk } from 'ai'
 import {
   createAppError,
   serializeAppError,
@@ -541,158 +539,6 @@ export function setInferenceProfileSnapshot(profile: KernelInferenceProfile | nu
   emitStored('inference-profile', undefined, profile)
 }
 
-// ── Chat turn accumulator + delta coalescing (§4.6 "Streaming across IPC") ───
-//
-// The chat turn engine in main streams UIMessageChunks over the bus. Adjacent
-// text/reasoning deltas of the same part are merged into one chunk and flushed
-// on a short timer; any semantic chunk (tool, error, finish, …) flushes the
-// pending delta first, so it can never overtake the content it follows.
-
-const CHAT_DELTA_FLUSH_MS = 32
-
-type MergeableDelta = Extract<UIMessageChunk, { type: 'text-delta' | 'reasoning-delta' }>
-
-type ChatTurnState = {
-  snapshot: ChatTurnSnapshot
-  pending: MergeableDelta | null
-  timer: ReturnType<typeof setTimeout> | null
-}
-
-const chatTurns = new Map<string, ChatTurnState>()
-
-function chatTurnKey(conversationKey: string, turnId: string): string {
-  return `${conversationKey}::${turnId}`
-}
-
-function isMergeableDelta(chunk: UIMessageChunk): boolean {
-  return chunk.type === 'text-delta' || chunk.type === 'reasoning-delta'
-}
-
-function flushChatPending(state: ChatTurnState): void {
-  if (state.timer) {
-    clearTimeout(state.timer)
-    state.timer = null
-  }
-  const pending = state.pending
-  if (!pending) return
-  state.pending = null
-  emitChatChunkNow(state.snapshot.conversationKey, state.snapshot.turnId, pending)
-}
-
-function emitChatChunkNow(conversationKey: string, turnId: string, chunk: UIMessageChunk): void {
-  const state = chatTurns.get(chatTurnKey(conversationKey, turnId))
-  if (state) state.snapshot.chunks.push(chunk)
-  emit({ type: 'chat-chunk', conversationKey, turnId, chunk }, { kind: 'chat', conversationKey })
-}
-
-/** Track a chat turn main is about to run, so snapshots can name it. */
-export function beginChatTurnSnapshot(conversationKey: string, turnId: string): void {
-  chatTurns.set(chatTurnKey(conversationKey, turnId), {
-    snapshot: { conversationKey, turnId, chunks: [] },
-    pending: null,
-    timer: null,
-  })
-}
-
-/**
- * Coalescing emit for one UIMessageChunk of a running chat turn. Semantic
- * chunks go out immediately (flushing any pending delta first); adjacent
- * text/reasoning deltas of the same part merge until the flush timer fires.
- */
-export function emitChatChunk(
-  conversationKey: string,
-  turnId: string,
-  chunk: UIMessageChunk,
-): void {
-  const state = chatTurns.get(chatTurnKey(conversationKey, turnId))
-  if (!state) {
-    // A turn main does not track (should not happen) streams uncoalesced.
-    emitChatChunkNow(conversationKey, turnId, chunk)
-    return
-  }
-  if (isMergeableDelta(chunk)) {
-    const pending = state.pending
-    if (pending && pending.type === chunk.type && pending.id === chunk.id) {
-      pending.delta += chunk.delta
-      // Reasoning deltas carry the block's timing metadata: the merged chunk
-      // keeps the block's first start and the latest finish.
-      const a = pending.providerMetadata?.aipg as Record<string, unknown> | undefined
-      const b = (chunk as MergeableDelta).providerMetadata?.aipg as
-        Record<string, unknown> | undefined
-      if (a || b) {
-        pending.providerMetadata = {
-          ...(pending.providerMetadata ?? {}),
-          aipg: {
-            ...(b ?? {}),
-            ...(a?.reasoningStarted != null
-              ? { reasoningStarted: a.reasoningStarted as number }
-              : {}),
-          },
-        }
-      }
-    } else {
-      flushChatPending(state)
-      state.pending = { ...(chunk as MergeableDelta) }
-    }
-    if (!state.timer) {
-      state.timer = setTimeout(() => flushChatPending(state), CHAT_DELTA_FLUSH_MS)
-    }
-    return
-  }
-  flushChatPending(state)
-  emitChatChunkNow(conversationKey, turnId, chunk)
-}
-
-/** RAG source chip for the turn. Not snapshotted — retrieval finishes before streaming. */
-export function emitChatRag(
-  conversationKey: string,
-  turnId: string,
-  sourceText: string | null,
-): void {
-  emit({ type: 'chat-rag', conversationKey, turnId, sourceText }, { kind: 'chat', conversationKey })
-}
-
-/**
- * The turn settled: flush any pending delta (so the streamed text is never
- * lost behind the done event) and stop tracking the turn. Snapshots no longer
- * name it — resume only applies to turns still running.
- */
-export function endChatTurn(conversationKey: string, turnId: string): void {
-  const key = chatTurnKey(conversationKey, turnId)
-  const state = chatTurns.get(key)
-  if (state) {
-    flushChatPending(state)
-    chatTurns.delete(key)
-  }
-  emit({ type: 'chat-turn-done', conversationKey, turnId }, { kind: 'chat', conversationKey })
-}
-
-/**
- * The coalesced chunk log of a running turn plus the bus sequence it was
- * captured at — the renderer resumes by replaying the log, then applying only
- * events stamped above that sequence. Synchronous on main's single thread, so
- * no event can slip between the copy and the watermark.
- */
-export function getChatTurnChunks(
-  conversationKey: string,
-  turnId: string,
-): { chunks: UIMessageChunk[]; sequence: number } | null {
-  const state = chatTurns.get(chatTurnKey(conversationKey, turnId))
-  if (!state) return null
-  flushChatPending(state)
-  return { chunks: [...state.snapshot.chunks], sequence }
-}
-
-/** All chat turns main is running right now (for the kernel snapshot). */
-export function getActiveChatTurns(): ChatTurnSnapshot[] {
-  const turns: ChatTurnSnapshot[] = []
-  for (const state of chatTurns.values()) {
-    flushChatPending(state)
-    turns.push({ ...state.snapshot, chunks: [...state.snapshot.chunks] })
-  }
-  return turns
-}
-
 // ── Snapshot ───────────────────────────────────────────────────────────────────
 
 /**
@@ -702,10 +548,6 @@ export function getActiveChatTurns(): ChatTurnSnapshot[] {
  * turns another one started.
  */
 export function getKernelSnapshot(viewer: RendererActor = 'window'): KernelSnapshot {
-  // Flush pending chat deltas first: they emit and bump `sequence`, and the
-  // watermark must be captured after that so a resumed renderer does not also
-  // apply the just-flushed chunks as live events.
-  const chatTurnSnapshots = getActiveChatTurns()
   return {
     scope: { kind: 'global' },
     sequence,
@@ -713,7 +555,6 @@ export function getKernelSnapshot(viewer: RendererActor = 'window'): KernelSnaps
       services: [...services.values()],
       agentTurns: agentTurnSnapshots(viewer),
       activeArtifactRun: activeArtifactRun ? { ...activeArtifactRun } : null,
-      chatTurns: chatTurnSnapshots,
       activities: [...activeActivities.values()],
       inferenceProfile,
       sessionTurns: { ...sessionTurns },
@@ -734,10 +575,6 @@ export function resetKernelBusForTest(): void {
   services.clear()
   agentTurns.clear()
   activeArtifactRun = null
-  for (const state of chatTurns.values()) {
-    if (state.timer) clearTimeout(state.timer)
-  }
-  chatTurns.clear()
   for (const state of mediaRuns.values()) {
     if (state.timer) clearTimeout(state.timer)
   }

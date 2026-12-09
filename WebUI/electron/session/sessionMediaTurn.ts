@@ -37,7 +37,7 @@ const KIND_OF_MODE: Record<MediaTurn['mode'], HistoryEntryKind> = {
 }
 
 /** Moves the media-folder file behind `url` into the Session's Workspace; null leaves it there. */
-export async function adoptMediaFile(
+async function adoptMediaFile(
   sessionId: string,
   url: string | undefined,
   localPathOf: (url: string) => string | null,

@@ -10,7 +10,7 @@
     <div v-if="showsGameBar" class="sticky top-0 z-5 flex justify-end pl-32 pr-32">
       <GameBar />
     </div>
-    <template v-if="items.length === 0 && !chatBusy">
+    <template v-if="items.length === 0">
       <AgentEmptyState v-if="inAgentMode && !agentMode.processing" />
       <div v-else class="flex-1 flex items-center justify-center text-muted-foreground text-center">
         {{ languages.SESSION_TIMELINE_EMPTY }}
@@ -21,8 +21,6 @@
         v-for="item in items"
         :key="item.id"
         :item="item"
-        :last-chat-message-id="lastChatMessageId"
-        :chat-key="chatKey"
         @resend="agentMode.resendNotRun()"
       />
       <ChannelQueuedBubbles :session-ref="sessions.openSessionId" />
@@ -37,12 +35,9 @@ import type { Activity } from '@/assets/js/activities/types'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import { useArtifactRuns } from '@/assets/js/store/artifactRuns'
-import { useConfirmations } from '@/assets/js/store/confirmations'
-import { useConversations } from '@/assets/js/store/conversations'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useMediaAgentRuns } from '@/assets/js/store/mediaAgentRuns'
 import { useMessageHiding } from '@/assets/js/store/messageHiding'
-import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { usePromptStore } from '@/assets/js/store/promptArea'
 import { useSessionAudio } from '@/assets/js/store/sessionAudio'
 import { useSessions } from '@/assets/js/store/sessions'
@@ -51,14 +46,13 @@ import ChannelQueuedBubbles from '@/components/ChannelQueuedBubbles.vue'
 import GameBar from '@/components/GameBar.vue'
 import ScrollToBottomButton from '@/components/ScrollToBottomButton.vue'
 import SessionTurnBlock from '@/components/SessionTurnBlock.vue'
-import { sessionChatKey } from '@/lib/sessionChat'
 import {
   liveStopping,
   sessionTimelineItems,
   visibleLiveMessages,
   withoutMessageHiding,
 } from '@/lib/sessionTimeline'
-import type { LiveChatStatus, MediaStepStatus } from '@/lib/turnTypes'
+import type { LiveActivity, MediaStepStatus } from '@/lib/turnTypes'
 import { useStickToBottom } from '@/lib/useStickToBottom'
 
 /**
@@ -66,31 +60,17 @@ import { useStickToBottom } from '@/lib/useStickToBottom'
  * still running, drawn the same way whichever preset is active.
  */
 const sessions = useSessions()
-const chat = useOpenAiCompatibleChat()
 const agentMode = useAgentMode()
 const agentTasks = useAgentTasks()
 const sessionAudio = useSessionAudio()
 const messageHiding = useMessageHiding()
 const promptStore = usePromptStore()
 const activities = useActivities()
-const confirmations = useConfirmations()
-const conversations = useConversations()
 const artifactRuns = useArtifactRuns()
 const mediaRuns = useMediaAgentRuns()
 const languages = useI18N().state
 const panel = ref<HTMLElement | null>(null)
 
-const chatKey = computed(() => sessionChatKey(sessions.openSessionId ?? ''))
-const chatLive = computed(() => {
-  if (!sessions.openSessionId) return []
-  const live =
-    conversations.activeKey === chatKey.value
-      ? (chat.messages ?? [])
-      : (chat.getMessagesForKey(chatKey.value) ?? [])
-  // The store's copy still holds what hiding hid; the merge would bring it
-  // back as an unsaved leftover, so the overlay hides it the same way.
-  return visibleLiveMessages(live, sessions.openHiddenIds)
-})
 const agentLive = computed(() => {
   if (!sessions.openSessionId) return []
   const hidden = sessions.openHiddenIds
@@ -101,7 +81,7 @@ const agentLive = computed(() => {
   }))
 })
 
-function liveActivity(activity: Activity | null): LiveChatStatus['activity'] {
+function liveActivity(activity: Activity | null): LiveActivity | null {
   return (
     activity && {
       label: activity.label,
@@ -110,20 +90,6 @@ function liveActivity(activity: Activity | null): LiveChatStatus['activity'] {
     }
   )
 }
-
-const chatActivity = computed(() => activities.chatActivity(chatKey.value, ['generation']))
-const chatConfirmation = computed(() => confirmations.forConversation(chatKey.value) !== null)
-const chatBusy = computed(() => !!chatActivity.value || chatConfirmation.value)
-
-const chatStatus = computed<LiveChatStatus>(() => {
-  return {
-    running: chatConfirmation.value || chat.answeringIn(chatKey.value),
-    activity: liveActivity(chatActivity.value),
-    questionKey: chatKey.value,
-    error: chat.turnErrorIn(chatKey.value),
-    cancelled: chat.cancelledIn(chatKey.value),
-  }
-})
 
 const stopping = computed(() => {
   const turn = sessions.openTurn
@@ -155,8 +121,6 @@ const items = computed(() => {
   const built = sessionTimelineItems(
     sessions.openVisibleTimeline,
     {
-      chat: chatLive.value,
-      chatStatus: chatStatus.value,
       ...stopping.value,
       now: sessions.stoppingNow,
       agents: agentLive.value,
@@ -174,8 +138,6 @@ const items = computed(() => {
   // Already hidden messages stay hidden — that is the Session file's doing.
   return messageHiding.enabled ? built : withoutMessageHiding(built)
 })
-
-const lastChatMessageId = computed(() => chatLive.value.at(-1)?.id)
 
 const inAgentMode = computed(() => promptStore.getCurrentMode() === 'agent')
 const showsGameBar = computed(() => inAgentMode.value && agentMode.agentWorkspaceKind === 'games')

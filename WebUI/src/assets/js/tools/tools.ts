@@ -7,7 +7,6 @@ import { captureScreenshot } from './captureScreenshot'
 import { browseWeb, interactWithWebPage, screenshotWebPage, searchWeb } from './browseWeb'
 import { synthesizeTextToSpeech } from './synthesizeTextToSpeech'
 import { transcribeAudio } from './transcribeAudio'
-import { sessionHistory } from './sessionHistory'
 
 export const aipgTools = {
   comfyUI,
@@ -26,8 +25,3 @@ export const aipgTools = {
 } satisfies ToolSet
 
 export type AipgTools = InferUITools<typeof aipgTools>
-
-/** Offered to a tool-enabled chat turn in a Session; not a user-pickable tool. */
-export const sessionTools = {
-  session_history: sessionHistory,
-} satisfies ToolSet

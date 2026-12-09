@@ -11,6 +11,7 @@ import {
 } from '@/lib/presetModes'
 import { PresetSchema, type ChatPreset, type Preset } from '@/assets/js/store/presets'
 import { ModelSchema } from '@/types/shared'
+import { onAgentHarness } from '@/lib/presetSchemas'
 import z from 'zod'
 
 // The preset is what chooses the view: an agent-backed chat preset renders Agent
@@ -41,13 +42,22 @@ function chatPreset(fields: Partial<ChatPreset> = {}): Preset {
 }
 
 describe('presetToMode', () => {
-  it('sends a plain chat preset to chat mode', () => {
-    expect(presetToMode(chatPreset())).toBe('chat')
-    expect(presetToMode(chatPreset({ ttsPreset: true }))).toBe('chat')
+  it('sends a plain chat preset to agent mode, since every conversational preset runs on Pi', () => {
+    expect(presetToMode(chatPreset())).toBe('agent')
+    expect(presetToMode(chatPreset({ ttsPreset: true }))).toBe('agent')
   })
 
   it('sends an agent-backed chat preset to agent mode', () => {
     expect(presetToMode(chatPreset({ agentPreset: true }))).toBe('agent')
+  })
+
+  it('puts a chat preset written without agentPreset on the agent harness, owning its prompt', () => {
+    const plain = onAgentHarness(chatPreset({ systemPrompt: 'Be brief.' })) as ChatPreset
+    expect(plain.agentPreset).toBe(true)
+    expect(plain.agentOwnsPrompt).toBe(true)
+    expect(presetToMode(plain)).toBe('agent')
+    const speech = onAgentHarness(chatPreset({ category: 'audio', ttsPreset: true }))
+    expect(presetToMode(speech)).toBe('audio')
   })
 
   it('maps comfy presets by category', () => {
@@ -93,12 +103,13 @@ describe('shipped agent presets', () => {
     (entry) => entry.preset.type === 'chat' && (entry.preset as ChatPreset).agentPreset,
   )
 
-  it('ships Assistant, Game Agent, Overview Agent and Quick Coder, and no Agent Maker', () => {
+  it('ships Assistant, aiDAPTIV, Game Agent, Overview Agent and Quick Coder, and no Agent Maker', () => {
     expect(agentPresets.map((entry) => entry.preset.name).sort()).toEqual([
       'Assistant',
       'Game Agent',
       'Overview Agent',
       'Quick Coder',
+      'aiDAPTIV™',
     ])
   })
 
@@ -134,6 +145,8 @@ describe('shipped agent presets', () => {
         expect(chat.advancedMode).toBe(true)
         continue
       }
+      // A chat on a model aiDAPTIV picks for size, not for tool use.
+      if (chat.requiresPhison) continue
       expect(chat.requiresToolCalling, `${file}: agent without tools`).toBe(true)
       if (chat.harness === 'hermes') continue
       expect(chat.requiresAgentic, `${file}: agent without the agentic gate`).toBe(true)

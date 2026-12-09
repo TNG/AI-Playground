@@ -50,8 +50,6 @@
               :message="answerOf(part.messageId) as AipgUiMessage"
               section="details"
               :indexes="[part.index]"
-              :last="part.messageId === lastChatMessageId"
-              :conversation-key="chatKey"
             />
             <AgentMessageParts
               v-else
@@ -72,8 +70,6 @@
           unlabelled
           :result-only="resultIndexes(answer.id)"
           footerless
-          :last="answer.id === lastChatMessageId"
-          :conversation-key="chatKey"
         />
       </template>
       <SessionAssistantBubble v-if="item.kind === 'chat' && turnFailure">
@@ -152,7 +148,7 @@ import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import { useConfirmations } from '@/assets/js/store/confirmations'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useSessionFiles, missingFileKey } from '@/assets/js/store/sessionFiles'
-import type { AipgUiMessage } from '@/assets/js/store/openAiCompatibleChat'
+import type { AipgUiMessage } from '@/types/aipgMessage'
 import type { PendingAudioTurn } from '@/assets/js/store/sessionAudio'
 import type { PendingMediaTurn } from '@/assets/js/store/sessions'
 import { noFooter } from '@/lib/turnFooter'
@@ -183,8 +179,6 @@ import type { TimelineMessage } from '@/types/sessionTimeline'
 
 const props = defineProps<{
   item: SessionTimelineItem<PendingMediaTurn, PendingAudioTurn>
-  lastChatMessageId?: string
-  chatKey: string
 }>()
 
 const emit = defineEmits<{ resend: [] }>()
@@ -206,7 +200,7 @@ const turnBusy = computed(() => props.item.kind !== 'message' && turnActions.bus
 async function submitEdit(text: string): Promise<void> {
   editing.value = false
   if (props.item.kind === 'message') return
-  await turnActions.regenerate({ text, promptMessageId: props.item.id })
+  await turnActions.regenerate({ text })
 }
 
 // A deleted Agent has nothing left to edit; it cannot be running either.

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { appLoggerInstance } from '../observability/logger.ts'
-import type { LlamaCppTimings } from '../chat/turnEngine.ts'
+import type { LlamaCppTimings } from '@/types/llamaCppTimings'
 import {
   recordAgentCallStats,
   type InferenceCallStats,

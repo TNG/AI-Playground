@@ -1,21 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { promptBusy, promptOnBusyChange } from '@/lib/promptBusy'
 
-const idle = { agentSession: false, conversation: false, panelRun: false, audioTurn: false }
+const idle = { agentSession: false, panelRun: false, audioTurn: false }
 
 describe('prompt bar busy state', () => {
   it('follows only the target of the current mode', () => {
     const agentRunning = { ...idle, agentSession: true }
-    expect(promptBusy('chat', agentRunning)).toBe(false)
+    expect(promptBusy('chat', agentRunning)).toBe(true)
     expect(promptBusy('audio', agentRunning)).toBe(false)
     expect(promptBusy('imageGen', agentRunning)).toBe(false)
     expect(promptBusy('agent', agentRunning)).toBe(true)
-
-    const conversationBusy = { ...idle, conversation: true }
-    expect(promptBusy('chat', conversationBusy)).toBe(true)
-    expect(promptBusy('audio', conversationBusy)).toBe(false)
-    expect(promptBusy('agent', conversationBusy)).toBe(false)
-    expect(promptBusy('video', conversationBusy)).toBe(false)
 
     const panelBusy = { ...idle, panelRun: true }
     expect(promptBusy('imageGen', panelBusy)).toBe(true)

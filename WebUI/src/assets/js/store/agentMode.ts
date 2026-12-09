@@ -82,6 +82,7 @@ import * as toast from '@/assets/js/toast'
 import { withResponseLanguage } from '@/lib/responseLanguage'
 import { overviewChromeOf } from '@/lib/overviewChrome'
 import { ragEmbeddingPrepFailure } from '@/lib/ragEmbeddingPrep'
+import { buildDocumentContextRequest } from '@/lib/documentContextRequest'
 import type { OverviewChrome } from '@/types/overviewChrome'
 import { requestDownload } from '@/assets/js/permissions/permissions'
 import { synthesizeToolAvailable, transcriptionAvailable } from '@/assets/js/speech/speechIO'
@@ -1193,6 +1194,7 @@ export const useAgentMode = defineStore(
         speech: speechReadiness(),
         answer: turnContexts[sessionId]?.answer,
         ...(options.enableRequests === false ? { enableRequests: false } : {}),
+        documentContext: buildDocumentContextRequest(),
       })
     }
 

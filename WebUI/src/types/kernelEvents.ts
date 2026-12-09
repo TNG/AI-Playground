@@ -4,7 +4,6 @@
 // `scope` and `seq`; the renderer's listener-first handshake installs a
 // snapshot at sequence N and applies only events with a greater sequence.
 
-import type { UIMessageChunk } from 'ai'
 import type { MediaItem } from './mediaItem'
 import type { ActivityCategory, ActivityScope, ActivityState } from '@/assets/js/activities/types'
 import type { SerializedAppError } from '@/assets/js/errors/types'
@@ -161,36 +160,6 @@ export type KernelArtifactDoneEvent = ArtifactRunTag & {
   type: 'artifact-done'
   state: 'completed' | 'failed' | 'cancelled'
   error?: string
-}
-
-// ── Chat turn events, docs/architecture-target.md §4.6 / §7 ─────────────────
-//
-// The chat turn engine in main owns the AI SDK call; the renderer's Chat
-// consumes these chunks through its transport. Adjacent text/reasoning deltas
-// are coalesced at the bus (§4.6 "Streaming across IPC"); every semantic chunk
-// flushes them first, so the scoped sequence stays meaningful.
-
-/** One UIMessageChunk of a chat turn main is streaming. */
-export type KernelChatChunkEvent = {
-  type: 'chat-chunk'
-  conversationKey: string
-  turnId: string
-  chunk: UIMessageChunk
-}
-
-/** The turn settled (success, error or abort); its stream can close. */
-export type KernelChatTurnDoneEvent = {
-  type: 'chat-turn-done'
-  conversationKey: string
-  turnId: string
-}
-
-/** RAG sources for the turn, emitted after retrieval and before the first token. */
-export type KernelChatRagEvent = {
-  type: 'chat-rag'
-  conversationKey: string
-  turnId: string
-  sourceText: string | null
 }
 
 /**
@@ -379,9 +348,6 @@ export type KernelEventPayload =
   | KernelArtifactPhaseEvent
   | KernelArtifactItemEvent
   | KernelArtifactDoneEvent
-  | KernelChatChunkEvent
-  | KernelChatTurnDoneEvent
-  | KernelChatRagEvent
   | KernelMediaAgentEvent
   | KernelQueueEvent
   | KernelActivityEvent
@@ -464,25 +430,12 @@ export type ArtifactRunSnapshot = {
   items: MediaItem[]
 }
 
-/**
- * The accumulated state of a chat turn main is running, for a renderer that
- * (re)connects halfway through. Chunks are stored accumulated — post-coalesce
- * batches, never individual token deltas.
- */
-export type ChatTurnSnapshot = {
-  turnId: string
-  conversationKey: string
-  chunks: UIMessageChunk[]
-}
-
 export type KernelSnapshotState = {
   /** `ApiServiceInformation` payloads, keyed off the live service registry. */
   services: unknown[]
   /** Agent turns main holds open, at most one per Agent Session. */
   agentTurns: AgentTurnSnapshot[]
   activeArtifactRun: ArtifactRunSnapshot | null
-  /** Chat turns main is running, one per conversation (desktop + side channels). */
-  chatTurns: ChatTurnSnapshot[]
   /** In-flight kernel activities (step 14); ended ones are not snapshotted. */
   activities: KernelActivity[]
   /** Live loaded local chat model; null when none has been loaded this session. */

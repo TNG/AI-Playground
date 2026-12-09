@@ -1,5 +1,5 @@
-// Reasoning durations are measured where the stream is produced — Chat mode in
-// `openAiCompatibleChat`, Agent Mode in the Pi stream translator — and travel as
+// Reasoning durations are measured where the stream is produced — the Pi stream
+// translator, and the chat engine for turns saved before it was retired — and travel as
 // `aipg` provider metadata on the reasoning part. Reading them from the part
 // keeps every surface (chat view, agent transcript, Channels) on one
 // set of timings that survives persistence and reload.

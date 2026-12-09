@@ -22,12 +22,7 @@ import type {
 import type { AgentDraft, AgentTask, TrialRunRecord } from './agentTaskIpc'
 import type { AgentWorkspaceState } from './agentWorkspaceIpc'
 import type { ArtifactRunRequest, ArtifactRunResult } from './artifactIpc'
-import type {
-  ChatModelConfig,
-  ChatTurnRequest,
-  ChatTurnResumeResult,
-  DeviceChoice,
-} from './chatIpc'
+import type { ChatModelConfig, DeviceChoice } from './chatIpc'
 import type { ChatAnswerPayload, ChatAskPayload } from './chatRequests'
 import type { ComfyUICustomNodeRepoId } from './comfyuiIpc'
 import type { ComputeSnapshot, ProbeReport } from './computeMetrics'
@@ -215,7 +210,7 @@ export const CHANNELS = {
     args: [] as unknown as readonly [unknown],
     result: null as unknown as ConversationBootstrap | IpcStatusError,
   },
-  /** Upsert one thread file (user mutations; the turn engine has its own writer). */
+  /** Upsert one thread file (user mutations). */
   'conversations:save': {
     kind: 'invoke',
     owner: 'main',
@@ -1054,29 +1049,8 @@ export const CHANNELS = {
     member: 'submitToolResult' as const,
   },
 
-  // ── Chat turns (step 6): the engine runs in main, the stream is kernel events ──
+  // ── Chat asks: a main-side tool needs one answer from the window ──
 
-  /** Submit one resolved chat turn; the engine streams chunks on the kernel bus. */
-  'chat:submitTurn': {
-    kind: 'invoke',
-    owner: 'main',
-    args: [] as unknown as readonly [ChatTurnRequest],
-    result: null as unknown as { success: true; turnId: string } | IpcFail,
-  },
-  /** Rehydrate a (re)connecting renderer's live turn from the bus snapshot. */
-  'chat:resumeTurn': {
-    kind: 'invoke',
-    owner: 'main',
-    args: [] as unknown as readonly [string],
-    result: null as unknown as ChatTurnResumeResult,
-  },
-  /** Abort the running turn for a conversation, if any. */
-  'chat:cancelTurn': {
-    kind: 'invoke',
-    owner: 'main',
-    args: [] as unknown as readonly [string, string],
-    result: null as unknown as { success: true },
-  },
   /** The renderer's answer to a `chat:ask` question, keyed by requestId. */
   'chat:answer': {
     kind: 'invoke',
@@ -1588,6 +1562,13 @@ export const CHANNELS = {
     kind: 'invoke',
     owner: 'main',
     args: [] as unknown as readonly [WarmupRequest],
+    result: null as unknown as IpcOk,
+  },
+  /** Stop the KM warmup in flight; the document being prefilled is dropped mid-prefill. */
+  cancelKmWarmup: {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as const,
     result: null as unknown as IpcOk,
   },
   /** The embedding sub-server URL for a backend, or the service's base URL. */

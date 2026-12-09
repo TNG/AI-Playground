@@ -400,7 +400,7 @@ describe('remote kernel host + client over pinned TLS', () => {
   })
 
   it('streams kernel events and routes pushes to the peer that drives the turn', async () => {
-    recordInvokeHandler('chat:submitTurn', (() => ({ success: true })) as never)
+    recordInvokeHandler('sessions:beginTurn', (() => ({ success: true })) as never)
     const remote = await connectClient(await pair())
     await vi.waitFor(() => expect(remote.status().connection).toBe('connected'))
     expect(host.peerCount()).toBe(1)
@@ -414,7 +414,7 @@ describe('remote kernel host + client over pinned TLS', () => {
     await vi.waitFor(() => expect(pushes).toHaveLength(1))
     expect(windowSend).toHaveBeenCalledTimes(1)
 
-    await remote.forwarder.invoke('chat:submitTurn', [{ conversationKey: 'c1' }])
+    await remote.forwarder.invoke('sessions:beginTurn', ['s1', { conversationKey: 'c1' }])
     deliverPush(sender, 'chat:ask', { requestId: 'q1', conversationKey: 'c1' } as never)
     await vi.waitFor(() => expect(pushes).toHaveLength(2))
     expect(pushes[1]).toEqual({

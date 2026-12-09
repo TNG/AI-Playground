@@ -111,6 +111,9 @@ watch(
   () => selected.value?.id,
   (agentId) => {
     pickedTab.value = agentId ? ui.libraryTabOf(agentId) : 'steps'
+    // The filtered list's fallback can show an agent the view never named;
+    // record it so reopening returns to what was actually on screen.
+    ui.syncLibrarySelection(agentId)
   },
   { immediate: true },
 )

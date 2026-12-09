@@ -146,6 +146,16 @@ export const useUIStore = defineStore('ui', () => {
     setAgentLibraryView({ ...withoutTrialRunRequest(agentLibrary.value), agentId })
   }
 
+  /** Record the agent the pane is actually showing. The filtered list's fallback
+   *  can display an agent the view never named, and working on it must still
+   *  make it the "last worked on" one. Keeps the session filter and any pending
+   *  showTrialRun request, unlike selectLibraryAgent (which strips the latter). */
+  function syncLibrarySelection(agentId: string | undefined) {
+    if (!agentId || agentLibrary.value?.agentId === agentId) return
+    lastLibraryAgentId.value = agentId
+    if (agentLibrary.value) setAgentLibraryView({ ...agentLibrary.value, agentId })
+  }
+
   function trialRunShown() {
     if (agentLibrary.value) setAgentLibraryView(withoutTrialRunRequest(agentLibrary.value))
   }
@@ -194,6 +204,7 @@ export const useUIStore = defineStore('ui', () => {
     rememberLibraryTab,
     openAgentLibrary,
     selectLibraryAgent,
+    syncLibrarySelection,
     trialRunShown,
     clearLibrarySessionFilter,
     closeAgentLibrary,

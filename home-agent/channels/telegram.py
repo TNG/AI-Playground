@@ -821,6 +821,9 @@ class TelegramChannel(ChannelBase):
                         ),
                     )
                 )
+            # Registered after the commands so it gets only the unknown ones, which the
+            # router answers like every other channel instead of Telegram dropping them.
+            application.add_handler(MessageHandler(filters.COMMAND, handle_message))
             for prefix in COMMAND_CALLBACKS:
                 application.add_handler(
                     CallbackQueryHandler(

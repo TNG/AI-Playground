@@ -53,6 +53,18 @@ class TelegramInboundTest(unittest.TestCase):
             item, {"text": "hello", "chat_id": "4242", "reply_target": "7"}
         )
 
+    def test_an_unknown_command_is_queued_as_typed_for_the_router(self) -> None:
+        item = inbound_text_item(message("/foo_bar now", reply_to_id=1234))
+        self.assertEqual(
+            item,
+            {
+                "text": "/foo_bar now",
+                "chat_id": "4242",
+                "reply_to": "1234",
+                "reply_target": "7",
+            },
+        )
+
     def test_a_voice_reply_carries_the_id_of_the_message_it_answers(self) -> None:
         voice = [{"mime": "audio/ogg", "data_base64": "T2dn"}]
         item = inbound_item(message("", reply_to_id=1234), "", audio=voice)

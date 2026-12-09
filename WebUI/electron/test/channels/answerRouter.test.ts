@@ -1621,6 +1621,29 @@ describe('Channel commands', () => {
     expect(ch.replies).toEqual(['Unknown command /imgGen. Send /help to see the commands.'])
   })
 
+  it('names unknown commands with digits and underscores, as Telegram spells them', async () => {
+    const { router, plain } = channelSetup()
+    const ch = fakeChannel('telegram')
+    await router.route(ch.adapter, { text: '/foo_bar' })
+    await router.route(ch.adapter, { text: '/foo2 now' })
+    expect(plain).toEqual([])
+    expect(ch.replies).toEqual([
+      'Unknown command /foo_bar. Send /help to see the commands.',
+      'Unknown command /foo2. Send /help to see the commands.',
+    ])
+  })
+
+  it('sends a path that starts with a slash to the Channel Session, not as a command', async () => {
+    const { router, plain } = channelSetup(
+      { 'session-trip': { title: 'Trip planning' } },
+      { telegram: 'session-trip' },
+    )
+    const ch = fakeChannel('telegram')
+    await router.route(ch.adapter, { text: '/tmp/notes.txt is empty' })
+    expect(plain.map((p) => p.text)).toEqual(['/tmp/notes.txt is empty'])
+    expect(ch.replies).toEqual([])
+  })
+
   it('runs a command replied to a Notification as a command, not an Answer', async () => {
     const { router, received } = channelSetup({ 'session-trip': trip })
     const ch = fakeChannel('telegram')

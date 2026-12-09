@@ -17,7 +17,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { ChevronDownIcon } from '@heroicons/vue/24/outline'
 import ComponentDefaultGpu from '@/components/ComponentDefaultGpu.vue'
 import SetupWizardRow, { type SetupWizardRowView } from '@/components/SetupWizardRow.vue'
-import SetupWizardGroup, { type SetupWizardGroupToggle } from '@/components/SetupWizardGroup.vue'
+import SetupWizardGroup from '@/components/SetupWizardGroup.vue'
 import type { BackendServiceName } from '@/assets/js/store/backendServices'
 import type { PhisonAidaptivRowViewModel } from '@/assets/js/store/setupWizard'
 
@@ -66,7 +66,6 @@ const props = defineProps<{
   coreRow: ComponentPanelBackendRow | null
   coreDependentRows: ComponentPanelBackendRow[]
   groupRows: ComponentPanelBackendRow[]
-  groupToggle: SetupWizardGroupToggle | null
   cloudRow: SetupWizardRowView
   /** Live mode has no Demo Mode row: that setting stays in App Settings. */
   demoModeRow: SetupWizardRowView | null
@@ -92,7 +91,6 @@ const emit = defineEmits<{
   selectDevice: [key: string]
   overrideDevice: [value: boolean]
   saveDevice: [intent: { key: string; override: boolean }]
-  groupToggle: [value: boolean]
   toggle: [intent: ComponentPanelToggleIntent]
   repair: [row: ComponentPanelOptionsRow]
   showError: [row: ComponentPanelOptionsRow]
@@ -363,14 +361,7 @@ function onSelectMode(mode: ProductMode) {
       </h2>
 
       <div class="flex flex-col gap-1.5">
-        <!-- Core cannot be turned off, so the group toggle drives only the optional
-             members (Channels, Hybrid Cloud) — never the nested speech sidecars. -->
-        <SetupWizardGroup
-          title="AI Playground"
-          :info-url="AI_PLAYGROUND_INFO_URL"
-          :toggle="groupToggle"
-          @toggle="(v: boolean) => emit('groupToggle', v)"
-        >
+        <SetupWizardGroup title="AI Playground" :info-url="AI_PLAYGROUND_INFO_URL">
           <Collapsible
             v-if="coreRow"
             :open="coreServicesOpen"

@@ -19,7 +19,6 @@ import ComponentPanel, {
 import BackendOptions from '@/components/BackendOptions.vue'
 import ErrorDetailsModal from '@/components/ErrorDetailsModal.vue'
 import type { SetupWizardRowView } from '@/components/SetupWizardRow.vue'
-import type { SetupWizardGroupToggle } from '@/components/SetupWizardGroup.vue'
 import ChannelsSetupPage from '@/components/ChannelsSetupPage.vue'
 import CloudModeSetupPage from '@/components/CloudModeSetupPage.vue'
 import SettingsMenu from '@/components/SettingsMenu.vue'
@@ -108,23 +107,6 @@ const coreRowData = computed<ComponentPanelBackendRow | null>(() =>
 const coreDependentRowData = computed(() => toPanelRows(coreDependentRows.value))
 const aiPlaygroundOptionalRowData = computed(() => toPanelRows(aiPlaygroundOptionalRows.value))
 const ungroupedRowData = computed(() => toPanelRows(ungroupedRows.value))
-
-const groupToggle = computed<SetupWizardGroupToggle | null>(() => {
-  const toggleable = aiPlaygroundOptionalRows.value.filter((row) => !row.toggleDisabled)
-  if (toggleable.length === 0 && !cloudMode.isFeatureEnabled) return null
-  return {
-    enabled: toggleable.some((row) => row.enabled) || cloudMode.isFeatureEnabled,
-    disabled: aiPlaygroundOptionalRows.value.some((row) => row.isInstalling),
-  }
-})
-
-async function setAiPlaygroundGroup(value: boolean) {
-  for (const row of aiPlaygroundOptionalRows.value) {
-    if (row.toggleDisabled) continue
-    await manager.setEnabled(row.serviceName, value)
-  }
-  if (!value) await cloudMode.toggleFeature(false)
-}
 
 const cloudModeReady = computed(
   () => cloudMode.isFeatureEnabled && !!cloudMode.activeProviderBaseUrl,
@@ -270,14 +252,12 @@ function openCloudSetup() {
         :core-row="coreRowData"
         :core-dependent-rows="coreDependentRowData"
         :group-rows="aiPlaygroundOptionalRowData"
-        :group-toggle="groupToggle"
         :cloud-row="cloudRow"
         :demo-mode-row="null"
         :ungrouped-rows="ungroupedRowData"
         :phison-row="wizard.phisonAidaptivRow"
         :core-services-open="coreServicesOpen"
         @change-mode="onChangeMode"
-        @group-toggle="setAiPlaygroundGroup"
         @toggle="onToggle"
         @repair="onRepair"
         @show-error="onShowError"

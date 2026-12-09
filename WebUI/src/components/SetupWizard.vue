@@ -39,7 +39,6 @@
           :core-row="coreRowData"
           :core-dependent-rows="coreDependentRowData"
           :group-rows="aiPlaygroundOptionalRowData"
-          :group-toggle="aiPlaygroundGroupToggle"
           :cloud-row="cloudRow"
           :demo-mode-row="demoModeRow"
           :ungrouped-rows="ungroupedRowData"
@@ -48,7 +47,6 @@
           @select-mode="wizard.setPendingMode"
           @select-device="onSelectPreferredDevice"
           @override-device="(v: boolean) => (wizard.overrideExistingDeviceSelection = v)"
-          @group-toggle="setAiPlaygroundGroup"
           @toggle="onPanelToggle"
           @repair="onPanelRepair"
           @show-error="onPanelShowError"
@@ -144,7 +142,6 @@ import { useI18N } from '@/assets/js/store/i18n'
 import { mapStatusToColor } from '@/lib/utils'
 import BackendOptions from '@/components/BackendOptions.vue'
 import type { SetupWizardRowView } from '@/components/SetupWizardRow.vue'
-import type { SetupWizardGroupToggle } from '@/components/SetupWizardGroup.vue'
 import SettingsMenu from '@/components/SettingsMenu.vue'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import ComponentPanel, {
@@ -247,54 +244,6 @@ watch(
   },
   { immediate: true },
 )
-
-/**
- * A group's master toggle reflects and drives only the members that can actually
- * be toggled: a required backend (Core Services) is never touched, so the switch
- * does not snap back to "on" the moment the user turns the group off. `null` when
- * nothing in the group is toggleable — the group then renders without a switch.
- */
-function groupToggle(
-  rows: BackendRowViewModel[],
-  extra?: { enabled: boolean },
-): SetupWizardGroupToggle | null {
-  const toggleable = rows.filter((r) => !r.toggleDisabled)
-  if (toggleable.length === 0 && !extra) return null
-  const enabled = toggleable.some((r) => r.enabled) || extra?.enabled === true
-  const disabled = rows.some((r) => r.isInstalling)
-  return {
-    enabled,
-    disabled,
-    tooltip: disabled
-      ? 'Installation in progress'
-      : enabled
-        ? 'Toggle off to disable every optional component in this group'
-        : 'Toggle on to enable every optional component in this group',
-  }
-}
-
-const aiPlaygroundGroupToggle = computed(() =>
-  groupToggle(aiPlaygroundRows.value, { enabled: cloudMode.isFeatureEnabled }),
-)
-async function setGroup(rows: BackendRowViewModel[], value: boolean) {
-  for (const row of rows) {
-    if (row.toggleDisabled) continue
-    await wizard.toggleBackend(row.serviceName, value)
-  }
-}
-
-async function setAiPlaygroundGroup(value: boolean) {
-  // Only the group's own optional members: the speech sidecars nested under Core
-  // Services are core dependents, so a master switch meant for Channels must
-  // not silently skip the app's audio runtimes. Their opt-out is their own row.
-  await setGroup(aiPlaygroundRows.value, value)
-  // Hybrid Cloud is opt-in and defaults to off: it needs no install, and switching
-  // it on without a configured provider gains the user nothing while making the
-  // row look ready. So the group's master switch never enables it — only its own
-  // row toggle does. Turning the group OFF still disables it, which is what
-  // "disable everything in this group" should mean.
-  if (!value) await cloudMode.toggleFeature(false)
-}
 
 // Per-row ⓘ text: which engine the row installs, and what the alternative is.
 // The speech rows also say whether OpenVINO can serve the same feature in the
@@ -418,7 +367,6 @@ function openCloudSetup() {
   void wizard.openCloudModeSetup()
 }
 
-// Kept out of the group's master switch: Demo Mode needs a passcode and locks the app.
 const demoModeRow = computed<SetupWizardRowView>(() => {
   const enabled = wizard.demoModeView.enabled
   return {

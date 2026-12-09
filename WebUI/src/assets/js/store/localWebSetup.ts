@@ -40,6 +40,9 @@ export const useLocalWebSetup = defineStore('localWebSetup', () => {
   const verifyStatus = ref<'idle' | 'loading' | 'success' | 'error'>('idle')
   const verifyError = ref('')
   const urls = ref<string[]>([])
+  // Whether the port/LAN drafts have been seeded from the saved config once —
+  // later mounts must not overwrite unsaved drafts.
+  const seededFromSaved = ref(false)
 
   /** The password held in the (asynchronously loaded) runtime config. */
   const savedPassword = computed(
@@ -184,13 +187,20 @@ export const useLocalWebSetup = defineStore('localWebSetup', () => {
     }
   }
 
+  /** Seed the port/LAN drafts from the saved config once; later mounts must not
+   *  overwrite unsaved drafts (the password draft already survives remounts).
+   *  Latches only once a real config has arrived — it loads over IPC, so a first
+   *  mount can still race an empty one. */
   async function loadSavedIntoForm() {
     const cfg = channelStore.channels['local-web'].config as {
       port?: string
       allowLan?: string
     }
-    if (cfg.port) portInput.value = cfg.port
-    if (cfg.allowLan !== undefined) allowLan.value = cfg.allowLan === 'true'
+    if (!seededFromSaved.value && (cfg.port !== undefined || cfg.allowLan !== undefined)) {
+      if (cfg.port) portInput.value = cfg.port
+      if (cfg.allowLan !== undefined) allowLan.value = cfg.allowLan === 'true'
+      seededFromSaved.value = true
+    }
     await refreshUrls()
   }
 

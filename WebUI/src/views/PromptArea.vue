@@ -219,6 +219,7 @@ import { useSessionSettings } from '@/assets/js/store/sessionSettings'
 import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import {
   describeSettingsProblem as describeProblem,
+  harnessModeProblemOnly,
   type SessionSettingsProblem,
 } from '@/lib/sessionSettingsProblems'
 import { buttonModeFor } from '@/lib/presetModes'
@@ -689,13 +690,16 @@ const settingsProblemsLabel = computed(() =>
       : 'Agent session settings unusable',
 )
 
-const settingsProblemsNote = computed(() =>
-  agentSettingsProblems.value.length === 0
+const settingsProblemsNote = computed(() => {
+  if (harnessModeProblemOnly(settingsProblems.value)) {
+    return languages?.AGENT_SETTINGS_HARNESS_UNUSABLE
+  }
+  return agentSettingsProblems.value.length === 0
     ? languages?.SESSION_SETTINGS_UNUSABLE
     : agentTasks.pickedAgent
       ? languages?.AGENT_LIBRARY_PICKED_UNUSABLE
-      : languages?.AGENT_SETTINGS_UNUSABLE,
-)
+      : languages?.AGENT_SETTINGS_UNUSABLE
+})
 
 function describeSettingsProblem(problem: SessionSettingsProblem): string {
   return describeProblem(problem, languages as unknown as Record<string, string>)

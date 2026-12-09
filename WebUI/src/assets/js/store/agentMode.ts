@@ -67,6 +67,7 @@ import { harnessInstructions } from '@/lib/presetPrompt'
 import { hermesHarnessAvailable } from '@/lib/productModeFeatures'
 import {
   describeSettingsProblems,
+  harnessModeProblemOnly,
   sessionSettingsProblems,
   type SessionSettingsProblem,
 } from '@/lib/sessionSettingsProblems'
@@ -433,7 +434,9 @@ export const useAgentMode = defineStore(
         createAppError({
           category: 'validation',
           code: 'agent/session-settings-unusable',
-          userMessage: i18n.state.AGENT_SETTINGS_UNUSABLE,
+          userMessage: harnessModeProblemOnly(problems)
+            ? (i18n.state.AGENT_SETTINGS_HARNESS_UNUSABLE ?? '')
+            : i18n.state.AGENT_SETTINGS_UNUSABLE,
           technicalMessage: problems.map((p) => `${p.field}: ${p.value}`).join(', '),
           surface: 'inline',
           severity: 'warning',
@@ -2629,7 +2632,9 @@ export const useAgentMode = defineStore(
         if (await blockedBySettingsProblems()) {
           return refuseSend(
             'settings-problems',
-            i18n.state.AGENT_SETTINGS_UNUSABLE ?? '',
+            harnessModeProblemOnly(settingsProblems.value)
+              ? (i18n.state.AGENT_SETTINGS_HARNESS_UNUSABLE ?? '')
+              : (i18n.state.AGENT_SETTINGS_UNUSABLE ?? ''),
             settingsProblems.value,
           )
         }

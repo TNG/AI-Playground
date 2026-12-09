@@ -63,6 +63,13 @@
           </div>
         </template>
       </section>
+      <!-- The mode does not offer Hermes, but these settings are pinned to it. -->
+      <section v-else-if="binding.harness === 'hermes'" class="flex flex-col gap-2">
+        <SettingsHeading>{{ languages.AGENT_SETTINGS_HARNESS }}</SettingsHeading>
+        <p class="text-xs text-warning">
+          {{ languages.AGENT_SETTINGS_HARNESS_MODE_REQUIRED }}
+        </p>
+      </section>
 
       <SettingsRow v-if="binding.sections.systemPrompt" align="start">
         <template #label>

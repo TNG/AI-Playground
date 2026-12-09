@@ -4,18 +4,19 @@ import { appLoggerInstance } from '../observability/logger'
 import { fetchCloudUpstream } from '../adapters/cloudUpstream'
 import { llmServerMtpArmed } from '../adapters/llmServerSnapshot'
 import { openAiApiBase } from '@/lib/inferenceApiBase'
+import { cloudReasoningRequestBody } from '@/lib/cloudReasoning'
 import {
-  CLOUD_THINKING_OFF_HAZARDOUS_BODY_KEYS,
-  cloudReasoningRequestBody,
-} from '@/lib/cloudReasoning'
-import {
-  applyCloudRejectionLevel,
-  cloudRejectionKey,
-  cloudRejectionOf,
-  rememberCloudRejection,
+  cloudThinkingCacheKey,
+  cloudThinkingStripsFor,
   resetCloudRejectionMemoryForTest,
-  type CloudRejectionLevel,
+  stripBodyKeys,
+  type CloudThinkingDirection,
 } from './cloudRejectionMemory'
+import {
+  reportCloudThinkingRecovery,
+  reportCloudThinkingRejectionExhausted,
+  runThinkingRecovery,
+} from './cloudThinkingRecovery'
 import type { ChatModelConfig } from '@/types/chatIpc'
 
 // ── Main-side chat model factory (docs/architecture-target.md §7, step 6) ────
@@ -59,28 +60,6 @@ export function resetChatModelDepsForTest(): void {
 // ── In-flight inference stream tracking ────────────────────────────────────────
 
 let activeInferenceStreams = 0
-
-/**
- * The request body as JSON minus the given top-level keys, or undefined when
- * the body is not JSON or none of the keys were in it.
- */
-function requestBodyWithoutKeys(
-  body: BodyInit | null | undefined,
-  keys: string[],
-): string | undefined {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(String(body))
-  } catch {
-    return undefined
-  }
-  if (typeof parsed !== 'object' || parsed === null) return undefined
-  const record = { ...(parsed as Record<string, unknown>) }
-  const before = Object.keys(record).length
-  for (const key of keys) delete record[key]
-  if (Object.keys(record).length === before) return undefined
-  return JSON.stringify(record)
-}
 
 export function chatInferenceStreamsActive(): number {
   return activeInferenceStreams
@@ -151,23 +130,23 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
         // word: an on-turn is always auto (no manual ask exists), an off-turn
         // only without the Edit-Capabilities mechanism. The provider's checkbox
         // bundle is a guess too — its default is ours, not the user's — so it
-        // passes through the 400-retry below and is trimmed to whatever level
-        // this server already accepted. A word never does: it goes out and
-        // fails visibly if the server disagrees.
+        // passes through the 400-retry below and is trimmed to whatever this
+        // server already accepted. A word never does: it goes out and fails
+        // visibly if the server disagrees.
         const guessed =
           config.cloudReasoning === true || config.cloudThinkingOff?.kind !== 'mechanism'
         const rejectionKey =
           config.cloud?.providerId !== undefined
-            ? cloudRejectionKey(config.cloud.providerId, config.modelId)
+            ? cloudThinkingCacheKey(config.cloud.providerId, config.modelId)
             : undefined
-        const level = rejectionKey !== undefined ? cloudRejectionOf(rejectionKey) : undefined
-        // What the server already accepted is pre-applied — to guesses only:
-        // a remembered rejection must not stop the user's own word from going
-        // out (it fails visibly when the server disagrees, which is the point
-        // of a word).
-        const reasoningBody = guessed
-          ? applyCloudRejectionLevel(rawReasoningBody, level)
-          : rawReasoningBody
+        // What the server already rejected is pre-applied — to guesses only,
+        // per direction: a remembered off-rejection must never strip the ask,
+        // and the user's own word must not be trimmed either way.
+        const cached =
+          rejectionKey !== undefined
+            ? cloudThinkingStripsFor(rejectionKey, config.cloudReasoning === true ? 'ask' : 'off')
+            : []
+        const reasoningBody = guessed ? stripBodyKeys(rawReasoningBody, cached) : rawReasoningBody
         autoReasoningParams =
           guessed && Object.keys(reasoningBody).length > 0 ? reasoningBody : undefined
         // The one line that says what actually went on the wire — the first
@@ -272,51 +251,42 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
         let response: Response
         try {
           response = await doFetchWithRouteRetry()
-          // A server that answers the auto-detected thinking parameters with a
-          // 400 must not lose the whole chat turn to that guess. The strips are
-          // staged: first only the hazardous keys (a tolerant gateway that
-          // validates one field it knows — `reasoning_effort` /
-          // `thinking_budget` most likely — is recovered while the four
-          // unambiguous disables, one of which is usually the switch this
-          // server actually reads, keep flowing), and only a second failure
-          // drops them all. What worked is remembered per provider+model
-          // (cloudRejectionMemory) so later turns trim to that level up front.
+          // A server that answers our thinking parameters with a 400 must not
+          // lose the whole chat turn to that guess. The staged retry in
+          // cloudThinkingRecovery decides whether the failure is about the
+          // parameters at all, what to strip in which order, and reports what
+          // it learned (same-run cache + the `cloud-thinking-learned` event,
+          // whose renderer handler writes the durable Edit-Capabilities state).
           // An explicit off-mechanism never passes through here.
-          if (response.status === 400 && autoReasoningParams && init?.body) {
-            const autoParams = autoReasoningParams
-            const retryStripped = async (keys: string[]): Promise<Response | undefined> => {
-              const stripped = requestBodyWithoutKeys(init.body, keys)
-              if (stripped === undefined) return undefined
-              const retried = await doFetch({ ...init, body: stripped })
-              return retried.ok ? retried : undefined
-            }
-            const hazardous = CLOUD_THINKING_OFF_HAZARDOUS_BODY_KEYS.filter(
-              (key) => key in autoParams,
-            )
-            let level: CloudRejectionLevel | undefined
-            let retried: Response | undefined
-            if (hazardous.length > 0) {
-              retried = await retryStripped(hazardous)
-              if (retried) level = 'hazards'
-            }
-            if (!retried) {
-              retried = await retryStripped(Object.keys(autoParams))
-              if (retried) level = 'all'
-            }
-            if (retried && level) {
-              if (config.cloud?.providerId) {
-                rememberCloudRejection(
-                  cloudRejectionKey(config.cloud.providerId, config.modelId),
-                  level,
-                )
-              }
-              appLogger.warn(
-                '[chatModel] upstream rejected the auto-detected thinking parameters ' +
-                  `(HTTP 400); retried without ${level === 'hazards' ? 'the hazardous ones' : 'them'}` +
-                  ` and trimming them for ${config.modelId}`,
-                'electron-backend',
-              )
-              response = retried
+          if (
+            !response.ok &&
+            autoReasoningParams &&
+            init?.body &&
+            config.cloud?.providerId !== undefined
+          ) {
+            const direction: CloudThinkingDirection = config.cloudReasoning === true ? 'ask' : 'off'
+            const outcome = await runThinkingRecovery({
+              response,
+              requestBody: init.body,
+              sentKeys: Object.keys(autoReasoningParams),
+              refetch: (body) => doFetch({ ...init, body }),
+            })
+            if (outcome.outcome === 'recovered') {
+              reportCloudThinkingRecovery({
+                providerId: config.cloud.providerId,
+                modelId: config.modelId,
+                direction,
+                sentKeys: Object.keys(autoReasoningParams),
+                strippedKeys: outcome.strippedKeys,
+              })
+              response = outcome.response
+            } else if (outcome.outcome === 'exhausted') {
+              reportCloudThinkingRejectionExhausted({
+                providerId: config.cloud.providerId,
+                modelId: config.modelId,
+                direction,
+                sentKeys: Object.keys(autoReasoningParams),
+              })
             }
           }
         } catch (error) {

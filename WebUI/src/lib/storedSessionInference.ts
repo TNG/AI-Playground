@@ -37,8 +37,10 @@ export type InferenceForTurn = {
   modelSupportsCloudReasoning: boolean
   /** Whether a cloud turn asks the model to think: the gate and the toggle. */
   cloudReasoningActive: boolean
-  /** Cloud rows: the resolved off-selection (model word → provider bundle). */
+  /** Cloud rows: the resolved off-selection (model word → model/provider bundle → auto). */
   cloudThinkingOff?: CloudThinkingOffSelection
+  /** Cloud rows: the server rejected this model's thinking-on request (learned). */
+  cloudThinkingAskRejected?: boolean
   effectiveReasoningEffort?: string
   backend: string
   activeModel?: string | null
@@ -112,8 +114,10 @@ export type StoredCloudProvider = {
     contextLength?: number
     /** The user's Edit-Capabilities override: ask this model to think anyway. */
     overrideReasoning?: boolean
-    /** The resolved off-selection: the model's word, or the provider bundle. */
+    /** The resolved off-selection: the model's word, or a checkbox bundle. */
     thinkingOff?: CloudThinkingOffSelection
+    /** The ask direction's learned state: the server rejected the ask. */
+    thinkingAskRejected?: boolean
   }
 }
 
@@ -235,6 +239,7 @@ export function storedSessionInference(
     })
   const cloudReasoningActive = modelSupportsCloudReasoning && thinkingEnabled
   const cloudThinkingOff = cloudCaps?.thinkingOff
+  const cloudThinkingAskRejected = cloudCaps?.thinkingAskRejected === true || undefined
   const sampling = resolveSampling(model?.inferenceDefaults, thinkingActive)
 
   let temperature = numberOr(bag.temperature, catalog.presetTemperature) ?? DEFAULT_TEMPERATURE
@@ -283,6 +288,7 @@ export function storedSessionInference(
     modelSupportsCloudReasoning,
     cloudReasoningActive,
     cloudThinkingOff,
+    ...(cloudThinkingAskRejected ? { cloudThinkingAskRejected } : {}),
     effectiveReasoningEffort: modelEffort !== undefined ? (effort ?? modelEffort) : undefined,
     backend,
     activeModel: backend === 'cloud' ? cloudModel : model?.name,

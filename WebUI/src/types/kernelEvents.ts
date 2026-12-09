@@ -258,6 +258,32 @@ export type KernelErrorEvent = {
   error: SerializedAppError
 }
 
+/** What a cloud server's rejection of a thinking parameter taught the app, and
+ *  whether it still failed. The renderer's handler (kernelLedgerProjection)
+ *  writes the durable Edit-Capabilities state and raises the notice. */
+export type KernelCloudThinkingLearnedEvent = {
+  type: 'cloud-thinking-learned'
+  providerId: string
+  modelId: string
+  /** Which half of the switch the rejected request was about. */
+  direction: 'off' | 'ask'
+  /** The request body keys whose removal made the server accept. */
+  strippedKeys: string[]
+  /** Accepted only with every thinking key removed: no off parameter worked. */
+  allStripped: boolean
+  /** Even the fully stripped body failed — the turn failed too. */
+  unresolved?: boolean
+}
+
+/** A cloud model still thought on a turn the user toggled thinking off for: its
+ *  server accepts the off parameter and ignores it. The renderer's handler
+ *  raises the one-time notice pointing at Edit Capabilities. */
+export type KernelCloudThinkingIgnoredEvent = {
+  type: 'cloud-thinking-ignored'
+  providerId: string
+  modelId: string
+}
+
 export type KernelStoredKind = 'conversation' | 'session' | 'media' | 'grants' | 'inference-profile'
 
 export type KernelStoredEvent = {
@@ -321,6 +347,8 @@ export type KernelEventPayload =
   | KernelQueueEvent
   | KernelActivityEvent
   | KernelErrorEvent
+  | KernelCloudThinkingLearnedEvent
+  | KernelCloudThinkingIgnoredEvent
   | KernelStoredEvent
   | KernelSessionChangedEvent
   | KernelSessionGroupsChangedEvent

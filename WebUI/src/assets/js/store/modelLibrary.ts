@@ -58,6 +58,13 @@ export const useModelLibrary = defineStore('modelLibrary', () => {
   const filters = ref<ModelLibraryFilters>({ ...DEFAULT_FILTERS })
   const sort = ref<ModelSort>({ ...DEFAULT_SORT })
   const selection = ref<Set<string>>(new Set())
+  // A model another surface asked to open in the edit dialog (a toast's "Open
+  // Edit Capabilities" action): consumed by ModelLibrary's watcher.
+  const pendingEditId = ref<string | null>(null)
+
+  function requestEdit(id: string): void {
+    pendingEditId.value = id
+  }
 
   /**
    * Media models come from the presets rather than a catalog file: the
@@ -498,6 +505,8 @@ export const useModelLibrary = defineStore('modelLibrary', () => {
     download,
     downloadOne,
     downloadSelected,
+    pendingEditId,
+    requestEdit,
   }
 })
 

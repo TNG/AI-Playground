@@ -37,6 +37,12 @@ export function buildCloudProviderRegistry(deps: CloudProviderDeps) {
         fs.writeFileSync(deps.cloudProviderKeyPath(providerId), JSON.stringify(blob), 'utf-8')
         return { success: true as const }
       } catch (e) {
+        // The renderer surfaces this to the user, but a save failure that
+        // nobody is watching must still reach the main log.
+        appLoggerInstance.error(
+          `saveKey(${providerId}) failed: ${e instanceof Error ? e.message : String(e)}`,
+          'cloud-upstream',
+        )
         return ipcFail(e)
       }
     },
@@ -54,6 +60,11 @@ export function buildCloudProviderRegistry(deps: CloudProviderDeps) {
 
     'cloudProvider:listModels': async (_event, providerId, baseUrl, authStyle) => {
       try {
+        // Without a key the request would go out header-less and surface as a
+        // confusing upstream 401 — report the real problem instead.
+        if (!deps.readCloudProviderKey(providerId)) {
+          return { success: false as const, error: 'missing-key', missingKey: true as const }
+        }
         const response = await fetchCloudUpstream({
           providerId,
           baseUrl,

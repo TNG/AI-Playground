@@ -368,6 +368,17 @@ export const useCloudMode = defineStore(
         provider.authStyle ?? 'bearer',
       )
       if (!result.success) {
+        if ('missingKey' in result) {
+          throw createAppError({
+            category: 'inference',
+            code: 'cloud/fetch-models-missing-key',
+            surface: 'inline',
+            userMessage:
+              'No API key is stored for this provider. Enter an API key and fetch again.',
+            technicalMessage: `GET ${base}/v1/models refused: no key stored for ${id}`,
+            context: { providerId: id, upstream: base },
+          })
+        }
         if (typeof result.status === 'number') {
           const snippet = (result.body ?? '').trim().slice(0, 300)
           throw createAppError({

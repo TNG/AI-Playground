@@ -20,13 +20,19 @@
 // switch the local backends send — in both directions, since its hybrid
 // models think by default.
 //
-// Since no detection can see behind a custom gateway, the provider-level
-// default is the opposite bet: send EVERY off-shape at once (the checkbox
-// bundle, all on by default) and let the server read the one it knows. Tolerant
-// stacks ignore what they don't read; the ones that validate a field they do
-// know are recovered per model by the staged 400-retry in
-// electron/chat/chatModelMain.ts, which drops the hazardous body keys first
-// and everything on a second failure.
+// Since no detection can see behind a custom gateway, the checkbox bundle (all
+// shapes at once) is only the default where no rule names the provider: a known
+// upstream — one of the URLs above, or a GLM/DeepSeek id behind any gateway —
+// is sent just its own dialect's off shape on the first request
+// (isKnownCloudUpstream). An unknown gateway gets the bundle; a tolerant stack
+// reads whichever shape it knows, and a strict one is recovered per model by
+// the shared staged retry (electron/chat/cloudThinkingRecovery.ts): it fires
+// only when the 400/422 body names one of the thinking keys, strips the keys
+// the error names first, then the hazardous ones, then everything. What worked
+// is written back into the model's Edit-Capabilities state (the renderer's
+// write-back of the `cloud-thinking-learned` kernel event), so the learned
+// result is user-visible, survives restarts, and never strips the on-direction
+// — a rejected off-bundle and a rejected ask are remembered separately.
 
 /** A GLM however it is spelled: z.ai's own, OpenRouter's, or a gateway's. */
 export const GLM_MODEL = /(?:^|[/:._-])(?:glm|chatglm)[-_.\d]|zai-org\/|zhipu/i
@@ -44,12 +50,13 @@ export type CloudThinkingDialect =
 /**
  * How a cloud model's thinking is switched off when a single known parameter
  * is not enough — set per model in the library's Edit Capabilities, or as the
- * provider's checkbox bundle in the cloud setup form. The provider default is
- * the full bundle: every shape below is sent at once, so a tolerant server
- * reads whichever of them it knows — a strict one is recovered per model by the
- * staged 400-retry (see electron/chat/chatModelMain.ts). The ask (thinking on)
- * always stays on the auto dialect: only the off needs the user's word about
- * what their server reads.
+ * provider's checkbox bundle in the cloud setup form. The model's per-model
+ * bundle (Edit Capabilities again, populated by the write-back of what the
+ * server rejected) outranks the provider's; a model with neither falls back to
+ * its dialect's own shape on a known upstream, and to the full bundle — every
+ * shape at once, so a tolerant server reads whichever it knows — only behind a
+ * gateway no rule recognises. The ask (thinking on) always stays on the auto
+ * dialect: only the off needs the user's word about what their server reads.
  */
 export type CloudThinkingOffMechanism =
   | 'template'
@@ -84,18 +91,18 @@ export const CLOUD_THINKING_OFF_SHAPES = [
 
 /**
  * The provider's checkboxes: one flag per shape, where an absent key means ON.
- * Nothing stored therefore means "send every shape" — the default — and a
- * model's own Edit-Capabilities word still wins over all of it.
+ * Nothing stored therefore means the default (see resolveThinkingOffSelection),
+ * and a model's own Edit-Capabilities word still wins over all of it.
  */
 export type CloudThinkingOffToggles = Partial<Record<CloudThinkingOffShape, boolean>>
 
-/** What a turn actually carries: the model's word, or the provider's bundle. */
+/** What a turn actually carries: the model's word, or a checkbox bundle. */
 export type CloudThinkingOffSelection =
   | { kind: 'mechanism'; mechanism: CloudThinkingOffMechanism }
   | { kind: 'toggles'; toggles: CloudThinkingOffToggles }
 
 /**
- * i18n key of each mechanism's label. Both surfaces that offer the choice —
+ * The i18n key of each mechanism's label. Both surfaces that offer the choice —
  * the model library's Edit Capabilities and the cloud provider form's
  * checkboxes — build their controls from this map so the two can never drift
  * apart.
@@ -111,6 +118,43 @@ export const CLOUD_THINKING_OFF_LABEL_KEYS: Record<CloudThinkingOffMechanism, st
 }
 
 /**
+ * The single top-level request-body key each off-mechanism's shape writes —
+ * `chat_template_kwargs` for the template kwarg, `thinking` for both z.ai and
+ * DeepSeek, and so on. The 400-retry's write-back maps a rejected body key back
+ * to the checkbox(es) whose shape put it there.
+ */
+export const CLOUD_THINKING_OFF_SHAPE_BODY_KEYS: Record<CloudThinkingOffShape, string> = {
+  template: 'chat_template_kwargs',
+  zai: 'thinking',
+  openrouter: 'reasoning',
+  enableThinking: 'enable_thinking',
+  reasoningEffort: 'reasoning_effort',
+  thinkingBudget: 'thinking_budget',
+}
+
+/**
+ * The off-mechanism shapes whose body key a rejection named — how a write-back
+ * maps a rejected request key back to the checkbox whose shape put it there.
+ */
+export function shapesStrippedBy(strippedKeys: readonly string[]): CloudThinkingOffShape[] {
+  return Object.entries(CLOUD_THINKING_OFF_SHAPE_BODY_KEYS)
+    .filter(([, bodyKey]) => strippedKeys.includes(bodyKey))
+    .map(([shape]) => shape as CloudThinkingOffShape)
+}
+
+/**
+ * Every top-level request-body key any thinking parameter — off shape or ask —
+ * can occupy. The staged retry strips only keys from this vocabulary, so it
+ * can never touch `model`, `messages` or a sampling field.
+ */
+export const CLOUD_THINKING_BODY_KEYS: readonly string[] = [
+  ...new Set([
+    ...Object.values(CLOUD_THINKING_OFF_SHAPE_BODY_KEYS),
+    'reasoning_effort', // also the OpenAI-dialect ask
+  ]),
+]
+
+/**
  * The body keys a strict-but-tolerant server is likeliest to reject even when
  * it tolerates unknown fields: both belong to fields many gateways have
  * implemented (`reasoning_effort` rejects the 'none' value on older OpenAI
@@ -123,22 +167,62 @@ export const CLOUD_THINKING_OFF_HAZARDOUS_BODY_KEYS: readonly string[] = [
 ]
 
 /**
- * The off-selection a turn actually uses: the model's own Edit-Capabilities
- * word, else its provider's checkbox bundle (absent = every shape on). Both
- * merge points (the live cloud rows and the stored-session catalog in
+ * The off-selection a turn actually uses. Precedence, highest first:
+ *
+ * 1. the model's own Edit-Capabilities mechanism word — it goes out verbatim
+ *    and fails visibly if the server disagrees;
+ * 2. the model's per-model checkbox bundle (Edit Capabilities, where the
+ *    write-back of a server's rejection lands);
+ * 3. the provider's checkbox bundle;
+ * 4. on a known upstream with nothing stored — **`undefined`**: the turn
+ *    falls back to `cloudReasoningRequestBody`'s auto dialect, whose single
+ *    off shape is the right first request for every preset provider;
+ * 5. an unknown gateway (HTTPS on a host no rule recognises) — the full
+ *    bundle, every shape at once.
+ *
+ * Both merge points (the live cloud rows and the stored-session catalog in
  * textInference) resolve through this one seam, so the precedence cannot
- * differ between an interactive turn and a Channel turn.
+ * differ between an interactive turn and a Channel turn. An `upstream` that
+ * carries no base URL (a stored turn from before the change) keeps the bundle
+ * — the same bet as before, never worse.
  */
 export function resolveThinkingOffSelection(
   modelOverride?: CloudThinkingOffMechanism,
   providerToggles?: CloudThinkingOffToggles,
+  upstream?: {
+    model: string
+    upstreamBaseUrl: string
+    /** The model's own checkbox bundle, winning over the provider's. */
+    modelToggles?: CloudThinkingOffToggles
+  },
 ): CloudThinkingOffSelection | undefined {
   if (modelOverride) return { kind: 'mechanism', mechanism: modelOverride }
-  return { kind: 'toggles', toggles: providerToggles ?? {} }
+  const stored = upstream?.modelToggles ?? providerToggles
+  if (stored && Object.keys(stored).length > 0) return { kind: 'toggles', toggles: stored }
+  if (upstream && isKnownCloudUpstream(upstream.model, upstream.upstreamBaseUrl)) return undefined
+  return { kind: 'toggles', toggles: {} }
 }
 
 /** The effort a reasoning request defaults to when the caller has none. */
 export const DEFAULT_REASONING_EFFORT = 'medium'
+
+/**
+ * Whether the URL or the model id names a provider whose thinking dialect is
+ * known: z.ai, OpenRouter, DeepSeek, Together, a self-hosted server, or
+ * OpenAI's own API — plus the GLM/DeepSeek id rules, which reach the model's
+ * own dialect behind any gateway. `api.openai.com` needs its own rule because
+ * 'openai' is otherwise the *fallback* dialect in `cloudThinkingDialect`, so
+ * without it an unknown gateway and OpenAI itself are indistinguishable here.
+ */
+export function isKnownCloudUpstream(model: string, upstreamBaseUrl: string): boolean {
+  if (isZaiUpstream(upstreamBaseUrl)) return true
+  if (upstreamMatches(upstreamBaseUrl, 'openrouter.ai')) return true
+  if (upstreamMatches(upstreamBaseUrl, 'deepseek.com')) return true
+  if (upstreamMatches(upstreamBaseUrl, 'api.together.ai', 'api.together.xyz')) return true
+  if (upstreamMatches(upstreamBaseUrl, 'api.openai.com')) return true
+  if (isSelfHostedUpstream(upstreamBaseUrl)) return true
+  return GLM_MODEL.test(model) || DEEPSEEK_MODEL.test(model)
+}
 
 /** What decides whether a cloud model may be asked to think at all. */
 export type CloudReasoningCapabilityInput = {
@@ -251,10 +335,16 @@ export type CloudReasoningRequestInput = {
   enabled: boolean
   /**
    * The resolved off-selection (resolveThinkingOffSelection): the model's own
-   * Edit-Capabilities word, or the provider's checkbox bundle. Only consulted
-   * for the disable — the ask stays on the auto dialect.
+   * Edit-Capabilities word, or a checkbox bundle. Only consulted for the
+   * disable — the ask stays on the auto dialect.
    */
   thinkingOff?: CloudThinkingOffSelection
+  /**
+   * The learned state of the ask direction (Edit Capabilities again): this
+   * provider already rejected the model's thinking-on request, so an
+   * `enabled` turn asks for nothing rather than fail.
+   */
+  askRejected?: boolean
 }
 
 /** The single body shape one off-mechanism puts on the wire. */
@@ -286,8 +376,9 @@ function offBodyOfShape(shape: CloudThinkingOffShape): Record<string, unknown> {
 /**
  * The provider's checkbox bundle: every enabled shape's body merged into one
  * request object, so a tolerant server reads whichever shape it knows. A
- * server that rejects even one of them is what the staged 400-retry recovers
- * (chatModelMain) — dropping first the hazardous body keys, then all.
+ * server that rejects even one of them is what the staged retry recovers
+ * (cloudThinkingRecovery) — dropping first the keys the error names, then the
+ * hazardous ones, then all.
  */
 export function cloudThinkingOffBundle(toggles: CloudThinkingOffToggles): Record<string, unknown> {
   const body: Record<string, unknown> = {}
@@ -300,16 +391,19 @@ export function cloudThinkingOffBundle(toggles: CloudThinkingOffToggles): Record
 
 /**
  * The request-body parameters that carry this provider's thinking switch. The
- * ask (`enabled`) always rides the auto dialect; the disable follows the
- * selection: the model's own word as that one shape, the provider's bundle as
- * the union of enabled shapes, or — a turn config from before either existed —
- * the auto dialect's single shape, as before. Only the OpenAI dialect has no
- * safe auto off (see the header): its non-reasoning models are off by default
- * and its o-series think regardless.
+ * ask (`enabled`) always rides the auto dialect — unless the server already
+ * rejected it (`askRejected`, the on-direction's own learned state, which
+ * never touches the off). The disable follows the selection: the model's own
+ * word as that one shape, a checkbox bundle as the union of enabled shapes, or
+ * — `thinkingOff` absent, a known upstream with nothing stored — the auto
+ * dialect's single shape. Only the OpenAI dialect has no safe auto off (see
+ * the header): its non-reasoning models are off by default and its o-series
+ * think regardless.
  */
 export function cloudReasoningRequestBody(
   input: CloudReasoningRequestInput,
 ): Record<string, unknown> {
+  if (input.enabled && input.askRejected) return {}
   if (!input.enabled && input.thinkingOff) {
     if (input.thinkingOff.kind === 'mechanism') {
       // 'none' is the user's word that no parameter exists: send nothing.

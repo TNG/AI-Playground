@@ -154,6 +154,7 @@ export function buildChatModelConfig(): ChatModelConfig {
           ...(textInference.cloudThinkingOff
             ? { cloudThinkingOff: textInference.cloudThinkingOff }
             : {}),
+          ...(textInference.cloudThinkingAskRejected ? { cloudThinkingAskRejected: true } : {}),
         }
       : {}),
     trace: chatTraceContext(),

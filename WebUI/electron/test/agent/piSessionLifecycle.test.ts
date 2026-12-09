@@ -1413,32 +1413,33 @@ describe('turn streaming', () => {
       expect(bag).not.toHaveProperty('thinking_budget')
     })
 
-    // The chat path's 400-retry safety net, shared: a server that already
-    // refused the guessed thinking parameters must not be sent them from an
-    // agent turn either (Pi has no fetch-retry hook to recover with).
-    it('trims the bag by the chat path’s rejection memory', async () => {
-      const { cloudRejectionKey, rememberCloudRejection } =
-        await import('../../chat/cloudRejectionMemory')
-      rememberCloudRejection(cloudRejectionKey('example', 'zai-org/GLM-5.3-Flash'), 'all')
+    // The ask direction's learned state (a server that rejected the ask): the
+    // session never asks again — registered without reasoning — and a
+    // self-hosted switch rides nothing rather than send a disable nobody chose.
+    it('never asks a model whose ask the server rejected', async () => {
+      const modelConfig = cloudConfig({ thinkingAskRejected: true })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(false)
+      expect(model.compat).toBeUndefined()
+    })
+
+    it('sends no switch parameter for a self-hosted model whose ask was rejected', async () => {
       const modelConfig = cloudConfig({
-        reasoningEnabled: false,
-        reasoningCapable: true,
-        thinkingOff: { kind: 'toggles', toggles: {} },
+        upstreamBaseUrl: 'http://192.168.1.10:8080/v1',
+        reasoningEnabled: true,
+        thinkingAskRejected: true,
       })
       await registeredModel(configFor({ modelConfig }))
       expect(samplingOnTheWire()).toEqual({})
     })
 
-    // The memory is our guess's record, never the user's word: a per-model
-    // mechanism goes out in full even for a server that rejected the guess.
-    it('does not trim the user-chosen mechanism by the rejection memory', async () => {
-      const { cloudRejectionKey, rememberCloudRejection } =
-        await import('../../chat/cloudRejectionMemory')
-      rememberCloudRejection(cloudRejectionKey('example', 'zai-org/GLM-5.3-Flash'), 'all')
+    // The two directions are remembered separately: a rejected ask never
+    // strips the explicit off a toggled-off turn still needs.
+    it('keeps the off parameters flowing when only the ask was rejected', async () => {
       const modelConfig = cloudConfig({
         reasoningEnabled: false,
         reasoningCapable: true,
-        thinkingOff: { kind: 'mechanism', mechanism: 'zai' },
+        thinkingAskRejected: true,
       })
       await registeredModel(configFor({ modelConfig }))
       expect(samplingOnTheWire().thinking).toEqual({ type: 'disabled' })

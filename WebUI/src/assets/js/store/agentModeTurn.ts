@@ -156,6 +156,9 @@ export async function buildTurnConfig(options: {
         // flag still passes has a hybrid reasoner to switch off explicitly.
         reasoningCapable: textInference.modelSupportsCloudReasoning,
         ...(textInference.cloudThinkingOff ? { thinkingOff: textInference.cloudThinkingOff } : {}),
+        // The ask direction's learned state (a server that rejected the
+        // thinking-on request): never consulted for the off.
+        ...(textInference.cloudThinkingAskRejected ? { thinkingAskRejected: true } : {}),
         contextWindow: textInference.maxContextSizeFromModel
           ? textInference.effectiveContextWindow
           : undefined,

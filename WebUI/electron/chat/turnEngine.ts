@@ -84,7 +84,7 @@ import {
 } from '../session/sessionChatTurn'
 import { CHAT_SESSION_HISTORY_TOOL, executeChatSessionHistoryTool } from './chatSessionHistoryTool'
 import { cloneForIpc } from '@/lib/cloneForIpc'
-import { emitFailure } from '../kernel/kernelBus'
+import { emitCloudThinkingIgnored, emitFailure } from '../kernel/kernelBus'
 import { claimSessionTurn, releaseSessionTurn, SESSION_BUSY_MESSAGE } from '../session/sessionTurns'
 
 // ── Main-side chat turn engine (docs/architecture-target.md §7, step 6) ──────
@@ -1024,6 +1024,10 @@ async function runChatTurn(request: ChatTurnRequest, turn: ActiveChatTurn): Prom
     // An "interrupted?" check (not a time gap) keeps slow models from
     // resetting the block on every token.
     let reasoningInterrupted = true
+    // One `cloud-thinking-ignored` per turn: a cloud model that still thinks
+    // on a turn the user toggled off — its server accepts the off parameter
+    // and ignores it. The renderer's handler raises the notice once.
+    let cloudOffIgnoredReported = false
 
     await reclaim()
     const result = await streamText({
@@ -1134,6 +1138,21 @@ async function runChatTurn(request: ChatTurnRequest, turn: ActiveChatTurn): Prom
         if (chunk.chunk.type === 'reasoning-delta') {
           if (!firstTokenTime) {
             firstTokenTime = Date.now()
+          }
+          // Thinking on a toggled-off cloud turn = the server ignored the off
+          // parameter it accepted. `cloudReasoning === false` is a toggled-off
+          // turn; the user's own mechanism word is among the choices sent.
+          if (
+            !cloudOffIgnoredReported &&
+            config.backend === 'cloud' &&
+            config.cloudReasoning === false &&
+            config.cloud?.providerId !== undefined
+          ) {
+            cloudOffIgnoredReported = true
+            emitCloudThinkingIgnored({
+              providerId: config.cloud.providerId,
+              modelId: config.modelId,
+            })
           }
           const reasoningId = chunk.chunk.id
           const now = Date.now()

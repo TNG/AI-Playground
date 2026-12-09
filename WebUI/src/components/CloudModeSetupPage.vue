@@ -199,6 +199,7 @@ import {
   type CloudThinkingOffShape,
 } from '@/lib/cloudReasoning'
 import { useErrors } from '@/assets/js/store/errors'
+import { createAppError } from '@/assets/js/errors/appError'
 import * as toast from '@/assets/js/toast'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
 
@@ -348,7 +349,19 @@ async function fetchModels() {
     applyFormToStore()
     // Persist a freshly-entered key first so fetch can authenticate.
     if (form.apiKey.trim()) {
-      await cloudMode.saveApiKey(selectedId.value, form.apiKey.trim())
+      const save = await cloudMode.saveApiKey(selectedId.value, form.apiKey.trim())
+      if (!save.success) {
+        // A keyless fetch would only surface as an upstream 401, so stop here
+        // and keep the typed key for the user to retry.
+        throw createAppError({
+          category: 'setup',
+          code: 'cloud/save-key-failed',
+          surface: 'inline',
+          userMessage: `The API key could not be saved: ${save.error ?? 'unknown error'}`,
+          technicalMessage: `saveKey(${selectedId.value}) failed: ${save.error}`,
+          context: { providerId: selectedId.value },
+        })
+      }
       hasStoredKey.value = true
       form.apiKey = ''
     }
@@ -371,28 +384,42 @@ async function fetchModels() {
   }
 }
 
-async function persist() {
+async function persist(): Promise<boolean> {
   saving.value = true
   try {
     applyFormToStore()
     if (form.apiKey.trim()) {
-      await cloudMode.saveApiKey(selectedId.value, form.apiKey.trim())
+      const save = await cloudMode.saveApiKey(selectedId.value, form.apiKey.trim())
+      if (!save.success) {
+        errors.report(
+          createAppError({
+            category: 'setup',
+            code: 'cloud/save-key-failed',
+            surface: 'toast',
+            userMessage: `The API key could not be saved: ${save.error ?? 'unknown error'}`,
+            technicalMessage: `saveKey(${selectedId.value}) failed: ${save.error}`,
+            context: { providerId: selectedId.value },
+          }),
+        )
+        return false
+      }
       hasStoredKey.value = true
       form.apiKey = ''
     }
+    return true
   } finally {
     saving.value = false
   }
 }
 
 async function saveOnly() {
-  await persist()
+  if (!(await persist())) return
   justSaved.value = true
   toast.success('Provider saved.')
 }
 
 async function saveAndDone() {
-  await persist()
+  if (!(await persist())) return
   emit('done')
 }
 

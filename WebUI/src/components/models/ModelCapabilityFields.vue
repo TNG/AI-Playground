@@ -7,7 +7,12 @@ import { Input } from '@/components/ui/aipgInput'
 import { Label } from '@/components/ui/label'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useI18N } from '@/assets/js/store/i18n'
-import { CLOUD_THINKING_OFF_LABEL_KEYS, CLOUD_THINKING_OFF_MECHANISMS } from '@/lib/cloudReasoning'
+import {
+  CLOUD_THINKING_OFF_LABEL_KEYS,
+  CLOUD_THINKING_OFF_MECHANISMS,
+  CLOUD_THINKING_OFF_SHAPES,
+  type CloudThinkingOffShape,
+} from '@/lib/cloudReasoning'
 import { ovmsToolParsers } from '@/types/shared'
 import type { ModelCapabilityValues, ModelServiceBackend } from '@/assets/js/models/types'
 import DropDownNew from '@/components/DropDownNew.vue'
@@ -103,6 +108,19 @@ const thinkingOffItems = computed(() => [
     active: true,
   })),
 ])
+
+// The model's own checkbox bundle — where the write-back of a server's
+// rejection lands. Absent key = on, like the provider form; setting every box
+// back on clears the override, so "reset to defaults" and unticking here agree.
+const thinkingOffToggles = computed(() => props.modelValue.thinkingOffToggles ?? {})
+
+function setThinkingOffToggle(shape: CloudThinkingOffShape, value: boolean | 'indeterminate') {
+  if (value !== true && value !== false) return
+  const next = { ...thinkingOffToggles.value }
+  if (value) delete next[shape]
+  else next[shape] = false
+  set('thinkingOffToggles', Object.keys(next).length > 0 ? next : undefined)
+}
 </script>
 
 <template>
@@ -227,9 +245,9 @@ const thinkingOffItems = computed(() => [
     </div>
 
     <!-- Cloud models: which request parameter switches the model's thinking off.
-         The auto dialect covers the known providers (z.ai, OpenRouter, ...); a
-         custom gateway reads none of them, and this is the user's word about
-         what their server actually accepts. -->
+          The auto dialect covers the known providers (z.ai, OpenRouter, ...); a
+          custom gateway reads none of them, and this is the user's word about
+          what their server actually accepts. -->
     <div v-if="isCloud" class="flex flex-col gap-2">
       <Label :id="`${prefix}-thinking-off-label`" class="text-sm font-medium">
         {{ languages.MODEL_MANAGER_CAP_THINKING_OFF }}
@@ -250,6 +268,54 @@ const thinkingOffItems = computed(() => [
       <p class="text-xs text-muted-foreground">
         {{ languages.MODEL_MANAGER_CAP_THINKING_OFF_HINT }}
       </p>
+
+      <!-- The model's own checkbox bundle: what a thinking-off turn sends for
+           this model regardless of the provider's checkboxes. The app writes
+           here what the server rejected, so the learned state is this list. -->
+      <div class="flex flex-col gap-1.5 pt-1">
+        <Label :id="`${prefix}-thinking-off-bundle-label`" class="text-sm font-medium">
+          {{ languages.MODEL_MANAGER_CAP_THINKING_OFF_BUNDLE }}
+        </Label>
+        <div
+          class="grid grid-cols-2 gap-x-4 gap-y-1.5"
+          role="group"
+          :aria-labelledby="`${prefix}-thinking-off-bundle-label`"
+        >
+          <label
+            v-for="shape in CLOUD_THINKING_OFF_SHAPES"
+            :key="shape"
+            class="flex cursor-pointer items-center gap-2 text-sm"
+          >
+            <Checkbox
+              :model-value="thinkingOffToggles[shape] !== false"
+              @update:model-value="setThinkingOffToggle(shape, $event)"
+            />
+            <span>{{ languages[CLOUD_THINKING_OFF_LABEL_KEYS[shape]] }}</span>
+          </label>
+        </div>
+        <p class="text-xs text-muted-foreground">
+          {{ languages.MODEL_MANAGER_CAP_THINKING_OFF_BUNDLE_HINT }}
+        </p>
+      </div>
+
+      <!-- The ask direction's learned state: a server that rejected the
+           thinking-on request. Informational — it is what the app learned, and
+           unticking it sends the ask again. -->
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-2">
+          <Checkbox
+            :id="`${prefix}-thinking-ask-rejected`"
+            :model-value="modelValue.thinkingAskRejected === true"
+            @update:model-value="(v) => setFlag('thinkingAskRejected', v === true)"
+          />
+          <Label :for="`${prefix}-thinking-ask-rejected`">
+            {{ languages.MODEL_MANAGER_CAP_THINKING_ASK_REJECTED }}
+          </Label>
+        </div>
+        <p class="text-xs text-muted-foreground">
+          {{ languages.MODEL_MANAGER_CAP_THINKING_ASK_REJECTED_HINT }}
+        </p>
+      </div>
     </div>
 
     <!-- OVMS picks 'hermes3' when unset. A wrong parser silently breaks tool

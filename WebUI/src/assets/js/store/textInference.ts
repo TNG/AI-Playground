@@ -126,11 +126,17 @@ export type LlmModel = {
   cloudReasoningCapable?: boolean
   /**
    * Cloud rows only: the resolved off-selection (lib/cloudReasoning) — the
-   * model's own Edit-Capabilities word, or the provider's checkbox bundle
-   * (absent shape = on). Absent on the row means a turn falls back to the
-   * auto dialect's single shape.
+   * model's own Edit-Capabilities word, its checkbox bundle, the provider's
+   * bundle, or absent on a known provider to fall back to the auto dialect's
+   * single shape.
    */
   cloudThinkingOff?: CloudThinkingOffSelection
+  /**
+   * Cloud rows only: this provider rejected the model's thinking-on request
+   * (the ask direction's learned state, Edit Capabilities) — an on-turn sends
+   * no ask parameter rather than fail.
+   */
+  cloudThinkingAskRejected?: boolean
   maxContextSize?: number
   inferenceDefaults?: InferenceDefaults
   llamaCppArgs?: string
@@ -385,13 +391,21 @@ export const useTextInference = defineStore(
             supportsAgentic: overrides?.supportsAgentic,
             supportsThinkingToggle: false,
             cloudReasoningCapable,
-            // Model word first, else the provider's checkbox bundle — the
-            // default of which is every shape at once, so one tolerant server
-            // reads whichever switch it knows (resolveThinkingOffSelection).
+            // Model word first, then the model's own checkbox bundle, then the
+            // provider's — and with nothing stored at all, a known provider's
+            // single dialect shape (resolveThinkingOffSelection).
             cloudThinkingOff: resolveThinkingOffSelection(
               overrides?.thinkingOffParam,
               cloudMode.selectedProvider?.thinkingOffToggles,
+              {
+                model: name,
+                upstreamBaseUrl: cloudMode.selectedProvider?.baseUrl ?? '',
+                modelToggles: overrides?.thinkingOffToggles,
+              },
             ),
+            // The ask direction's own learned state: this server rejected the
+            // model's thinking-on request, so an on-turn asks for nothing.
+            cloudThinkingAskRejected: overrides?.thinkingAskRejected === true,
             // From the provider's `context_length`; undefined when it stays
             // silent, in which case consumers fall back to their own defaults.
             maxContextSize: overrides?.maxContextSize ?? caps.contextLength,
@@ -851,6 +865,11 @@ export const useTextInference = defineStore(
     // row with the strict gate's word that there is something to switch off.
     const cloudThinkingOff = computed<CloudThinkingOffSelection | undefined>(() =>
       backend.value === 'cloud' ? activeLlmModel.value?.cloudThinkingOff : undefined,
+    )
+
+    // The ask direction's learned state, from the same cloud row.
+    const cloudThinkingAskRejected = computed(
+      () => backend.value === 'cloud' && activeLlmModel.value?.cloudThinkingAskRejected === true,
     )
 
     const recommendedSampling = computed(() =>
@@ -2073,7 +2092,17 @@ export const useTextInference = defineStore(
                 modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
                   ?.thinkingOffParam,
                 provider.thinkingOffToggles,
+                {
+                  model: name,
+                  upstreamBaseUrl: provider.baseUrl,
+                  modelToggles: modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
+                    ?.thinkingOffToggles,
+                },
               ),
+              // And the ask direction's learned state, for the same reason.
+              thinkingAskRejected:
+                modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
+                  ?.thinkingAskRejected === true,
             }),
           })),
           selectedCloudProviderId: cloudMode.selectedProviderId,
@@ -2352,6 +2381,7 @@ export const useTextInference = defineStore(
       modelSupportsCloudReasoning,
       cloudReasoningActive,
       cloudThinkingOff,
+      cloudThinkingAskRejected,
 
       // MTP draft length (OpenVINO speculative decoding)
       numAssistantTokens,

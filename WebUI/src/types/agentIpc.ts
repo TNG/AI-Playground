@@ -102,11 +102,17 @@ const CloudModelConfigSchema = z.object({
   reasoningCapable: z.boolean().optional(),
   /**
    * How a toggled-off turn switches this model's thinking off: the model's own
-   * Edit-Capabilities word as one mechanism, or the provider's checkbox bundle
-   * where an absent shape means ON (all on by default). Only consulted for a
-   * toggled-off turn (piCloudReasoning's off body). See lib/cloudReasoning.
+   * Edit-Capabilities word as one mechanism, or a checkbox bundle where an
+   * absent shape means ON. Absent on a known provider (nothing stored) falls
+   * back to the auto dialect's single shape. See lib/cloudReasoning.
    */
   thinkingOff: CloudThinkingOffSelectionSchema.optional(),
+  /**
+   * The ask direction's learned state: this provider rejected the model's
+   * thinking-on request, so the session never asks (registered without
+   * reasoning) rather than fail each turn. Never affects the off direction.
+   */
+  thinkingAskRejected: z.boolean().optional(),
   temperature: z.number().optional(),
   maxOutputTokens: z.number().int().positive().optional(),
 })

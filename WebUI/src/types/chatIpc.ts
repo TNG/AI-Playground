@@ -108,12 +108,19 @@ export const ChatModelConfigSchema = z.object({
   cloudReasoning: z.boolean().optional(),
   /**
    * Cloud turns only, with `cloudReasoning` present: how thinking is switched
-   * off — the model's own Edit-Capabilities word as one mechanism, or the
-   * provider's checkbox bundle where an absent shape means ON (all on by
-   * default). See lib/cloudReasoning. Shared with the agent turn contract
+   * off — the model's own Edit-Capabilities word as one mechanism, or a
+   * checkbox bundle where an absent shape means ON. Absent on a known
+   * provider (nothing stored) falls back to the auto dialect's single shape.
+   * See lib/cloudReasoning. Shared with the agent turn contract
    * (`agentIpc.ts` imports the schema below).
    */
   cloudThinkingOff: CloudThinkingOffSelectionSchema.optional(),
+  /**
+   * Cloud turns only: the ask direction's learned state — this provider
+   * already rejected the model's thinking-on request, so an on-turn sends no
+   * ask parameter rather than fail. Never affects the off direction.
+   */
+  cloudThinkingAskRejected: z.boolean().optional(),
   /** Trace context for the turn (no-op unless the developer opted into tracing). */
   trace: z.record(z.string(), z.unknown()).optional(),
   /** Ask llama.cpp for per-token timings in raw chunks (`timings_per_token`). */

@@ -64,12 +64,7 @@ import {
   registerModel,
   traceContext,
 } from './piModelRuntime.ts'
-import { asksForReasoning, cloudReasoningBody } from './piCloudReasoning.ts'
-import {
-  applyCloudRejectionLevel,
-  cloudRejectionKey,
-  cloudRejectionOf,
-} from '../chat/cloudRejectionMemory.ts'
+import { cloudReasoningBody } from './piCloudReasoning.ts'
 import { briefly, LOG_SOURCE } from './piAgentLog.ts'
 import {
   active,
@@ -136,19 +131,12 @@ function modelKeyOf(config: AgentModeModelConfig): unknown {
 function cloudSamplingOf(
   config: Extract<AgentModeModelConfig, { source: 'cloud' }>,
 ): Record<string, unknown> | undefined {
-  // The chat path's rejection memory is the agent's share of the 400-retry
-  // safety net: Pi has no fetch-retry hook, so a server that already refused
-  // our guessed thinking parameters (recovered in chat by the staged retry)
-  // must not be sent them from an agent turn either. The user's own mechanism
-  // word is never trimmed — it goes out and fails visibly, as in chat: an ask
-  // is always our guess, only a disable can carry the word.
-  const word = !asksForReasoning(config) && config.thinkingOff?.kind === 'mechanism'
-  const level = word
-    ? undefined
-    : cloudRejectionOf(cloudRejectionKey(config.providerId, config.model))
-  const reasoningBody = word
-    ? cloudReasoningBody(config)
-    : applyCloudRejectionLevel(cloudReasoningBody(config), level)
+  // The reasoning body rides the bag as built — a server that already refused
+  // some of these parameters is trimmed by the fetch wrapper
+  // (piCloudRecovery), which runs the staged retry chat gets and remembers what
+  // worked, per direction. The user's own mechanism word is never trimmed
+  // there either: it goes out and fails visibly, as in chat.
+  const reasoningBody = cloudReasoningBody(config)
   // The one line that says what rides every request of the session — the
   // first thing to read when a toggle does not seem to bite.
   if (Object.keys(reasoningBody).length > 0) {

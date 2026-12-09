@@ -78,6 +78,14 @@ export type CloudReasoningInput = {
    * dialect.
    */
   thinkingOff?: CloudThinkingOffSelection
+  /**
+   * The ask direction's learned state (lib/cloudReasoning): this server
+   * rejected the model's thinking-on request, so the session never asks
+   * rather than fail each turn — the registration drops to `reasoning:
+   * false` and the self-hosted switch rides nothing. Never affects the
+   * off direction.
+   */
+  thinkingAskRejected?: boolean
 }
 
 // The id rules come from lib/cloudReasoning, so a chat turn and an agent turn
@@ -98,6 +106,16 @@ export function asksForReasoning(input: CloudReasoningInput): boolean {
   // The user's toggle has the final word over the provider's own word.
   if (input.reasoningEnabled !== undefined) return input.reasoningEnabled
   return input.reasoningAdvertised === true || GLM_MODEL.test(input.model)
+}
+
+/**
+ * Whether this turn still asks the model to think after the ask direction's
+ * learned state: a server that already rejected the ask is not asked again.
+ * The off direction never passes through here — that is the point of keeping
+ * the two directions' state separate.
+ */
+function wantsReasoning(input: CloudReasoningInput): boolean {
+  return asksForReasoning(input) && input.thinkingAskRejected !== true
 }
 
 /** Whether anything could be asked of this model at all, on any signal. */
@@ -126,16 +144,18 @@ function capableOfReasoning(input: CloudReasoningInput): boolean {
  */
 export function cloudReasoningBody(input: CloudReasoningInput): Record<string, unknown> {
   if (!capableOfReasoning(input)) return {}
-  const asks = asksForReasoning(input)
   if (isSelfHostedUpstream(input.upstreamBaseUrl)) {
+    // A rejected ask is not an off: the switch rides nothing rather than
+    // sending a disable the user never chose.
+    if (asksForReasoning(input) && input.thinkingAskRejected === true) return {}
     return cloudReasoningRequestBody({
       model: input.model,
       upstreamBaseUrl: input.upstreamBaseUrl,
-      enabled: asks,
+      enabled: asksForReasoning(input),
       thinkingOff: input.thinkingOff,
     })
   }
-  if (asks) return {}
+  if (asksForReasoning(input)) return {}
   return cloudReasoningRequestBody({
     model: input.model,
     upstreamBaseUrl: input.upstreamBaseUrl,
@@ -216,6 +236,8 @@ export function cloudReasoningRegistration(input: CloudReasoningInput): CloudRea
   // off into `reasoning_content` keeps arriving as thinking events through
   // Pi's own stream reader.
   if (isSelfHostedUpstream(input.upstreamBaseUrl)) return { reasoning: false }
-  if (!asksForReasoning(input)) return { reasoning: false }
+  // A server that rejected the ask is not asked again (wantsReasoning); the
+  // user's off-word still flows through cloudReasoningBody either way.
+  if (!wantsReasoning(input)) return { reasoning: false }
   return { reasoning: true, compat: { supportsDeveloperRole: false, ...reasoningCompat(input) } }
 }

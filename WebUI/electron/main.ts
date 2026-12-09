@@ -673,7 +673,20 @@ function readCloudProviderKey(providerId: string): string | null {
     const raw = fs.readFileSync(cloudProviderKeyPath(providerId), 'utf-8')
     const blob = JSON.parse(raw) as { data: number[] }
     return safeStorage.decryptString(Buffer.from(blob.data))
-  } catch {
+  } catch (e) {
+    // A missing file just means no key yet; anything else means a key was
+    // saved but cannot be read back (e.g. keyring unavailable) — say which,
+    // so a keyless request is diagnosable from the log.
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      appLogger.info(`no key stored for provider ${providerId}`, 'cloud-upstream')
+    } else {
+      appLogger.warn(
+        `stored key unreadable for provider ${providerId}: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+        'cloud-upstream',
+      )
+    }
     return null
   }
 }

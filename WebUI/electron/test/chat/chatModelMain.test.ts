@@ -316,11 +316,10 @@ describe('createMainChatModel', () => {
     expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(3)
   })
 
-  // The staged retry: the bundle's hazardous keys (reasoning_effort /
-  // thinking_budget) are the likeliest to be validated even by a tolerant
-  // gateway, so they are dropped first and the four unambiguous disables keep
-  // flowing — only a second failure drops everything.
-  it('retries a rejected bundle in stages, dropping the hazardous keys first', async () => {
+  // The staged retry: the keys the error names go first (that is the
+  // complaint, verbatim), so only the offending parameter is dropped and the
+  // rest of the bundle keeps flowing on the retry.
+  it('retries a rejected bundle in stages, dropping the named key first', async () => {
     wireDeps()
     vi.mocked(net.fetch)
       .mockResolvedValueOnce(jsonResponse({ error: 'reasoning_effort is not supported' }, 400))
@@ -353,24 +352,27 @@ describe('createMainChatModel', () => {
     expect(bodies[0].reasoning_effort).toBe('none')
     expect(bodies[0].thinking_budget).toBe(0)
     expect(bodies[0].thinking).toEqual({ type: 'disabled' })
-    // ...the retry keeps every unambiguous disable and drops only the hazards.
+    // ...the retry drops exactly what the error named, and nothing else.
     expect(bodies[1].reasoning_effort).toBeUndefined()
-    expect(bodies[1].thinking_budget).toBeUndefined()
+    expect(bodies[1].thinking_budget).toBe(0)
     expect(bodies[1].thinking).toEqual({ type: 'disabled' })
     expect(bodies[1].chat_template_kwargs).toEqual({ enable_thinking: false })
-    // The level is remembered: the next turn is pre-trimmed to it.
+    // What worked is remembered per direction: the next turn is pre-trimmed
+    // to it.
     expect(bodies[2].reasoning_effort).toBeUndefined()
+    expect(bodies[2].thinking_budget).toBe(0)
     expect(bodies[2].thinking).toEqual({ type: 'disabled' })
     expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(3)
   })
 
-  // The levels only ever climb: a hazards-level memory is not downgraded by a
-  // later all-level rejection, and vice versa the strongest lesson sticks.
-  it('drops the whole bundle only after the hazardous retry fails too', async () => {
+  // The stages escalate only as they fail: after the named strip is refused
+  // too, the hazardous keys go, and only then everything the turn carried.
+  it('drops the whole bundle only after the narrower strips fail too', async () => {
     wireDeps()
     vi.mocked(net.fetch)
       .mockResolvedValueOnce(jsonResponse({ error: 'reasoning_effort is not supported' }, 400))
       .mockResolvedValueOnce(jsonResponse({ error: 'thinking is not supported' }, 400))
+      .mockResolvedValueOnce(jsonResponse({ error: 'invalid request parameters' }, 400))
       .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
       .mockResolvedValueOnce(jsonResponse(completionBody('hi')))
     const bundleConfig = () =>
@@ -395,12 +397,16 @@ describe('createMainChatModel', () => {
       .mock.calls.map(
         (call) => JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>,
       )
-    expect(bodies[1].thinking).toEqual({ type: 'disabled' })
-    // The second strip removed everything; the next turn is sent bare.
-    expect(bodies[2].thinking).toBeUndefined()
-    expect(bodies[2].chat_template_kwargs).toBeUndefined()
-    expect(bodies[2].enable_thinking).toBeUndefined()
-    expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(4)
+    // The named strip kept the hazards; the hazardous strip kept the disables.
+    expect(bodies[1].thinking_budget).toBe(0)
+    expect(bodies[2].thinking).toEqual({ type: 'disabled' })
+    expect(bodies[2].thinking_budget).toBeUndefined()
+    // The third strip removed everything; it is what the next turn is sent as.
+    expect(bodies[3].thinking).toBeUndefined()
+    expect(bodies[3].chat_template_kwargs).toBeUndefined()
+    expect(bodies[3].enable_thinking).toBeUndefined()
+    expect(bodies[4].thinking).toBeUndefined()
+    expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(5)
   })
 
   // A rejection learned from a guess never silences the user's own word: the

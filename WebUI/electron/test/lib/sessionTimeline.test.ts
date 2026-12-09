@@ -2392,6 +2392,31 @@ describe('the live status line of a running Turn', () => {
     expect(items[0]).toMatchObject({ questionKey: 'session:s1' })
   })
 
+  it('shows what an Agent Turn waits on before it streams', () => {
+    const items = sessionTimelineItems([], {
+      agents: [
+        liveAgent([agentMessage('u1', 'user', 'go')], {
+          activity: { label: 'Starting Hermes Agent…' },
+        }),
+      ],
+    })
+
+    expect(detailsOf(items[0]).live).toEqual({ kind: 'activity', label: 'Starting Hermes Agent…' })
+    expect(liveTextOf(items[0])).toBe('Starting Hermes Agent…')
+  })
+
+  it("names an Agent Turn's running tool over what it waits on", () => {
+    const items = sessionTimelineItems([], {
+      agents: [
+        liveAgent([agentMessage('u1', 'user', 'go'), agentAnswer([runningTool('searchWeb')])], {
+          activity: { label: 'Loading model…' },
+        }),
+      ],
+    })
+
+    expect(liveTextOf(items[0])).toBe('Running searchWeb…')
+  })
+
   it('says a chat Turn is reasoning while its reasoning streams', () => {
     const items = sessionTimelineItems([], {
       chat: [chatMessage('u1', 'user', 'hi'), chatAnswer([streamingReasoning])],

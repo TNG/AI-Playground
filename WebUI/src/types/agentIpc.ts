@@ -6,7 +6,7 @@ import {
   AgentFollowUpTagSchema,
   AgentRunTagSchema,
 } from './agentSessionIpc'
-import type { IpcDataResult, IpcFail } from './ipcChannels'
+import type { IpcDataResult, IpcFail, IpcOk } from './ipcChannels'
 import { OverviewChromeSchema } from './overviewChrome'
 
 /** The error an agent turn fails with when the user declines its model's download. */
@@ -208,6 +208,16 @@ export const AgentModeTurnConfigSchema = z.object({
 
 /** The turn the open Hermes Session would run: its model and tools serve the dashboard's chats. */
 export type HermesIdleTargetRequest = AgentModeTurnConfig
+
+/** What opening the Hermes dashboard waits on: the gateway, a frontend build, the server. */
+export type HermesDashboardPhase = 'gateway' | 'build' | 'server'
+
+export type HermesDashboardProblem = 'not-installed' | 'gateway' | 'exited' | 'timeout'
+
+export type HermesDashboardState =
+  { status: 'idle' } | { status: 'starting'; phase: HermesDashboardPhase } | { status: 'ready' }
+
+export type HermesOpenDashboardResult = IpcOk | (IpcFail & { problem?: HermesDashboardProblem })
 
 export type AgentModeModelConfig = z.infer<typeof AgentModeModelConfigSchema>
 export type AgentToolSpec = z.infer<typeof AgentToolSpecSchema>

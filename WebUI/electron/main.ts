@@ -118,7 +118,7 @@ import {
 } from './agent/piAgentManager'
 import { startAgentTurnOnHarness } from './agent/agentHarness'
 import {
-  hermesDashboardUrl,
+  openHermesDashboard,
   hermesService,
   setHermesIdleTarget,
   setHermesModelSource,
@@ -2317,7 +2317,7 @@ function initEventHandle() {
     buildHermesRegistry({
       hermesService,
       setIdleTarget: setHermesIdleTarget,
-      dashboardUrl: hermesDashboardUrl,
+      openDashboard: openHermesDashboard,
     }),
   )
 

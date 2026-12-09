@@ -1,16 +1,19 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { HermesBackendService } from '../../adapters/backends/hermesBackendService.ts'
+import {
+  hermesDashboardError,
+  type HermesBackendService,
+} from '../../adapters/backends/hermesBackendService.ts'
 import { cloudProviderKey } from '../../adapters/cloudUpstream.ts'
 import { resolveModels } from '../../adapters/remoteUpdates.ts'
 import { ensureChatBackendReady } from '../../chat/chatReadiness.ts'
-import { emitHermesModelPicked } from '../../kernel/kernelBus.ts'
+import { emitHermesDashboard, emitHermesModelPicked } from '../../kernel/kernelBus.ts'
 import { finishTextRequest, submitTextRequest } from '../../kernel/orchestrator.ts'
 import { appShutdown } from '../../kernel/shutdown.ts'
 import { readPreferenceSection } from '../../persist/preferencesFile.ts'
 import { appLoggerInstance } from '../../observability/logger.ts'
-import type { HermesIdleTargetRequest } from '@/types/agentIpc'
+import type { HermesDashboardPhase, HermesIdleTargetRequest } from '@/types/agentIpc'
 import { startHermesLlmProxy, type HermesLlmProxy } from './hermesLlmProxy.ts'
 import { startAipgMcpServer, type AipgMcpServer } from './aipgMcpServer.ts'
 import { storedAttachmentsFolder } from '../piSessionLifecycle.ts'
@@ -142,7 +145,14 @@ export function wireHermesService(next: HermesBackendService): void {
   })
   next.setDashboardHooks({
     onModelPicked: (id) => void emitPick(id),
-    onDashboardRunning: (running) => (running ? startMirrorPoll() : stopMirrorPoll()),
+    onDashboardRunning: (running) => {
+      if (running) {
+        startMirrorPoll()
+        return
+      }
+      stopMirrorPoll()
+      if (!opening) emitHermesDashboard({ status: 'idle' })
+    },
   })
 }
 
@@ -150,22 +160,56 @@ export function hermesService(): HermesBackendService | null {
   return service
 }
 
+let opening: Promise<void> | null = null
+let openingFor: string | undefined
+
+/**
+ * Opens the dashboard in the browser once it is up. Clicks while it starts share that one start
+ * and one browser tab, on the Session asked for last.
+ */
+export function openHermesDashboard(
+  harnessSessionId: string | undefined,
+  openUrl: (url: string) => Promise<void>,
+): Promise<void> {
+  openingFor = harnessSessionId
+  opening ??= (async () => {
+    try {
+      const url = await hermesDashboardUrl(
+        () => openingFor,
+        (phase) => emitHermesDashboard({ status: 'starting', phase }),
+      )
+      emitHermesDashboard({ status: 'ready' })
+      await openUrl(url)
+    } catch (error) {
+      emitHermesDashboard({ status: service?.dashboardIsRunning() ? 'ready' : 'idle' })
+      throw error
+    }
+  })().finally(() => {
+    opening = null
+  })
+  return opening
+}
+
 /**
  * The dashboard, on the chat of the given Harness Session when Hermes has it: its chat tab
  * otherwise continues whichever session it last had, not the one the user is looking at.
  */
-export async function hermesDashboardUrl(harnessSessionId?: string): Promise<string> {
-  if (!service) throw new Error('Hermes Agent is not available')
-  const url = await service.ensureDashboard()
+async function hermesDashboardUrl(
+  harnessSessionId: () => string | undefined,
+  onPhase: (phase: HermesDashboardPhase) => void,
+): Promise<string> {
+  if (!service) throw hermesDashboardError('not-installed', 'Hermes Agent is not available')
+  const url = await service.ensureDashboard(onPhase)
+  const sessionId = harnessSessionId()
   const access = service.dashboardAccess()
-  if (!harnessSessionId || !access) return url
-  const known = await fetch(`${url}/api/sessions/${encodeURIComponent(harnessSessionId)}`, {
+  if (!sessionId || !access) return url
+  const known = await fetch(`${url}/api/sessions/${encodeURIComponent(sessionId)}`, {
     headers: access.headers,
     signal: AbortSignal.timeout(5000),
   })
     .then((response) => response.ok)
     .catch(() => false)
-  return known ? `${url}/chat?resume=${encodeURIComponent(harnessSessionId)}` : url
+  return known ? `${url}/chat?resume=${encodeURIComponent(sessionId)}` : url
 }
 
 // ── The open Hermes Session's model, for the dashboard's own chats ──

@@ -44,7 +44,7 @@ export function describeSettingsProblem(
   if (problem.field === 'harness') {
     return (
       labels.AGENT_SETTINGS_HARNESS_UNUSABLE_DETAIL ??
-      'The Hermes Agent harness is only available in Agent Box mode. Switch modes in the Component Manager to use it.'
+      'The Hermes Agent harness is only available in agent box mode. Switch modes in the Component Manager to use it.'
     )
   }
   const template =

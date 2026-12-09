@@ -140,7 +140,7 @@ describe('sessionSettingsProblems', () => {
   it('words the harness problem as a mode switch, not a settings fix', () => {
     const problem = { field: 'harness', value: 'Hermes Agent' } as const
     expect(describeSettingsProblem(problem, {})).toBe(
-      'The Hermes Agent harness is only available in Agent Box mode. Switch modes in the Component Manager to use it.',
+      'The Hermes Agent harness is only available in agent box mode. Switch modes in the Component Manager to use it.',
     )
     // The generic template names a {setting} field; the harness wording never does.
     expect(describeSettingsProblem(problem, {})).not.toContain('{')

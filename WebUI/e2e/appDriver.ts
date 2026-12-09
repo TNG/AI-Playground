@@ -201,7 +201,7 @@ export class AppDriver {
 
   /**
    * The reduced modes (Essentials, Studio) ship no Agent Maker, so a suite that
-   * creates Agents needs the full Agent Box. Stages it through the wizard and
+   * creates Agents needs the full agent box. Stages it through the wizard and
    * applies it; a no-op when the header's Agent Library button is already there
    * (the full modes, or no mode chosen yet). Deliberately does not touch the
    * backends' install selection, so a configured Channels backend stays on.
@@ -212,11 +212,11 @@ export class AppDriver {
       .getByRole('button', { name: 'Open the Agent Library', exact: true })
     if (await libraryButton.isVisible().catch(() => false)) return
 
-    await test.step('Switch to the Agent Box mode for the Agent Maker', async () => {
+    await test.step('Switch to the agent box mode for the Agent Maker', async () => {
       await this.shell.openSetupWizard()
       await this.wizard.expectVisible()
-      const staged = await this.wizard.selectHardwareMode('Agent Box')
-      expect(staged, 'the wizard should offer the Agent Box mode').toBe(true)
+      const staged = await this.wizard.selectHardwareMode('agent box')
+      expect(staged, 'the wizard should offer the agent box mode').toBe(true)
       await this.wizard.continueOut()
       await this.shell.expectRunning()
       await this.shell.ensureSettingsClosed()

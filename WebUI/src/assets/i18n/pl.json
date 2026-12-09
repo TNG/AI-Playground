@@ -1451,7 +1451,7 @@
   "SETTINGS_OPEN_COMFYUI": "Otwórz ComfyUI",
   "SETTINGS_COMFYUI_OPEN_FAILED": "Nie udało się otworzyć ComfyUI",
   "SETTINGS_OPEN_HERMES": "Otwórz Hermes",
-  "SETTINGS_OPEN_HERMES_INFO": "Otwiera panel Hermes Agent w przeglądarce: sesje, umiejętności, narzędzia i ustawienia. Otwiera się, gdy panel jest gotowy, co chwilę trwa podczas uruchamiania Hermes Agent.",
+  "SETTINGS_OPEN_HERMES_INFO": "Otwiera panel Hermes Agent w przeglądarce: sesje, umiejętności, narzędzia i ustawienia. Otwiera się, gdy panel jest gotowy, co może chwilę potrwać podczas uruchamiania Hermes Agent.",
   "SETTINGS_HERMES_OPEN_FAILED": "Nie udało się otworzyć Hermes",
   "SETTINGS_HERMES_STARTING_GATEWAY": "Uruchamianie Hermes Agent…",
   "SETTINGS_HERMES_STARTING_BUILD": "Budowanie panelu, może to potrwać kilka minut…",

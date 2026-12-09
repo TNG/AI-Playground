@@ -34,7 +34,7 @@ export const useHermesDashboard = defineStore('hermesDashboard', () => {
 
   async function open(harnessSessionId?: string): Promise<void> {
     const result = await window.electronAPI.hermes.openDashboard(harnessSessionId)
-    if (result.success) return
+    if (result.success || result.problem === 'stopped') return
     errors.report(
       createAppError({
         category: 'backend',

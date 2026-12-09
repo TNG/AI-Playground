@@ -1,4 +1,4 @@
-import { type ElectronApplication, type Page, expect } from '@playwright/test'
+import { type ElectronApplication, type Page, type WebSocket, expect } from '@playwright/test'
 
 // The Hermes dashboard opens in the OS browser. The test swaps `shell.openExternal` in main for
 // a recorder, so no real browser opens on the test box, then loads the recorded URL in a window
@@ -36,14 +36,45 @@ export async function expectDashboardChatLive(
     await win.loadURL('about:blank')
   })
   const page = await pagePromise
-  const terminal = page.waitForEvent('websocket', {
-    predicate: (socket) => socket.url().includes('/api/pty'),
-    timeout,
-  })
+  const terminal = terminalOutput(page, timeout)
+  terminal.catch(() => {})
   await page.goto(`${new URL(dashboardUrl).origin}/chat`)
-  const socket = await terminal
-  await socket.waitForEvent('framereceived', { timeout })
+  await terminal
   await expect(page.getByText('Chat disconnected.')).toHaveCount(0)
   await expect(page.getByText('Chat is reconnecting.')).toHaveCount(0)
   return page
+}
+
+/**
+ * Resolves on the chat terminal's first output, listening from before the page loads. Hermes
+ * reports a terminal that cannot start as one red line and a close, and control messages as JSON.
+ */
+function terminalOutput(page: Page, timeout: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const settle = (error?: Error) => {
+      clearTimeout(timer)
+      page.off('websocket', onSocket)
+      if (error) reject(error)
+      else resolve()
+    }
+    const timer = setTimeout(
+      () => settle(new Error('The dashboard chat terminal sent no output')),
+      timeout,
+    )
+    const onSocket = (socket: WebSocket) => {
+      if (!socket.url().includes('/api/pty')) return
+      socket.on('framereceived', ({ payload }) => {
+        const text = payload.toString()
+        if (text.startsWith('\r\n\x1b[31m')) {
+          settle(new Error(`The dashboard chat terminal did not start: ${text.trim()}`))
+        } else if (!text.trimStart().startsWith('{')) {
+          settle()
+        }
+      })
+      socket.on('close', () =>
+        settle(new Error('The dashboard chat terminal closed before it sent output')),
+      )
+    }
+    page.on('websocket', onSocket)
+  })
 }

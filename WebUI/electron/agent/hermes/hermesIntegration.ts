@@ -200,16 +200,19 @@ async function hermesDashboardUrl(
 ): Promise<string> {
   if (!service) throw hermesDashboardError('not-installed', 'Hermes Agent is not available')
   const url = await service.ensureDashboard(onPhase)
-  const sessionId = harnessSessionId()
-  const access = service.dashboardAccess()
-  if (!sessionId || !access) return url
-  const known = await fetch(`${url}/api/sessions/${encodeURIComponent(sessionId)}`, {
-    headers: access.headers,
-    signal: AbortSignal.timeout(5000),
-  })
-    .then((response) => response.ok)
-    .catch(() => false)
-  return known ? `${url}/chat?resume=${encodeURIComponent(sessionId)}` : url
+  for (;;) {
+    const sessionId = harnessSessionId()
+    const access = service.dashboardAccess()
+    if (!sessionId || !access) return url
+    const known = await fetch(`${url}/api/sessions/${encodeURIComponent(sessionId)}`, {
+      headers: access.headers,
+      signal: AbortSignal.timeout(5000),
+    })
+      .then((response) => response.ok)
+      .catch(() => false)
+    if (harnessSessionId() !== sessionId) continue
+    return known ? `${url}/chat?resume=${encodeURIComponent(sessionId)}` : url
+  }
 }
 
 // ── The open Hermes Session's model, for the dashboard's own chats ──

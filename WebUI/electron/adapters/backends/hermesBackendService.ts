@@ -104,6 +104,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private endpointProvider: (() => Promise<HermesIntegrationEndpoints>) | null = null
   private dashboard: { process: ChildProcess; url: string } | null = null
   private dashboardStarting: Promise<string> | null = null
+  private dashboardGeneration = 0
   private frontendBuild: ChildProcess | null = null
   private pendingToolCatalog = ''
   private gatewayToolCatalog: string | null = null
@@ -446,6 +447,12 @@ export class HermesBackendService extends LongLivedPythonApiService {
   }
 
   private async startDashboard(onPhase?: (phase: HermesDashboardPhase) => void): Promise<string> {
+    const generation = this.dashboardGeneration
+    const throwIfStopped = () => {
+      if (generation !== this.dashboardGeneration) {
+        throw hermesDashboardError('stopped', 'Hermes was stopped while its dashboard started')
+      }
+    }
     if (!(await this.serviceIsSetUp())) {
       throw hermesDashboardError('not-installed', 'Hermes Agent is not installed')
     }
@@ -458,13 +465,16 @@ export class HermesBackendService extends LongLivedPythonApiService {
       }
     }
     onPhase?.('server')
-    if (!(await this.prepareFrontends(() => onPhase?.('build')))) {
+    const prebuilt = await this.prepareFrontends(() => onPhase?.('build'))
+    throwIfStopped()
+    if (!prebuilt) {
       this.appLogger.warn('Hermes frontends not prebuilt; the dashboard builds them', this.name)
     }
     onPhase?.('server')
     await this.resolveEndpoints()
     this.writeRuntimeConfig(this.runSettings)
     const port = await getPort({ port: portNumbers(19100, 19199) })
+    throwIfStopped()
     const url = `http://127.0.0.1:${port}`
     const child = spawnBackend(
       this.hermesBin,
@@ -551,6 +561,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   }
 
   async stop(): Promise<BackendStatus> {
+    this.dashboardGeneration += 1
     const build = this.frontendBuild
     if (build) await terminateProcessTree(build, { name: this.name, appLogger: this.appLogger })
     await this.stopDashboard()

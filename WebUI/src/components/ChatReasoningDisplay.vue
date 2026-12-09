@@ -11,7 +11,6 @@ const props = defineProps<{
   // only attached once the block finishes, so the increasing timer relies on
   // this instead.
   liveStartedAt?: number
-  onCopy?: (text: string) => void
 }>()
 
 const isExpanded = ref(false)
@@ -65,7 +64,6 @@ const statusText = computed(() => {
       v-if="isExpanded"
       class="border-l-2 border-border pl-4 text-muted-foreground"
       :content="text ?? ''"
-      :on-copy="onCopy"
     />
   </div>
 </template>

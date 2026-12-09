@@ -36,7 +36,7 @@
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div class="rounded-md border border-border px-3 py-2 text-sm">
-          <MarkdownRenderer :content="prompt.agentRun.prompt" :on-copy="copyText" />
+          <MarkdownRenderer :content="prompt.agentRun.prompt" />
         </div>
       </CollapsibleContent>
     </Collapsible>
@@ -69,7 +69,7 @@
         </Button>
       </div>
     </template>
-    <MarkdownRenderer v-else-if="prompt.text" :content="prompt.text" :on-copy="copyText" />
+    <MarkdownRenderer v-else-if="prompt.text" :content="prompt.text" />
     <p v-else-if="prompt.placeholder" class="text-muted-foreground italic">
       {{ prompt.placeholder }}
     </p>

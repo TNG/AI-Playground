@@ -173,7 +173,7 @@ export class AppDriver {
         // NVIDIA machine on an Intel mode with OpenVINO offered; every run starts from its own.
         if (onNvidiaMachine()) {
           await test.step('Keep the NVIDIA Hardware Mode', async () => {
-            await this.wizard.selectHardwareMode('studio for NVIDIA CUDA')
+            await this.wizard.selectHardwareMode('agent box for NVIDIA CUDA')
           })
         }
 

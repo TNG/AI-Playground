@@ -859,7 +859,7 @@
   "PRODUCT_MODE_AGENT_BOX_SUPPORTED_HARDWARE": "Mọi phần cứng AI Playground hỗ trợ; dành cho người dùng muốn bộ công cụ tác nhân đầy đủ",
   "PRODUCT_MODE_NVIDIA_TITLE_ONE": "AI",
   "PRODUCT_MODE_NVIDIA_TITLE_TWO": "PLAYGROUND",
-  "PRODUCT_MODE_NVIDIA_SUBTITLE": "studio cho NVIDIA CUDA",
+  "PRODUCT_MODE_NVIDIA_SUBTITLE": "agent box cho NVIDIA CUDA",
   "PRODUCT_MODE_NVIDIA_DESCRIPTION": "Chế độ tăng tốc bằng CUDA cho GPU NVIDIA. Dùng CUDA PyTorch và vô hiệu hóa các backend OpenVINO.",
   "PRODUCT_MODE_NVIDIA_SUPPORTED_HARDWARE": "GPU NVIDIA RTX với 8 GB vRAM trở lên",
   "SETUP_WIZARD_TITLE": "AI Playground Setup",

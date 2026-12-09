@@ -295,7 +295,7 @@ test('Channels and Hybrid Cloud setup open inside the Component Manager tab', as
 
 /** The mode option name that matches the Hardware Mode row's current text. */
 function modeOptionNameFor(rowText: string): string {
-  if (/NVIDIA|CUDA/i.test(rowText)) return 'AI PLAYGROUND studio for NVIDIA CUDA'
+  if (/NVIDIA|CUDA/i.test(rowText)) return 'AI PLAYGROUND agent box for NVIDIA CUDA'
   if (/essentials/i.test(rowText)) return 'AI PLAYGROUND essentials'
   if (/agent box/i.test(rowText)) return 'AI PLAYGROUND agent box'
   return 'AI PLAYGROUND studio'

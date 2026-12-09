@@ -859,7 +859,7 @@
   "PRODUCT_MODE_AGENT_BOX_SUPPORTED_HARDWARE": "AI Playground'un desteklediği her donanım; tam aracı setini isteyen kullanıcılar için önerilir",
   "PRODUCT_MODE_NVIDIA_TITLE_ONE": "AI",
   "PRODUCT_MODE_NVIDIA_TITLE_TWO": "PLAYGROUND",
-  "PRODUCT_MODE_NVIDIA_SUBTITLE": "NVIDIA CUDA için studio",
+  "PRODUCT_MODE_NVIDIA_SUBTITLE": "NVIDIA CUDA için agent box",
   "PRODUCT_MODE_NVIDIA_DESCRIPTION": "NVIDIA GPU'lar için CUDA hızlandırmalı mod. CUDA PyTorch kullanır ve OpenVINO arka uçlarını devre dışı bırakır.",
   "PRODUCT_MODE_NVIDIA_SUPPORTED_HARDWARE": "8 GB+ VRAM'e sahip NVIDIA RTX GPU",
   "SETUP_WIZARD_TITLE": "AI Playground Kurulumu",

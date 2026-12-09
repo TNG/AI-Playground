@@ -859,7 +859,7 @@
   "PRODUCT_MODE_AGENT_BOX_SUPPORTED_HARDWARE": "Any AI Playground supported hardware; recommended for users who want the full agent toolset",
   "PRODUCT_MODE_NVIDIA_TITLE_ONE": "AI",
   "PRODUCT_MODE_NVIDIA_TITLE_TWO": "PLAYGROUND",
-  "PRODUCT_MODE_NVIDIA_SUBTITLE": "studio for NVIDIA CUDA",
+  "PRODUCT_MODE_NVIDIA_SUBTITLE": "agent box for NVIDIA CUDA",
   "PRODUCT_MODE_NVIDIA_DESCRIPTION": "CUDA-accelerated mode for NVIDIA GPUs. Uses CUDA PyTorch and disables OpenVINO backends.",
   "PRODUCT_MODE_NVIDIA_SUPPORTED_HARDWARE": "NVIDIA RTX GPU with 8GB+ VRAM",
   "SETUP_WIZARD_TITLE": "AI Playground Setup",

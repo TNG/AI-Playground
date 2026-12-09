@@ -50,7 +50,23 @@ import {
   setLastChatBackendLoadActive,
   setTurnChatBackendLoad,
 } from './chatReadiness'
-import { retrieveRagForTurn } from './ragRetrieval'
+import { retrieveDocumentContext, withDocumentContext } from '../rag/documentContext'
+import type { ChatRagRequest } from '@/types/chatIpc'
+
+async function retrieveRagForTurn(
+  rag: ChatRagRequest,
+  baseSystemPrompt: string,
+  abortSignal?: AbortSignal,
+): Promise<{ systemPrompt: string; sourceText: string | null }> {
+  const { query, ...request } = rag
+  const context = await retrieveDocumentContext(request, query, abortSignal)
+  return context
+    ? {
+        systemPrompt: withDocumentContext(baseSystemPrompt, context),
+        sourceText: context.sourceText,
+      }
+    : { systemPrompt: baseSystemPrompt, sourceText: null }
+}
 import { executeChatComfyTool } from './chatComfyTool'
 import { sessionDeviceFromTrace } from '../artifact/mediaDeviceGate.ts'
 import { executeChatMcpTool, isChatMcpTool } from './chatMcpTool'

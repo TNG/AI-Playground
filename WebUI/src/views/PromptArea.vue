@@ -45,11 +45,7 @@
         <PromptStatusBar />
         <!-- RAG Documents Display (only when RAG is enabled and has documents) -->
         <div
-          v-if="
-            promptStore.getCurrentMode() === 'chat' &&
-            canAttachDocuments &&
-            checkedRagDocuments.length > 0
-          "
+          v-if="canAttachDocuments && checkedRagDocuments.length > 0"
           class="text-xs relative top-11 z-5 -left-1 -mt-11 mx-2 mb-3 flex flex-wrap items-center gap-2 px-1 py-1"
         >
           <span class="text-muted-foreground flex items-center gap-1">
@@ -100,7 +96,7 @@
             ref="textareaRef"
             class="resize-none w-full h-48 px-4 pb-16 bg-background/50 rounded-md outline-none border border-border focus-visible:ring-[1px] focus-visible:ring-primary"
             :class="{
-              [`pt-${checkedRagDocuments.length > 0 && canAttachDocuments && promptStore.getCurrentMode() === 'chat' ? 8 : 3}`]: true,
+              [`pt-${checkedRagDocuments.length > 0 && canAttachDocuments ? 8 : 3}`]: true,
               'opacity-50 cursor-not-allowed text-transparent placeholder-transparent':
                 !isPromptModifiable,
               'border-primary bg-primary/10': isOverDropZone,
@@ -416,8 +412,10 @@ const canAttachImages = computed(() => {
 })
 
 // Check if documents can be attached (RAG enabled)
+// A preset that searches its own document list (aiDAPTIV) indexes them instead of attaching them.
 const canAttachDocuments = computed(() => {
-  if (promptStore.getCurrentMode() !== 'chat') return false
+  const mode = promptStore.getCurrentMode()
+  if (mode !== 'chat' && mode !== 'agent') return false
   return activeChatPreset.value?.enableRAG === true
 })
 
@@ -1044,7 +1042,7 @@ async function handleFileInput(event: Event) {
 
   const files = Array.from(target.files)
   if (promptStore.getCurrentMode() === 'agent') {
-    await agentMode.attachFiles(files)
+    await attachAgentFiles(files)
     target.value = ''
     return
   }
@@ -1101,6 +1099,14 @@ async function handleFileInput(event: Event) {
 
   // Reset input
   target.value = ''
+}
+
+/** Files go into the agent's attachments, documents into the list a document preset searches. */
+async function attachAgentFiles(files: File[]) {
+  const documents = canAttachDocuments.value ? files.filter(isDocumentFile) : []
+  const others = files.filter((file) => !documents.includes(file))
+  if (others.length > 0) await agentMode.attachFiles(others)
+  if (documents.length > 0) await addDocumentsToRagList(documents)
 }
 
 // Add documents to RAG list
@@ -1165,7 +1171,7 @@ async function onDrop(files: File[] | null) {
   if (!files || files.length === 0 || downloadGroup.value) return
 
   if (promptStore.getCurrentMode() === 'agent') {
-    await agentMode.attachFiles(files)
+    await attachAgentFiles(files)
     return
   }
 

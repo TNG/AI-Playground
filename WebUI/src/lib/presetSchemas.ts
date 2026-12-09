@@ -292,9 +292,20 @@ export function presetRequiresUserPrompt(preset: ComfyUiPreset): boolean {
   )
 }
 
+/**
+ * Every conversational preset runs on the agent harness. One written without `agentPreset`
+ * (a user or remote preset) is a plain chat preset: its system prompt is the whole prompt.
+ */
+export function onAgentHarness(preset: Preset): Preset {
+  if (preset.type !== 'chat' || preset.agentPreset || preset.category === AUDIO_CATEGORY) {
+    return preset
+  }
+  return { ...preset, agentPreset: true, agentOwnsPrompt: preset.agentOwnsPrompt ?? true }
+}
+
 export function validatePreset(data: unknown): Preset | null {
   try {
-    return PresetSchema.parse(data)
+    return onAgentHarness(PresetSchema.parse(data))
   } catch (error) {
     if (error instanceof z.ZodError) {
       const errorMessages = error.issues

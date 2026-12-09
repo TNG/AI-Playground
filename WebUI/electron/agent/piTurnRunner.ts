@@ -105,6 +105,7 @@ import {
 import { computeWindowSince } from '../adapters/hardware/computeMetrics.ts'
 import type { LlamaCppTimings } from '../chat/turnEngine.ts'
 import { documentsLine } from './sessionDocuments.ts'
+import { retrieveDocumentContext } from '../rag/documentContext.ts'
 
 const logger = appLoggerInstance
 
@@ -691,6 +692,16 @@ export async function startAgentTurn(
       mountedFolders: current.mountedFolders,
       unsandboxed: hostShell,
     })
+    current.documentContext.current = config.documentContext
+      ? await retrieveDocumentContext(
+          config.documentContext,
+          rewound && config.editedPrompt !== true ? rewound.text : prompt,
+          abortController.signal,
+        )
+      : null
+    abortController.signal.throwIfAborted()
+    const ragSource = current.documentContext.current?.sourceText
+    if (ragSource) translator.update({ ragSource })
     const planning = watchPlanningPhase(current)
     markHarnessTurn(current.session, turnId)
     const calls: LlamaCppTimings[] = []
@@ -771,6 +782,7 @@ export async function startAgentTurn(
       })
     } finally {
       abortController.signal.removeEventListener('abort', onAbort)
+      current.documentContext.current = null
     }
     translator.finish({
       ...turnSummary(current.session),

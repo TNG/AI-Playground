@@ -356,9 +356,8 @@ export class AppDriver {
     const deadline = Date.now() + timeout
     let sawNotice = false
     for (;;) {
-      if (await this.downloads.dialog.isVisible().catch(() => false)) {
-        const outcome = await this.downloads.resolve()
-        test.skip(outcome === 'blocked', 'Skipping: a model is gated / unavailable here')
+      if (await this.downloads.isOpen()) {
+        await this.resolveDownloadsOrSkip(`the "${DEV_KM_PRESET_NAME}" models`)
       }
       const notice = await this.main.documentPreReading.isVisible().catch(() => false)
       if (notice && !sawNotice) {

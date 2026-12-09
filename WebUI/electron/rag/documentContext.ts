@@ -1,7 +1,7 @@
 import { appLoggerInstance } from '../observability/logger'
 import { extractMessage } from '@/assets/js/errors/appError'
 import type { EmbedInquiry, IndexedDocument } from '@/types/rag'
-import { augmentSystemPrompt, formatRagSources, type RagSourceDocument } from '@/lib/ragSources'
+import { formatRagSources, type RagSourceDocument } from '@/lib/ragSources'
 import type { DocumentContextRequest } from '@/types/agentIpc'
 
 const appLogger = appLoggerInstance
@@ -59,7 +59,10 @@ export async function retrieveDocumentContext(
   if (abortSignal?.aborted || !query.trim()) return null
   try {
     const d = requireDeps()
-    await d.ensureEmbeddingServerReady(request.embeddingServiceName, request.embeddingModel)
+    const [, section] = await Promise.all([
+      d.ensureEmbeddingServerReady(request.embeddingServiceName, request.embeddingModel),
+      d.loadDocuments(),
+    ])
     if (abortSignal?.aborted) return null
 
     const embeddingUrl = await d.getEmbeddingServerUrl(request.embeddingServiceName)
@@ -71,7 +74,6 @@ export async function retrieveDocumentContext(
       return null
     }
 
-    const section = await d.loadDocuments()
     if (!section || section.length === 0) return null
     const ragList = documentsByHash(section, request.documentHashes)
     if (ragList.length === 0) {
@@ -110,9 +112,4 @@ export async function retrieveDocumentContext(
     )
     return null
   }
-}
-
-/** Under Phison KM the context leads the prompt, the prefix its warmup cached; otherwise it trails. */
-export function withDocumentContext(systemPrompt: string, context: DocumentContext): string {
-  return augmentSystemPrompt(systemPrompt, context.pageContents, context.useGroupRetrieval)
 }

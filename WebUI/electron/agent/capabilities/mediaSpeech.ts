@@ -10,6 +10,7 @@ import {
 } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
 import { askRenderer, isDeclinedDownload } from '../../chat/chatAsk.ts'
+import { extractMessage } from '@/assets/js/errors/appError'
 import { saveGeneratedAudioFile } from '../../persist/audioFiles.ts'
 import { freeName } from '../../persist/fileOps.ts'
 import { noteGeneratedMedia } from '../generatedMedia.ts'
@@ -42,7 +43,7 @@ function speechFailure(
   toolName: string,
 ): { ok: false; message: string; declined?: true } {
   if (!isDeclinedDownload(error)) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    return { ok: false, message: extractMessage(error) }
   }
   const capability = DECLINED_CAPABILITY[toolName] ?? toolName
   return {

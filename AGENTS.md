@@ -656,7 +656,7 @@ the prompt (`phisonKmContextPrefix`), byte-identical to what the warmup prefille
 offers **no tools**: Qwen3.5's template renders the tool list ahead of the system text and gpt-oss
 flags tools in its header, so a warmup sent at upload time, which cannot know the turn's tools,
 would share almost nothing with the question. Its sources ride the reply's metadata as Source
-Docs (`ragSource`), and an answer's metrics line names its first call's cache hits.
+Docs (`ragSource`), and an answer's metrics line names its prompt-cache hits.
 
 **Testing KM without a Phison SSD.** In developer mode the prompt bar offers `aiDAPTIV (test)`
 (`src/lib/devKmPreset.ts`): KM on the standard llama.cpp build with Qwen3.5-4B, the build gate

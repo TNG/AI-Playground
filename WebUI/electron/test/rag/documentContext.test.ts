@@ -1,17 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DocumentContextRequest } from '@/types/agentIpc'
 import { PHISON_KM_RAG_PREFIX } from '@/types/phisonKmRag'
+import { augmentSystemPrompt } from '@/lib/ragSources'
 
 vi.mock('../../observability/logger.ts', () => ({
   appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
-const {
-  retrieveDocumentContext,
-  withDocumentContext,
-  setDocumentContextDeps,
-  resetDocumentContextDepsForTest,
-} = await import('../../rag/documentContext')
+const { retrieveDocumentContext, setDocumentContextDeps, resetDocumentContextDepsForTest } =
+  await import('../../rag/documentContext')
 
 const request: DocumentContextRequest = {
   documentHashes: ['hash-a'],
@@ -75,7 +72,7 @@ describe('retrieveDocumentContext', () => {
       }),
     )
     expect(context?.sourceText).toBe('warranty.pdf (Lines 3-5)')
-    const prompt = withDocumentContext('Be brief.', context!)
+    const prompt = augmentSystemPrompt('Be brief.', context!.pageContents, false)
     expect(prompt).toContain('two years parts')
     expect(prompt.startsWith('Be brief.')).toBe(true)
   })
@@ -83,7 +80,12 @@ describe('retrieveDocumentContext', () => {
   it('leads the prompt with the KM prefix when group retrieval is on', async () => {
     wire()
     const context = await retrieveDocumentContext({ ...request, useGroupRetrieval: true }, query)
-    expect(withDocumentContext('Be brief.', context!).startsWith(PHISON_KM_RAG_PREFIX)).toBe(true)
+    expect(context!.useGroupRetrieval).toBe(true)
+    expect(
+      augmentSystemPrompt('Be brief.', context!.pageContents, true).startsWith(
+        PHISON_KM_RAG_PREFIX,
+      ),
+    ).toBe(true)
   })
 
   it('has no context when the embedding URL is missing', async () => {

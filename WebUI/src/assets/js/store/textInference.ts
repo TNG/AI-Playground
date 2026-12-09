@@ -1807,23 +1807,8 @@ export const useTextInference = defineStore(
     }
 
     // ========================================================================
-    // Per-thread preset stamping & reactivation
+    // Preset reactivation
     // ========================================================================
-
-    /**
-     * Resolve the chat preset (+ variant) that should drive inference for a
-     * given conversation: the live settings selection.
-     */
-    function resolvePresetForConversation(
-      _conversationKey: string,
-    ): { presetName: string; variant: string | null } | null {
-      const presetName = presetsStore.activePresetName
-      if (!presetName) return null
-      return {
-        presetName,
-        variant: presetsStore.activeVariantName[presetName] ?? null,
-      }
-    }
 
     /**
      * Direct-apply preset reactivation: switch globals (active preset, variant,
@@ -2283,8 +2268,6 @@ export const useTextInference = defineStore(
       resetActivePresetSettings,
       settingsPerPreset,
       loadSettingsForActivePreset,
-      // Per-thread stamping & reactivation
-      resolvePresetForConversation,
       applyPresetToGlobals,
       pauseChatBackendSelectionMemory,
 
@@ -2329,8 +2312,6 @@ export const useTextInference = defineStore(
       reasoningEffort,
       modelSupportsReasoningEffort,
       effectiveReasoningEffort,
-
-      // Backend preparation state and methods
 
       // RAG state
       willUseRag,

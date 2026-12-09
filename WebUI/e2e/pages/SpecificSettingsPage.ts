@@ -531,7 +531,7 @@ export class SpecificSettingsPage {
    * guard against either. Only llama.cpp (and OpenVINO on the NPU) render one.
    */
   async setContextSize(tokens: number): Promise<boolean> {
-    const input = this.panel().getByLabel('Context Size')
+    const input = this.contextSizeInput
     // Wait briefly rather than probing with a bare isVisible(): the row renders a
     // beat after a backend switch, so an immediate check would race the re-render
     // and report "unsupported" for a backend that does support it.

@@ -1114,6 +1114,23 @@ describe('the turn an Answer started', () => {
     )
   }, 30000)
 
+  it('holds its Session as still reporting until its reply has been delivered', async () => {
+    expect(await notifier.replyDeliveryInFlight(newsSessionRef)).toBe(false)
+    let midTurn: boolean | null = null
+    await withWaitingTurn(
+      SESSION,
+      async () => {
+        midTurn = await notifier.replyDeliveryInFlight(newsSessionRef)
+      },
+      answerTurn(),
+    )
+    expect(midTurn).toBe(true)
+    await vi.waitFor(() => expect(sent.map((s) => s.replyTo)).toEqual(['answer-77']))
+    await vi.waitFor(async () => {
+      expect(await notifier.replyDeliveryInFlight(newsSessionRef)).toBe(false)
+    })
+  }, 30000)
+
   it('replies, pauses and fails on the asking Channel alone, with every Channel enabled', async () => {
     notifier.setNotificationConfig({ ...CONFIG, channels: ['slack', 'telegram', 'local-web'] })
     await withWaitingTurn(SESSION, pauseForQuestion, answerTurn())

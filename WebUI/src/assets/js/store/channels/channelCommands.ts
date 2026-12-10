@@ -32,7 +32,8 @@ export type ChannelCallback = {
   run: (context: Omit<ChannelCommandContext, 'args'>, value: string) => Promise<void>
 }
 
-const COMMAND = /^\/([a-z]+)(?:\s+([\s\S]*))?$/i
+// Telegram command names may contain digits and underscores.
+const COMMAND = /^\/([a-z0-9_]+)(?:\s+([\s\S]*))?$/i
 
 /** `/load 2` → `{ name: 'load', args: '2' }`; null for text that is not a command. */
 export function parseCommand(text: string): { name: string; args: string } | null {

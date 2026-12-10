@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import type { UIMessageChunk } from 'ai'
 import { ConversationThreadMetaSchema } from './conversationIpc'
+import {
+  CLOUD_THINKING_OFF_MECHANISMS,
+  CLOUD_THINKING_OFF_SHAPES,
+  type CloudThinkingOffSelection,
+} from '@/lib/cloudReasoning'
 
 // The chat-turn IPC contract (docs/architecture-target.md §7, step 6): the
 // renderer's Chat keeps message state and tool cards, but the AI SDK call
@@ -42,6 +47,23 @@ export const ChatRagRequestSchema = z.object({
   perDocResults: z.number().int().positive(),
 })
 export type ChatRagRequest = z.infer<typeof ChatRagRequestSchema>
+
+/**
+ * How a cloud turn switches a model's thinking off (lib/cloudReasoning): the
+ * model's own word — one mechanism — or the provider's checkbox bundle, where
+ * an absent shape key means ON. Validated on the wire for both chat
+ * (`cloudThinkingOff`) and agent (`agentIpc.ts`) turns.
+ */
+export const CloudThinkingOffSelectionSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('mechanism'),
+    mechanism: z.enum(CLOUD_THINKING_OFF_MECHANISMS),
+  }),
+  z.object({
+    kind: z.literal('toggles'),
+    toggles: z.partialRecord(z.enum(CLOUD_THINKING_OFF_SHAPES), z.boolean()),
+  }),
+]) satisfies z.ZodType<CloudThinkingOffSelection>
 
 /**
  * Everything the main-side model factory needs, resolved by the renderer at
@@ -91,6 +113,27 @@ export const ChatModelConfigSchema = z.object({
   supportsVision: z.boolean().optional(),
   /** Cloud providers inline reasoning; extract it into reasoning parts. */
   extractReasoning: z.boolean().optional(),
+  /**
+   * Cloud turns only: ask the provider's model to think, in the dialect its
+   * base URL (or, for a resold GLM, its id) implies — see lib/cloudReasoning.
+   * Absent or false sends no reasoning parameter at all.
+   */
+  cloudReasoning: z.boolean().optional(),
+  /**
+   * Cloud turns only, with `cloudReasoning` present: how thinking is switched
+   * off — the model's own Edit-Capabilities word as one mechanism, or a
+   * checkbox bundle where an absent shape means ON. Absent on a known
+   * provider (nothing stored) falls back to the auto dialect's single shape.
+   * See lib/cloudReasoning. Shared with the agent turn contract
+   * (`agentIpc.ts` imports the schema below).
+   */
+  cloudThinkingOff: CloudThinkingOffSelectionSchema.optional(),
+  /**
+   * Cloud turns only: the ask direction's learned state — this provider
+   * already rejected the model's thinking-on request, so an on-turn sends no
+   * ask parameter rather than fail. Never affects the off direction.
+   */
+  cloudThinkingAskRejected: z.boolean().optional(),
   /** Trace context for the turn (no-op unless the developer opted into tracing). */
   trace: z.record(z.string(), z.unknown()).optional(),
   /** Ask llama.cpp for per-token timings in raw chunks (`timings_per_token`). */

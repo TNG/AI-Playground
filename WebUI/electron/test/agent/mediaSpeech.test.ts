@@ -41,6 +41,7 @@ function declinedDownload(message: string): Error {
 }
 
 const { buildSpeechTools } = await import('../../agent/capabilities/mediaSpeech.ts')
+const { turnMediaSource } = await import('../../agent/capabilities/mediaTurnSource')
 
 const SYNTHESIZE_SPEC: AgentToolSpec = {
   name: 'synthesizeTextToSpeech',
@@ -67,6 +68,7 @@ async function buildTool(
 ): Promise<BuiltTool> {
   const host = {
     sessionId: 'session-1',
+    media: turnMediaSource('session-1'),
     workspaceDir,
     toolSpecs: [spec],
     agentDir: workspaceDir,

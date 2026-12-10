@@ -13,6 +13,7 @@ import type {
   KernelActivity,
   KernelActivityEvent,
   KernelAgentToolImageEvent,
+  KernelCloudThinkingLearnedEvent,
   KernelErrorEvent,
   KernelEvent,
   KernelEventPayload,
@@ -25,6 +26,7 @@ import type {
   KernelStoredEvent,
 } from '@/types/kernelEvents'
 import type { ChannelQueuesState, ChannelsState } from '@/types/channelHostIpc'
+import type { HermesDashboardState } from '@/types/agentIpc'
 import type { SessionDocument, SessionGroupsState, SessionTurns } from '@/types/sessionIpc'
 import type { HeldComponent } from '@/types/componentChange'
 import type { MediaItem } from '@/types/mediaItem'
@@ -460,6 +462,16 @@ export function emitFailure(input: CreateAppErrorInput): void {
   emitError(serializeAppError(createAppError(input)))
 }
 
+export function emitCloudThinkingLearned(
+  input: Omit<KernelCloudThinkingLearnedEvent, 'type'>,
+): void {
+  emit({ type: 'cloud-thinking-learned', ...input }, { kind: 'global' })
+}
+
+export function emitCloudThinkingIgnored(input: { providerId: string; modelId: string }): void {
+  emit({ type: 'cloud-thinking-ignored', ...input }, { kind: 'global' })
+}
+
 export function emitStored(
   kind: KernelStoredEvent['kind'],
   id?: string,
@@ -515,6 +527,13 @@ export function emitChannelQueues(queues: ChannelQueuesState): void {
 
 export function emitHermesModelPicked(pick: Omit<KernelHermesModelPickedEvent, 'type'>): void {
   emit({ type: 'hermes-model-picked', ...pick }, { kind: 'global' })
+}
+
+let hermesDashboard: HermesDashboardState = { status: 'idle' }
+
+export function emitHermesDashboard(state: HermesDashboardState): void {
+  hermesDashboard = state
+  emit({ type: 'hermes-dashboard', state }, { kind: 'global' })
 }
 
 export function setInferenceProfileSnapshot(profile: KernelInferenceProfile | null): void {
@@ -702,6 +721,7 @@ export function getKernelSnapshot(viewer: RendererActor = 'window'): KernelSnaps
       anyInFlightWork,
       channels: channelsState,
       channelQueues,
+      hermesDashboard,
     },
   }
 }
@@ -731,4 +751,5 @@ export function resetKernelBusForTest(): void {
   componentHoldsSignature = ''
   channelsState = null
   channelQueues = { queued: {}, sending: [] }
+  hermesDashboard = { status: 'idle' }
 }

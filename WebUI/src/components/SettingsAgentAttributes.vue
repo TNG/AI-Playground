@@ -8,9 +8,25 @@
     >
       <section v-if="binding.harnessSupported" class="flex flex-col gap-2">
         <SettingsHeading>{{ languages.AGENT_SETTINGS_HARNESS }}</SettingsHeading>
+        <div
+          v-if="binding.harnessLocked && lockedHarness"
+          role="group"
+          :aria-label="languages.AGENT_SETTINGS_HARNESS"
+          class="flex items-start gap-2 rounded-sm border border-border px-2 py-1.5 text-sm"
+        >
+          <LockClosedIcon
+            class="mt-0.5 size-4 flex-none text-muted-foreground"
+            role="img"
+            :aria-label="languages.AGENT_SETTINGS_HARNESS_LOCKED_LABEL"
+          />
+          <span class="flex flex-col">
+            <span class="text-foreground">{{ lockedHarness.label }}</span>
+            <span class="text-xs text-muted-foreground">{{ lockedHarness.hint }}</span>
+          </span>
+        </div>
         <RadioGroup
+          v-else
           :model-value="binding.harness"
-          :disabled="binding.harnessLocked"
           :aria-label="languages.AGENT_SETTINGS_HARNESS"
           class="gap-3"
           @update:model-value="(value) => binding.setHarness(value as AgentHarness)"
@@ -46,9 +62,29 @@
             }}
           </p>
           <div v-if="!template" class="flex items-center gap-2">
-            <Button variant="outline" class="px-3 py-1.5 text-sm" @click="openHermesDashboard">
-              {{ languages.SETTINGS_OPEN_HERMES }}
-            </Button>
+            <WorkstationOnly v-slot="{ disabled }" :reason="languages.REMOTE_OPENS_ON_WORKSTATION">
+              <Button
+                variant="outline"
+                class="px-3 py-1.5 text-sm gap-2"
+                :disabled="disabled || hermesDashboard.starting"
+                :aria-busy="hermesDashboard.starting"
+                @click="openHermesDashboard"
+              >
+                <ArrowPathIcon
+                  v-if="hermesDashboard.starting"
+                  class="size-4 animate-spin"
+                  aria-hidden="true"
+                />
+                {{ languages.SETTINGS_OPEN_HERMES }}
+              </Button>
+            </WorkstationOnly>
+            <span
+              v-if="hermesDashboard.startingLabel"
+              class="text-xs text-muted-foreground"
+              role="status"
+            >
+              {{ hermesDashboard.startingLabel }}
+            </span>
             <Tooltip>
               <TooltipTrigger as-child>
                 <span
@@ -110,12 +146,7 @@
         </p>
       </section>
 
-      <template v-else-if="!template">
-        <SessionFolderList />
-        <p v-if="binding.harness === 'hermes'" class="text-xs text-muted-foreground">
-          {{ languages.AGENT_SETTINGS_HARNESS_HERMES_FOLDERS }}
-        </p>
-      </template>
+      <SessionFolderList v-else-if="!template" />
 
       <!-- Consent is stored per workspace folder, so it only ever affects the folder shown above. -->
       <section v-if="showShellOption" class="flex flex-col gap-2">
@@ -154,6 +185,7 @@
       <AgentFolderOverrides
         v-if="template"
         :overrides="binding.folderOverrides ?? {}"
+        :harness="binding.harness"
         @change="(overrides) => binding.setFolderOverrides?.(overrides)"
       />
 
@@ -246,6 +278,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ArrowPathIcon, LockClosedIcon } from '@heroicons/vue/24/outline'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -254,7 +287,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { developerMode } from '@/assets/js/store/debugSettings'
 import { useI18N } from '@/assets/js/store/i18n'
-import { useErrors } from '@/assets/js/store/errors'
+import { useHermesDashboard } from '@/assets/js/store/hermesDashboard'
 import { useSessions } from '@/assets/js/store/sessions'
 import AgentFolderOverrides from '@/components/AgentFolderOverrides.vue'
 import AgentCapabilityChecklist from '@/components/AgentCapabilityChecklist.vue'
@@ -266,6 +299,7 @@ import SettingsHeading from '@/components/SettingsHeading.vue'
 import SessionFolderList from '@/components/SessionFolderList.vue'
 import SettingsRow from '@/components/SettingsRow.vue'
 import SettingsTabLayout from '@/components/SettingsTabLayout.vue'
+import WorkstationOnly from '@/components/WorkstationOnly.vue'
 import { useAgentSettingsPanel } from '@/assets/js/agentSettingsPanel'
 import { useHarnessSwitch } from '@/assets/js/harnessSwitch'
 import type { AgentSettingsBinding } from '@/lib/agentSettingsBinding'
@@ -273,13 +307,12 @@ import { checklistCapabilities } from '@/lib/agentSettingsSections'
 import { catalogModelToolUse } from '@/lib/modelToolUse'
 import { FILES_CAPABILITY_ID } from '@/types/agentCapabilities'
 import { HERMES_MIN_CONTEXT, type AgentHarness } from '@/lib/agentHarness'
-import { createAppError } from '@/assets/js/errors/appError'
 import { useSettingsProblemMarks } from '@/assets/js/settingsProblemMarks'
 
 const languages = useI18N().state
 const agentMode = useAgentMode()
 const sessions = useSessions()
-const errors = useErrors()
+const hermesDashboard = useHermesDashboard()
 
 const props = defineProps<{
   /** An Agent's Settings Template instead of the open Session's settings. */
@@ -314,22 +347,12 @@ const hermesHasShell = computed(
 )
 
 const { options: harnessOptions } = useHarnessSwitch()
+const lockedHarness = computed(() =>
+  harnessOptions.value.find((option) => option.value === binding.value.harness),
+)
 
-async function openHermesDashboard() {
-  const result = await window.electronAPI.hermes.openDashboard(
-    agentMode.sessionScoped ? agentMode.openSessionId : undefined,
-  )
-  if (!result.success) {
-    errors.report(
-      createAppError({
-        category: 'backend',
-        code: 'hermes/open-dashboard-failed',
-        severity: 'error',
-        surface: 'toast',
-        userMessage: result.error ?? languages.SETTINGS_HERMES_OPEN_FAILED,
-      }),
-    )
-  }
+function openHermesDashboard() {
+  void hermesDashboard.open(agentMode.sessionScoped ? agentMode.openSessionId : undefined)
 }
 
 function toggleUnsandboxed(event: Event): void {

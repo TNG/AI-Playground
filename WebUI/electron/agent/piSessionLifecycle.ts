@@ -44,9 +44,10 @@ import {
   clearAgentTraceContext,
   setAgentTraceContext,
 } from '../observability/laminarAttributes.ts'
-import type { AgentModeTurnConfig, AgentToolSpec } from '@/types/agentIpc'
+import type { AgentModeModelConfig, AgentModeTurnConfig, AgentToolSpec } from '@/types/agentIpc'
 import { releaseMediaSpecialist } from './capabilities/mediaSpecialistCatalog.ts'
 import { releaseDirectMediaTurn } from './capabilities/directMediaTurn.ts'
+import { turnMediaSource } from './capabilities/mediaTurnSource.ts'
 import {
   piAgentDir,
   piSessionDir,
@@ -77,6 +78,7 @@ import {
   registerModel,
   traceContext,
 } from './piModelRuntime.ts'
+import { cloudReasoningBody } from './piCloudReasoning.ts'
 import { briefly, LOG_SOURCE } from './piAgentLog.ts'
 import {
   active,
@@ -141,6 +143,42 @@ function modelKeyOf(config: AgentModeModelConfig): unknown {
   if (config.source !== 'local') return config
   const { baseUrl: _endpoint, ...rest } = config
   return rest
+}
+
+/**
+ * The sampling a cloud turn rides on every request: the user's temperature,
+ * plus the thinking parameters of `cloudReasoningBody` — for a known commercial
+ * dialect the explicit disable of a toggled-off model (registration alone is
+ * not an off: `reasoning: false` only stops the ask, and a hybrid model left
+ * untold thinks by default), and for a self-hosted upstream the whole switch,
+ * on and off, since those servers are not asked through registration at all.
+ * The result travels in the sampling bag (piSampling merges it into each
+ * request body). Nothing when both are empty.
+ */
+function cloudSamplingOf(
+  config: Extract<AgentModeModelConfig, { source: 'cloud' }>,
+): Record<string, unknown> | undefined {
+  // The reasoning body rides the bag as built — a server that already refused
+  // some of these parameters is trimmed by the fetch wrapper
+  // (piCloudRecovery), which runs the staged retry chat gets and remembers what
+  // worked, per direction. The user's own mechanism word is never trimmed
+  // there either: it goes out and fails visibly, as in chat.
+  const reasoningBody = cloudReasoningBody(config)
+  // The one line that says what rides every request of the session — the
+  // first thing to read when a toggle does not seem to bite.
+  if (Object.keys(reasoningBody).length > 0) {
+    const state =
+      config.reasoningEnabled === undefined ? 'auto' : config.reasoningEnabled ? 'on' : 'off'
+    logger.info(
+      `cloud reasoning ${state}: ${config.model} sampling carries ${briefly(reasoningBody)}`,
+      LOG_SOURCE,
+    )
+  }
+  if (config.temperature === undefined && Object.keys(reasoningBody).length === 0) return undefined
+  return {
+    ...(config.temperature !== undefined ? { temperature: config.temperature } : {}),
+    ...reasoningBody,
+  }
 }
 
 export async function endActiveSession(): Promise<void> {
@@ -283,9 +321,7 @@ async function createSession(
   const samplingParams =
     config.modelConfig.source === 'local'
       ? copySamplingParams(config.modelConfig.samplingParams, config.modelConfig.backend)
-      : config.modelConfig.temperature !== undefined
-        ? { temperature: config.modelConfig.temperature }
-        : undefined
+      : cloudSamplingOf(config.modelConfig)
   const sessionTraceContext = traceContext(config.modelConfig, () => samplingParams)
   setAgentTraceContext(sessionTraceContext)
   // The model still carries it as well, since that is where pi-ai's own request
@@ -317,6 +353,7 @@ async function createSession(
     contextWindow: config.modelConfig.contextWindow,
     supportsVision: config.modelConfig.supportsVision === true,
     keepModelsLoaded: config.keepModelsLoaded ?? false,
+    media: turnMediaSource(sessionId),
     sessionMedia,
     ...(config.responseLocale ? { responseLocale: config.responseLocale } : {}),
     ...(config.overviewChrome ? { overviewChrome: config.overviewChrome } : {}),

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import ModelLibraryToolbar from '@/components/models/ModelLibraryToolbar.vue'
 import ModelLibraryList from '@/components/models/ModelLibraryList.vue'
 import EditModelCapabilitiesDialog from '@/components/models/EditModelCapabilitiesDialog.vue'
@@ -18,6 +18,20 @@ const i18nState = i18n.state
 const editing = ref<ModelEntry | null>(null)
 const deleting = ref<ModelEntry[] | null>(null)
 const showAddModel = ref(false)
+
+// A toast's "Open Edit Capabilities" action: another surface asked to open a
+// model's capability editor. Consumed rather than watched forever, and
+// immediate, so a request that raced this component's mount is still served.
+watch(
+  () => library.pendingEditId,
+  (id) => {
+    if (!id) return
+    library.pendingEditId = null
+    const entry = library.byId(id)
+    if (entry) editing.value = entry
+  },
+  { immediate: true },
+)
 
 // Favorites sit next to "All" rather than among the use cases: they cut across
 // all of them, and they are what a returning user looks for first.

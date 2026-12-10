@@ -351,6 +351,11 @@ export type InProcessComfyRequest = {
 
 const LOG_SOURCE = 'comfy-tool'
 
+const SWITCH_ON_HINT =
+  '. It is switched off in this Session and cannot be switched on from here: tell the user ' +
+  "they can switch it on in AI Playground, in the Session's Attributes tab under the media " +
+  'tool, then ask again. Do not substitute another workflow without asking.'
+
 function refusal(request: InProcessComfyRequest, message: string): Record<string, unknown> {
   appLoggerInstance.warn(
     `${request.toolName ?? request.kind} refused: ${message}`,
@@ -377,10 +382,12 @@ export async function runInProcessComfyTool(
   if (request.allowedWorkflows && !request.allowedWorkflows.includes(workflowName)) {
     const target = { kind: 'mediaPreset', name: workflowName } as const
     if (!request.enableGate?.offers(target)) {
+      const switchedOff = (await catalogProvider()).comfy.has(workflowName)
       return refusal(
         request,
         `Workflow '${workflowName}' is not enabled for this agent. ` +
-          `Enabled: ${request.allowedWorkflows.join(', ') || 'none'}`,
+          `Enabled: ${request.allowedWorkflows.join(', ') || 'none'}` +
+          (switchedOff ? SWITCH_ON_HINT : ''),
       )
     }
     const owner = request.owner?.kind === 'tool' ? request.owner : undefined

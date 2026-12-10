@@ -11,6 +11,7 @@ import type { SerializedAppError } from '@/assets/js/errors/types'
 import type { SessionDocument, SessionGroupsState, SessionTurns } from './sessionIpc'
 import type { HeldComponent } from './componentChange'
 import type { ChannelQueuesState, ChannelsState } from './channelHostIpc'
+import type { HermesDashboardState } from './agentIpc'
 
 export type KernelEventScope =
   { kind: 'global' } | { kind: 'chat'; conversationKey: string } | { kind: 'run'; runId: string }
@@ -269,6 +270,32 @@ export type KernelErrorEvent = {
   error: SerializedAppError
 }
 
+/** What a cloud server's rejection of a thinking parameter taught the app, and
+ *  whether it still failed. The renderer's handler (kernelLedgerProjection)
+ *  writes the durable Edit-Capabilities state and raises the notice. */
+export type KernelCloudThinkingLearnedEvent = {
+  type: 'cloud-thinking-learned'
+  providerId: string
+  modelId: string
+  /** Which half of the switch the rejected request was about. */
+  direction: 'off' | 'ask'
+  /** The request body keys whose removal made the server accept. */
+  strippedKeys: string[]
+  /** Accepted only with every thinking key removed: no off parameter worked. */
+  allStripped: boolean
+  /** Even the fully stripped body failed — the turn failed too. */
+  unresolved?: boolean
+}
+
+/** A cloud model still thought on a turn the user toggled thinking off for: its
+ *  server accepts the off parameter and ignores it. The renderer's handler
+ *  raises the one-time notice pointing at Edit Capabilities. */
+export type KernelCloudThinkingIgnoredEvent = {
+  type: 'cloud-thinking-ignored'
+  providerId: string
+  modelId: string
+}
+
 export type KernelStoredKind = 'conversation' | 'session' | 'media' | 'grants' | 'inference-profile'
 
 export type KernelStoredEvent = {
@@ -325,6 +352,12 @@ export type KernelHermesModelPickedEvent = {
   providerId?: string
 }
 
+/** Where opening the Hermes dashboard stands; every window shows the same. */
+export type KernelHermesDashboardEvent = {
+  type: 'hermes-dashboard'
+  state: HermesDashboardState
+}
+
 /** Last successful local chat load — kernel memory, not the settings dropdown. */
 export type KernelInferenceProfile = {
   serviceName: string
@@ -353,6 +386,8 @@ export type KernelEventPayload =
   | KernelQueueEvent
   | KernelActivityEvent
   | KernelErrorEvent
+  | KernelCloudThinkingLearnedEvent
+  | KernelCloudThinkingIgnoredEvent
   | KernelStoredEvent
   | KernelSessionChangedEvent
   | KernelSessionGroupsChangedEvent
@@ -361,6 +396,7 @@ export type KernelEventPayload =
   | KernelChannelsStateEvent
   | KernelChannelQueuesEvent
   | KernelHermesModelPickedEvent
+  | KernelHermesDashboardEvent
 
 export type KernelEvent = KernelEventPayload & KernelEventEnvelope
 
@@ -460,6 +496,7 @@ export type KernelSnapshotState = {
   /** Null on a machine whose kernel runs no Channels. */
   channels?: ChannelsState | null
   channelQueues?: ChannelQueuesState
+  hermesDashboard?: HermesDashboardState
 }
 
 export type KernelSnapshot = {

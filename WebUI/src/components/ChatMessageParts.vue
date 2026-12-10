@@ -26,7 +26,6 @@
           :finishedAt="reasoningFinishedAtFor(message)"
           :streaming="last && openAiCompatibleChat.reasoningInProgress"
           :liveStartedAt="openAiCompatibleChat.reasoningStartedAt"
-          :onCopy="copyText"
         />
 
         <!-- Text part -->
@@ -35,7 +34,6 @@
             role="region"
             aria-label="Assistant reply"
             :content="stripInlineMedia((part as any).text ?? '')"
-            :on-copy="copyText"
           />
         </template>
 
@@ -251,7 +249,7 @@ import {
   isChatMcpToolPart,
   isChatWebBrowseToolPart,
 } from '@/lib/chatToolParts'
-import { copyToClipboard, stripInlineMedia } from '@/lib/chatMessageText'
+import { stripInlineMedia } from '@/lib/chatMessageText'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { ttsToolArtifacts } from '@/lib/audioArtifacts'
 import { toolCallArtifacts, toolCallResultFailure } from '@/lib/turnArtifacts'
@@ -296,10 +294,6 @@ function around(template: string, placeholder: string): [string, string] {
 
 function shows(partIndex: number): boolean {
   return !props.indexes || props.indexes.includes(partIndex)
-}
-
-function copyText(text: string) {
-  copyToClipboard(text, languages.COM_COPY_SUCCESS_TIP)
 }
 
 function toolInputRecord(part: { input?: unknown }): Record<string, unknown> {

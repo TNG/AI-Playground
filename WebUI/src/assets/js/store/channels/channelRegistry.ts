@@ -1,13 +1,13 @@
 // Renderer-side channel registry. UI components iterate `CHANNELS` rather
 // than hard-coding `if (kind === 'telegram')` branches. Adding a new channel
-// = one new entry here + one new setup component + one new composable.
+// = one new entry here + one new setup component + one new setup store.
 
 import { defineAsyncComponent, h, type Component } from 'vue'
 import type { ChannelKind } from './types'
 import { CHANNEL_NAMES } from '@/lib/channelNames'
-import { useTelegramSetup } from '../useTelegramSetup'
-import { useSlackSetup } from '../useSlackSetup'
-import { useLocalWebSetup } from '../useLocalWebSetup'
+import { useTelegramSetup } from '../telegramSetup'
+import { useSlackSetup } from '../slackSetup'
+import { useLocalWebSetup } from '../localWebSetup'
 
 /** Inline 4-color Slack logo. Kept here because nothing else needs it and
  *  promoting it to a stand-alone .vue file would just trade one file for two. */

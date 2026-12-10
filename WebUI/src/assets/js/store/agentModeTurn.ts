@@ -158,11 +158,13 @@ export async function buildTurnConfig(options: {
   userSampling?: boolean
   /** The store's sink for the unverified-agentic warning; absent stays silent. */
   notifyUnverifiedAgentic?: (model: string) => void
+  /** False when nobody can answer an Enable Request: only switched-on Tools and Media Presets ship. */
+  enableRequests?: boolean
 }): Promise<AgentModeTurnConfig> {
   const offer = {
-    offerSwitchedOff: !options.capabilities.some((id) =>
-      SESSION_SHAPING_CAPABILITY_IDS.includes(id),
-    ),
+    offerSwitchedOff:
+      options.enableRequests !== false &&
+      !options.capabilities.some((id) => SESSION_SHAPING_CAPABILITY_IDS.includes(id)),
   }
   const toolSpecs = getAgentToolSpecs(options.tools, options.speech, offer)
   const mediaAgent = toolSpecs.some((spec) => spec.name === 'media')
@@ -199,6 +201,17 @@ export async function buildTurnConfig(options: {
         authStyle: cloudMode.activeProviderAuthStyle,
         supportsVision: textInference.modelSupportsVision,
         reasoningAdvertised: cloudMode.capabilitiesFor(model).reasoningAdvertised,
+        // The user's thinking toggle. Absent (a session stored before the
+        // toggle) falls back to the provider's own word in piCloudReasoning.
+        reasoningEnabled: textInference.cloudReasoningActive,
+        // The strict gate as the renderer resolved it (advertised / GLM id /
+        // capability override): a `reasoningEnabled: false` turn on a model this
+        // flag still passes has a hybrid reasoner to switch off explicitly.
+        reasoningCapable: textInference.modelSupportsCloudReasoning,
+        ...(textInference.cloudThinkingOff ? { thinkingOff: textInference.cloudThinkingOff } : {}),
+        // The ask direction's learned state (a server that rejected the
+        // thinking-on request): never consulted for the off.
+        ...(textInference.cloudThinkingAskRejected ? { thinkingAskRejected: true } : {}),
         contextWindow: textInference.maxContextSizeFromModel
           ? textInference.effectiveContextWindow
           : undefined,

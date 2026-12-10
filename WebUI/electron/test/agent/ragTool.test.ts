@@ -36,6 +36,7 @@ const { resetDocumentIndex } = await import('../../agent/documentIndex.ts')
 const { testables } = await import('../../agent/capabilities/rag.ts')
 const { setToolBridgeWindow, submitAgentToolResult } = await import('../../agent/piCustomTools.ts')
 const { Document } = await import('@langchain/classic/document')
+const { turnMediaSource } = await import('../../agent/capabilities/mediaTurnSource')
 import type { RagAccess } from '../../agent/ragAccess.ts'
 
 const { DEFAULT_K, MAX_K, MAX_RESULT_CHARS, resolveDocumentFile, formatChunks } = testables
@@ -50,6 +51,7 @@ function hostWith(overrides: Partial<Host> = {}): Host {
   fs.mkdirSync(workspaceDir, { recursive: true })
   return {
     sessionId: 'session-1',
+    media: turnMediaSource('session-1'),
     workspaceDir,
     toolSpecs: [],
     agentDir,

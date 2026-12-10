@@ -186,6 +186,11 @@ export type AnswerRouter = {
    * window-gone error when the Sessions could not be reached, for the caller to route it again.
    */
   route: (adapter: ChannelAdapter, msg: InboundChannelMessage, meta?: InboundMeta) => Promise<void>
+  /**
+   * Repaints a Channel that keeps no history of its own (LAN chat) with the Session's
+   * transcript; a no-op for adapters without `replayHistory` and before the window mirrors.
+   */
+  repaintLoaded: (adapter: ChannelAdapter, sessionRef: string) => Promise<void>
 }
 
 /** Speech-to-text for a voice message: usable now, refused (the channel was told why), or downloading. */
@@ -905,7 +910,14 @@ export function createAnswerRouter(deps: AnswerRouterDeps): AnswerRouter {
     await channelSessions(sessions).plainMessage(adapter, msg, meta)
   }
 
-  return { route }
+  /** Repaints a history-less Channel with a Session's transcript, as `/load` does. */
+  async function repaintLoaded(adapter: ChannelAdapter, sessionRef: string): Promise<void> {
+    const sessions = deps.sessions()
+    if (!sessions) return
+    await channelSessions(sessions).repaint(adapter, sessionRef)
+  }
+
+  return { route, repaintLoaded }
 }
 
 /** A Session busy with a turn, or held by an Agent Run, takes the message once that ends. */

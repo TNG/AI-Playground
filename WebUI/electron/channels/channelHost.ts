@@ -14,6 +14,8 @@ import type { ChannelStateHost } from './channelState'
 import type { WindowPort } from './windowPort'
 
 export const CHANNEL_POLL_INTERVAL_MS = 2000
+/** How long `session-changed` events collect before the open Channel Session is repainted. */
+const CHANNEL_REPAINT_DEBOUNCE_MS = 500
 
 type Pointers = Partial<Record<ChannelKind, string>>
 
@@ -26,8 +28,15 @@ export type ChannelHostDeps = {
   readPointers: () => Promise<Pointers>
   writePointers: (pointers: Pointers) => Promise<void>
   publishQueues: (queues: ChannelQueuesState) => void
+  /**
+   * True while a turn of the Session is still reporting to a Channel (its draft or reply not
+   * yet delivered); a repaint of a Channel that holds it must then be held back.
+   */
+  channelReplyInFlight?: (sessionRef: string) => Promise<boolean>
   log: (message: string, error?: unknown) => void
   pollIntervalMs?: number
+  /** For tests: the repaint debounce window. */
+  repaintDebounceMs?: number
 }
 
 export type ChannelHost = {
@@ -39,6 +48,8 @@ export type ChannelHost = {
   setChannelSession: (kind: ChannelKind, sessionRef: string | null) => void
   /** Routes one Channel's waiting messages now; the poll loop calls it on every tick. */
   pollOnce: (kind: ChannelKind) => Promise<void>
+  /** A Session changed on the desktop; every Channel that holds it open is repainted. */
+  noteSessionChanged: (sessionId: string) => void
 }
 
 /**
@@ -59,6 +70,8 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
   const held: Partial<Record<ChannelKind, ChannelInboundMessage[]>> = {}
   let timer: ReturnType<typeof setInterval> | null = null
   let subscribing: Promise<void> | null = null
+  // One pending repaint per Session: a turn's writes arrive as a burst of events.
+  const repaintTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   const queues = (): ChannelQueuesState => ({ queued: { ...queued }, sending: [...sending] })
   const activeKinds = () => deps.state.activeKinds().filter((kind) => adapters[kind])
@@ -151,6 +164,35 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
     for (const kind of kinds) void pollOnce(kind)
   }
 
+  /** A Channel that keeps no history of its own (LAN chat) repaints from the Session's transcript. */
+  async function repaintChannel(kind: ChannelKind, sessionRef: string): Promise<void> {
+    const inFlight = deps.channelReplyInFlight
+    if (inFlight && (await inFlight(sessionRef))) return
+    if (!deps.windowPort.ready()) return
+    await router.repaintLoaded(adapters[kind]!, sessionRef)
+  }
+
+  /** A Session the Channel holds open changed on the desktop: repaint it once the burst settles. */
+  function noteSessionChanged(sessionId: string): void {
+    for (const kind of activeKinds()) {
+      const adapter = adapters[kind]
+      if (!adapter?.replayHistory || pointers[kind] !== sessionId) continue
+      clearTimeout(repaintTimers.get(sessionId))
+      repaintTimers.set(
+        sessionId,
+        setTimeout(() => {
+          repaintTimers.delete(sessionId)
+          void repaintChannel(kind, sessionId)
+        }, deps.repaintDebounceMs ?? CHANNEL_REPAINT_DEBOUNCE_MS),
+      )
+    }
+  }
+
+  function stopRepaints(): void {
+    for (const pending of repaintTimers.values()) clearTimeout(pending)
+    repaintTimers.clear()
+  }
+
   return {
     start: async () => {
       const stored = await deps.readPointers().catch((error: unknown) => {
@@ -163,6 +205,7 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
     stop: () => {
       if (timer) clearInterval(timer)
       timer = null
+      stopRepaints()
     },
     queuedWork: () => {
       const counts = new Map<ChannelKind, number>()
@@ -178,5 +221,6 @@ export function createChannelHost(deps: ChannelHostDeps): ChannelHost {
     queues,
     setChannelSession,
     pollOnce,
+    noteSessionChanged,
   }
 }

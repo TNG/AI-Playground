@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { SessionMediaTarget, SkillSource } from '../piCustomTools.ts'
 import type { PlanningEnd } from '../planningPhase.ts'
+import type { MediaTurnSource } from './mediaTurnSource.ts'
 import type { AgentToolSpec } from '@/types/agentIpc'
 import type { SessionDeviceChoice } from '@/types/chatIpc'
 import type { ResolvedMountedFolder } from '@/lib/mountedFolders'
@@ -48,6 +49,8 @@ export type CapabilityHost = {
   embeddingBackend?: 'llamaCPP' | 'openVINO'
   /** Developer setting: skip the GPU swap around in-process media calls. */
   keepModelsLoaded: boolean
+  /** What the media tools read at call time; a toolset that runs outside a Turn brings its own. */
+  media: MediaTurnSource
   /** Set for a turn in a Session: where its media is saved (see `SessionMediaTarget`). */
   sessionMedia?: SessionMediaTarget
   /** What the model may be given; absent grants everything. */

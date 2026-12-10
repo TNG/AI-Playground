@@ -21,6 +21,12 @@ export const useErrors = defineStore('errors', () => {
 
   function toastFor(error: AppError) {
     const showAs: ErrorSeverity = error.severity
+    // A notice with a button (e.g. "Open Edit Capabilities") rides the plain
+    // toast — the severity-specific styles have no action slot.
+    if (error.action) {
+      toast.show(error.userMessage, { action: error.action })
+      return
+    }
     if (showAs === 'fatal' || showAs === 'error') {
       toast.error(error.userMessage)
     } else if (showAs === 'warning') {

@@ -8,6 +8,7 @@ import type {
   AttachmentTarget,
   GameLibraryEntry,
   HermesIdleTargetRequest,
+  HermesOpenDashboardResult,
   SessionFileAction,
   SessionFileBytesResult,
   SessionFileReadResult,
@@ -158,6 +159,8 @@ export type IpcStatusError = { status: 'error'; error: string }
 export type CloudModelListResult =
   | { success: true; data: Record<string, unknown>[] }
   | { success: false; error: string; status?: number; body?: string }
+  /** No stored key for the provider — the request was never sent. */
+  | { success: false; error: 'missing-key'; missingKey: true }
 
 // Structural mirrors of the Electron dialog option/result shapes the rows below
 // carry — stated literally so this file never imports from the 'electron' package.
@@ -430,7 +433,8 @@ export const CHANNELS = {
   },
   /**
    * Star a listed folder as the Workspace (made read-write if it was not); refused while the
-   * Session has a turn in flight. Nothing already written moves. Pushes `session-changed`.
+   * Session has a turn in flight, and on a Hermes Session after its first turn (ADR-0018).
+   * Nothing already written moves. Pushes `session-changed`.
    */
   'sessions:starFolder': {
     kind: 'invoke',
@@ -2112,13 +2116,13 @@ export const CHANNELS = {
   },
   /**
    * Open the Hermes Agent dashboard in the OS browser, starting it on first use; on the given
-   * Harness Session's chat when Hermes has it.
+   * Harness Session's chat when Hermes has it. Its progress is the `hermes-dashboard` kernel event.
    */
   'hermes:openDashboard': {
     kind: 'invoke',
     owner: 'main',
     args: [] as unknown as readonly [harnessSessionId?: string],
-    result: null as unknown as IpcMutationResult,
+    result: null as unknown as HermesOpenDashboardResult,
   },
   /**
    * The open Hermes Session's model, which serves the dashboard's own chats between AIPG turns

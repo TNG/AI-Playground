@@ -4,6 +4,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { appLoggerInstance } from '../../observability/logger.ts'
 import {
   beginAgentTurnSnapshot,
+  emitActivity,
   emitAgentChunk,
   emitAgentTurnDone,
   emitAgentTurnState,
@@ -29,6 +30,7 @@ import {
   mediaSpecialistSetup,
   releaseMediaSpecialist,
 } from '../capabilities/mediaSpecialistCatalog.ts'
+import { turnMediaSource } from '../capabilities/mediaTurnSource.ts'
 import { holdDirectMediaTurn, releaseDirectMediaTurn } from '../capabilities/directMediaTurn.ts'
 import {
   claimSessionTurn,
@@ -134,6 +136,7 @@ export async function startHermesTurn(
         workspaceDir: config.workspaceDir,
         prompt,
         harnessSessionId: sessionId,
+        harness: 'hermes',
         turnId,
         ...(taskRun ? { taskRun } : {}),
       })
@@ -239,7 +242,12 @@ export async function startHermesTurn(
     const attachments = await storedAttachmentsFolder(config, workspaceDir)
     holdMediaSpecialist(sessionId, turnId, mediaSpecialistSetup(config))
     holdDirectMediaTurn(sessionId, turnId, config.toolSpecs, prompt)
-    const turnTools = await aipgToolsFor(config, workspaceDir, attachments)
+    const turnTools = await aipgToolsFor(
+      config,
+      workspaceDir,
+      attachments,
+      turnMediaSource(sessionId),
+    )
     aipgTools = turnTools.tools
     aipgSkills = turnTools.skills
     mcp.setTurn({
@@ -257,8 +265,22 @@ export async function startHermesTurn(
       fileTools: hermesFileTools(config),
       toolSearch: modelConfig.source === 'cloud',
     })
-    if ((await service.startForRun(turnTools.catalog)) !== 'running') {
-      throw new Error('Hermes Agent failed to start.')
+    const starting = {
+      id: `hermes-start-${turnId}`,
+      category: 'backend' as const,
+      label: 'Starting Hermes Agent…',
+      scope: { kind: 'chat' as const, conversationKey: sessionId },
+      state: 'active' as const,
+    }
+    let startedGateway = false
+    try {
+      const status = await service.startForRun(turnTools.catalog, () => {
+        startedGateway = true
+        emitActivity('begin', starting)
+      })
+      if (status !== 'running') throw new Error('Hermes Agent failed to start.')
+    } finally {
+      if (startedGateway) emitActivity('end', { ...starting, state: 'done' })
     }
     gateway = { baseUrl: service.baseUrl, key: service.getApiKey() }
 

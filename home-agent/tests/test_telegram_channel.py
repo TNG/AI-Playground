@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from channels.telegram import (
     TelegramChannel,
+    addressed_command_text,
     answer_callback_item,
     inbound_item,
     inbound_text_item,
@@ -52,6 +53,20 @@ class TelegramInboundTest(unittest.TestCase):
         self.assertEqual(
             item, {"text": "hello", "chat_id": "4242", "reply_target": "7"}
         )
+
+    def test_a_command_without_a_bot_name_is_queued_as_typed(self) -> None:
+        self.assertEqual(
+            addressed_command_text("/foo_bar now", "AipgBot"), "/foo_bar now"
+        )
+
+    def test_a_command_naming_this_bot_is_queued_without_the_name(self) -> None:
+        self.assertEqual(
+            addressed_command_text("/foo@AipgBot now", "AipgBot"), "/foo now"
+        )
+        self.assertEqual(addressed_command_text("/foo@aipgbot", "AipgBot"), "/foo")
+
+    def test_a_command_naming_another_bot_is_not_queued(self) -> None:
+        self.assertIsNone(addressed_command_text("/start@OtherBot", "AipgBot"))
 
     def test_a_voice_reply_carries_the_id_of_the_message_it_answers(self) -> None:
         voice = [{"mime": "audio/ogg", "data_base64": "T2dn"}]

@@ -54,6 +54,8 @@ export function createChannelsKernel(deps: {
   window: () => BrowserWindow | null
   /** The machine's product mode, live: a reduced mode keeps Channels from starting Agents. */
   productMode: () => ProductMode | undefined
+  /** True while a turn of the Session is still reporting to a Channel; its repaint is then held back. */
+  channelReplyInFlight?: (sessionRef: string) => Promise<boolean>
 }): ChannelsKernel {
   const current = () => deps.backend() ?? NO_BACKEND
   const backend: ChannelBackend = {
@@ -109,6 +111,7 @@ export function createChannelsKernel(deps: {
     },
     writePointers: (pointers) => writePreferenceSection('channelSessions', { pointers }),
     publishQueues: emitChannelQueues,
+    channelReplyInFlight: deps.channelReplyInFlight,
     log,
   })
   let stopTap: (() => void) | null = null
@@ -122,9 +125,13 @@ export function createChannelsKernel(deps: {
       setChannelTransport(backend.send)
       stopState = state.onChange(emitChannelsState)
       stopTap = onKernelEvent((event) => {
-        if (event.type !== 'service') return
-        const info = event.info as { serviceName?: string; status?: string }
-        if (info?.serviceName === HOME_AGENT_SERVICE) state.setAvailable(info.status === 'running')
+        if (event.type === 'service') {
+          const info = event.info as { serviceName?: string; status?: string }
+          if (info?.serviceName === HOME_AGENT_SERVICE)
+            state.setAvailable(info.status === 'running')
+          return
+        }
+        if (event.type === 'session-changed') host.noteSessionChanged(event.session.id)
       })
       await state.init()
       state.setAvailable(backend.running())

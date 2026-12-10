@@ -481,10 +481,29 @@ describe('runInProcessComfyTool refusals and failures in the log', () => {
     })
 
     expect(vi.mocked(appLoggerInstance.warn)).toHaveBeenCalledWith(
-      "comfyUI refused: Workflow 'P' is not enabled for this agent. Enabled: Q",
+      expect.stringMatching(
+        /^comfyUI refused: Workflow 'P' is not enabled for this agent\. Enabled: Q\. .*switch it on in AI Playground/,
+      ),
       'comfy-tool',
       true,
     )
+  })
+
+  it('tells the model how to switch on a refused Media Preset, but not one that does not exist', async () => {
+    installCatalog([comfyPresetFixture({ name: 'P' })])
+
+    const switchedOff = await runInProcessComfyTool({
+      ...createRequest({ workflow: 'P', prompt: 'a cat' }),
+      allowedWorkflows: ['Q'],
+    })
+    const unknown = await runInProcessComfyTool({
+      ...createRequest({ workflow: 'Nope', prompt: 'a cat' }),
+      allowedWorkflows: ['Q'],
+    })
+
+    expect(switchedOff.message).toContain("in the Session's Attributes tab")
+    expect(unknown.message).toBe("Workflow 'Nope' is not enabled for this agent. Enabled: Q")
+    expect(submitArtifactRunMock).not.toHaveBeenCalled()
   })
 
   it('logs a run that failed in the runner', async () => {

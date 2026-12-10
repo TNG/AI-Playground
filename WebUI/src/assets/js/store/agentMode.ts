@@ -60,7 +60,13 @@ import {
 } from '@/lib/agentSessionSettings'
 import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 import { hydrateStoredPreferredDevice } from '@/lib/preferredDevice'
-import { sessionHarness, type AgentHarness } from '@/lib/agentHarness'
+import type { SessionSettingsBag } from '@/types/sessionSettings'
+import {
+  NO_ASSISTANT_TURNS,
+  sessionHarness,
+  sessionHarnessOf,
+  type AgentHarness,
+} from '@/lib/agentHarness'
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { runPrompt, stepPrompts } from '@/lib/taskSteps'
 import { harnessInstructions } from '@/lib/presetPrompt'
@@ -1005,7 +1011,18 @@ export const useAgentMode = defineStore(
     const harness = computed<AgentHarness>(() =>
       sessionHarness(sessionScoped.value ? openSettings.value : null, activeAgentPreset.value),
     )
-    const harnessLocked = computed(() => sessionSent.value)
+    /** Fixed by the Session's own Assistant turns, not by settings copied in as sent. */
+    const harnessLocked = computed(() => {
+      if (!sessionOwnsSettings()) return sessionSent.value
+      // Main marks the Harness when the turn is queued; until that reaches here, the turn holds it.
+      if (processing.value) return true
+      const stored = settingsPort.value?.read(agentPresetName.value)
+      const bags: Record<string, SessionSettingsBag> = stored
+        ? { [HARNESS_CHAT_PRESET]: { values: stored.settings, fromDefaults: !stored.sent } }
+        : {}
+      const turns = sessionsStore.openSession ?? NO_ASSISTANT_TURNS
+      return sessionHarnessOf({ [HARNESS_CHAT_PRESET]: { bags } }, turns).harnessLocked
+    })
 
     function setHarness(next: AgentHarness): void {
       if (!sessionScoped.value || harnessLocked.value || next === harness.value) return
@@ -1153,7 +1170,10 @@ export const useAgentMode = defineStore(
       return { synthesize: synthesizeToolAvailable(), transcribe: transcriptionAvailable() }
     }
 
-    function liveTurnConfig(sessionId: string, options: { quiet?: boolean } = {}) {
+    function liveTurnConfig(
+      sessionId: string,
+      options: { quiet?: boolean; enableRequests?: boolean } = {},
+    ) {
       return buildTurnConfig({
         sessionId,
         sessionRef: sessionRefOf(sessionId),
@@ -1179,6 +1199,7 @@ export const useAgentMode = defineStore(
         ...(options.quiet ? {} : { notifyUnverifiedAgentic }),
         speech: speechReadiness(),
         answer: turnContexts[sessionId]?.answer,
+        ...(options.enableRequests === false ? { enableRequests: false } : {}),
       })
     }
 
@@ -1187,7 +1208,8 @@ export const useAgentMode = defineStore(
       if (!sessionScoped.value || harness.value !== 'hermes') return null
       const sessionId = openSessionId.value
       try {
-        return await liveTurnConfig(sessionId, { quiet: true })
+        // The dashboard has nobody to ask an Enable Request, so switched-off presets stay unlisted.
+        return await liveTurnConfig(sessionId, { quiet: true, enableRequests: false })
       } catch {
         // No backend is up yet; the dashboard keeps the model the last turn ran.
         return null

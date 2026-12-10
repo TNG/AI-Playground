@@ -8,6 +8,7 @@ import {
   emitAgentTurnDone,
   emitAgentTurnRewound,
   emitAgentTurnState,
+  emitCloudThinkingIgnored,
 } from '../kernel/kernelBus.ts'
 import { closeAllBrowserSessions, closeBrowserSession } from './agentBrowser.ts'
 import { closeWorkspaceRuntime } from './piWorkspaceRuntime.ts'
@@ -508,6 +509,7 @@ export async function startAgentTurn(
         workspaceDir: config.workspaceDir,
         prompt,
         harnessSessionId: sessionId,
+        harness: 'pi',
         turnId,
         ...(config.taskRun
           ? { taskRun: { taskName: config.taskRun.taskName, input: config.taskRun.input } }
@@ -693,10 +695,29 @@ export async function startAgentTurn(
     markHarnessTurn(current.session, turnId)
     const calls: LlamaCppTimings[] = []
     const startedAt = Date.now()
+    // One `cloud-thinking-ignored` per turn: a cloud model that still thinks
+    // on a toggled-off turn — its server accepted the off parameter and
+    // ignored it. `reasoningCapable` is what made the turn send a disable at
+    // all; the renderer's handler raises the notice once.
+    let cloudOffIgnoredReported = false
     turn.onEvent = (event) => {
       if (verbose) logEvent(event)
       planning.onEvent(event)
       translator.handle(event)
+      if (
+        !cloudOffIgnoredReported &&
+        event.type === 'message_update' &&
+        (event.assistantMessageEvent as { type?: string } | undefined)?.type === 'thinking_start' &&
+        config.modelConfig.source === 'cloud' &&
+        config.modelConfig.reasoningEnabled === false &&
+        config.modelConfig.reasoningCapable === true
+      ) {
+        cloudOffIgnoredReported = true
+        emitCloudThinkingIgnored({
+          providerId: config.modelConfig.providerId,
+          modelId: config.modelConfig.model,
+        })
+      }
       if (USAGE_SAMPLE_EVENTS.has(event.type)) sampleUsage()
     }
     turn.notice = (text) => translator.notice(text)

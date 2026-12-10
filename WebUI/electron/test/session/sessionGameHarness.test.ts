@@ -171,6 +171,7 @@ describe("a game turn's History Entry", () => {
     const turn = trackAgentTurnInSession({
       sessionRef: session.id,
       harnessSessionId: 'game-session',
+      harness: 'pi',
       turnId: 't1',
       presetName: 'Game Agent',
       workspaceDir: game,

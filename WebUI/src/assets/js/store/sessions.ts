@@ -21,7 +21,7 @@ import type {
   ShowMoreSection,
 } from '@/types/sessionIpc'
 import { cloneForIpc } from '@/lib/cloneForIpc'
-import { workspaceEntryOf, type MountedFolderRefusal } from '@/lib/mountedFolders'
+import { sameHostPath, workspaceEntryOf, type MountedFolderRefusal } from '@/lib/mountedFolders'
 import type { MountedFolderAccess } from '@/types/agentSessionIpc'
 import { groupToRevealOnOpen } from '@/lib/sessionSections'
 import { pickWorkstationFolder } from '@/lib/thinClient'
@@ -544,6 +544,24 @@ export const useSessions = defineStore('sessions', () => {
     return { madeReadWrite: result.madeReadWrite }
   }
 
+  /** Lists the folder unless it is, then stars it; the refusal is the caller's to show. */
+  async function chooseWorkspace(
+    id: string,
+    hostPath: string,
+  ): Promise<MountedFolderRefusal | undefined> {
+    const listed = () =>
+      sessions.value[id]?.folderList?.folders.find((folder) =>
+        sameHostPath(folder.hostPath, hostPath),
+      )
+    if (!listed()) {
+      const refusal = await addFolder(id, hostPath)
+      if (refusal) return refusal
+    }
+    const folder = listed()
+    if (folder) await starFolder(id, folder.id)
+    return undefined
+  }
+
   /** Sessions whose Workspace is a user folder that no longer exists, as last checked. */
   const missingWorkspaces = ref<Record<string, MissingWorkspace>>({})
 
@@ -860,6 +878,7 @@ export const useSessions = defineStore('sessions', () => {
     removeFolder,
     setFolderAccess,
     starFolder,
+    chooseWorkspace,
     openFolder,
     missingWorkspaces,
     openMissingWorkspace,

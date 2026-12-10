@@ -1,4 +1,4 @@
-import { type Locator, type Page, expect } from '@playwright/test'
+import { type ElectronApplication, type Locator, type Page, expect, test } from '@playwright/test'
 import { reportingAppErrors } from '../appErrors'
 
 /** Prompt-area mode labels (accessible names of the mode buttons). */
@@ -266,6 +266,41 @@ export class MainPage {
       ).trim()
       throw new Error(`App reported a generation error: "${message || 'unknown error'}"`)
     }
+  }
+
+  /**
+   * Click the last answer's first code-block Copy button and assert the system clipboard then
+   * holds that code. Skips the test when this desktop session has no usable clipboard.
+   */
+  async expectCodeBlockCopies(electronApp: ElectronApplication): Promise<void> {
+    const codeBlock = this.assistantAnswer.getByRole('figure', { name: 'Code block' }).first()
+    const copyButton = codeBlock.getByRole('button', { name: 'Copy', exact: true })
+    await expect(
+      copyButton,
+      'the answer should contain a code block with a Copy button',
+    ).toBeVisible()
+
+    const readClipboard = () => electronApp.evaluate(({ clipboard }) => clipboard.readText())
+    const sentinel = `aipg-e2e-${Date.now()}`
+    await electronApp.evaluate(({ clipboard }, text) => clipboard.writeText(text), sentinel)
+    // A locked or disconnected Windows session refuses every clipboard call, not just ours.
+    test.skip(
+      (await readClipboard()) !== sentinel,
+      'The system clipboard is unavailable in this desktop session',
+    )
+
+    // The rendered answer drops the trailing spaces models leave on blank lines.
+    const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
+    const code = squash(await codeBlock.getByRole('code').innerText())
+    // Windows drops a clipboard write while a clipboard watcher (KeePassXC, RDP) holds it.
+    await expect(async () => {
+      await copyButton.click()
+      await expect(this.page.getByText('Copy Success').first()).toBeVisible()
+      const copied = squash(await readClipboard())
+      expect(copied, 'Copy should put the code on the clipboard').not.toEqual('')
+      expect(copied).not.toEqual(sentinel)
+      expect(copied).toEqual(code)
+    }).toPass({ timeout: 30_000 })
   }
 
   /** The "Source Docs" badge on the last assistant turn, shown when it searched documents. */

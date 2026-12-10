@@ -2,6 +2,9 @@
   <section class="flex flex-col gap-2">
     <SettingsHeading>{{ languages.AGENT_FOLDERS }}</SettingsHeading>
     <p class="text-xs text-muted-foreground">{{ languages.AGENT_FOLDERS_HINT }}</p>
+    <p v-if="!view.listsOthers" class="text-xs text-warning">
+      {{ languages.SESSION_WORKSPACE_HERMES_UNSANDBOXED }}
+    </p>
     <div class="flex flex-col gap-2">
       <Label id="agent-workspace-label" class="text-sm">
         {{ languages.AGENT_FOLDERS_WORKSPACE }}
@@ -45,7 +48,10 @@
       </RadioGroup>
       <p v-if="refusalText" role="alert" class="text-xs text-warning">{{ refusalText }}</p>
     </div>
-    <div class="flex flex-col gap-2">
+    <p v-if="view.hidden > 0" class="text-xs text-muted-foreground">
+      {{ fillTemplate(languages.SESSION_WORKSPACE_HERMES_KEPT, { count: view.hidden }) }}
+    </p>
+    <div v-if="view.listsOthers" class="flex flex-col gap-2">
       <Label id="agent-other-folders-label" class="text-sm">
         {{ languages.AGENT_FOLDERS_OTHER }}
       </Label>
@@ -94,6 +100,9 @@ import {
   withOtherFolders,
   withWorkspace,
 } from '@/lib/agentFolderOverrides'
+import { fillTemplate } from '@/lib/fillTemplate'
+import { folderViewOf } from '@/lib/folderView'
+import type { AgentHarness } from '@/lib/agentHarness'
 import { mountedFolderRefusalText } from '@/lib/mountedFolderRefusalText'
 import { mountedFolderRefusal, type MountedFolderRefusal } from '@/lib/mountedFolders'
 import { pickWorkstationFolder, useRendersWorkstation } from '@/lib/thinClient'
@@ -103,7 +112,7 @@ import type { AgentFolderOverrides, MountedFolder } from '@/types/agentSessionIp
 type WorkspaceChoice = 'inherit' | 'own'
 type OtherFoldersChoice = 'inherit' | 'only'
 
-const props = defineProps<{ overrides: AgentFolderOverrides }>()
+const props = defineProps<{ overrides: AgentFolderOverrides; harness: AgentHarness }>()
 const emit = defineEmits<{ change: [overrides: AgentFolderOverrides] }>()
 
 const languages = useI18N().state
@@ -145,6 +154,16 @@ function newId(): string {
 }
 
 const overridesFolders = computed(() => props.overrides.folders !== undefined)
+
+const view = computed(() =>
+  folderViewOf({
+    folders: [
+      ...(props.overrides.workspace ? [{ ...props.overrides.workspace, workspace: true }] : []),
+      ...(props.overrides.folders ?? []).map((folder) => ({ ...folder, workspace: false })),
+    ],
+    harness: props.harness,
+  }),
+)
 
 function chooseOtherFolders(choice: OtherFoldersChoice): void {
   emit('change', withOtherFolders(props.overrides, choice === 'only' ? [] : undefined))

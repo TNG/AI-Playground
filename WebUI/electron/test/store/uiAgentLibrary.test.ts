@@ -28,6 +28,62 @@ describe('Agent Library view', () => {
 
     expect(ui.agentLibrary).toEqual({ agentId: 't2' })
   })
+
+  it('reopens on the Agent last worked on, not the top of the list', () => {
+    const ui = useUIStore()
+    ui.openAgentLibrary()
+    ui.selectLibraryAgent('t2')
+
+    ui.closeAgentLibrary()
+    ui.toggleAgentLibrary()
+
+    expect(ui.agentLibrary).toEqual({ agentId: 't2' })
+  })
+
+  it('remembers an explicitly named Agent across a close and reopen', () => {
+    const ui = useUIStore()
+    ui.openAgentLibrary({ agentId: 't1' })
+
+    ui.closeAgentLibrary()
+    ui.openAgentLibrary()
+
+    expect(ui.agentLibrary).toEqual({ agentId: 't1' })
+  })
+
+  it('forgets the remembered Agent when the selected one is deleted', () => {
+    const ui = useUIStore()
+    ui.openAgentLibrary()
+    ui.selectLibraryAgent('t1')
+    ui.selectLibraryAgent(undefined)
+
+    ui.closeAgentLibrary()
+    ui.openAgentLibrary()
+
+    expect(ui.agentLibrary).toEqual({})
+  })
+
+  it('reveals the remembered Agent when its button opens the Library over App Settings', () => {
+    const ui = useUIStore()
+    ui.openAgentLibrary({ agentId: 't1' })
+    ui.closeAgentLibrary()
+    ui.openAppSettings()
+
+    ui.toggleAgentLibrary()
+
+    expect(ui.agentLibrary).toEqual({ agentId: 't1' })
+  })
+
+  it('remembers the editor tab of each Agent separately, defaulting to Steps', () => {
+    const ui = useUIStore()
+    ui.openAgentLibrary()
+
+    ui.rememberLibraryTab('t1', 'attributes')
+    ui.rememberLibraryTab('t2', 'schedules')
+
+    expect(ui.libraryTabOf('t1')).toBe('attributes')
+    expect(ui.libraryTabOf('t2')).toBe('schedules')
+    expect(ui.libraryTabOf('t3')).toBe('steps')
+  })
 })
 
 describe('Title-bar Agent Library button', () => {

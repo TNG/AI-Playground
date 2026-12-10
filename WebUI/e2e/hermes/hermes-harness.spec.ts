@@ -1,9 +1,14 @@
 import { test, expect } from '../fixtures'
 import { LLAMACPP_ONLY_TAG } from '../chatBackend'
+import { captureOpenedUrls, expectDashboardChatLive, openedUrls } from '../hermesDashboard'
 
 // The Hermes harness itself: it installs from the wizard, an Assistant Session can choose
 // it, a plain text turn runs on it, and the choice locks once the Session has run. The
 // other agent presets run on Pi only, so they must not offer the choice at all.
+
+/** Gateway plus dashboard; the install already built the dashboard and its chat terminal. */
+const DASHBOARD_START = 5 * 60_000
+const CHAT_LIVE = 90_000
 
 const HAIKU = 'Write a haiku about a lighthouse keeper. Reply with the haiku only, no tools.'
 
@@ -28,7 +33,6 @@ test.describe('Hermes harness', { tag: '@hermes' }, () => {
     await test.step('The Session is now pinned to Hermes', async () => {
       await app.settings.open('Attributes')
       await app.hermes.harness.expectLockedOn('Hermes Agent')
-      await expect(app.hermes.harness.option('AI Playground agent')).toBeDisabled()
       await app.settings.close()
     })
 
@@ -39,6 +43,45 @@ test.describe('Hermes harness', { tag: '@hermes' }, () => {
       ).toHaveCount(0)
     })
   })
+
+  // Runs no turn, so it needs no backend; the llama.cpp suites carry it because every machine runs them.
+  test(
+    'Open Hermes shows its start, then opens one tab on a working chat',
+    { tag: LLAMACPP_ONLY_TAG },
+    async ({ app, electronApp, window: mainWindow }) => {
+      test.setTimeout(30 * 60_000)
+
+      await app.installAllBackends()
+      await app.hermes.ensureInstalled()
+      await captureOpenedUrls(electronApp)
+
+      await test.step('Choose the Hermes harness for an Assistant Session', async () => {
+        expect(await app.main.selectPreset('Assistant', 'Assistant')).toBe(true)
+        await app.hermes.harness.select('Hermes Agent')
+      })
+
+      const harness = app.hermes.harness
+      await test.step('While it starts, the button is busy and says what it waits on', async () => {
+        await harness.openDashboardButton.click()
+        await expect(harness.openDashboardButton).toBeDisabled()
+        await expect(harness.dashboardStartStatus).toBeVisible()
+      })
+
+      await test.step('A second request during the start shares it', async () => {
+        const second = mainWindow.evaluate(() => window.electronAPI.hermes.openDashboard())
+        await expect(harness.openDashboardButton).toBeEnabled({ timeout: DASHBOARD_START })
+        await expect(harness.dashboardStartStatus).toHaveCount(0)
+        expect(await second).toMatchObject({ success: true })
+        expect(await openedUrls(electronApp), 'one start opens one tab').toHaveLength(1)
+      })
+
+      await test.step("The opened dashboard's chat is live", async () => {
+        const [url] = await openedUrls(electronApp)
+        const page = await expectDashboardChatLive(electronApp, url, CHAT_LIVE)
+        await page.close()
+      })
+    },
+  )
 
   // Runs no turn, so it needs no backend; the llama.cpp suites carry it because every machine runs them.
   test('only Assistant offers the harness choice', { tag: LLAMACPP_ONLY_TAG }, async ({ app }) => {

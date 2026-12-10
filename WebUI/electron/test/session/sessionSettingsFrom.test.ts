@@ -46,7 +46,8 @@ const {
 } = await import('../../session/sessionSettings')
 const { setSessionReachable } = await import('../../session/sessionChannels')
 const { appendHistoryEntry } = await import('../../session/sessionHistory')
-const { harnessSessionFor, sessionOfHarnessSession } = await import('../../session/sessionHarness')
+const { harnessSessionFor, markAssistantTurn, sessionOfHarnessSession } =
+  await import('../../session/sessionHarness')
 
 beforeAll(async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-session-settings-from-'))
@@ -64,6 +65,23 @@ afterEach(async () => {
 })
 
 describe("New Session with another Session's settings", () => {
+  it('has run no Assistant turn, so its Harness is still to choose', async () => {
+    const source = await createSession()
+    await writePresetSettings(source.id, 'Assistant', {
+      bags: { Assistant: { values: { harness: 'hermes' }, fromDefaults: false } },
+    })
+    const { harnessSessionId } = await harnessSessionFor(source.id, 'Assistant')
+    await markAssistantTurn(source.id, harnessSessionId, 'hermes')
+
+    const fresh = await createSession(undefined, { settingsFrom: source.id })
+
+    expect((await openSession(source.id)).assistantHarness).toBe('hermes')
+    expect((await openSession(fresh.id)).assistantHarness).toBe('none')
+    expect((await readSessionSettings(fresh.id)).Assistant).toEqual({
+      bags: { Assistant: { values: { harness: 'hermes' }, fromDefaults: false } },
+    })
+  })
+
   it('carries every bag, sent with or still from defaults, and every variant', async () => {
     const source = await createSession()
     await writePresetSettings(source.id, 'Image Gen', {

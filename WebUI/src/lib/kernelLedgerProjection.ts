@@ -7,6 +7,7 @@ import {
   connectKernelEventStream,
   type KernelProjection,
 } from '@/assets/js/projection/kernelProjection'
+import { handleCloudThinkingIgnored, handleCloudThinkingLearned } from '@/lib/cloudThinkingLedger'
 import type { KernelEvent, KernelSnapshot } from '@/types/kernelEvents'
 
 /**
@@ -90,6 +91,14 @@ function applyLedgerEvent(
   }
   if (event.type === 'error') {
     errors.report(deserializeAppError(event.error), { surface: event.error.surface })
+    return
+  }
+  if (event.type === 'cloud-thinking-learned') {
+    handleCloudThinkingLearned(event)
+    return
+  }
+  if (event.type === 'cloud-thinking-ignored') {
+    handleCloudThinkingIgnored(event)
     return
   }
   if (event.type === 'stored' && event.kind === 'inference-profile') {

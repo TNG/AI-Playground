@@ -208,10 +208,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive } from 'vue'
 import { useSetupWizard } from '@/assets/js/store/setupWizard'
 import { useChannels } from '@/assets/js/store/channels'
 import { useI18N } from '@/assets/js/store/i18n'
+import { useUIStore } from '@/assets/js/store/ui'
 import { CHANNELS, getDescriptor } from '@/assets/js/store/channels/channelRegistry'
 import type { ChannelKind } from '@/assets/js/store/channels/types'
 import SetupSidebarTile from '@/components/SetupSidebarTile.vue'
@@ -232,6 +233,7 @@ const props = defineProps<{
 
 const wizard = useSetupWizard()
 const channelStore = useChannels()
+const ui = useUIStore()
 const i18n = useI18N().state
 const isEditMode = computed(() => props.embedded === true || wizard.channelsSetupOrigin === 'edit')
 
@@ -257,7 +259,15 @@ function pickDefaultTab(): ChannelKind {
   const first = CHANNELS.find((c) => !channelStore.channelPrefs[c.kind].verified)
   return (first ?? CHANNELS[0]).kind
 }
-const activeTab = ref<ChannelKind>(pickDefaultTab())
+
+// ui.lastChannelsSetupTab remembers the channel last worked on across
+// close/reopen of the surface this page is mounted in.
+const activeTab = computed<ChannelKind>({
+  get: () => ui.lastChannelsSetupTab ?? pickDefaultTab(),
+  set: (kind) => {
+    ui.lastChannelsSetupTab = kind
+  },
+})
 
 // Per-kind "Reconfigure" expansion. A verified channel renders a compact
 // summary until the user explicitly chooses to reconfigure it.

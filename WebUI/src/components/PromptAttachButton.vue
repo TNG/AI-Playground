@@ -45,7 +45,7 @@ function handlePlusIconClick(event: MouseEvent) {
     event.preventDefault()
     return
   }
-  if (demoMode.enabled) {
+  if (!demoMode.allowAttachments) {
     event.preventDefault()
     toast.show('Clicking this feature is disabled during demo.')
     return

@@ -1,6 +1,6 @@
 <template>
   <div class="pt-4">
-    <AppSettingsRow label="Demo Mode" :disabled="disabled">
+    <AppSettingsRow :label="languages.DEMO_MODE_SETTINGS_ROW" :disabled="disabled">
       <template v-if="disabled" #description>
         <div class="flex flex-col items-start gap-2">
           <span>{{ languages.SETTINGS_DEMO_MODE_NEEDS_PASSCODE }}</span>

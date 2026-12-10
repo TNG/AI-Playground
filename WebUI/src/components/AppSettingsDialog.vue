@@ -173,7 +173,7 @@ const ui = useUIStore()
 
 const sections = computed(() =>
   appSettingsSections({
-    demoMode: demoMode.enabled,
+    demoMode: demoMode.lockSettings,
     hasDemoPasscode: demoMode.hasPasscode,
     developerMode: localDeveloperMode(),
   }),

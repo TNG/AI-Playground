@@ -43,6 +43,7 @@ import type {
   ChannelsLegacyState,
   ChannelsState,
 } from './channelHostIpc'
+import type { SharedUsePresetEntry } from '../lib/sharedUsePolicy'
 import type { KernelEvent, KernelSnapshot, PauseReason } from './kernelEvents'
 import type { CloseAnswerPayload, CloseAskPayload, InFlightWorkItem } from './lifecycleIpc'
 import type { ComponentChangeRefusal, HeldComponent } from './componentChange'
@@ -1590,6 +1591,13 @@ export const CHANNELS = {
     args: [] as unknown as readonly [WarmupRequest],
     result: null as unknown as IpcOk,
   },
+  /** Stop the KM warmup in flight; the document being prefilled is dropped mid-prefill. */
+  cancelKmWarmup: {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as const,
+    result: null as unknown as IpcOk,
+  },
   /** The embedding sub-server URL for a backend, or the service's base URL. */
   getEmbeddingServerUrl: {
     kind: 'invoke',
@@ -2191,6 +2199,13 @@ export const CHANNELS = {
     owner: 'main',
     args: [] as unknown as readonly [DemoConfigUpdate],
     result: null as unknown as DemoConfigSaveResult,
+  },
+  /** Every installed preset, unfiltered by the Shared Use policy, for the setup page's list. */
+  'demoMode:listPresets': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as const,
+    result: null as unknown as SharedUsePresetEntry[],
   },
   /** Restart the app so a newly enabled Demo Mode starts as on any Demo Mode launch. */
   'demoMode:restart': {

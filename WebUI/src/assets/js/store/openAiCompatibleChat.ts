@@ -33,6 +33,7 @@ import { useI18N } from './i18n'
 import { useDeveloperSettings } from './developerSettings'
 import { useChatAware } from './chatAware'
 import { useComputeMetrics } from './computeMetrics'
+import { useProductMode } from './productMode'
 import type { ChatTurnEnergy } from '@/lib/chatEnergy'
 import { createAppError, extractMessage, isCancellation } from '../errors/appError'
 import { aipgTools, sessionTools } from '../tools/tools'
@@ -123,6 +124,7 @@ export const useOpenAiCompatibleChat = defineStore(
     const developerSettings = useDeveloperSettings()
     const chatAware = useChatAware()
     const computeMetrics = useComputeMetrics()
+    const productMode = useProductMode()
     const manuallyStopped = ref(false)
 
     // Conversations whose newest turn the user stopped, so the settled Turn can say Cancelled.
@@ -235,6 +237,7 @@ export const useOpenAiCompatibleChat = defineStore(
     // chat backend accepts audio itself.
     const canTranscribeAttachments = computed(
       () =>
+        productMode.toolCallingAllowed &&
         textInference.modelSupportsToolCalling &&
         textInference.aipgToolsEnabled &&
         textInference.isBuiltinToolEnabled('transcribeAudio') &&
@@ -249,7 +252,7 @@ export const useOpenAiCompatibleChat = defineStore(
     }
 
     async function resolveTools(conversationKey: string): Promise<ToolSet> {
-      if (!textInference.modelSupportsToolCalling) return {}
+      if (!productMode.toolCallingAllowed || !textInference.modelSupportsToolCalling) return {}
 
       const builtinTools = resolveBuiltinTools(conversationKey)
       const mcpTools = await resolveMcpTools()
@@ -715,6 +718,21 @@ export const useOpenAiCompatibleChat = defineStore(
       )
     }
 
+    /** KM questions wait for the document warmup: answering mid-prefill would read the documents twice. */
+    function rejectDuringKmWarmup(conversationKey: string, sideChannel: boolean): void {
+      if (!textInference.kmWarmupBlocking || !textInference.isPhisonKmRag) return
+      throw errors.report(
+        createAppError({
+          category: 'validation',
+          code: 'inference/km-warmup-in-progress',
+          severity: 'warning',
+          userMessage: i18nState.KM_WARMUP_BLOCKED,
+          surface: sideChannel ? 'silent' : 'toast',
+          context: { conversationKey },
+        }),
+      )
+    }
+
     async function generate(question: string, options?: GenerateOptions) {
       const sideChannel = options?.conversationKey !== undefined
       const targetKey = sideChannel ? options.conversationKey! : conversations.activeKey
@@ -733,6 +751,7 @@ export const useOpenAiCompatibleChat = defineStore(
 
         // 1b. Stamp meta so the thread keeps a record of its current profile.
         textInference.stampMetaForConversation(targetKey)
+        rejectDuringKmWarmup(targetKey, sideChannel)
 
         // Reset manual stop flag
         manuallyStopped.value = false
@@ -880,6 +899,7 @@ export const useOpenAiCompatibleChat = defineStore(
         // so the new turn matches the thread's current profile (matches `generate`).
         textInference.ensureGlobalsMatchConversation(targetKey)
         textInference.stampMetaForConversation(targetKey)
+        rejectDuringKmWarmup(targetKey, false)
 
         try {
           await textInference.checkModelAvailability({

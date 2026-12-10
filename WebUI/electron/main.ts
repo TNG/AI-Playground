@@ -202,6 +202,7 @@ import { handleChatAnswer, rejectAllChatAsks } from './chat/chatAsk.ts'
 import type { ArtifactMissingModel } from '@/types/mediaRequests'
 import type { IpcOkWith } from '@/types/ipcChannels'
 import type { DeviceChoice } from '@/lib/deviceChoice'
+import { allowsToolCalling } from '@/lib/toolCallingPolicy'
 import {
   cancelActiveArtifactRun,
   setArtifactRunnerDeps,
@@ -222,6 +223,12 @@ import {
 } from './kernel/orchestrator'
 import { setMediaCatalogProvider } from './agent/capabilities/mediaDirect'
 import { setMediaDeviceStatusProvider } from './artifact/mediaDeviceGate'
+import {
+  applySharedUsePolicyToCatalog,
+  listSharedUsePresets,
+  sharedUsePolicyOf,
+} from './artifact/sharedUsePolicy'
+import { isEphemeralSession, isKioskWindow } from '@/lib/sharedUsePolicy'
 import { chatInferenceStreamsActive } from './chat/chatModelMain'
 import {
   ensureChatBackendReady,
@@ -838,13 +845,11 @@ const appSize = {
 }
 function getPresetLoadConfig(s: LocalSettings): PresetLoadConfig {
   const mode = resolveProductMode(s)
-  const variant = s.isDemoModeEnabled ? 'demo' : 'presets'
   const modeConfig = loadModeConfig(mode)
-  const basePresetsDir = path.join(modesDir, 'base', 'presets')
   return {
-    baseDir: path.join(modesDir, 'base', variant),
-    modeDir: path.join(modesDir, mode, variant),
-    imageFallbackDirs: variant === 'demo' ? [basePresetsDir] : [],
+    baseDir: path.join(modesDir, 'base', 'presets'),
+    modeDir: path.join(modesDir, mode, 'presets'),
+    imageFallbackDirs: [],
     includePresets: modeConfig?.includePresets,
     excludePresets: modeConfig?.excludePresets ?? [],
     excludeVariantBackends: modeConfig?.excludeVariantBackends,
@@ -1220,7 +1225,7 @@ async function createWindow() {
 
   const session = win.webContents.session
 
-  if (settings.isDemoModeEnabled) {
+  if (isKioskWindow(settings)) {
     win.setFullScreen(true)
     win.maximize()
     win.setKiosk(true)
@@ -1635,15 +1640,15 @@ async function initServiceRegistry(win: BrowserWindow, settings: LocalSettings) 
  * tail behind, and the app only ever wipes on exit otherwise.
  */
 function wireConversations(settings: LocalSettings): void {
-  setConversationFileDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoConversations()
+  setConversationFileDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoConversations()
 }
 
 /** Same demo discipline for Sessions (ADR-0003). */
 function wireSessions(settings: LocalSettings): void {
-  setSessionDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  setHomeAgentThreadMigrationDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoSessions()
+  setSessionDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  setHomeAgentThreadMigrationDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoSessions()
   cleanUpHarnessSessionsOnDelete(async (harnessSessionId) => {
     await deleteAgentSessionRecord(harnessSessionId)
     await deleteAgentSession(harnessSessionId)
@@ -1655,53 +1660,53 @@ function wireSessions(settings: LocalSettings): void {
 
 /** Same demo discipline for agent-session records (step 8, §6.1). */
 function wireAgentSessions(settings: LocalSettings): void {
-  setAgentSessionFileDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoAgentSessions()
+  setAgentSessionFileDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoAgentSessions()
 }
 
 /** Same demo discipline for generated-media gallery records (step 8, §6.1). */
 function wireMediaRecords(settings: LocalSettings): void {
-  setMediaItemFileDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoMediaRecords()
+  setMediaItemFileDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoMediaRecords()
 }
 
 /** Same demo discipline for user preferences (step 8, §6.1). */
 function wirePreferences(settings: LocalSettings): void {
-  setPreferencesFileDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoPreferences()
+  setPreferencesFileDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoPreferences()
 }
 
 /** Same demo discipline for permission grants (step 13). */
 function wirePermissionGrants(settings: LocalSettings): void {
-  setPermissionGrantsDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoPermissionGrants()
+  setPermissionGrantsDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoPermissionGrants()
 }
 
 /** Same demo discipline for the RAG document list (step 8, §6.1). */
 function wireRagDocuments(settings: LocalSettings): void {
-  setRagDocumentFilesDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoRagDocuments()
+  setRagDocumentFilesDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoRagDocuments()
 }
 
 /** Same demo discipline for the agent workspace state (step 8, §6.1). */
 function wireAgentWorkspace(settings: LocalSettings): void {
-  setAgentWorkspaceFilesDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoAgentWorkspace()
+  setAgentWorkspaceFilesDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoAgentWorkspace()
 }
 
 /** Same demo discipline for the saved Tasks. */
 function wireAgentTasks(settings: LocalSettings): void {
-  setAgentTaskFilesDeps({ isDemoMode: () => settings.isDemoModeEnabled })
-  if (settings.isDemoModeEnabled) void wipeDemoAgentTasks()
+  setAgentTaskFilesDeps({ isDemoMode: () => isEphemeralSession(settings) })
+  if (isEphemeralSession(settings)) void wipeDemoAgentTasks()
 }
 
 /** Same demo discipline for the map of channel messages agents sent. */
 function wireChannelMessageMap(settings: LocalSettings): void {
   setChannelMessageMapDeps({
-    isDemoMode: () => settings.isDemoModeEnabled,
+    isDemoMode: () => isEphemeralSession(settings),
     harnessSessionOwners,
   })
-  if (settings.isDemoModeEnabled) void wipeDemoChannelMessageMap()
+  if (isEphemeralSession(settings)) void wipeDemoChannelMessageMap()
 }
 
 /**
@@ -1746,6 +1751,7 @@ function wireChatEngine(): void {
     noteTimings: (timings) => noteLlamaCppChatTimings(timings),
     noteTraceContext: (context) => noteMainChatTurnContext(context),
     localPathOf: getLocalPathFromAipgMediaUrl,
+    toolCallingAllowed: () => allowsToolCalling(settings),
   })
   setRagRetrievalDeps({
     ensureEmbeddingServerReady: async (serviceName, embeddingModel) => {
@@ -1784,7 +1790,12 @@ function wireArtifactRunner(settings: LocalSettings): void {
 
   // The in-process media tools resolve workflows from the same catalog the
   // runner trusts (bundle + user presets, dummies behind the debug gate).
-  setMediaCatalogProvider(() => getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()))
+  const sharedUseCatalog = async () =>
+    applySharedUsePolicyToCatalog(
+      await getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()),
+      sharedUsePolicyOf(settings),
+    )
+  setMediaCatalogProvider(sharedUseCatalog)
 
   // The media-device consent gate reads ComfyUI's live device list: the card
   // asks only when the session's GPU is one this build of ComfyUI cannot use.
@@ -1827,6 +1838,8 @@ function wireArtifactRunner(settings: LocalSettings): void {
     devPresetsEnabled: () => isDeveloperMode(),
     localPathOf: getLocalPathFromAipgMediaUrl,
     prepareChatForSettlement,
+    sharedUsePolicy: () => sharedUsePolicyOf(settings),
+    trustedCatalog: sharedUseCatalog,
   })
 
   // The orchestrator owns GPU policy (step 7): every run — panel, chat tool,
@@ -2110,6 +2123,10 @@ function initEventHandle() {
   registerInvokeHandlers(
     buildDemoModeRegistry({
       demoModeConfig,
+      listPresets: async () =>
+        listSharedUsePresets(
+          await getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()),
+        ),
       relaunchApp: () => {
         app.relaunch()
         quitApp()
@@ -2305,6 +2322,7 @@ function initEventHandle() {
       saveTrialRun,
       forgetHarnessSessionMessages,
       appLogger: appLoggerInstance,
+      toolCallingAllowed: () => allowsToolCalling(settings),
     }),
   )
 
@@ -2629,7 +2647,7 @@ app.whenReady().then(async () => {
       })
       startComputeMetricsSampler({ xpuSmiPath: getXpuSmiExePath() })
     }
-    if (!settings.isDemoModeEnabled) {
+    if (!isEphemeralSession(settings)) {
       // Before anything reads a Session: their records now live in the app's internal storage.
       await moveSessionBookkeeping().catch((error) =>
         appLogger.error(`session bookkeeping move failed: ${String(error)}`, 'electron-backend'),
@@ -2644,7 +2662,7 @@ app.whenReady().then(async () => {
       onKernelEvent,
       currentSeq: kernelSequence,
     })
-    if (!settings.isDemoModeEnabled && !remoteKernel.isThinClientDevice()) {
+    if (!isEphemeralSession(settings) && !remoteKernel.isThinClientDevice()) {
       appLogger.info('startup step: migrating agent presets', 'electron-backend', true)
       await migrateAgentLibrary({
         presetsDir: getUserPresetsDir(),

@@ -90,7 +90,7 @@
           them take effect.
         </p>
       </template>
-      <div v-if="!demoMode.enabled" class="flex gap-2 py-2">
+      <div v-if="!demoMode.lockSettings" class="flex gap-2 py-2">
         <Button variant="outline" size="sm" @click="openSettingsFile">
           {{ languages.SETTINGS_EDIT_SETTINGS_JSON }}
         </Button>
@@ -128,7 +128,7 @@
     </div>
     <div class="flex flex-col pt-5">
       <button
-        :disabled="demoMode.enabled"
+        :disabled="demoMode.lockSettings"
         @click="openSetupWizard"
         class="bg-primary text-primary-foreground hover:bg-primary/80 px-3 py-1.5 rounded-lg text-sm disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed"
       >
@@ -192,7 +192,7 @@ async function loadPresetsFromIntel() {
 }
 
 function openSetupWizard() {
-  if (demoMode.enabled) return
+  if (demoMode.lockSettings) return
   setupWizardStore.openWizard()
 }
 

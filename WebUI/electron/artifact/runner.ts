@@ -71,6 +71,9 @@ import {
 } from './comfyClient'
 import { buildDummyGlb, DUMMY_3D_PRESET_NAME, VIEW_FIXTURE } from '@/lib/devPresetWorkflows'
 import { recordMediaTurn } from '../session/sessionMediaTurn'
+import type { PresetCatalog } from './catalog'
+import { enforceSharedUseOnRun, lockSafetyStrength } from './sharedUsePolicy'
+import type { SharedUseContentPolicy } from '@/lib/sharedUsePolicy'
 import { extractMessage } from '@/assets/js/errors/appError'
 
 const appLogger = appLoggerInstance
@@ -196,6 +199,10 @@ export type ArtifactRunnerDeps = {
    * reloads the chat model here instead of waiting for the run to settle.
    */
   prepareChatForSettlement?(): Promise<void>
+  /** Shared Use content policy; null while Shared Use is off. */
+  sharedUsePolicy?(): SharedUseContentPolicy | null
+  /** The policy-filtered catalog a run's graph comes from while the safety checker is locked. */
+  trustedCatalog?(): Promise<PresetCatalog>
 }
 
 type ActiveRun = {
@@ -891,6 +898,7 @@ function handleBinaryPreview(run: ActiveRun, mime: string, bytes: ArrayBuffer): 
   if (run.settled || activeRun !== run) return
   armIdleTimeout(run)
   if (run.payload.showPreview === false) return
+  if (runnerDeps?.sharedUsePolicy?.()?.previewDisabled) return
   const current = run.items[run.generateIdx]
   if (!current || current.state === 'done') return
   const base64 = Buffer.from(bytes).toString('base64')
@@ -943,6 +951,28 @@ async function checkWorkflowNodes(
 async function driveRun(run: ActiveRun, deps: ArtifactRunnerDeps): Promise<void> {
   armIdleTimeout(run)
   setPhase(run, 'preparing-backend')
+
+  const policy = deps.sharedUsePolicy?.() ?? null
+  const decision = enforceSharedUseOnRun(
+    {
+      preset: run.payload.preset,
+      variant: resolvedVariantName(run.payload),
+      inputs: run.payload.inputs,
+      showPreview: run.payload.showPreview,
+    },
+    policy,
+    policy?.safetyStrength != null ? ((await deps.trustedCatalog?.()) ?? null) : null,
+  )
+  if (!decision.ok) {
+    failRun(run, decision.error, false)
+    return
+  }
+  run.payload = {
+    ...run.payload,
+    preset: decision.preset,
+    inputs: decision.inputs,
+    showPreview: decision.showPreview,
+  }
 
   // Fallback for a run submitted without the orchestrator's pre-flight.
   if (run.payload.modelsConsented !== true) {
@@ -1035,6 +1065,9 @@ async function driveRun(run: ActiveRun, deps: ArtifactRunnerDeps): Promise<void>
     return
   }
 
+  if (decision.trusted && policy?.safetyStrength != null) {
+    lockSafetyStrength(workflow, decision.trusted, policy.safetyStrength)
+  }
   run.loaderNodes = [
     ...findKeysByClassType(workflow, 'CheckpointLoaderSimple'),
     ...findKeysByClassType(workflow, 'Unet Loader (GGUF)'),

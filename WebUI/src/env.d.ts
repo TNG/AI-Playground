@@ -1,5 +1,6 @@
 declare interface Window {
   __AIPG_DEMO_MODE__?: boolean
+  __AIPG_SHARED_USE__?: import('./lib/sharedUsePolicy').SharedUseOptions | null
   chrome: Chrome
   electronAPI: electronAPI
   envVars: {
@@ -70,7 +71,7 @@ type DemoProfile = {
 type ProductMode = 'studio' | 'essentials' | 'nvidia' | 'agent-box'
 
 /** Mirrors electron/main LocalSettingsSchema (renderer copy for IPC typing). */
-type LocalSettings = {
+type LocalSettings = import('./lib/sharedUsePolicy').SharedUseOptions & {
   productMode?: ProductMode
   isDemoModeEnabled: boolean
   demoModeResetInSeconds: number | null

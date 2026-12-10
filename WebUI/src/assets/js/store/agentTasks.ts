@@ -420,7 +420,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
   }
 
   function tickSchedules(): void {
-    if (demoMode.enabled || schedulesHeld) return
+    if (demoMode.ephemeral || schedulesHeld) return
     // A reduced mode ships no Agent Maker and hides every Schedules surface, so a
     // Schedule must not fire there either. Keep its Next Run moving anyway: no
     // catch-up run when a full mode comes back.

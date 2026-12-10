@@ -118,7 +118,7 @@ const emit = defineEmits<{ change: [overrides: AgentFolderOverrides] }>()
 const languages = useI18N().state
 const errors = useErrors()
 const demoMode = useDemoMode()
-const demo = computed(() => demoMode.enabled)
+const demo = computed(() => demoMode.ephemeral)
 const remote = useRendersWorkstation()
 const refusal = ref<MountedFolderRefusal>()
 const refusalText = computed(() => mountedFolderRefusalText(refusal.value, languages))

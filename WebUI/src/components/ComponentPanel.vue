@@ -19,6 +19,7 @@ import { ChevronDownIcon } from '@heroicons/vue/24/outline'
 import ComponentDefaultGpu from '@/components/ComponentDefaultGpu.vue'
 import SetupWizardRow, { type SetupWizardRowView } from '@/components/SetupWizardRow.vue'
 import SetupWizardGroup from '@/components/SetupWizardGroup.vue'
+import PhisonPascariMark from '@/components/PhisonPascariMark.vue'
 import type { BackendServiceName } from '@/assets/js/store/backendServices'
 import type { PhisonAidaptivRowViewModel } from '@/assets/js/store/setupWizard'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
@@ -349,8 +350,7 @@ function onSelectMode(mode: ProductMode) {
                   <span class="block text-[11px] text-muted-foreground pt-1 leading-snug">
                     <span class="font-medium">{{
                       languages.COMPONENT_MANAGER_HARDWARE_MODE_SUPPORTED || 'Supported hardware'
-                    }}</span
-                    >: {{ option.supportedHardware }}
+                    }}</span>: {{ option.supportedHardware }}
                   </span>
                 </label>
               </div>
@@ -511,24 +511,7 @@ function onSelectMode(mode: ProductMode) {
 
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-1.5">
-              <span
-                class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-success"
-                aria-hidden="true"
-              >
-                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none">
-                  <path
-                    d="M4 7a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V7z"
-                    stroke="currentColor"
-                    stroke-width="1.75"
-                  />
-                  <path
-                    d="M8 11h8M8 15h5"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                  />
-                </svg>
-              </span>
+              <PhisonPascariMark class="h-6 w-6 rounded" />
               <span class="text-sm font-medium leading-tight">{{ phisonRow.displayName }}</span>
             </div>
             <div

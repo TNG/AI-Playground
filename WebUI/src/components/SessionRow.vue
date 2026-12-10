@@ -413,7 +413,7 @@ async function loadDeleteBody(): Promise<void> {
     return
   }
   const one = workspace.fileCount === 1
-  const text = demoMode.enabled
+  const text = demoMode.ephemeral
     ? one
       ? i18nState.SESSIONS_DELETE_BODY_WORKSPACE_ONE_DEMO
       : i18nState.SESSIONS_DELETE_BODY_WORKSPACE_DEMO

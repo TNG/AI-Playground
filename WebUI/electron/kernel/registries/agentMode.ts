@@ -102,6 +102,8 @@ export type AgentModeDeps = {
   saveTrialRun: typeof saveTrialRun
   forgetHarnessSessionMessages: typeof forgetHarnessSessionMessages
   appLogger: typeof appLoggerInstance
+  /** An agent turn is tool calling throughout, so Shared Use without tool calling refuses it. */
+  toolCallingAllowed: () => boolean
 }
 
 export function buildAgentModeRegistry(deps: AgentModeDeps) {
@@ -158,6 +160,9 @@ export function buildAgentModeRegistry(deps: AgentModeDeps) {
       }
     },
     'agentMode:startTurn': async (_event, turnId, prompt, config) => {
+      if (!deps.toolCallingAllowed()) {
+        return { success: false, error: 'Agent presets are not available in this mode' }
+      }
       const parsed = AgentModeTurnConfigSchema.safeParse(config)
       if (!parsed.success) {
         return { success: false, error: parsed.error.message }

@@ -187,6 +187,7 @@ export const INVOKE_ROUTES = {
   addDocumentToRAGList: 'remote',
   embedInputUsingRag: 'remote',
   warmupKVCacheForDocument: 'remote',
+  cancelKmWarmup: 'remote',
   getEmbeddingServerUrl: 'remote',
   ensureEmbeddingServerReady: 'remote',
   getLaminarConfig: 'local',
@@ -246,6 +247,8 @@ export const INVOKE_ROUTES = {
   'demoMode:enter': 'local',
   'demoMode:save': 'local',
   'demoMode:restart': 'local',
+  // The catalog the setup page lists is the one this renderer shows, the workstation's on a client.
+  'demoMode:listPresets': 'remote',
   'safeStorage:enablePlainTextEncryption': 'remote',
   'cloudProvider:saveKey': 'remote',
   'cloudProvider:getKey': 'remote',

@@ -38,7 +38,7 @@
       />
       <TrialRunIndicator v-if="globalSetup.loadingState === 'running'" />
       <TooltipProvider :delay-duration="200">
-        <Tooltip v-if="globalSetup.loadingState === 'running' && !demoMode.enabled">
+        <Tooltip v-if="globalSetup.loadingState === 'running' && !demoMode.lockSettings">
           <TooltipTrigger as-child>
             <button
               type="button"
@@ -125,13 +125,13 @@
         ?
       </button>
       <button
-        v-if="!demoMode.enabled"
+        v-if="!demoMode.kiosk"
         :title="languages.COM_MINI"
         @click="miniWindow"
         class="svg-icon i-mini w-6 h-6"
       ></button>
       <button
-        v-if="!demoMode.enabled"
+        v-if="!demoMode.kiosk"
         :title="fullscreen ? languages.COM_FULLSCREEN_EXIT : languages.COM_FULLSCREEN"
         @click="toggleFullScreen"
         class="svg-icon w-6 h-6"
@@ -265,7 +265,7 @@
       <DemoModeAutoresetDialog v-if="demoMode.showResetDialog" />
       <ContextualHelpLayer />
     </main>
-    <ThemePanel v-if="uiStore.themePanelOpen && !demoMode.enabled" />
+    <ThemePanel v-if="uiStore.themePanelOpen && !demoMode.lockSettings" />
   </div>
 
   <footer
@@ -411,7 +411,7 @@ watch(
 
 // A kiosk never keeps an editor open, nor a half-made theme applied.
 watch(
-  () => demoMode.enabled,
+  () => demoMode.lockSettings,
   (enabled) => {
     if (!enabled) return
     theme.discardDraft()
@@ -567,7 +567,7 @@ watch(
     // The prompt store isn't persisted, so the app boots in chat mode while the
     // active preset comes back from disk — and an agent preset means Agent Mode.
     presetSwitching.syncModeWithActivePreset()
-    if (demoMode.enabled) {
+    if (demoMode.guidance) {
       void demoMode.applyExplicitDefaults()
       window.setTimeout(startTour, 2200)
     }

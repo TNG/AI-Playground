@@ -29,6 +29,7 @@ import { useTextToSpeech } from './assets/js/store/textToSpeech'
 import { useQwen3TextToSpeech } from './assets/js/store/qwen3TextToSpeech'
 import { useTextInference } from './assets/js/store/textInference'
 import { usePresets } from './assets/js/store/presets'
+import { useProductMode } from './assets/js/store/productMode'
 import { useBackendServices } from './assets/js/store/backendServices'
 import { initLaminarTelemetry } from './lib/laminarTelemetry'
 import { initDebugSettings } from './assets/js/store/debugSettings'
@@ -48,6 +49,7 @@ import {
   migrateHomeAgentThreads,
 } from './lib/homeAgentThreadMigration'
 import { demoAwareStorage } from './assets/js/demoAwareStorage'
+import { isEphemeralSession, pickSharedUseOptions } from './lib/sharedUsePolicy'
 
 const [settings, initialPage] = await Promise.all([
   window.electronAPI.getDemoModeSettings(),
@@ -59,7 +61,8 @@ const [settings, initialPage] = await Promise.all([
   // model and dummy workflows are in it.
   initDebugSettings(),
 ])
-window.__AIPG_DEMO_MODE__ = settings.isDemoModeEnabled
+window.__AIPG_DEMO_MODE__ = isEphemeralSession(settings)
+window.__AIPG_SHARED_USE__ = settings.isDemoModeEnabled ? pickSharedUseOptions(settings) : null
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -142,6 +145,9 @@ await agentTrialRuns.init()
 // from the record files under media/records/, and the one-shot localStorage
 // upload runs on a legacy boot.
 await useImageGenerationPresets().init()
+
+// Chat presets' tool defaults depend on the product mode, so know it before their settings load.
+await useProductMode().hydrateFromMain()
 
 // User preferences moved out of localStorage (step 8, §6.1): theme, dev
 // toggles, model favorites and the TTS voice stores hydrate from the

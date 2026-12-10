@@ -102,24 +102,16 @@ describe('shipped agent presets', () => {
     ])
   })
 
-  it('gives Assistant its own prompt, the Session Folder and a 32k context, in demo mode too', () => {
-    const demoDir = path.resolve(presetsDir, '../demo')
-    const demo = PresetSchema.parse(
-      JSON.parse(readFileSync(path.join(demoDir, 'assistant.json'), 'utf-8')),
-    ) as ChatPreset
-    const shipped = agentPresets.find((entry) => entry.preset.name === 'Assistant')
+  it('gives Assistant its own prompt, the Session Folder and a 32k context', () => {
+    const assistant = agentPresets.find((entry) => entry.preset.name === 'Assistant')
       ?.preset as ChatPreset
-    for (const assistant of [shipped, demo]) {
-      expect(assistant.name).toBe('Assistant')
-      expect(assistant.agentPreset).toBe(true)
-      expect(assistant.agentOwnsPrompt).toBe(true)
-      expect(assistant.agentWorkspace).toBe('pick')
-      expect(assistant.agentCapabilities).toBeUndefined()
-      expect(assistant.contextSize).toBe(32768)
-      expect(assistant.systemPrompt).not.toMatch(/coding/i)
-      expect(assistant.systemPrompt?.length ?? 0).toBeGreaterThan(0)
-    }
-    expect(demo.systemPrompt).not.toBe(shipped.systemPrompt)
+    expect(assistant.agentPreset).toBe(true)
+    expect(assistant.agentOwnsPrompt).toBe(true)
+    expect(assistant.agentWorkspace).toBe('pick')
+    expect(assistant.agentCapabilities).toBeUndefined()
+    expect(assistant.contextSize).toBe(32768)
+    expect(assistant.systemPrompt).not.toMatch(/coding/i)
+    expect(assistant.systemPrompt?.length ?? 0).toBeGreaterThan(0)
   })
 
   // Assistant lists every model and gates its heavy capabilities per model instead.

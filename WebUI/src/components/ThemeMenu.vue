@@ -31,7 +31,7 @@
                   {{ t.name }}
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
-              <template v-if="canCustomize && !demoMode.enabled">
+              <template v-if="canCustomize && !demoMode.lockSettings">
                 <DropdownMenuSeparator />
                 <DropdownMenuItem @select="emit('customize')">
                   <PaintBrushIcon />

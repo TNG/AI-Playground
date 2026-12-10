@@ -3,7 +3,7 @@
     <SettingsTabLayout>
       <PresetVariantPicker @update:variant="changeVariant" />
 
-      <SettingsRow v-if="advancedMode" align="start">
+      <SettingsRow v-if="advancedMode && !demoMode.promptLocked" align="start">
         <template #label>
           <Label for="chat-system-prompt" class="whitespace-nowrap pt-2">{{
             languages.SETTINGS_SYSTEM_PROMPT
@@ -121,10 +121,14 @@ import SettingsTabLayout from '@/components/SettingsTabLayout.vue'
 import { useActiveChatPreset } from '@/assets/js/activeChatPreset'
 import { useEmbeddingModelPicker } from '@/assets/js/embeddingModelPicker'
 import { usePresetPicker } from '@/assets/js/presetPicker'
+import { useDemoMode } from '@/assets/js/store/demoMode'
+import { useProductMode } from '@/assets/js/store/productMode'
 
 const showUploader = ref(false)
 const languages = useI18N().state
 const textInference = useTextInference()
+const demoMode = useDemoMode()
+const productModeStore = useProductMode()
 
 const { activeChatPreset } = useActiveChatPreset()
 const { changeVariant } = usePresetPicker({})
@@ -136,7 +140,9 @@ const { activeName: activeEmbeddingModelName, items: embeddingModelItems } =
   )
 
 const enableRAG = computed(() => activeChatPreset.value?.enableRAG ?? false)
-const showTools = computed(() => activeChatPreset.value?.showTools ?? false)
+const showTools = computed(
+  () => productModeStore.toolCallingAllowed && (activeChatPreset.value?.showTools ?? false),
+)
 const advancedMode = computed(() => activeChatPreset.value?.advancedMode ?? false)
 const showRetrievalModeToggle = computed(
   () =>

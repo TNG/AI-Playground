@@ -164,7 +164,7 @@ const chipClass =
 const agent = computed(() => {
   const picked = agentTasks.activeAgent
   if (!picked) return undefined
-  const overrides = demoMode.enabled ? undefined : picked.settingsTemplate.folderOverrides
+  const overrides = demoMode.ephemeral ? undefined : picked.settingsTemplate.folderOverrides
   return { id: picked.id, name: picked.name, overrides }
 })
 

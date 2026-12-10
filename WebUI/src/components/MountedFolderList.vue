@@ -109,7 +109,7 @@ const languages = useI18N().state
 const remote = useRendersWorkstation()
 const errors = useErrors()
 const demoMode = useDemoMode()
-const demo = computed(() => demoMode.enabled)
+const demo = computed(() => demoMode.ephemeral)
 const refusal = ref<MountedFolderRefusal>()
 
 const rows = computed(() => {

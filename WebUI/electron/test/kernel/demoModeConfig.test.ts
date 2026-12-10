@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createDemoModeConfig } from '../../kernel/demoModeConfig'
 import type { ElevatedRunResult, RegistryValueChange } from '../../adapters/elevatedRegistry'
 import { LocalSettingsSchema, type LocalSettings } from '../../kernel/localSettings'
+import { SHARED_USE_OPTION_KEYS, TRADE_SHOW_OPTIONS } from '@/lib/sharedUsePolicy'
 
 function userSettings(overrides: Partial<LocalSettings> = {}): LocalSettings {
   return LocalSettingsSchema.parse(overrides)
@@ -10,6 +11,27 @@ function userSettings(overrides: Partial<LocalSettings> = {}): LocalSettings {
 function registry(...values: string[]): string {
   return ['HKEY_LOCAL_MACHINE\\SOFTWARE\\AI Playground', ...values, ''].join('\r\n')
 }
+
+const defaultOptionWrites: RegistryValueChange[] = [
+  { action: 'set', name: 'demoModeTemplate', type: 'REG_SZ', data: 'tradeShow' },
+  { action: 'set', name: 'demoModePromptDisabled', type: 'REG_DWORD', data: 0 },
+  { action: 'set', name: 'demoModeKiosk', type: 'REG_DWORD', data: 1 },
+  { action: 'set', name: 'demoModeLockSettings', type: 'REG_DWORD', data: 1 },
+  { action: 'set', name: 'demoModeAllowAttachments', type: 'REG_DWORD', data: 0 },
+  { action: 'set', name: 'demoModeSafetyLocked', type: 'REG_DWORD', data: 1 },
+  { action: 'set', name: 'demoModeSafetyStrength', type: 'REG_DWORD', data: 93 },
+  { action: 'set', name: 'demoModePreviewDisabled', type: 'REG_DWORD', data: 1 },
+  { action: 'set', name: 'demoModeToolCallingDisabled', type: 'REG_DWORD', data: 1 },
+  { action: 'delete', name: 'demoModeDisabledPresets' },
+  { action: 'set', name: 'demoModeGuidance', type: 'REG_DWORD', data: 1 },
+  { action: 'set', name: 'demoModeSamplePrompts', type: 'REG_DWORD', data: 1 },
+  { action: 'set', name: 'demoModeEphemeral', type: 'REG_DWORD', data: 1 },
+]
+
+const optionDeletes: RegistryValueChange[] = SHARED_USE_OPTION_KEYS.map((name) => ({
+  action: 'delete',
+  name,
+}))
 
 const installKeyOnly = registry('    modelFolderMode    REG_SZ    per-user')
 
@@ -48,6 +70,7 @@ describe('readEffectiveDemoConfig', () => {
       isDemoModeEnabled: true,
       demoModeResetInSeconds: 120,
       demoModePasscode: 'pbkdf2$1$a$b',
+      ...TRADE_SHOW_OPTIONS,
       source: 'user',
       sharedInstall: false,
     })
@@ -79,8 +102,104 @@ describe('readEffectiveDemoConfig with a Demo Policy', () => {
       isDemoModeEnabled: true,
       demoModeResetInSeconds: 300,
       demoModePasscode: 'pbkdf2$600000$policySalt$policyHash',
+      ...TRADE_SHOW_OPTIONS,
       source: 'policy',
       sharedInstall: true,
+    })
+  })
+
+  it('reads Disable Prompt from the policy, not the user settings', () => {
+    const { config } = setup(userSettings({ demoModePromptDisabled: true }))
+    const promptAllowed = registry('    isDemoModeEnabled    REG_DWORD    0x1')
+    const promptLocked = registry(
+      '    isDemoModeEnabled    REG_DWORD    0x1',
+      '    demoModePromptDisabled    REG_DWORD    0x1',
+    )
+
+    expect(config.readEffectiveDemoConfig({ registryStdout: promptAllowed })).toMatchObject({
+      demoModePromptDisabled: false,
+    })
+    expect(config.readEffectiveDemoConfig({ registryStdout: promptLocked })).toMatchObject({
+      demoModePromptDisabled: true,
+    })
+  })
+
+  it('reads every Shared Use option from the policy, not the user settings', () => {
+    const { config } = setup(userSettings({ demoModeKiosk: true, demoModeGuidance: true }))
+    const disabled = Buffer.from(JSON.stringify(['Draft Image', 'LTX-Video'])).toString('base64')
+    const stdout = registry(
+      '    isDemoModeEnabled    REG_DWORD    0x1',
+      '    demoModeTemplate    REG_SZ    classroom',
+      '    demoModeKiosk    REG_DWORD    0x0',
+      '    demoModeAllowAttachments    REG_DWORD    0x1',
+      '    demoModeSafetyStrength    REG_DWORD    0x50',
+      '    demoModePreviewDisabled    REG_DWORD    0x0',
+      '    demoModeToolCallingDisabled    REG_DWORD    0x0',
+      `    demoModeDisabledPresets    REG_SZ    ${disabled}`,
+      '    demoModeGuidance    REG_DWORD    0x0',
+      '    demoModeSamplePrompts    REG_DWORD    0x0',
+      '    demoModeEphemeral    REG_DWORD    0x0',
+    )
+
+    expect(config.readEffectiveDemoConfig({ registryStdout: stdout })).toMatchObject({
+      demoModeTemplate: 'classroom',
+      demoModeKiosk: false,
+      demoModeLockSettings: true,
+      demoModeAllowAttachments: true,
+      demoModeSafetyLocked: true,
+      demoModeSafetyStrength: 0.8,
+      demoModePreviewDisabled: false,
+      demoModeToolCallingDisabled: false,
+      demoModeDisabledPresets: ['Draft Image', 'LTX-Video'],
+      demoModeGuidance: false,
+      demoModeSamplePrompts: false,
+      demoModeEphemeral: false,
+    })
+  })
+
+  it('accepts a hand-written plain JSON preset list in the policy', () => {
+    const { config } = setup(userSettings())
+    const stdout = registry(
+      '    isDemoModeEnabled    REG_DWORD    0x1',
+      '    demoModeDisabledPresets    REG_SZ    ["Image To 3D Model", "Colorize"]',
+    )
+
+    expect(config.readEffectiveDemoConfig({ registryStdout: stdout })).toMatchObject({
+      demoModeDisabledPresets: ['Image To 3D Model', 'Colorize'],
+    })
+  })
+
+  it('falls back to the default for each malformed policy option', () => {
+    const { config } = setup(userSettings())
+    const stdout = registry(
+      '    isDemoModeEnabled    REG_DWORD    0x1',
+      '    demoModeTemplate    REG_SZ    festival',
+      '    demoModeSafetyStrength    REG_DWORD    0xc8',
+      '    demoModeDisabledPresets    REG_SZ    not-json',
+      '    demoModeKiosk    REG_SZ    yes',
+      '    demoModeGuidance    REG_DWORD    0x0',
+    )
+
+    expect(config.readEffectiveDemoConfig({ registryStdout: stdout })).toMatchObject({
+      demoModeTemplate: 'tradeShow',
+      demoModeSafetyStrength: 0.93,
+      demoModeDisabledPresets: null,
+      demoModeKiosk: true,
+      demoModeGuidance: false,
+    })
+  })
+
+  it('turns sample prompts on whenever a policy disables the prompt', () => {
+    const { config } = setup(userSettings())
+    const stdout = registry(
+      '    isDemoModeEnabled    REG_DWORD    0x1',
+      '    demoModePromptDisabled    REG_DWORD    0x1',
+      '    demoModeSamplePrompts    REG_DWORD    0x0',
+    )
+
+    expect(config.readEffectiveDemoConfig({ registryStdout: stdout })).toMatchObject({
+      demoModePromptDisabled: true,
+      demoModeSamplePrompts: true,
     })
   })
 
@@ -107,6 +226,7 @@ describe('readEffectiveDemoConfig with a Demo Policy', () => {
       isDemoModeEnabled: true,
       demoModeResetInSeconds: null,
       demoModePasscode: 'mine',
+      ...TRADE_SHOW_OPTIONS,
       source: 'user',
       sharedInstall: true,
     })
@@ -209,6 +329,76 @@ describe('saveDemoConfig', () => {
       demoModeResetInSeconds: 300,
       source: 'user',
     })
+  })
+
+  it('writes and reads back Disable Prompt', async () => {
+    const settings = userSettings()
+    const { config, written } = setup(settings)
+
+    await config.saveDemoConfig({
+      isDemoModeEnabled: true,
+      demoModePasscode: hashed,
+      demoModeResetInSeconds: null,
+      demoModePromptDisabled: true,
+    })
+
+    expect(written[0]).toMatchObject({ demoModePromptDisabled: true })
+    expect(config.currentDemoConfig()).toMatchObject({ demoModePromptDisabled: true })
+  })
+
+  it('reads a settings file from before the Shared Use options as the Trade-show setup', () => {
+    const { config } = setup(
+      LocalSettingsSchema.parse({ isDemoModeEnabled: true, demoModePasscode: hashed }),
+    )
+
+    expect(config.readEffectiveDemoConfig()).toEqual({
+      isDemoModeEnabled: true,
+      demoModePasscode: hashed,
+      demoModeResetInSeconds: null,
+      ...TRADE_SHOW_OPTIONS,
+      source: 'user',
+      sharedInstall: false,
+    })
+  })
+
+  it('writes every Shared Use option to the user file', async () => {
+    const settings = userSettings()
+    const { config, written } = setup(settings)
+
+    await config.saveDemoConfig({
+      isDemoModeEnabled: true,
+      demoModePasscode: hashed,
+      demoModeResetInSeconds: null,
+      demoModeTemplate: 'custom',
+      demoModeGuidance: false,
+      demoModeSafetyStrength: 0.6,
+      demoModeDisabledPresets: ['Colorize'],
+      demoModeEphemeral: false,
+    })
+
+    expect(written[0]).toMatchObject({
+      demoModeTemplate: 'custom',
+      demoModeGuidance: false,
+      demoModeSafetyStrength: 0.6,
+      demoModeDisabledPresets: ['Colorize'],
+      demoModeEphemeral: false,
+      demoModeKiosk: true,
+    })
+    expect(settings).toMatchObject({ demoModeTemplate: 'custom', demoModeGuidance: false })
+  })
+
+  it('refuses a safety strength outside 0..1', async () => {
+    const { config, writeUserSettings } = setup(userSettings())
+
+    const result = await config.saveDemoConfig({
+      isDemoModeEnabled: true,
+      demoModePasscode: hashed,
+      demoModeResetInSeconds: null,
+      demoModeSafetyStrength: 1.5,
+    })
+
+    expect(result).toMatchObject({ success: false })
+    expect(writeUserSettings).not.toHaveBeenCalled()
   })
 
   it('is refused while Demo Mode is active and writes nothing', async () => {
@@ -518,10 +708,64 @@ describe('saveDemoConfig on a Shared Install', () => {
       [
         { action: 'set', name: 'demoModePasscode', type: 'REG_SZ', data: hashed },
         { action: 'set', name: 'demoModeResetInSeconds', type: 'REG_DWORD', data: 300 },
+        ...defaultOptionWrites,
         { action: 'set', name: 'isDemoModeEnabled', type: 'REG_DWORD', data: 1 },
       ],
     ])
     expect(writeUserSettings).not.toHaveBeenCalled()
+  })
+
+  it('round-trips a Classroom setup and its preset list through the policy', async () => {
+    const { config, runs } = sharedInstall({})
+    const options = {
+      ...TRADE_SHOW_OPTIONS,
+      demoModeTemplate: 'classroom' as const,
+      demoModeKiosk: false,
+      demoModeGuidance: false,
+      demoModeSamplePrompts: false,
+      demoModeAllowAttachments: true,
+      demoModeSafetyStrength: 0.75,
+      demoModeDisabledPresets: ['Image To 3D Model', 'Dummy Image (test)'],
+    }
+
+    await config.saveDemoConfig({
+      isDemoModeEnabled: true,
+      demoModePasscode: hashed,
+      demoModeResetInSeconds: null,
+      ...options,
+    })
+
+    for (const change of runs[0]) {
+      if (change.action === 'set' && change.type === 'REG_SZ') {
+        expect(change.data).toMatch(/^[A-Za-z0-9+/=$.]*$/)
+      }
+    }
+    expect(config.currentDemoConfig()).toMatchObject({ ...options, source: 'policy' })
+  })
+
+  it('writes Disable Prompt into the policy before enabling it', async () => {
+    const { config, runs, settings } = sharedInstall({})
+
+    await config.saveDemoConfig({
+      isDemoModeEnabled: true,
+      demoModePasscode: hashed,
+      demoModeResetInSeconds: null,
+      demoModePromptDisabled: true,
+    })
+
+    expect(runs[0]).toContainEqual({
+      action: 'set',
+      name: 'demoModePromptDisabled',
+      type: 'REG_DWORD',
+      data: 1,
+    })
+    expect(runs[0].at(-1)).toEqual({
+      action: 'set',
+      name: 'isDemoModeEnabled',
+      type: 'REG_DWORD',
+      data: 1,
+    })
+    expect(settings.demoModePromptDisabled).toBe(true)
   })
 
   it('makes the new policy live and announces Demo Mode', async () => {
@@ -537,6 +781,7 @@ describe('saveDemoConfig on a Shared Install', () => {
       isDemoModeEnabled: true,
       demoModePasscode: hashed,
       demoModeResetInSeconds: 300,
+      ...TRADE_SHOW_OPTIONS,
       source: 'policy',
       sharedInstall: true,
     })
@@ -562,6 +807,7 @@ describe('saveDemoConfig on a Shared Install', () => {
       [
         { action: 'set', name: 'demoModePasscode', type: 'REG_SZ', data: hashed },
         { action: 'set', name: 'demoModeResetInSeconds', type: 'REG_DWORD', data: 60 },
+        ...defaultOptionWrites,
         { action: 'set', name: 'isDemoModeEnabled', type: 'REG_DWORD', data: 1 },
       ],
     ])
@@ -581,6 +827,7 @@ describe('saveDemoConfig on a Shared Install', () => {
         { action: 'delete', name: 'isDemoModeEnabled' },
         { action: 'delete', name: 'demoModePasscode' },
         { action: 'delete', name: 'demoModeResetInSeconds' },
+        ...optionDeletes,
       ],
     ])
   })
@@ -601,6 +848,7 @@ describe('saveDemoConfig on a Shared Install', () => {
     expect(rollbacks).toEqual([
       [
         { action: 'delete', name: 'demoModeResetInSeconds' },
+        ...defaultOptionWrites,
         { action: 'set', name: 'isDemoModeEnabled', type: 'REG_DWORD', data: 1 },
       ],
     ])
@@ -661,12 +909,13 @@ describe('saveDemoConfig on a Shared Install', () => {
       [
         { action: 'set', name: 'demoModePasscode', type: 'REG_SZ', data: hashed },
         { action: 'delete', name: 'demoModeResetInSeconds' },
+        ...defaultOptionWrites,
         { action: 'set', name: 'isDemoModeEnabled', type: 'REG_DWORD', data: 1 },
       ],
     ])
   })
 
-  it('turns the policy off by deleting all three values, Demo Mode first', async () => {
+  it('turns the policy off by deleting all its values, Demo Mode first', async () => {
     const { config, runs, machine, settings } = sharedInstall(
       { isDemoModeEnabled: 1, demoModePasscode: hashed, demoModeResetInSeconds: 60 },
       { demoModeResetInSeconds: 30 },
@@ -684,6 +933,7 @@ describe('saveDemoConfig on a Shared Install', () => {
         { action: 'delete', name: 'isDemoModeEnabled' },
         { action: 'delete', name: 'demoModePasscode' },
         { action: 'delete', name: 'demoModeResetInSeconds' },
+        ...optionDeletes,
       ],
     ])
     expect([...machine.keys()]).toEqual(['modelFolderMode'])

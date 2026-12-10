@@ -1,5 +1,4 @@
 import type { UIMessage } from 'ai'
-import { PHISON_KM_RAG_PREFIX } from '@/types/phisonKmRag'
 import type { RagPassageSource } from '@/types/rag'
 
 type ToolPartLike = { type?: string; toolName?: string; state?: string; output?: unknown }
@@ -26,6 +25,7 @@ export function agentRagSource(message: UIMessage): string | undefined {
     })),
   )
 }
+import { phisonKmContextPrefix } from '@/types/phisonKmRag'
 
 export type RagSourceDocument = {
   pageContent?: string
@@ -49,7 +49,7 @@ export function augmentSystemPrompt(
   if (pageContents.length === 0) return basePrompt
   const ragContext = pageContents.join('\n\n')
   return useGroupRetrieval
-    ? `${PHISON_KM_RAG_PREFIX}\n\nDocument context:\n\n${ragContext}\n\n---\n\n${basePrompt}`
+    ? `${phisonKmContextPrefix(ragContext)}\n\n---\n\n${basePrompt}`
     : `${basePrompt}\n\nUse the following context from your knowledge base to answer the question:\n\n${ragContext}`
 }
 

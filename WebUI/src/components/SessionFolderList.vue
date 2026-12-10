@@ -267,7 +267,7 @@ const starredNote = ref('')
 const sessionId = computed(() => sessions.openSessionId)
 const list = computed(() => sessions.openSession?.folderList)
 const busy = computed(() => sessions.openTurn !== null)
-const demo = computed(() => demoMode.enabled)
+const demo = computed(() => demoMode.ephemeral)
 
 /** Why the star cannot move while the active Agent works in its own folder; empty otherwise. */
 const agentWorkspace = computed(() => {

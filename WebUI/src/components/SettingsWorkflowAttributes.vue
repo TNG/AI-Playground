@@ -100,7 +100,7 @@
         <textarea
           class="h-24 rounded-lg resize-none bg-input border border-border text-foreground p-2"
           v-model="imageGeneration.negativePrompt"
-          :disabled="!modifiable('negativePrompt')"
+          :disabled="!modifiable('negativePrompt') || demoMode.promptLocked"
         ></textarea>
       </div>
 
@@ -176,6 +176,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets'
+import { useDemoMode } from '@/assets/js/store/demoMode'
 import AspectRatioPicker from '@/components/AspectRatioPicker.vue'
 import DropDownNew from '@/components/DropDownNew.vue'
 import RandomNumber from '@/components/RandomNumber.vue'
@@ -190,6 +191,7 @@ import { usePresetPicker } from '@/assets/js/presetPicker'
 
 const imageGeneration = useImageGenerationPresets()
 const backendServices = useBackendServices()
+const demoMode = useDemoMode()
 const languages = useI18N().state
 const { usesInProcessOpenVINO, openvinoImageGenDevicePrefixes } = useWorkflowDevices()
 const { changeVariant } = usePresetPicker({})

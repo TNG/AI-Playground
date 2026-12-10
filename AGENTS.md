@@ -35,8 +35,8 @@ All commands run from the **`WebUI/`** directory.
 # Install dependencies
 npm install
 
-# Build native addons (better-sqlite3) for Electron's ABI — runs from predev too.
-# Without it the persistent-memory capability reports itself unavailable.
+# Fetch native addons for Electron's ABI — runs from predev too. better-sqlite3 (the
+# persistent-memory capability) ships a Node-API prebuild, so it needs nothing here.
 npm run ensure-native-modules
 
 # Start dev server + Electron
@@ -1631,7 +1631,9 @@ and an install without one behaves exactly as before. What this costs is package
 exporters), so they belong in the third-party notices. Both are `asarUnpack`ed: Pi loads
 the extension from its **TypeScript source** through jiti, which wants a real path on disk.
 The import stays dynamic regardless — a build that somehow lacks the SDK must lose its
-traces, not its startup.
+traces, not its startup. `lmnr-cli` (a dependency of `@lmnr-ai/lmnr` the SDK never loads) and
+its `giget` are excluded in `build/build-config.json`: `giget` bundles a vulnerable node-tar
+into its `dist`, which `npm audit` cannot see.
 
 **Point the app at an instance.** Which Laminar it is does not matter — the team's
 self-hosted one, Laminar Cloud, or a stack you brought up yourself — because the

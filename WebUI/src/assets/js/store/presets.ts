@@ -7,6 +7,7 @@ import { withDevPresets } from './devPresets'
 import { useProductMode } from './productMode'
 import { currentPresetName, renamePresetKeys, renamePresetSettings } from '@/lib/presetRenames'
 import { lastUsedByMode } from '@/lib/promptBarModel'
+import { contentPolicyOf } from '@/lib/sharedUsePolicy'
 import {
   applyVariant,
   getFirstVariantName,
@@ -124,6 +125,11 @@ export const usePresets = defineStore(
         !sttExternalEnabled() &&
         !backendServices.info.some((s) => s.serviceName === 'whisper-backend')
       )
+    }
+
+    function needsToolCallingButDisallowed(preset: ChatPreset): boolean {
+      if (!preset.agentPreset && !preset.requiresToolCalling) return false
+      return !useProductMode().toolCallingAllowed
     }
 
     // ========================================================================
@@ -278,6 +284,10 @@ export const usePresets = defineStore(
     // Preset Loading
     // ========================================================================
 
+    async function sharedUsePolicy() {
+      return contentPolicyOf(await window.electronAPI.getDemoModeSettings())
+    }
+
     async function loadPresetsFromFiles(): Promise<void> {
       try {
         const presetFiles = await window.electronAPI.reloadPresets()
@@ -305,7 +315,7 @@ export const usePresets = defineStore(
         }
 
         console.log('validatedPresets', validatedPresets)
-        presets.value = withDevPresets(validatedPresets)
+        presets.value = withDevPresets(validatedPresets, await sharedUsePolicy())
         console.log(`Loaded ${validatedPresets.length} presets from files`)
       } catch (error) {
         console.error('Failed to load presets from files:', error)
@@ -406,7 +416,7 @@ export const usePresets = defineStore(
         })(),
       ])
       // Update the array only once to avoid multiple reactive triggers
-      presets.value = withDevPresets([...builtInPresets, ...userPresets])
+      presets.value = withDevPresets([...builtInPresets, ...userPresets], await sharedUsePolicy())
       return syncResponse
     }
 
@@ -458,6 +468,10 @@ export const usePresets = defineStore(
           }
 
           if (preset.type === 'chat' && sttPresetHidden(preset as ChatPreset)) {
+            return false
+          }
+
+          if (preset.type === 'chat' && needsToolCallingButDisallowed(preset as ChatPreset)) {
             return false
           }
 
@@ -613,6 +627,7 @@ export const usePresets = defineStore(
         const chatPreset = p as ChatPreset
         if (chatPreset.excludeFromChatPresetPicker) return false
         if (sttPresetHidden(chatPreset)) return false
+        if (needsToolCallingButDisallowed(chatPreset)) return false
         if (chatPreset.requiresNpuSupport && !hasNpuDevice) {
           return false
         }

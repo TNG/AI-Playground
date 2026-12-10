@@ -9,11 +9,7 @@ import {
 import { useBackendServices } from './backendServices'
 import { useModels } from './models'
 import type { EmbedInquiry, IndexedDocument } from '@/types/rag'
-import {
-  deriveGroupContent,
-  type PhisonKmIngestConfig,
-  type WarmupRequest,
-} from '@/types/phisonKmRag'
+import type { PhisonKmIngestConfig } from '@/types/phisonKmRag'
 import {
   llmBackendTypes,
   npuPromptLen,
@@ -41,6 +37,9 @@ import { useConversations } from './conversations'
 import * as toast from '@/assets/js/toast.ts'
 import { useActivities } from './activities'
 import { useI18N } from './i18n'
+import { useErrors } from './errors'
+import { createAppError } from '../errors/appError'
+import { buildChatModelConfig } from '@/lib/chatModel'
 import { useUIStore } from './ui'
 import { renamePresetSettings } from '@/lib/presetRenames'
 import { repairChatSettings } from '@/lib/chatSettingsRepair'
@@ -60,6 +59,7 @@ import {
   skipGpuAdmissionFromKeepModelsLoaded,
 } from '@/lib/chatBackendSelection'
 import {
+  allToolsOff,
   isToolEnabled,
   readLegacyToolEnablement,
   seedToolEnablementPerPreset,
@@ -72,12 +72,9 @@ import {
   resolveThinkingOffSelection,
   type CloudThinkingOffSelection,
 } from '@/lib/cloudReasoning'
-import {
-  createPhisonKmRag,
-  PHISON_KM_CONTEXT_FLOOR,
-  PHISON_KM_RAG_PREFIX,
-} from '@/assets/js/phisonKmRag'
+import { createPhisonKmRag, PHISON_KM_CONTEXT_FLOOR } from '@/assets/js/phisonKmRag'
 import { useModelPreferences } from './modelPreferences'
+import { useProductMode } from './productMode'
 import { pathKeyForCatalogModel } from '../models/library'
 import { CLOUD_MODEL_PATH_KEY } from '../models/types'
 import { mergeCapabilities } from '../models/overrides'
@@ -210,6 +207,9 @@ export const useTextInference = defineStore(
     const conversations = useConversations()
     const activities = useActivities()
     const modelPreferences = useModelPreferences()
+    const productMode = useProductMode()
+    // Essentials keeps tool calling available but leaves it to the user to opt in.
+    const toolsOffByDefault = computed(() => productMode.productMode === 'essentials')
     const activePreset = computed(() => {
       if (!presetsStore.activePresetName) return null
       const preset = presetsStore.presets.find((p) => p.name === presetsStore.activePresetName)
@@ -217,6 +217,7 @@ export const useTextInference = defineStore(
       return null
     })
     const i18nState = useI18N().state
+    const errors = useErrors()
     const uiStore = useUIStore()
     // Tracks the in-flight backend-preparation activity (begin/end are paired with
     // start/completeBackendPreparation).
@@ -1044,6 +1045,10 @@ export const useTextInference = defineStore(
       isPhisonKmRag,
       enforceKmContextFloor,
       contextSizeAdjust,
+      kmWarmupStatus,
+      kmWarmupBlocking,
+      indexWithKmWarmup,
+      cancelKmWarmup,
     } = createPhisonKmRag({
       contextSize,
       requestedContextSize,
@@ -1052,6 +1057,30 @@ export const useTextInference = defineStore(
       backend,
       backendServices,
       isLoadingSettings: () => isLoadingSettings,
+      warmup: {
+        ragList,
+        activeModel: () => activeModel.value,
+        warmupModel: () => {
+          const { modelId, chatTemplateKwargs, readiness } = buildChatModelConfig()
+          return { modelId, chatTemplateKwargs, readiness }
+        },
+        embeddingModel: () => activeEmbeddingModel.value,
+        embeddingService: () => backendToService[embeddingBackend.value],
+        ensureModels: () => ensureKmWarmupModels(),
+        onDone: () => toast.success(i18nState.KM_WARMUP_DONE),
+        onFailed: (cause) =>
+          errors.report(
+            createAppError({
+              category: 'inference',
+              code: 'inference/km-warmup-failed',
+              severity: 'warning',
+              surface: 'toast',
+              userMessage: i18nState.KM_WARMUP_FAILED,
+              technicalMessage: cause instanceof Error ? cause.message : String(cause),
+              cause,
+            }),
+          ),
+      },
     })
 
     // Per-preset settings persistence
@@ -1250,18 +1279,15 @@ export const useTextInference = defineStore(
       }
     }
 
-    async function addDocumentToRagList(document: IndexedDocument) {
-      // Phison KM: if active, pass the embedding server URL for token-accurate grouping.
-      let phisonKmConfig: PhisonKmIngestConfig | undefined
-      if (isPhisonKmRag.value) {
-        const embeddingUrlResult = await window.electronAPI.getEmbeddingServerUrl(
-          backendToService['llamaCPP'],
-        )
-        if (embeddingUrlResult.success && embeddingUrlResult.url) {
-          phisonKmConfig = { embeddingServerUrl: embeddingUrlResult.url }
-        }
-      }
+    /** Indexes one document and returns the list's entry for it, new or already there. */
+    function addDocumentToRagList(document: IndexedDocument): Promise<IndexedDocument> {
+      return indexWithKmWarmup((phisonKmConfig) => indexDocument(document, phisonKmConfig))
+    }
 
+    async function indexDocument(
+      document: IndexedDocument,
+      phisonKmConfig?: PhisonKmIngestConfig,
+    ): Promise<IndexedDocument> {
       const langchainDocument: IndexedDocument = await window.electronAPI.addDocumentToRAGList(
         document,
         phisonKmConfig,
@@ -1280,38 +1306,19 @@ export const useTextInference = defineStore(
           existing.isChecked = true
           persistActiveRagSelection()
         }
-        return
+        // Indexed before KM was on: adopt the groups this pass built, with the chunks they index.
+        if (!existing.mergedGroups?.length && langchainDocument.mergedGroups?.length) {
+          existing.splitDB = langchainDocument.splitDB
+          existing.mergedGroups = langchainDocument.mergedGroups
+          existing.mergedGroupsMeta = langchainDocument.mergedGroupsMeta
+        }
+        return existing
       }
       ragList.value.push(langchainDocument)
       if (langchainDocument.isChecked) {
         persistActiveRagSelection()
       }
-
-      // Phison KM: pre-warm the KV cache for each merged group (fire-and-forget).
-      // Pass ragSystemPrefix so warmup uses the identical prefix as the actual query.
-      // Content is derived here from splitDB + the boundary-only mergedGroups — this
-      // WarmupRequest payload is transient (never persisted), so carrying full text
-      // in it is fine.
-      const warmupBackendUrl = currentBackendUrl.value
-      if (
-        isPhisonKmRag.value &&
-        langchainDocument.mergedGroups?.length &&
-        warmupBackendUrl &&
-        activeModel.value
-      ) {
-        const warmupReq: WarmupRequest = {
-          llmBackendUrl: warmupBackendUrl,
-          mergedGroups: langchainDocument.mergedGroups.map((group) => ({
-            groupId: group.groupId,
-            content: deriveGroupContent(langchainDocument.splitDB, group),
-          })),
-          modelName: activeModel.value,
-          ragSystemPrefix: PHISON_KM_RAG_PREFIX,
-        }
-        window.electronAPI.warmupKVCacheForDocument(warmupReq).catch((err) => {
-          console.warn('Phison KV cache warmup failed (non-critical):', err)
-        })
-      }
+      return langchainDocument
     }
 
     async function embedInputUsingRag(prompt: string, useGroupRetrieval: boolean = false) {
@@ -1513,6 +1520,15 @@ export const useTextInference = defineStore(
       await requestDownload(uniqueDownloads, { conversationKey: options.conversationKey })
     }
 
+    /** What a KM warmup loads, asked for the way a turn asks; throws a cancellation on decline. */
+    async function ensureKmWarmupModels(): Promise<void> {
+      const downloads = [
+        ...(await getDownloadParamsForCurrentModelIfRequired('llm')),
+        ...(await getDownloadParamsForCurrentModelIfRequired('embedding')),
+      ].filter((d, index, all) => index === all.findIndex((other) => other.repo_id === d.repo_id))
+      if (downloads.length > 0) await requestDownload(downloads)
+    }
+
     // Cloud Mode RAG: the chat LLM is remote and cannot embed, so bring up a
     // LOCAL embedding server (embeddingBackend) to embed documents + the query
     // before sending retrieved snippets to the remote model. No local LLM is
@@ -1605,7 +1621,7 @@ export const useTextInference = defineStore(
     )
 
     function getDefaultToolsEnabled(preset: ChatPreset): boolean {
-      if (!modelSupportsToolCalling.value) return false
+      if (toolsOffByDefault.value || !modelSupportsToolCalling.value) return false
       return preset.toolsEnabledByDefault ?? preset.requiresToolCalling === true
     }
 
@@ -1853,6 +1869,7 @@ export const useTextInference = defineStore(
       builtinToolEnablement.value = toolEnablementForPreset(
         savedSettings.builtinToolEnablement,
         legacyToolEnablement.value,
+        toolsOffByDefault.value ? allToolsOff() : {},
       )
 
       speakReplies.value = (savedSettings.speakReplies as boolean | undefined) ?? false
@@ -2128,6 +2145,17 @@ export const useTextInference = defineStore(
     }
     let sessionSettingsBinding: SessionSettingsBinding | null = null
 
+    function withoutToolChoices(bag: SettingsBag): SettingsBag {
+      const {
+        aipgToolsEnabled: _aipg,
+        mcpToolsEnabled: _mcp,
+        builtinToolEnablement: _builtin,
+        ...rest
+      } = bag
+      return rest
+    }
+
+    /** The live bag plus the cloud provider, which only a session stores. */
     /** The live bag plus the session-owned values that never touch the preset defaults. */
     function sessionSettingsBag(): SettingsBag {
       return {
@@ -2309,7 +2337,9 @@ export const useTextInference = defineStore(
           }
           return
         }
-        settingsPerPreset.value[settingsKey] = { ...settingsPerPreset.value[settingsKey], ...bag }
+        // Before a product mode is chosen the tool values are only a guess at its defaults.
+        const saved = productMode.productMode === null ? withoutToolChoices(bag) : bag
+        settingsPerPreset.value[settingsKey] = { ...settingsPerPreset.value[settingsKey], ...saved }
       },
       { deep: true },
     )
@@ -2465,6 +2495,9 @@ export const useTextInference = defineStore(
       kmContextFloorReachable,
       phisonKmAvailable,
       isPhisonKmRag,
+      kmWarmupStatus,
+      kmWarmupBlocking,
+      cancelKmWarmup,
       enforceKmContextFloor,
       contextSizeSettingSupported,
       contextSizeIsDynamic,

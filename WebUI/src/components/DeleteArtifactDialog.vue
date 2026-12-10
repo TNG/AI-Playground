@@ -4,7 +4,7 @@
       <AlertDialogHeader>
         <AlertDialogTitle>{{ languages.ARTIFACT_DELETE_TITLE }}</AlertDialogTitle>
         <AlertDialogDescription>{{
-          demoMode.enabled ? languages.ARTIFACT_DELETE_BODY_DEMO : languages.ARTIFACT_DELETE_BODY
+          demoMode.ephemeral ? languages.ARTIFACT_DELETE_BODY_DEMO : languages.ARTIFACT_DELETE_BODY
         }}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>

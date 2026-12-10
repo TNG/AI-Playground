@@ -62,6 +62,7 @@ import {
   latestComputeSnapshot,
 } from '../../adapters/hardware/computeMetrics'
 import { readLlamaCppVramInputs } from '../../adapters/vram/llamaCppVramInputs'
+import { cancelKmDocumentWarmup, warmupKmDocument } from '../../chat/phisonKmWarmup'
 import { readRemoteLlamaCppVramInputs } from '../../adapters/vram/remoteGgufMeta'
 import type { setVerboseLogging } from '../../agent/piAgentLog.ts'
 import type {
@@ -77,6 +78,7 @@ import type {
   loadPresetFiles,
   readPresetsFromDir,
 } from '../../artifact/catalog'
+import { presetFilesForWindow } from '../../artifact/sharedUsePolicy'
 import type { filterPartnerPresets, updateIntelPresets } from '../../adapters/updateIntelPresets'
 import type {
   getGitHubRepoUrl,
@@ -86,7 +88,12 @@ import type {
 import type { ModelPaths } from '@/assets/js/store/models'
 import type { BackendServiceName } from '@/assets/js/store/backendServices'
 import type { EmbedInquiry, IndexedDocument } from '@/types/rag'
-import type { PhisonKmIngestConfig, WarmupRequest } from '@/types/phisonKmRag'
+import type {
+  PhisonKmIngestConfig,
+  WarmupRequest,
+  WarmupWorkerRequest,
+  WarmupWorkerResult,
+} from '@/types/phisonKmRag'
 import {
   embeddingServerUrl,
   hostsEmbeddingServer,
@@ -94,12 +101,7 @@ import {
   startEmbeddingServer,
 } from '../../rag/embeddingServer'
 import { ingestDocument, retrieveChunks } from '../../rag/langchainCalls'
-import type {
-  IpcMutationResult,
-  IpcOk,
-  IpcOkWith,
-  ComponentChangeResult,
-} from '@/types/ipcChannels'
+import type { IpcMutationResult, IpcOkWith, ComponentChangeResult } from '@/types/ipcChannels'
 import type { SpeechSynthesisRequest } from '@/types/speechIpc'
 
 const execAsync = promisify(exec)
@@ -748,13 +750,19 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
     embedInputUsingRag: (_event, embedInquiry: EmbedInquiry) =>
       retrieveChunks(deps.handleUtilityFunction, deps.getLangchainChild(), embedInquiry),
 
-    warmupKVCacheForDocument: (_event, request: WarmupRequest) => {
-      return deps.handleUtilityFunction<WarmupRequest, IpcOk>(
-        'warmupKVCacheForDocument',
-        deps.getLangchainChild(),
-        request,
-      )
-    },
+    warmupKVCacheForDocument: (_event, request: WarmupRequest) =>
+      warmupKmDocument(request, (workerRequest) =>
+        deps.handleUtilityFunction<WarmupWorkerRequest, WarmupWorkerResult>(
+          'warmupKVCacheForDocument',
+          deps.getLangchainChild(),
+          workerRequest,
+        ),
+      ),
+
+    cancelKmWarmup: () =>
+      cancelKmDocumentWarmup(async () =>
+        deps.handleUtilityFunction('abortKVCacheWarmup', deps.getLangchainChild(), undefined),
+      ),
 
     getServices: () => {
       const registry = deps.getServiceRegistry() ?? deps.peekApiServiceRegistry()
@@ -1556,12 +1564,11 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
 
     updatePresetsFromIntelRepo: () => {
       const mode = deps.resolveProductMode(deps.settings)
-      const variant = deps.settings.isDemoModeEnabled ? 'demo' : 'presets'
       const config = deps.getPresetLoadConfig(deps.settings)
       const result = deps.updateIntelPresets(
         deps.settings.remoteRepository,
         mode,
-        variant,
+        'presets',
         config.baseDir,
         config.modeDir,
       )
@@ -1579,7 +1586,11 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       }
       deps.invalidatePresetCatalog()
       try {
-        return await deps.loadPresetFiles(config)
+        return presetFilesForWindow(
+          await deps.loadPresetFiles(config),
+          deps.settings,
+          deps.getDemoProfile(),
+        )
       } catch (error) {
         deps.appLogger.error(`Failed to load presets: ${error}`, 'electron-backend')
         return []
@@ -1599,7 +1610,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
         const userDataPath = app.getPath('documents')
         const presetsPath = path.join(userDataPath, 'AI Playground', 'presets')
         const presets = await deps.readPresetsFromDir(presetsPath)
-        return [...presets.values()]
+        return presetFilesForWindow([...presets.values()], deps.settings, deps.getDemoProfile())
       } catch (error) {
         deps.appLogger.error(`Failed to load user presets: ${error}`, 'electron-backend')
         return []

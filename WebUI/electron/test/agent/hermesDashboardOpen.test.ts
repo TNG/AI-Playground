@@ -18,6 +18,7 @@ function fakeService(start: (onPhase: (phase: HermesDashboardPhase) => void) => 
   let running = false
   const service = {
     setIntegrationProvider: () => {},
+    setSandboxProvider: () => {},
     setDashboardHooks: () => {},
     dashboardIsRunning: () => running,
     dashboardAccess: () => undefined,

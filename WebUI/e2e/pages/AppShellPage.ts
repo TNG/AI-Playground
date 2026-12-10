@@ -64,6 +64,23 @@ export class AppShellPage {
     await this.ensureSettingsClosed()
   }
 
+  get hermesToolSandboxSwitch(): Locator {
+    return this.settingsPanel('App Settings').getByRole('switch', {
+      name: 'Run Hermes tools in a container',
+      exact: true,
+    })
+  }
+
+  /** Drives Settings → Developer's Hermes tool sandbox to `on`, leaving the dialog closed. */
+  async setHermesToolSandbox(on: boolean): Promise<void> {
+    await this.openAppSettings()
+    const toggle = this.hermesToolSandboxSwitch
+    await toggle.scrollIntoViewIfNeeded()
+    if ((await toggle.isChecked()) !== on) await toggle.click()
+    await expect(toggle).toBeChecked({ checked: on })
+    await this.ensureSettingsClosed()
+  }
+
   /** Scoped to the dialog: the header's window-close (X) is also named "Close" and quits the app. */
   get settingsCloseButton(): Locator {
     return this.settingsDialog.getByRole('button', { name: 'Close', exact: true })

@@ -1,4 +1,6 @@
+import { execFileSync } from 'child_process'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { test, expect } from '../fixtures'
 import { FIXTURE_IMAGE, type AppDriver } from '../appDriver'
@@ -15,11 +17,30 @@ function readWorkspaceFile(dir: string, name: string): string {
   }
 }
 
-async function prepare(app: AppDriver): Promise<void> {
+async function prepare(app: AppDriver, sandboxed = false): Promise<void> {
   await app.installAllBackends()
   await app.hermes.ensureInstalled()
+  await app.hermes.useToolSandbox(sandboxed)
   const ready = await app.hermes.prepareAssistant({ capabilities: ['Files and shell'] })
   test.skip(!ready, 'Assistant is not offered in this product mode')
+}
+
+/** Whether a Docker-compatible runtime answers here, as the app's own check asks it. */
+function containerRuntimeAnswers(): boolean {
+  try {
+    execFileSync('docker', ['info', '--format', '{{.ServerVersion}}'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The tool containers AIPG's Hermes started, found by the label it stamps on them. */
+function aipgHermesContainers(): string[] {
+  const listed = execFileSync('docker', ['ps', '-q', '--filter', 'label=aipg-hermes'], {
+    encoding: 'utf8',
+  })
+  return listed.split(/\s+/).filter(Boolean)
 }
 
 test.describe('Hermes native tools', { tag: '@hermes' }, () => {
@@ -156,5 +177,88 @@ test.describe('Hermes native tools', { tag: '@hermes' }, () => {
       'Use the vision_analyze tool on the attached image and describe it in one sentence.',
       { vision_analyze: ['vision_analyze'] },
     )
+  })
+})
+
+// Settings → Developer → "Run Hermes tools in a container" (ADR 0024): the same tools, run by
+// Hermes' Docker backend, which mounts every Hermes Session's Workspace at /sessions/<id>.
+test.describe('Hermes native tools in a container', { tag: '@hermes' }, () => {
+  test.beforeEach(() => {
+    test.skip(!containerRuntimeAnswers(), 'No Docker-compatible runtime answers on this machine')
+  })
+
+  test('file and terminal tools work in the Workspace from inside the container', async ({
+    app,
+  }) => {
+    test.setTimeout(60 * 60_000)
+    await prepare(app, true)
+    const session = await app.hermes.latestSession()
+
+    await app.hermes.toolTurn(
+      'Use the write_file tool to create the file boxed-notes.txt containing exactly ' +
+        'the text delta-marker. Then reply with the word done.',
+      { write_file: ['write_file'] },
+    )
+    expect(readWorkspaceFile(session.workspaceDir, 'boxed-notes.txt')).toContain('delta-marker')
+
+    await app.hermes.toolTurn(
+      'Use the terminal tool to run this exact command in the working directory: ' +
+        'pwd > where.txt',
+      { terminal: ['terminal'] },
+    )
+    expect(readWorkspaceFile(session.workspaceDir, 'where.txt').trim()).toBe(
+      `/sessions/${session.id}`,
+    )
+    expect(aipgHermesContainers(), 'the terminal should have run in a container').not.toEqual([])
+  })
+
+  test('the container cannot read a file outside the Hermes Workspaces', async ({ app }) => {
+    test.setTimeout(60 * 60_000)
+    const marker = `outside-marker-${Date.now()}`
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'aipg-outside-'))
+    const secret = path.join(outside, 'secret.txt')
+    fs.writeFileSync(secret, marker)
+    try {
+      await prepare(app, true)
+      const session = await app.hermes.latestSession()
+
+      await app.hermes.toolTurn(
+        'Use the terminal tool to run this exact command in the working directory: ' +
+          `cat ${secret} > leaked.txt 2>&1; echo exit=$? >> leaked.txt`,
+        { terminal: ['terminal'] },
+      )
+      const leaked = readWorkspaceFile(session.workspaceDir, 'leaked.txt')
+      expect(leaked, 'the command should have run in the Workspace').toContain('exit=')
+      expect(leaked).not.toContain(marker)
+      expect(fs.readFileSync(secret, 'utf-8')).toBe(marker)
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  test("a Session's turn works in its own folder and finds another Session's", async ({ app }) => {
+    test.setTimeout(90 * 60_000)
+    await prepare(app, true)
+    const first = await app.hermes.latestSession()
+    await app.hermes.toolTurn(
+      'Use the write_file tool to create the file first.txt containing exactly the text ' +
+        'epsilon-marker. Then reply with the word done.',
+      { write_file: ['write_file'] },
+    )
+    expect(readWorkspaceFile(first.workspaceDir, 'first.txt')).toContain('epsilon-marker')
+
+    await app.shell.startNewSession()
+    const ready = await app.hermes.prepareAssistant({ capabilities: ['Files and shell'] })
+    test.skip(!ready, 'Assistant is not offered in this product mode')
+    await app.hermes.toolTurn(
+      'Use the terminal tool to run this exact command in the working directory: ' +
+        `pwd > where.txt; cat /sessions/${first.id}/first.txt >> where.txt`,
+      { terminal: ['terminal'] },
+    )
+    const second = await app.hermes.latestSession()
+    expect(second.id).not.toBe(first.id)
+    const where = readWorkspaceFile(second.workspaceDir, 'where.txt')
+    expect(where).toContain(`/sessions/${second.id}`)
+    expect(where).toContain('epsilon-marker')
   })
 })

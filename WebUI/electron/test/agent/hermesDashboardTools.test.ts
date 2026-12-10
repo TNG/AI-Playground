@@ -66,6 +66,7 @@ const CATALOG = {
 
 wireHermesService({
   setIntegrationProvider: () => {},
+  setSandboxProvider: () => {},
   setDashboardHooks: () => {},
   showModel: async () => {},
 } as never)

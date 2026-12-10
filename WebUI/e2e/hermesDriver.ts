@@ -247,6 +247,11 @@ export class HermesDriver {
 
   /** Workspace folder of the most recently active Session, i.e. the one this test drives. */
   async workspaceDir(): Promise<string> {
+    return (await this.latestSession()).workspaceDir
+  }
+
+  /** The most recently active Session's id and Workspace folder. */
+  async latestSession(): Promise<{ id: string; workspaceDir: string }> {
     const listed = await this.page.evaluate(() => window.electronAPI.sessions.list())
     expect(listed.success, 'sessions:list should answer').toBe(true)
     const sessions = (listed as { sessions: SessionSummary[] }).sessions
@@ -254,6 +259,13 @@ export class HermesDriver {
     const folders = latest?.folderList
     const workspace = folders?.folders.find((folder) => folder.id === folders.workspaceId)
     expect(workspace, 'the open Session should have a Workspace folder').toBeTruthy()
-    return workspace!.hostPath
+    return { id: latest.id, workspaceDir: workspace!.hostPath }
+  }
+
+  /** Settings → Developer: run Hermes' own tools in a container (ADR 0024), or on the host. */
+  async useToolSandbox(on: boolean): Promise<void> {
+    await test.step(`${on ? 'Run' : 'Stop running'} Hermes tools in a container`, async () => {
+      await this.app.shell.setHermesToolSandbox(on)
+    })
   }
 }

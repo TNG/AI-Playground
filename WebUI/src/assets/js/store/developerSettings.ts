@@ -14,6 +14,8 @@ export const useDeveloperSettings = defineStore('developerSettings', () => {
   // Pi turn lifecycle + tool traffic in the app log. Lives in the main process,
   // so the value is pushed there whenever it changes (including on rehydration).
   const verboseAgentLogging = ref(import.meta.env.DEV)
+  // Read by main when it writes Hermes' config; a flip restarts the gateway and dashboard.
+  const hermesToolSandbox = ref(false)
 
   watch(verboseAgentLogging, (enabled) => window.electronAPI.setVerboseAgentLogging(enabled), {
     immediate: true,
@@ -28,6 +30,7 @@ export const useDeveloperSettings = defineStore('developerSettings', () => {
       keepModelsLoaded,
       forceDummyMediaWorkflows,
       verboseAgentLogging,
+      hermesToolSandbox,
     },
     legacyKey: 'developerSettings',
   })
@@ -38,6 +41,7 @@ export const useDeveloperSettings = defineStore('developerSettings', () => {
     keepModelsLoaded,
     forceDummyMediaWorkflows,
     verboseAgentLogging,
+    hermesToolSandbox,
     init: () => prefs.init(),
   }
 })

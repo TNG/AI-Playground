@@ -2,24 +2,30 @@ import path from 'node:path'
 import { documentsLine } from '../sessionDocuments.ts'
 import {
   attachmentsSeenBy,
+  SANDBOX_ATTACHMENTS_DIR,
   withAttachmentReferences,
   type AttachmentsFolder,
 } from '../workspaceAttachments.ts'
 
 /**
- * The `input` of a Hermes run. Hermes has no sandbox, so a Session's `@/attachments/…` has to
- * name their real folder, and — as on a Pi turn — the Session's documents ride on the message.
+ * The `input` of a Hermes run. On the host a Session's `@/attachments/…` has to name their real
+ * folder; in the tool container, where they are mounted (`attachmentsMount`). As on a Pi turn,
+ * the Session's documents ride on the message.
  */
 export function hermesRunInput(
   prompt: string,
   attachments: AttachmentsFolder,
   documentSearch: boolean,
+  attachmentsMount?: string,
 ): string {
-  const seen = attachmentsSeenBy(attachments, true)
+  const seen =
+    attachmentsMount && attachments.reference === SANDBOX_ATTACHMENTS_DIR
+      ? { dir: attachments.dir, reference: attachmentsMount }
+      : attachmentsSeenBy(attachments, !attachmentsMount)
   const input = [withAttachmentReferences(prompt, seen), documentSearch ? documentsLine(seen) : '']
     .filter(Boolean)
     .join('\n\n')
-  return nativeSeparators(input, seen, attachments)
+  return attachmentsMount ? input : nativeSeparators(input, seen, attachments)
 }
 
 /**

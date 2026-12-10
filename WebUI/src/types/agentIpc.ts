@@ -244,7 +244,13 @@ export type HermesIdleTargetRequest = AgentModeTurnConfig
 /** What opening the Hermes dashboard waits on: the gateway, a frontend build, the server. */
 export type HermesDashboardPhase = 'gateway' | 'build' | 'server'
 
-export type HermesDashboardProblem = 'not-installed' | 'gateway' | 'exited' | 'timeout' | 'stopped'
+export type HermesDashboardProblem =
+  | 'not-installed'
+  | 'sandbox'
+  | 'gateway'
+  | 'exited'
+  | 'timeout'
+  | 'stopped'
 
 export type HermesDashboardState =
   { status: 'idle' } | { status: 'starting'; phase: HermesDashboardPhase } | { status: 'ready' }

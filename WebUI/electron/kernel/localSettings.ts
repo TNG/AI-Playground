@@ -91,6 +91,8 @@ export const LocalSettingsSchema = z.object({
   // startup only; certificate, paired devices and the paired host live in userData.
   remoteKernelMode: z.enum(['off', 'host', 'client']).default('off'),
   remoteKernelHostPort: z.number().int().min(1024).max(65535).default(REMOTE_KERNEL_DEFAULT_PORT),
+  // Image for Hermes' tool container (Settings → Developer); unset uses Hermes' own default.
+  hermesSandboxImage: z.string().min(1).optional(),
 })
 export type LocalSettings = z.infer<typeof LocalSettingsSchema>
 export type ProductMode = z.infer<typeof ProductModeSchema>

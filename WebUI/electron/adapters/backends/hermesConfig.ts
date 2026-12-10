@@ -18,6 +18,16 @@ export const HERMES_AIPG_MCP_SERVER = 'aipg'
 
 export type HermesEndpoint = { url: string; key: string }
 
+/** Hermes' Docker terminal backend: where its file, terminal and code tools run when sandboxed. */
+export type HermesSandboxConfig = {
+  volumes: string[]
+  /** The working directory inside the container. */
+  cwd: string
+  image?: string
+  /** Docker label that marks the containers as this app's, so they can be removed on stop. */
+  label: string
+}
+
 export type HermesConfigInput = {
   llm: HermesEndpoint
   mcp?: HermesEndpoint
@@ -33,6 +43,8 @@ export type HermesConfigInput = {
    * Hermes' default.
    */
   toolSearch?: boolean
+  /** Present, the tools run in a container that sees only these volumes. */
+  sandbox?: HermesSandboxConfig
 }
 
 /** `hermes-acp` minus everything that reads or writes the disk or runs code. */
@@ -75,7 +87,8 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
       ],
     },
   }
-  if (input.workspaceDir) config.terminal = { cwd: input.workspaceDir }
+  if (input.sandbox) config.terminal = hermesDockerTerminal(input.sandbox)
+  else if (input.workspaceDir) config.terminal = { cwd: input.workspaceDir }
   if (input.toolSearch === false) config.tools = { tool_search: { enabled: 'off' } }
   if (input.mcp) {
     config.mcp_servers = {
@@ -86,6 +99,24 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
     }
   }
   return config
+}
+
+/**
+ * The `terminal:` section for the sandbox. Mounts are explicit volumes only: with a throwaway
+ * container, Hermes ignores `terminal.cwd` as a mount source unless a Hermes client registered it.
+ */
+function hermesDockerTerminal(sandbox: HermesSandboxConfig): Record<string, unknown> {
+  return {
+    backend: 'docker',
+    cwd: sandbox.cwd,
+    ...(sandbox.image ? { docker_image: sandbox.image } : {}),
+    docker_volumes: sandbox.volumes,
+    docker_mount_cwd_to_workspace: false,
+    docker_network: true,
+    docker_run_as_host_user: true,
+    docker_extra_args: ['--label', sandbox.label],
+    container_persistent: false,
+  }
 }
 
 /**
@@ -130,20 +161,23 @@ export function hermesShellEnv(
   return isFile(bash) ? { HERMES_GIT_BASH_PATH: bash } : {}
 }
 
-/** What a running gateway was started for; Hermes reads both only at startup. */
+/** What a running gateway was started for; Hermes reads all of it only at startup. */
 export type HermesGatewayFit = {
   toolCatalog: string | null
   workspaceDir?: string
   toolSearch?: boolean
+  /** The sandbox's mount fingerprint, or null when the tools run on the host. */
+  sandbox: string | null
 }
 
 /** Why a running gateway cannot serve the next run, or null when it can. */
 export function staleGatewayReason(
   running: HermesGatewayFit,
-  next: { toolCatalog: string; workspaceDir?: string; toolSearch?: boolean },
+  next: HermesGatewayFit & { toolCatalog: string },
 ): string | null {
   if (running.toolCatalog !== next.toolCatalog) return 'AIPG tool set'
   if (running.workspaceDir !== next.workspaceDir) return 'workspace folder'
   if (running.toolSearch !== next.toolSearch) return 'tool search setting'
+  if (running.sandbox !== next.sandbox) return 'tool sandbox'
   return null
 }

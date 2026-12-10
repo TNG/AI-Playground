@@ -29,6 +29,8 @@ export type CapabilityHost = {
   workspaceDir: string
   /** Where `attachments/…` references point when not inside the workspace: a Session's internal storage. */
   attachmentsDir?: string
+  /** Where the attachments are mounted; `/attachments` when absent. */
+  attachmentsMount?: string
   /** The session's Mounted Folders, host paths realpathed. */
   mountedFolders?: ResolvedMountedFolder[]
   /** Where the sandbox mounts the workspace (`/mnt/<slug>`); `/workspace` when absent. */

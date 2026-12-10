@@ -44,9 +44,13 @@ import type { IpcMutationResult } from '@/types/ipcChannels'
 import {
   hermesCloudProviderLabel,
   hermesIntegration,
+  hermesSandboxFor,
+  hermesSandboxRuntime,
   hermesService,
   type HermesIntegration,
+  type HermesSandboxRuntime,
 } from './hermesIntegration.ts'
+import { sandboxTurnOf } from './hermesSandboxMounts.ts'
 import { hermesRunInput } from './hermesRunInput.ts'
 import { hermesInstructions } from './hermesInstructions.ts'
 import { aipgToolsFor } from './hermesAipgTools.ts'
@@ -88,6 +92,12 @@ export async function startHermesTurn(
       success: false,
       error: 'Hermes Agent is a developer preview and is not available on this installation.',
     }
+  }
+  let sandboxRuntime: HermesSandboxRuntime
+  try {
+    sandboxRuntime = await hermesSandboxRuntime()
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : String(error) }
   }
   const service = hermesService()
   if (!service || !(await service.serviceIsSetUp())) {
@@ -240,6 +250,16 @@ export async function startHermesTurn(
     const hermesId = target.id
     proxy.setTarget(target)
     const attachments = await storedAttachmentsFolder(config, workspaceDir)
+    let sandbox: Awaited<ReturnType<typeof hermesSandboxFor>> = null
+    if (sandboxRuntime) {
+      const turn = sandboxTurnOf({
+        ...(sessionRef ? { sessionRef } : {}),
+        harnessSessionId: sessionId,
+        workspaceDir,
+        attachments,
+      })
+      sandbox = await hermesSandboxFor(turn, sandboxRuntime)
+    }
     holdMediaSpecialist(sessionId, turnId, mediaSpecialistSetup(config))
     holdDirectMediaTurn(sessionId, turnId, config.toolSpecs, prompt)
     const turnTools = await aipgToolsFor(
@@ -247,6 +267,7 @@ export async function startHermesTurn(
       workspaceDir,
       attachments,
       turnMediaSource(sessionId),
+      sandbox ?? undefined,
     )
     aipgTools = turnTools.tools
     aipgSkills = turnTools.skills
@@ -264,6 +285,7 @@ export async function startHermesTurn(
       ...(hermesId ? { model: hermesId } : {}),
       fileTools: hermesFileTools(config),
       toolSearch: modelConfig.source === 'cloud',
+      sandbox,
     })
     const starting = {
       id: `hermes-start-${turnId}`,
@@ -291,7 +313,12 @@ export async function startHermesTurn(
       now: new Date(),
       contextWindow,
     })
-    const input = hermesRunInput(prompt, attachments, turnTools.documentSearch)
+    const input = hermesRunInput(
+      prompt,
+      attachments,
+      turnTools.documentSearch,
+      sandbox?.attachmentsMount,
+    )
     const created = await hermesFetch(gateway.baseUrl, gateway.key, '/v1/runs', {
       method: 'POST',
       headers: { 'Idempotency-Key': turnId },

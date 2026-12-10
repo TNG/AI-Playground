@@ -26,8 +26,10 @@ export type AgentFiles = {
   workspaceDir: string
   /** The Workspace's sandbox path, `/mnt/<slug>` in a Session. */
   workspaceMount?: string
-  /** A Session's attachments, mounted at `/attachments`. */
+  /** A Session's attachments, mounted at `attachmentsMount`. */
   attachmentsDir?: string
+  /** Where the attachments are mounted; `/attachments` when absent. */
+  attachmentsMount?: string
 }
 
 /**
@@ -46,8 +48,9 @@ export function agentFileRoot(
       ? followWorkspaceRenames(quoted)
       : quoted
   const { attachmentsDir } = files
-  if (attachmentsDir && ref.startsWith(`${SANDBOX_ATTACHMENTS_DIR}/`)) {
-    return { root: attachmentsDir, relative: ref.slice(SANDBOX_ATTACHMENTS_DIR.length + 1) }
+  const attachmentsMount = files.attachmentsMount ?? SANDBOX_ATTACHMENTS_DIR
+  if (attachmentsDir && ref.startsWith(`${attachmentsMount}/`)) {
+    return { root: attachmentsDir, relative: ref.slice(attachmentsMount.length + 1) }
   }
   if (attachmentsDir && path.isAbsolute(ref) && containedIn(attachmentsDir, ref)) {
     return { root: attachmentsDir, relative: path.relative(attachmentsDir, ref) }

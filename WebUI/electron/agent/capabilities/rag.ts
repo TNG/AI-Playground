@@ -105,7 +105,12 @@ function documentRoots(host: CapabilityHost): DocumentRoot[] {
   return [
     { sandboxPath: host.workspaceMount ?? SANDBOX_WORKDIR, hostPath: host.workspaceDir },
     ...(host.attachmentsDir
-      ? [{ sandboxPath: SANDBOX_ATTACHMENTS_DIR, hostPath: host.attachmentsDir }]
+      ? [
+          {
+            sandboxPath: host.attachmentsMount ?? SANDBOX_ATTACHMENTS_DIR,
+            hostPath: host.attachmentsDir,
+          },
+        ]
       : []),
     ...(host.mountedFolders ?? []).map((folder) => ({
       sandboxPath: mountedFolderSandboxPath(folder),

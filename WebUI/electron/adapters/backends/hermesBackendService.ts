@@ -1,5 +1,5 @@
 import { ChildProcess } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow } from 'electron'
@@ -13,6 +13,7 @@ import {
   type ProcessSignature,
 } from '../install/processLifecycle.ts'
 import { getBundledBackendVersionSync } from '../remoteUpdates.ts'
+import { removeLabelledContainers } from '../containerRuntime.ts'
 import type { HermesDashboardPhase, HermesDashboardProblem } from '@/types/agentIpc'
 import {
   buildHermesConfig,
@@ -76,6 +77,25 @@ export type HermesDashboardHooks = {
   onDashboardRunning?: (running: boolean) => void
 }
 
+/** The container Hermes' tools run in, resolved by the integration layer. */
+export type HermesSandboxPlan = {
+  volumes: string[]
+  cwd: string
+  image?: string
+  /** Changes exactly when a running process's container can no longer serve. */
+  fingerprint: string
+  /** The CLI found for it, handed to Hermes so both use the same runtime. */
+  binary?: string
+}
+
+/**
+ * The sandbox to use now: null runs the tools on the host. Given the plan in use, it returns that
+ * plan while the setting stays on; throws when the setting is on but no runtime answers.
+ */
+export type HermesSandboxProvider = (
+  current: HermesSandboxPlan | null | undefined,
+) => Promise<HermesSandboxPlan | null>
+
 export type HermesRunSettings = {
   workspaceDir?: string
   contextLength?: number
@@ -84,6 +104,8 @@ export type HermesRunSettings = {
   fileTools?: boolean
   /** Hermes reads it only at startup, like `terminal.cwd`. */
   toolSearch?: boolean
+  /** Undefined until a turn or the dashboard resolved it; null runs the tools on the host. */
+  sandbox?: HermesSandboxPlan | null
 }
 
 export class HermesBackendService extends LongLivedPythonApiService {
@@ -110,6 +132,12 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private gatewayToolCatalog: string | null = null
   private gatewayWorkspaceDir: string | undefined = undefined
   private gatewayToolSearch: boolean | undefined = undefined
+  private gatewaySandbox: string | null = null
+  private dashboardSandbox: string | null = null
+  private sandboxProvider: HermesSandboxProvider = async () => null
+  private sandboxBinary: string | undefined = undefined
+  /** Marks this home's tool containers; another Hermes on the machine has other labels. */
+  readonly containerLabel = `aipg-hermes=${homeDigest(this.hermesHome)}`
   private runSettings: HermesRunSettings = {}
   private writtenModel: string | undefined = undefined
   private configWatcher: fs.FSWatcher | null = null
@@ -143,6 +171,30 @@ export class HermesBackendService extends LongLivedPythonApiService {
 
   setDashboardHooks(hooks: HermesDashboardHooks): void {
     this.dashboardHooks = hooks
+  }
+
+  setSandboxProvider(provider: HermesSandboxProvider): void {
+    this.sandboxProvider = provider
+  }
+
+  /** The sandbox in use now, remembered for the next config write. */
+  private async resolveSandbox(): Promise<HermesSandboxPlan | null> {
+    const sandbox = await this.sandboxProvider(this.runSettings.sandbox)
+    this.runSettings = { ...this.runSettings, sandbox }
+    if (sandbox?.binary) this.sandboxBinary = sandbox.binary
+    return sandbox
+  }
+
+  /** Removes this home's tool containers; only once neither Hermes process can be using them. */
+  private async removeContainers(): Promise<void> {
+    if (this.currentStatus === 'running' || this.dashboardIsRunning()) return
+    if (!this.sandboxBinary) return
+    try {
+      const removed = await removeLabelledContainers(this.containerLabel, this.sandboxBinary)
+      if (removed > 0) this.appLogger.info(`removed ${removed} Hermes tool container(s)`, this.name)
+    } catch (error) {
+      this.appLogger.warn(`cannot remove Hermes tool containers: ${error}`, this.name)
+    }
   }
 
   dashboardIsRunning(): boolean {
@@ -291,8 +343,20 @@ export class HermesBackendService extends LongLivedPythonApiService {
   /** Writes the next run's `config.yaml`, also used when the gateway has to start for it. */
   async prepareRun(run: HermesRunSettings): Promise<void> {
     this.runSettings = { ...run, model: run.model ?? this.runSettings.model }
+    if (run.sandbox?.binary) this.sandboxBinary = run.sandbox.binary
     await this.resolveEndpoints()
     this.writeRuntimeConfig(this.runSettings)
+  }
+
+  /** A running dashboard reads its mounts only at startup, so a new set needs a new process. */
+  private async restartDashboard(): Promise<void> {
+    this.appLogger.info('The tool sandbox changed; restarting the Hermes dashboard', this.name)
+    await this.stopDashboard()
+    try {
+      await this.ensureDashboard()
+    } catch (error) {
+      this.appLogger.warn(`Hermes dashboard did not restart: ${error}`, this.name)
+    }
   }
 
   /** Rewrites `config.yaml`; its `terminal.cwd` only reaches a gateway started after this. */
@@ -307,6 +371,16 @@ export class HermesBackendService extends LongLivedPythonApiService {
       workspaceDir: run.workspaceDir,
       fileTools: run.fileTools,
       toolSearch: run.toolSearch,
+      ...(run.sandbox
+        ? {
+            sandbox: {
+              volumes: run.sandbox.volumes,
+              cwd: run.sandbox.cwd,
+              ...(run.sandbox.image ? { image: run.sandbox.image } : {}),
+              label: this.containerLabel,
+            },
+          }
+        : {}),
     })
     this.writtenModel = run.model ?? HERMES_PROXY_MODEL
     fs.writeFileSync(path.join(this.hermesHome, 'config.yaml'), JSON.stringify(config, null, 2))
@@ -367,6 +441,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
       PYTHONNOUSERSITE: 'true',
       PYTHONIOENCODING: 'utf-8',
       HF_HUB_OFFLINE: '1',
+      ...(this.sandboxBinary ? { HERMES_DOCKER_BINARY: this.sandboxBinary } : {}),
     }
   }
 
@@ -378,6 +453,9 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.gatewayToolCatalog = this.pendingToolCatalog
     this.gatewayWorkspaceDir = this.runSettings.workspaceDir
     this.gatewayToolSearch = this.runSettings.toolSearch
+    const sandbox = await this.resolveSandbox()
+    this.gatewaySandbox = fingerprintOf(sandbox)
+    if (sandbox) await this.removeContainers()
     await this.resolveEndpoints()
     fs.mkdirSync(this.hermesHome, { recursive: true })
     fs.writeFileSync(path.join(this.hermesHome, '.env'), buildHermesEnv(this.port, this.apiKey))
@@ -439,7 +517,14 @@ export class HermesBackendService extends LongLivedPythonApiService {
 
   /** Starts `hermes dashboard` on first use, telling the first caller what it waits on. */
   async ensureDashboard(onPhase?: (phase: HermesDashboardPhase) => void): Promise<string> {
-    if (this.dashboard && this.dashboard.process.exitCode === null) return this.dashboard.url
+    if (this.dashboard && this.dashboard.process.exitCode === null && !this.dashboardStarting) {
+      const sandbox = await this.resolveSandbox().catch((error: unknown) => {
+        throw sandboxProblem(error)
+      })
+      if (fingerprintOf(sandbox) === this.dashboardSandbox) return this.dashboard.url
+      this.appLogger.info('The tool sandbox changed; restarting the Hermes dashboard', this.name)
+      await this.stopDashboard()
+    }
     this.dashboardStarting ??= this.startDashboard(onPhase).finally(() => {
       this.dashboardStarting = null
     })
@@ -456,6 +541,10 @@ export class HermesBackendService extends LongLivedPythonApiService {
     if (!(await this.serviceIsSetUp())) {
       throw hermesDashboardError('not-installed', 'Hermes Agent is not installed')
     }
+    const sandbox = await this.resolveSandbox().catch((error: unknown) => {
+      throw sandboxProblem(error)
+    })
+    throwIfStopped()
     // A dashboard that finds no gateway launches its own, detached and outside AIPG's control,
     // which keeps the endpoints of the app run it started in and serves stale tools forever.
     if (this.currentStatus !== 'running') {
@@ -497,6 +586,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
       this.appLogger.warn(`dashboard: ${data.toString().trim()}`, this.name),
     )
     this.dashboard = { process: child, url }
+    this.dashboardSandbox = fingerprintOf(sandbox)
     child.once('exit', () => {
       if (this.dashboard?.process !== child) return
       this.dashboard = null
@@ -529,6 +619,8 @@ export class HermesBackendService extends LongLivedPythonApiService {
     if (dashboard) {
       this.dashboardHooks.onDashboardRunning?.(false)
       await terminateProcessTree(dashboard.process, { name: this.name, appLogger: this.appLogger })
+      this.dashboardSandbox = null
+      await this.removeContainers()
     }
   }
 
@@ -542,22 +634,30 @@ export class HermesBackendService extends LongLivedPythonApiService {
         toolCatalog: this.gatewayToolCatalog,
         workspaceDir: this.gatewayWorkspaceDir,
         toolSearch: this.gatewayToolSearch,
+        sandbox: this.gatewaySandbox,
       },
       {
         toolCatalog: catalog,
         workspaceDir: this.runSettings.workspaceDir,
         toolSearch: this.runSettings.toolSearch,
+        sandbox: fingerprintOf(this.runSettings.sandbox),
       },
     )
     if (this.currentStatus === 'running' && stale) {
       this.appLogger.info(`The ${stale} changed; restarting the Hermes gateway`, this.name)
       onStarting?.()
       await super.stop()
+      await this.removeContainers()
     } else if (this.currentStatus !== 'running') {
       onStarting?.()
     }
     this.pendingToolCatalog = catalog
-    return this.start()
+    const status = await this.start()
+    const dashboardStale = this.dashboardSandbox !== fingerprintOf(this.runSettings.sandbox)
+    if (status === 'running' && this.dashboardIsRunning() && dashboardStale) {
+      void this.restartDashboard()
+    }
+    return status
   }
 
   async stop(): Promise<BackendStatus> {
@@ -565,6 +665,20 @@ export class HermesBackendService extends LongLivedPythonApiService {
     const build = this.frontendBuild
     if (build) await terminateProcessTree(build, { name: this.name, appLogger: this.appLogger })
     await this.stopDashboard()
-    return super.stop()
+    const status = await super.stop()
+    await this.removeContainers()
+    return status
   }
+}
+
+function fingerprintOf(sandbox: HermesSandboxPlan | null | undefined): string | null {
+  return sandbox?.fingerprint ?? null
+}
+
+function homeDigest(hermesHome: string): string {
+  return createHash('sha256').update(hermesHome).digest('hex').slice(0, 12)
+}
+
+function sandboxProblem(error: unknown): Error {
+  return hermesDashboardError('sandbox', error instanceof Error ? error.message : String(error))
 }

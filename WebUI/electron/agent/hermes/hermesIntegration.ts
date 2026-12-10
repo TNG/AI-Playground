@@ -4,7 +4,9 @@ import path from 'node:path'
 import {
   hermesDashboardError,
   type HermesBackendService,
+  type HermesSandboxPlan,
 } from '../../adapters/backends/hermesBackendService.ts'
+import { containerRuntimeStatus } from '../../adapters/containerRuntime.ts'
 import { cloudProviderKey } from '../../adapters/cloudUpstream.ts'
 import { resolveModels } from '../../adapters/remoteUpdates.ts'
 import { ensureChatBackendReady } from '../../chat/chatReadiness.ts'
@@ -36,6 +38,15 @@ import {
 import { parseHermesModelId } from './hermesModelId.ts'
 import { hermesProxyTarget } from './hermesProxyTarget.ts'
 import { mirrorHermesSession, recentHermesSessions } from './hermesSessionMirror.ts'
+import {
+  hermesToolSandboxEnabled,
+  resolveHermesSandbox,
+  sandboxTurnMounts,
+  sandboxTurnOf,
+  type HermesSandbox,
+  type SandboxTurn,
+  type SandboxTurnMounts,
+} from './hermesSandboxMounts.ts'
 
 export type HermesIntegration = { proxy: HermesLlmProxy; mcp: AipgMcpServer }
 
@@ -45,6 +56,34 @@ const MIRROR_POLL_MS = 3000
 let service: HermesBackendService | null = null
 let integration: Promise<HermesIntegration> | null = null
 let downloadedModels: (() => DownloadedModels) | null = null
+
+export const HERMES_SANDBOX_UNAVAILABLE =
+  'Hermes tools are set to run in a container, but no container runtime answers. ' +
+  'Start Colima (`colima start`) or Docker, or turn off "Run Hermes tools in a container" ' +
+  'in Settings → Developer.'
+
+/** The runtime CLI when Settings → Developer asks for the sandbox, null when it does not. */
+export type HermesSandboxRuntime = { binary: string } | null
+
+/** Throws when the sandbox is asked for but no runtime answers: never a silent host fallback. */
+export async function hermesSandboxRuntime(): Promise<HermesSandboxRuntime> {
+  if (!(await hermesToolSandboxEnabled())) return null
+  const runtime = await containerRuntimeStatus()
+  if (runtime.ready) return { binary: runtime.binary }
+  appLoggerInstance.warn(`Hermes tool sandbox unavailable: ${runtime.reason}`, LOG_SOURCE)
+  throw new Error(HERMES_SANDBOX_UNAVAILABLE)
+}
+
+/** The container for a turn (or the dashboard, when `turn` is null); null runs on the host. */
+export async function hermesSandboxFor(
+  turn: SandboxTurn | null,
+  runtime?: HermesSandboxRuntime,
+): Promise<(HermesSandbox & HermesSandboxPlan) | null> {
+  const checked = runtime === undefined ? await hermesSandboxRuntime() : runtime
+  if (!checked) return null
+  const sandbox = await resolveHermesSandbox(turn, service?.settings.hermesSandboxImage)
+  return { ...sandbox, binary: checked.binary }
+}
 
 const newKey = () => randomBytes(32).toString('hex')
 
@@ -144,11 +183,16 @@ export function wireHermesService(next: HermesBackendService): void {
     const { proxy, mcp } = await hermesIntegration()
     return { llm: { url: proxy.url, key: proxy.key }, mcp: { url: mcp.url, key: mcp.key } }
   })
+  next.setSandboxProvider(async (current) => {
+    if (!(await hermesToolSandboxEnabled())) return null
+    return current ?? (await hermesSandboxFor(null))
+  })
   next.setDashboardHooks({
     onModelPicked: (id) => void emitPick(id),
     onDashboardRunning: (running) => {
       if (running) {
         startMirrorPoll()
+        if (!opening) emitHermesDashboard({ status: 'ready' })
         return
       }
       stopMirrorPoll()
@@ -269,11 +313,22 @@ async function serveIdleTools(mcp: AipgMcpServer, request: HermesIdleTargetReque
     const workspaceDir = fs.realpathSync(path.resolve(request.workspaceDir))
     const attachments = await storedAttachmentsFolder(request, workspaceDir)
     const config = withoutSwitchedOffMedia(request)
+    let mounts: SandboxTurnMounts | undefined
+    if (await hermesToolSandboxEnabled()) {
+      const turn = sandboxTurnOf({
+        ...(request.sessionRef ? { sessionRef: request.sessionRef } : {}),
+        harnessSessionId: request.sessionId,
+        workspaceDir,
+        attachments,
+      })
+      mounts = sandboxTurnMounts(turn)
+    }
     const { tools } = await aipgToolsFor(
       config,
       workspaceDir,
       attachments,
       ownedMediaSource(config),
+      mounts,
     )
     if (build !== idleToolsBuild) return
     const { sessionId } = request

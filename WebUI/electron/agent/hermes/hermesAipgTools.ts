@@ -7,6 +7,7 @@ import { resolveCapabilities } from '../capabilities/index.ts'
 import type { CapabilityHost } from '../capabilities/types.ts'
 import type { MediaTurnSource } from '../capabilities/mediaTurnSource.ts'
 import type { SkillSource } from '../piCustomTools.ts'
+import type { SandboxTurnMounts } from './hermesSandboxMounts.ts'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
 import { enabledCapabilityIds } from '@/types/agentCapabilities'
 import { hermesSupportsCapability } from '@/lib/agentHarness'
@@ -38,14 +39,20 @@ export async function aipgToolsFor(
   workspaceDir: string,
   attachments: AttachmentsFolder,
   media: MediaTurnSource,
+  /** Where Hermes' tool container sees the turn's folders; absent when it runs on the host. */
+  mounts?: SandboxTurnMounts,
 ): Promise<AipgTurnTools> {
   const local = config.modelConfig.source === 'local' ? config.modelConfig : {}
   const host: CapabilityHost = {
     sessionId: config.sessionId,
     modelToolUse: turnModelToolUse(local),
     workspaceDir,
+    ...(mounts ? { workspaceMount: mounts.workspaceMount } : {}),
     ...(attachments.reference === SANDBOX_ATTACHMENTS_DIR
-      ? { attachmentsDir: attachments.dir }
+      ? {
+          attachmentsDir: attachments.dir,
+          ...(mounts?.attachmentsMount ? { attachmentsMount: mounts.attachmentsMount } : {}),
+        }
       : {}),
     toolSpecs: config.toolSpecs ?? [],
     agentDir: piAgentDir(),

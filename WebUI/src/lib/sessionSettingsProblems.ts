@@ -11,7 +11,14 @@ const SERVICE_OF: Record<LocalBackend, string> = {
 }
 
 export type SessionSettingsProblemField =
-  'backend' | 'model' | 'cloudProvider' | 'mcpServer' | 'embeddingModel' | 'device' | 'variant'
+  | 'backend'
+  | 'model'
+  | 'cloudProvider'
+  | 'mcpServer'
+  | 'embeddingModel'
+  | 'device'
+  | 'variant'
+  | 'harness'
 
 export type SessionSettingsProblem = { field: SessionSettingsProblemField; value: string }
 
@@ -24,6 +31,7 @@ export const PROBLEM_FIELD_LABEL_KEYS: Record<SessionSettingsProblemField, strin
   embeddingModel: 'AGENT_SETTING_EMBEDDING_MODEL',
   device: 'DEVICE',
   variant: 'AGENT_SETTING_VARIANT',
+  harness: 'AGENT_SETTING_HARNESS',
 }
 
 /** One problem as the user reads it, e.g. Model “Qwen3-9B” is no longer available. */
@@ -31,11 +39,28 @@ export function describeSettingsProblem(
   problem: SessionSettingsProblem,
   labels: Record<string, string | undefined>,
 ): string {
+  // The harness problem is the product-mode gate, so the remedy is a mode
+  // switch in the Setup Wizard, not a settings fix.
+  if (problem.field === 'harness') {
+    return (
+      labels.AGENT_SETTINGS_HARNESS_UNUSABLE_DETAIL ??
+      'The Hermes Agent harness is only available in agent box mode. Switch modes in the Component Manager to use it.'
+    )
+  }
   const template =
     labels.AGENT_SETTINGS_UNUSABLE_DETAIL ?? '{setting} “{value}” is no longer available.'
   return template
     .replace('{setting}', labels[PROBLEM_FIELD_LABEL_KEYS[problem.field]] ?? problem.field)
     .replace('{value}', problem.value)
+}
+
+/**
+ * True when every problem is the Hermes harness's product-mode gate: the only
+ * remedy is switching modes, so the prompt-bar note points there instead of
+ * at a settings panel.
+ */
+export function harnessModeProblemOnly(problems: readonly SessionSettingsProblem[]): boolean {
+  return problems.length > 0 && problems.every((problem) => problem.field === 'harness')
 }
 
 /** Several problems as one sentence per problem. */
@@ -46,7 +71,11 @@ export function describeSettingsProblems(
   return problems.map((problem) => describeSettingsProblem(problem, labels)).join(' ')
 }
 
-/** What the app can serve right now. An empty list (or null) means "not loaded yet". */
+/**
+ * What the app can serve right now. An empty list (or null) means "not loaded yet".
+ * `harnessAvailable` is only assessed for Agent Sessions (the Hermes harness's
+ * product-mode gate); absent means "not assessed" and raises no problem.
+ */
 export type SessionSettingsAvailability = {
   models: readonly { name: string; type: string }[]
   embeddingModels: readonly { name: string; type: string }[]
@@ -59,6 +88,7 @@ export type SessionSettingsAvailability = {
   cloudProviderIds: readonly string[]
   mcpServerIds: readonly string[] | null
   embeddingBackend: LocalBackend
+  harnessAvailable?: boolean
 }
 
 /** The stored settings of a sent Agent Session that can no longer be used, one per field. */
@@ -95,6 +125,9 @@ export function sessionSettingsProblems(
   }
 
   const capabilities = settings.capabilities ?? []
+  if (settings.harness === 'hermes' && available.harnessAvailable === false) {
+    problems.push({ field: 'harness', value: 'Hermes Agent' })
+  }
   if (available.mcpServerIds) {
     for (const id of capabilities) {
       if (!id.startsWith(MCP_CAPABILITY_PREFIX)) continue

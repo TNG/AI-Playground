@@ -17,10 +17,11 @@ vi.mock('../../persist/userDataPaths.ts', () => ({
 
 vi.mock('../../observability/logger', () => ({ appLoggerInstance: logger }))
 
-const { createSession, resetSessionsForTest, setSessionDeps } =
+const { createSession, mutateSession, resetSessionsForTest, setSessionDeps } =
   await import('../../session/sessions')
 const { readHistoryEntries } = await import('../../session/sessionHistory')
 const { settleTurn } = await import('../../session/sessionSettlement')
+const { setProductModeReader } = await import('../../kernel/productModeReader')
 
 beforeAll(async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-session-settlement-'))
@@ -34,6 +35,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  setProductModeReader(() => undefined)
   resetSessionsForTest()
   await fs.rm(dirs.real, { recursive: true, force: true })
 })
@@ -81,5 +83,26 @@ describe('settling a turn into its Session', () => {
     await expect(settleTurn('not-a-session', entry())).resolves.toBeUndefined()
 
     expect(logger.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes an included Session’s turn with no Overview Summary in a reduced mode', async () => {
+    setProductModeReader(() => 'studio')
+    const { id } = await createSession()
+    await mutateSession(id, (file) => ({ ...file, includedInOverviews: true }))
+
+    const written = await settleTurn(id, entry(), {
+      summariser: {
+        model: {
+          backend: 'llamaCPP',
+          modelId: 'LFM2.5-350M-Q4_K_M.gguf',
+          readiness: { serviceName: 'llamacpp-backend', llmModelName: 'LFM2.5-350M-Q4_K_M.gguf' },
+        },
+        language: 'en-US',
+      },
+    })
+
+    expect(written).toMatchObject({ prompt: 'a red fox' })
+    expect(written?.overviewUpdate).toBeUndefined()
+    expect(await readHistoryEntries(id)).toEqual([written])
   })
 })

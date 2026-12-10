@@ -448,6 +448,7 @@ function setup(
   ],
   channelSessions: Record<string, FakeChannelSession> = {},
   initialPointers: Partial<Record<ChannelKind, string>> = {},
+  options: { agentMakerAvailable?: boolean } = {},
 ) {
   const questions = createChannelQuestionRegistry({ newId: () => 'q1', log: () => {} })
   const fake = fakeSessions(sessions, sentMessages, channelSessions)
@@ -465,6 +466,7 @@ function setup(
       questions,
       speech: { prepare: voicePreparation.prepare, transcribe: speech.transcribe },
       downloadQuestionChannels: () => downloads.askedOn,
+      agentMakerAvailable: () => options.agentMakerAvailable ?? true,
       pointers: channelPointers.pointers,
       publishQueue: (sessionRef, queued) => {
         published[sessionRef] = queued
@@ -2420,6 +2422,70 @@ ${PICK}`,
       ])
       expect(ch.edits).toEqual([])
     })
+  })
+})
+
+describe('a mode that ships no Agent Maker', () => {
+  const TRIP = 'session-trip'
+  const NOT_AVAILABLE =
+    "Agents aren't included in this edition. Choose Agent Box on your computer to make and start them."
+
+  /** A Channel with a startable Agent and a Channel Session: a reduced mode moves neither. */
+  function reduced() {
+    const fixture = setup(
+      undefined,
+      undefined,
+      { 'session-trip': { title: 'Trip planning' } },
+      { telegram: 'session-trip' },
+      { agentMakerAvailable: false },
+    )
+    fixture.startable.push({ agentId: 'agent-digest', name: 'Daily digest' })
+    return fixture
+  }
+
+  it('refuses /agents without listing anything or starting a Session', async () => {
+    const { router, agentStarts, created, plain } = reduced()
+    const ch = fakeChannel('telegram')
+    await router.route(ch.adapter, { text: '/agents' })
+    expect(ch.replies).toEqual([NOT_AVAILABLE])
+    expect(ch.keyboards).toEqual([])
+    expect(agentStarts).toEqual([])
+    expect(created).toEqual([])
+    expect(plain).toEqual([])
+  })
+
+  it('refuses /agents <name> and every button tap the same way', async () => {
+    const { router, agentStarts, created, pointers } = reduced()
+    const ch = fakeChannel('telegram')
+    await router.route(ch.adapter, { text: '/agents Daily digest' })
+    await router.route(ch.adapter, { callback: 'runAgent:agent-digest' })
+    await router.route(ch.adapter, { callback: 'promptAgent:agent-digest' })
+    expect(ch.replies).toEqual([NOT_AVAILABLE, NOT_AVAILABLE, NOT_AVAILABLE])
+    expect(agentStarts).toEqual([])
+    expect(created).toEqual([])
+    expect(pointers.telegram).toBe(TRIP)
+  })
+
+  it('refuses /agentsin without moving the Channel to any Session', async () => {
+    const { router, pointers, created } = reduced()
+    const ch = fakeChannel('telegram')
+    await router.route(ch.adapter, { text: '/agentsin' })
+    await router.route(ch.adapter, { callback: 'pickSession:session-trip' })
+    expect(ch.replies).toEqual([NOT_AVAILABLE, NOT_AVAILABLE])
+    expect(ch.keyboards).toEqual([])
+    expect(pointers.telegram).toBe(TRIP)
+    expect(created).toEqual([])
+  })
+
+  it('omits both agent commands from /help', async () => {
+    const { router } = reduced()
+    const ch = fakeChannel('telegram')
+    await router.route(ch.adapter, { text: '/help' })
+    expect(ch.replies).toHaveLength(1)
+    for (const command of ['/sessions', '/load', '/new', '/help']) {
+      expect(ch.replies[0]).toContain(command)
+    }
+    expect(ch.replies[0]).not.toContain('/agents')
   })
 })
 

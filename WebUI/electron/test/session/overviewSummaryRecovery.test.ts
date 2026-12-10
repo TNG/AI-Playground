@@ -37,6 +37,7 @@ const { createSession, mutateSession, openSession, resetSessionsForTest, setSess
 const { appendHistoryEntry, readHistoryEntries } = await import('../../session/sessionHistory')
 const { settleTurn } = await import('../../session/sessionSettlement')
 const summary = await import('../../session/overviewSummary')
+const { setProductModeReader } = await import('../../kernel/productModeReader')
 import type { ChatModelConfig } from '@/types/chatIpc'
 import type { HistoryEntry } from '@/types/sessionIpc'
 
@@ -324,5 +325,55 @@ describe('no retry loop', () => {
     )
     expect(waiting).toEqual([])
     expect(failed.overviewUpdate?.state).toBe('failed')
+  })
+})
+
+describe('a reduced mode, which ships no Overviews', () => {
+  afterEach(() => setProductModeReader(() => undefined))
+
+  it('resumes nothing at launch', async () => {
+    const { sessionId } = await included()
+    const pending = await appendHistoryEntry(
+      sessionId,
+      entry({
+        prompt: 'a red fox',
+        response: 'The answer that must survive.',
+        overviewUpdate: { state: 'pending', pendingReason: 'local' },
+      }),
+    )
+    await mutateSession(sessionId, (file) => ({
+      ...file,
+      overviewSummary: file.overviewSummary && { ...file.overviewSummary, state: 'pending' },
+    }))
+    summary.resetOverviewSummaryForTest()
+    resetSessionsForTest()
+    setSessionDeps({ isDemoMode: () => false })
+    summary.setOverviewSummaryComplete(async (args) => {
+      calls.push(args)
+      return reply(args)
+    })
+
+    setProductModeReader(() => 'studio')
+    const resumed = await summary.resumePendingOverviewUpdates(REQUEST)
+
+    expect(resumed).toEqual([])
+    expect(calls).toEqual([])
+    expect((await openSession(sessionId)).overviewSummary?.state).toBe('pending')
+    const untouched = (await readHistoryEntries(sessionId)).find((item) => item.id === pending.id)
+    expect(untouched?.overviewUpdate).toMatchObject({ state: 'pending', pendingReason: 'local' })
+  })
+
+  it('does nothing when a failed row is retried', async () => {
+    const { sessionId } = await included()
+    const failed = await failedTurn(sessionId)
+    calls = []
+    setProductModeReader(() => 'studio')
+
+    const document = await summary.retryOverviewUpdate(sessionId, failed.id, REQUEST)
+
+    expect(calls).toEqual([])
+    const row = (await readHistoryEntries(sessionId)).find((item) => item.id === failed.id)
+    expect(row?.overviewUpdate?.state).toBe('failed')
+    expect(document.overviewSummary?.state).toBe('failed')
   })
 })

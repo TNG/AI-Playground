@@ -58,6 +58,8 @@ export type PromptBarInput = {
   pickedAgentId?: string
   /** False offers the Assistant Mode alone. Defaults to true. */
   showMediaModes?: boolean
+  /** False hides "Manage Agents…" and the saved-Agents group. Defaults to true. */
+  showManageAgents?: boolean
 }
 
 export type PromptBarAgent = AgentEntry & {
@@ -139,7 +141,16 @@ export function promptBarModel(input: PromptBarInput): PromptBarModel {
     }
   }
   const listings = Object.fromEntries(
-    modes.map((mode) => [mode, modeListing(presetsInMode(catalog, mode), mode, pickable, entry)]),
+    modes.map((mode) => [
+      mode,
+      modeListing(
+        presetsInMode(catalog, mode),
+        mode,
+        pickable,
+        entry,
+        input.showManageAgents !== false,
+      ),
+    ]),
   )
   const active = activeMode ? listings[activeMode] : undefined
   const entries = (active?.groups ?? []).reduce(
@@ -167,6 +178,7 @@ function modeListing(
   mode: ModeType,
   agents: AgentEntry[],
   entry: (preset: Preset) => PresetEntry,
+  manageAgents: boolean,
 ): ModeListing {
   if (mode !== ASSISTANT_MODE) {
     return {
@@ -187,7 +199,7 @@ function modeListing(
       { kind: 'agent', presets: agentPresets.map(entry), agents: [] },
       { kind: 'saved', presets: [], agents },
     ]),
-    manageAgents: true,
+    manageAgents,
   }
 }
 

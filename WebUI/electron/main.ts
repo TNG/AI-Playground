@@ -39,10 +39,12 @@ import { PathsManager } from './kernel/pathsManager'
 import {
   LocalSettingsSchema,
   resolveProductMode,
+  studioToAgentBoxUpgrade,
   type LocalSettings,
 } from './kernel/localSettings.ts'
 import { localConfigFile, writableConfigFile } from './kernel/userConfig.ts'
 import { isDeveloperMode, setDeveloperModeSettings } from './kernel/developerMode.ts'
+import { setProductModeReader } from './kernel/productModeReader.ts'
 import { appLoggerInstance } from './observability/logger.ts'
 import {
   aiplaygroundApiServiceRegistry,
@@ -162,6 +164,7 @@ import {
 } from './kernel/registries/channelHost'
 import { createComponentChanges } from './kernel/componentChanges'
 import type { HeldComponent } from '@/types/componentChange'
+import type { InFlightWorkItem } from '@/types/lifecycleIpc'
 import { openAgentTaskFolder } from './agent/agentTaskFolders.ts'
 import { setVerboseLogging as setVerboseAgentLogging } from './agent/piAgentLog.ts'
 import { setRagAccess } from './agent/ragAccess.ts'
@@ -542,7 +545,7 @@ const ProductModeUiI18nSchema = z.object({
 })
 
 const ProductModeFileSchema = z.object({
-  mode: z.enum(['studio', 'essentials', 'nvidia']),
+  mode: z.enum(['studio', 'essentials', 'nvidia', 'agent-box']),
   priority: z.number(),
   recommendForIntelDeviceIds: z.array(z.string()).default([]),
   recommendForNvidia: z.boolean().default(false),
@@ -657,6 +660,7 @@ let channelBackend: ChannelBackend | null = null
 const channelsKernel = createChannelsKernel({
   backend: () => channelBackend,
   window: getKernelEventWindow,
+  productMode: () => settings.productMode,
   channelReplyInFlight: replyDeliveryInFlight,
 })
 
@@ -693,6 +697,18 @@ function publishComponentState(): void {
 
 function setWindowComponentHolds(holds: HeldComponent[]): void {
   windowComponentHolds = holds
+  publishComponentState()
+}
+
+/**
+ * The window's In-flight Work report arriving is the last thing that changes at
+ * the end of a run: main publishes its own view at turn end before the renderer
+ * settles and reports empty, so without a re-publish here the kernel's flag
+ * stays stuck on "work running" — the Hardware Mode change would stay blocked
+ * with nothing in flight.
+ */
+function setRendererWorkAndPublish(work: InFlightWorkItem[]): void {
+  inFlightWork.setRendererWork(work)
   publishComponentState()
 }
 
@@ -841,6 +857,7 @@ function getModeDemoDir(s: LocalSettings): string {
 
 let settings = LocalSettingsSchema.parse({})
 setDeveloperModeSettings(() => settings.showDebugSettingsInUI)
+setProductModeReader(() => settings.productMode)
 let demoProfile: DemoProfile | null = null
 
 /** Packaged read-only default: `resources/settings.json` (dev: `external/settings-dev.json`). */
@@ -1038,6 +1055,19 @@ async function loadSettings() {
     }
   }
 
+  // One-shot upgrade: a saved "studio" meant the full feature set when it was
+  // chosen, which is what "agent-box" is now — keep those users on it. Also
+  // stamps the marker on the first boot of an install with nothing to migrate,
+  // so a Studio picked later is deliberate and never upgraded away.
+  const upgraded = studioToAgentBoxUpgrade(settings)
+  if (upgraded) {
+    settings = upgraded.settings
+    persistLocalSettingsToDisk()
+    if (upgraded.migrated) {
+      appLogger.info('migrated product mode studio -> agent-box', 'electron-backend')
+    }
+  }
+
   demoModeConfig.applyEffectiveDemoConfig()
   appLogger.info(`settings loaded: ${JSON.stringify({ settings })}`, 'electron-backend')
 
@@ -1066,7 +1096,7 @@ async function createWindow() {
   setWebBrowserMainWindow(win)
   setAgentModeMainWindow(win)
   setKernelEventWindow(win)
-  bindRendererWorkReset(win.webContents, inFlightWork.setRendererWork)
+  bindRendererWorkReset(win.webContents, setRendererWorkAndPublish)
   bindRendererWorkReset(win.webContents, () => setWindowComponentHolds([]))
   // The renderer that was asked a media request cannot answer from a new
   // window; settle its pendings so waiters fail instead of hanging. The same
@@ -1953,7 +1983,7 @@ function initEventHandle() {
 
   registerSendHandlers(
     buildLifecycleSendRegistry({
-      setRendererWork: inFlightWork.setRendererWork,
+      setRendererWork: setRendererWorkAndPublish,
       setRendererComponentHolds: setWindowComponentHolds,
       requestClose: () => void closeCoordinator.requestClose(),
       answerClose: handleCloseAnswer,

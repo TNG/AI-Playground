@@ -14,7 +14,7 @@ import {
   type UtilityProcess,
 } from 'electron'
 import z from 'zod'
-import { LocalSettingsSchema } from '../localSettings'
+import { LocalSettingsSchema, resolveProductMode } from '../localSettings'
 import { ipcErrorText, ipcFail, typedSend } from '../typedIpc'
 import { remoteCallerOf } from '../remoteKernel/dispatch'
 import { refusedRemoteSettingKeys, withoutRemoteSecrets } from '../remoteKernel/remoteSettings'
@@ -30,7 +30,7 @@ import type {
 import type { PathsManager } from '../pathsManager'
 import type { DemoModeConfig } from '../demoModeConfig'
 import { OVMS_STT_DEVICE_KEY } from '@/lib/deviceChoice'
-import type { LocalSettings, ProductMode, resolveProductMode } from '../localSettings'
+import type { LocalSettings, ProductMode } from '../localSettings'
 import type { appLoggerInstance } from '../../observability/logger'
 import type {
   ApiServiceRegistryImpl,
@@ -148,6 +148,7 @@ export type CoreDeps = {
     recommendForNvidia: boolean
     experimental: boolean
     displayOrder: number
+    requiresNvidiaGpu: boolean
     ui: {
       i18n: {
         titleOne: string
@@ -355,11 +356,26 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
 
       const modeCatalog = configs
         .sort((a, b) => a.displayOrder - b.displayOrder)
+        // A mode that names required hardware nobody detected is not offered.
+        .filter((c) => !c.requiresNvidiaGpu || hasNvidia)
         .map((c) => ({
           mode: c.mode,
           experimental: c.experimental,
           ui: c.ui,
         }))
+      // A machine already sitting on a hidden mode (its NVIDIA GPU was removed)
+      // still sees that one card, so the picker names where it is and can leave.
+      const selectedMode = resolveProductMode(deps.settings)
+      if (!modeCatalog.some((c) => c.mode === selectedMode)) {
+        const selectedConfig = configs.find((c) => c.mode === selectedMode)
+        if (selectedConfig) {
+          modeCatalog.push({
+            mode: selectedConfig.mode,
+            experimental: selectedConfig.experimental,
+            ui: selectedConfig.ui,
+          })
+        }
+      }
 
       const gpuIds = detected
         .map((d) => d.gpuDeviceId)

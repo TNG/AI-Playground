@@ -1,7 +1,6 @@
 import { type Page, test, expect } from '@playwright/test'
 import path from 'path'
 import { SetupWizardPage } from './pages/SetupWizardPage'
-import { onNvidiaMachine } from './hardware'
 import { chooseChatBackend, LLAMACPP, type ChatBackend } from './chatBackend'
 import { AppShellPage } from './pages/AppShellPage'
 import { SessionsPanelPage } from './pages/SessionsPanelPage'
@@ -169,13 +168,8 @@ export class AppDriver {
           })
         })
 
-        // A test that switches the Hardware Mode can fail before switching back, which left an
-        // NVIDIA machine on an Intel mode with OpenVINO offered; every run starts from its own.
-        if (onNvidiaMachine()) {
-          await test.step('Keep the NVIDIA Hardware Mode', async () => {
-            await this.wizard.selectHardwareMode('studio for NVIDIA CUDA')
-          })
-        }
+        // The Hardware Mode is pinned at launch by the fixture (see fixtures.ts),
+        // so there is no mode left by an earlier test to correct here.
 
         await this.wizard.continueOut()
         await this.shell.expectRunning()
@@ -196,6 +190,31 @@ export class AppDriver {
           .toBeVisible({ timeout: 30_000 })
           .catch(() => {})
       })
+    })
+  }
+
+  /**
+   * The reduced modes (Essentials, Studio) ship no Agent Maker, so a suite that
+   * creates Agents needs the full agent box. Stages it through the wizard and
+   * applies it; a no-op when the header's Agent Library button is already there
+   * (the full modes, or no mode chosen yet). Deliberately does not touch the
+   * backends' install selection, so a configured Channels backend stays on.
+   */
+  async ensureAgentBoxMode(): Promise<void> {
+    const libraryButton = this.window
+      .getByRole('banner')
+      .getByRole('button', { name: 'Open the Agent Library', exact: true })
+    if (await libraryButton.isVisible().catch(() => false)) return
+
+    await test.step('Switch to the agent box mode for the Agent Maker', async () => {
+      await this.shell.openSetupWizard()
+      await this.wizard.expectVisible()
+      const staged = await this.wizard.selectHardwareMode('agent box')
+      expect(staged, 'the wizard should offer the agent box mode').toBe(true)
+      await this.wizard.continueOut()
+      await this.shell.expectRunning()
+      await this.shell.ensureSettingsClosed()
+      await expect(libraryButton).toBeVisible({ timeout: 30_000 })
     })
   }
 

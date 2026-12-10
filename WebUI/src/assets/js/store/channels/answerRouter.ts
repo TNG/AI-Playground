@@ -224,6 +224,8 @@ export type AnswerRouterDeps = {
   speech?: ChannelSpeech
   /** The Channels an agent's download question is asked on; empty when only the computer asks. */
   downloadQuestionChannels?: () => readonly ChannelKind[]
+  /** False in a mode that ships no Agent Maker; `/agents` then refuses instead of listing. */
+  agentMakerAvailable?: () => boolean
   copy?: () => AnswerRouterCopy
   /** Each Session's queued messages as they change, for its timeline and In-flight Work. */
   publishQueue?: (sessionRef: string, queued: QueuedChannelMessage[]) => void
@@ -668,6 +670,7 @@ export function createAnswerRouter(deps: AnswerRouterDeps): AnswerRouter {
   function channelAgents(sessions: SessionPort) {
     const forSessions = channelSessions(sessions)
     return createChannelAgents({
+      available: deps.agentMakerAvailable ?? (() => true),
       listStartable: () => sessions.listStartableAgents(),
       agentName: (agentId) => sessions.agentName(agentId),
       newSession: (adapter, meta) => forSessions.moveToNew(adapter, meta),

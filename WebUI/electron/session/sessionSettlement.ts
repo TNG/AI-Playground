@@ -1,5 +1,6 @@
 import { appLoggerInstance } from '../observability/logger'
 import { emitSessionChanged } from '../kernel/kernelBus'
+import { currentProductMode } from '../kernel/productModeReader'
 import {
   overviewOutcomePatch,
   recordOverviewOutcome,
@@ -7,6 +8,7 @@ import {
 } from './overviewSummary'
 import { readSession, sessionDocumentOf } from './sessions'
 import { appendHistoryEntry, updateHistoryEntry, type NewHistoryEntry } from './sessionHistory'
+import { overviewsAvailable } from '@/lib/productModeFeatures'
 import { localSummaryModel } from '@/lib/summariser'
 import type { HistoryEntry, OverviewSummaryUpdate, Summariser } from '@/types/sessionIpc'
 
@@ -64,7 +66,10 @@ export async function settleTurn(
 ): Promise<HistoryEntry | undefined> {
   let included = false
   try {
-    included = (await readSession(sessionId)).includedInOverviews
+    // A reduced mode ships no Overviews: an included Session keeps its flag, but
+    // produces no updates while the mode lasts (nothing consumes them anyway).
+    included =
+      overviewsAvailable(currentProductMode()) && (await readSession(sessionId)).includedInOverviews
   } catch {
     // An unreadable Session still gets its entry attempted; the append reports the real error.
   }

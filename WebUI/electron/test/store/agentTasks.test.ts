@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import type { ChatPreset } from '@/assets/js/store/presets'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
@@ -237,6 +238,18 @@ beforeEach(() => {
             presetsUsed: [],
           },
         })),
+        pickAgent: vi.fn(async (id: string, agentId: string | null) => ({
+          success: true,
+          session: {
+            id,
+            title: '',
+            renamed: false,
+            createdAt: 1,
+            updatedAt: 1,
+            presetsUsed: [],
+            pickedAgentId: agentId ?? undefined,
+          },
+        })),
       },
       agentMode: {
         sessionDocuments: vi.fn(async () => []),
@@ -300,6 +313,7 @@ afterEach(async () => {
 
 const { useAgentMode } = await import('@/assets/js/store/agentMode')
 const { useAgentTasks } = await import('@/assets/js/store/agentTasks')
+const { useProductMode } = await import('@/assets/js/store/productMode')
 const { useSessions } = await import('@/assets/js/store/sessions')
 
 const openSessionRef = () => useSessions().openSessionId ?? ''
@@ -470,5 +484,55 @@ describe('a Task’s state', () => {
     const { tasks } = await readyStores()
 
     expect(tasks.taskState('task-1')).toEqual({ idle: lastOutcome })
+  })
+})
+
+describe('the picked Agent in the prompt bar', () => {
+  // Picks act while Assistant is the active preset, which is what runs them.
+  const assistantActive = () => {
+    catalog.active = { ...AGENT, name: 'Assistant' }
+  }
+
+  it('is cleared when the product mode ships no Agent Maker', async () => {
+    storedTasks = [savedTask('task-1')]
+    const { tasks } = await readyStores()
+    assistantActive()
+    const sessionRef = openSessionRef()
+    useSessions().sessions[sessionRef].pickedAgentId = 'task-1'
+    expect(tasks.pickedAgent?.id).toBe('task-1')
+
+    useProductMode().productMode = 'essentials'
+    await vi.waitFor(() => expect(tasks.pickedAgent).toBeUndefined())
+    expect(window.electronAPI.sessions.pickAgent).toHaveBeenCalledWith(sessionRef, null)
+  })
+
+  it('is cleared too when a pick-carrying Session is opened in a reduced mode', async () => {
+    storedTasks = [savedTask('task-1')]
+    await readyStores()
+    const sessionRef = openSessionRef()
+    useSessions().sessions[sessionRef].pickedAgentId = 'task-1'
+    // Leave the pick behind, reduce the mode with no Session open, then open it again.
+    useSessions().openSessionId = null
+    useProductMode().productMode = 'studio'
+    await nextTick()
+    expect(window.electronAPI.sessions.pickAgent).not.toHaveBeenCalled()
+
+    useSessions().openSessionId = sessionRef
+    await vi.waitFor(() =>
+      expect(window.electronAPI.sessions.pickAgent).toHaveBeenCalledWith(sessionRef, null),
+    )
+  })
+
+  it('stays picked in a mode that ships Agent Maker', async () => {
+    storedTasks = [savedTask('task-1')]
+    const { tasks } = await readyStores()
+    assistantActive()
+    const sessionRef = openSessionRef()
+    useSessions().sessions[sessionRef].pickedAgentId = 'task-1'
+
+    useProductMode().productMode = 'agent-box'
+    await nextTick()
+    expect(tasks.pickedAgent?.id).toBe('task-1')
+    expect(window.electronAPI.sessions.pickAgent).not.toHaveBeenCalled()
   })
 })

@@ -12,6 +12,7 @@ import { useErrors } from './errors'
 import { useI18N } from './i18n'
 import { useChatAware } from './chatAware'
 import { useMcp } from './mcp'
+import { useProductMode } from './productMode'
 import { useSessions } from './sessions'
 import { unregisterAgentModeIpc } from './agentModeIpc'
 import { demoAwareStorage } from '../demoAwareStorage'
@@ -70,8 +71,10 @@ import {
 import { hasChatAffordances } from '@/lib/chatAffordances'
 import { runPrompt, stepPrompts } from '@/lib/taskSteps'
 import { harnessInstructions } from '@/lib/presetPrompt'
+import { hermesHarnessAvailable } from '@/lib/productModeFeatures'
 import {
   describeSettingsProblems,
+  harnessModeProblemOnly,
   sessionSettingsProblems,
   type SessionSettingsProblem,
 } from '@/lib/sessionSettingsProblems'
@@ -224,6 +227,7 @@ export const useAgentMode = defineStore(
     const i18n = useI18N()
     const chatAware = useChatAware()
     const mcp = useMcp()
+    const productMode = useProductMode()
     const sessionsStore = useSessions()
     /** The Session each Harness Session of this app run belongs to. */
     const harnessSessionRefs: Record<string, string> = {}
@@ -412,6 +416,7 @@ export const useAgentMode = defineStore(
       return sessionSettingsProblems(settings, {
         ...textInference.settingsAvailability,
         mcpServerIds: mcp.serversLoaded ? mcp.allServers.map((server) => server.id) : null,
+        harnessAvailable: hermesHarnessAvailable(productMode.productMode),
       })
     }
 
@@ -437,7 +442,9 @@ export const useAgentMode = defineStore(
         createAppError({
           category: 'validation',
           code: 'agent/session-settings-unusable',
-          userMessage: i18n.state.AGENT_SETTINGS_UNUSABLE,
+          userMessage: harnessModeProblemOnly(problems)
+            ? (i18n.state.AGENT_SETTINGS_HARNESS_UNUSABLE ?? '')
+            : i18n.state.AGENT_SETTINGS_UNUSABLE,
           technicalMessage: problems.map((p) => `${p.field}: ${p.value}`).join(', '),
           surface: 'inline',
           severity: 'warning',
@@ -2665,7 +2672,9 @@ export const useAgentMode = defineStore(
         if (await blockedBySettingsProblems()) {
           return refuseSend(
             'settings-problems',
-            i18n.state.AGENT_SETTINGS_UNUSABLE ?? '',
+            harnessModeProblemOnly(settingsProblems.value)
+              ? (i18n.state.AGENT_SETTINGS_HARNESS_UNUSABLE ?? '')
+              : (i18n.state.AGENT_SETTINGS_UNUSABLE ?? ''),
             settingsProblems.value,
           )
         }

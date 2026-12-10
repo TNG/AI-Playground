@@ -84,6 +84,11 @@ export class HermesDriver {
       await this.app.shell.openSetupWizard()
       await this.app.wizard.expectVisible()
       await this.app.wizard.disableBackend('Channels')
+      // The reduced modes (Essentials, Studio) do not offer Hermes; this suite needs the full agent box.
+      if (!(await this.app.wizard.isAvailable(HERMES_ROW))) {
+        const staged = await this.app.wizard.selectHardwareMode('agent box')
+        expect(staged, 'the wizard should offer the agent box mode for the Hermes suite').toBe(true)
+      }
       expect(
         await this.app.wizard.isAvailable(HERMES_ROW),
         'Hermes Agent should be offered in the Setup Wizard on a developer build',

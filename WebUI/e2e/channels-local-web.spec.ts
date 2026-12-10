@@ -338,6 +338,8 @@ test.describe('Channels — local web chat', () => {
     test.setTimeout(45 * 60_000)
     await bringUpLanChat(app, window)
     await app.shell.ensureSettingsClosed()
+    // Creating the Agent needs the Agent Maker, which the reduced modes do not ship.
+    await app.ensureAgentBoxMode()
     await new AgentLibraryPage(window).createStartableAgent(PROMPTED_AGENT, PROMPTED_AGENT_STEP)
 
     const page = await openLocalWebChat(electronApp, BASE_URL, LOCAL_WEB_PASSWORD)

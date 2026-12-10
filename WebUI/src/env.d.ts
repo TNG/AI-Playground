@@ -67,7 +67,7 @@ type DemoProfile = {
   notificationDotButtons: string[]
 }
 
-type ProductMode = 'studio' | 'essentials' | 'nvidia'
+type ProductMode = 'studio' | 'essentials' | 'nvidia' | 'agent-box'
 
 /** Mirrors electron/main LocalSettingsSchema (renderer copy for IPC typing). */
 type LocalSettings = {

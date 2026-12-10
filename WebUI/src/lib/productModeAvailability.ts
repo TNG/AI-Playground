@@ -6,5 +6,7 @@ export function isComponentAvailableInMode(
   serviceName: BackendServiceName,
 ): boolean {
   if (mode === 'nvidia' && serviceName === 'openvino-backend') return false
+  // The Hermes Agent harness belongs to the full agent modes only.
+  if (serviceName === 'hermes-backend' && (mode === 'essentials' || mode === 'studio')) return false
   return true
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  describeSettingsProblem,
+  harnessModeProblemOnly,
   sessionSettingsProblems,
   type SessionSettingsAvailability,
 } from '@/lib/sessionSettingsProblems'
@@ -117,5 +119,44 @@ describe('sessionSettingsProblems', () => {
       mcpServerIds: null,
     })
     expect(sessionSettingsProblems(settings, unloaded)).toEqual([])
+  })
+
+  it('names the Hermes harness when the product mode does not ship it', () => {
+    const settings = { harness: 'hermes' as const }
+    expect(sessionSettingsProblems(settings, available({ harnessAvailable: false }))).toEqual([
+      { field: 'harness', value: 'Hermes Agent' },
+    ])
+    expect(sessionSettingsProblems(settings, available({ harnessAvailable: true }))).toEqual([])
+    // Absent means "not assessed" — chat-preset bags never carry a harness.
+    expect(sessionSettingsProblems(settings, available())).toEqual([])
+  })
+
+  it('never names a harness for a Pi session, however unavailable Hermes is', () => {
+    expect(
+      sessionSettingsProblems({ harness: 'pi' }, available({ harnessAvailable: false })),
+    ).toEqual([])
+  })
+
+  it('words the harness problem as a mode switch, not a settings fix', () => {
+    const problem = { field: 'harness', value: 'Hermes Agent' } as const
+    expect(describeSettingsProblem(problem, {})).toBe(
+      'The Hermes Agent harness is only available in agent box mode. Switch modes in the Component Manager to use it.',
+    )
+    // The generic template names a {setting} field; the harness wording never does.
+    expect(describeSettingsProblem(problem, {})).not.toContain('{')
+    expect(
+      describeSettingsProblem({ field: 'model', value: 'Gone' }, { AGENT_SETTING_MODEL: 'Model' }),
+    ).toBe('Model “Gone” is no longer available.')
+  })
+
+  it('flags a problem list as harness-only when every problem is the mode gate', () => {
+    expect(harnessModeProblemOnly([])).toBe(false)
+    expect(harnessModeProblemOnly([{ field: 'harness', value: 'Hermes Agent' }])).toBe(true)
+    expect(
+      harnessModeProblemOnly([
+        { field: 'harness', value: 'Hermes Agent' },
+        { field: 'model', value: 'Gone' },
+      ]),
+    ).toBe(false)
   })
 })

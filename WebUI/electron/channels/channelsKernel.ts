@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import { setChannelTransport, type ChannelSend } from '@/assets/js/store/channels/channelTransport'
 import type { ChannelKind } from '@/assets/js/store/channels/types'
+import { agentMakerAvailable } from '@/lib/productModeFeatures'
 import type { ChannelInboundMessage } from '@/types/channelIpc'
 import { emitChannelQueues, emitChannelsState, onKernelEvent } from '../kernel/kernelBus'
 import { typedSend } from '../kernel/typedIpc'
@@ -10,6 +11,7 @@ import { appLoggerInstance } from '../observability/logger'
 import { createChannelHost, type ChannelHost } from './channelHost'
 import { createChannelState, type ChannelStateHost, type ChannelStore } from './channelState'
 import { createWindowPort, type WindowPort } from './windowPort'
+import type { ProductMode } from '../kernel/localSettings'
 
 const SCOPE = 'channels'
 const HOME_AGENT_SERVICE = 'home-agent-backend'
@@ -50,6 +52,8 @@ export function createChannelsKernel(deps: {
   /** Read on use: the backend exists only once the service registry is up. */
   backend: () => ChannelBackend | null
   window: () => BrowserWindow | null
+  /** The machine's product mode, live: a reduced mode keeps Channels from starting Agents. */
+  productMode: () => ProductMode | undefined
   /** True while a turn of the Session is still reporting to a Channel; its repaint is then held back. */
   channelReplyInFlight?: (sessionRef: string) => Promise<boolean>
 }): ChannelsKernel {
@@ -98,6 +102,7 @@ export function createChannelsKernel(deps: {
     poll: backend.poll,
     state,
     windowPort,
+    agentMakerAvailable: () => agentMakerAvailable(deps.productMode() ?? null),
     readPointers: async () => {
       const section = (await readPreferenceSection('channelSessions')) as {
         pointers?: Partial<Record<ChannelKind, string>>

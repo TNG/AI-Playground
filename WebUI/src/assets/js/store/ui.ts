@@ -13,7 +13,7 @@ export type AppSettingsTab = 'app' | 'components' | 'channels' | 'models'
 export type ComponentManagerSubView = 'cloud'
 
 /** The surface over the Session whose title-bar button shows pressed. */
-export type FrontmostSurface = 'settings' | 'models' | 'agent'
+export type FrontmostSurface = 'settings' | 'agent'
 
 /** Runs `leave` now, later (after the user confirms), or never (they cancel). */
 export type LeaveGuard = (leave: () => void) => void
@@ -34,11 +34,8 @@ export const useUIStore = defineStore('ui', () => {
   let themePanelLeaveGuard: LeaveGuard = (leave) => leave()
 
   const agentLibrary = computed(() => agentLibraryView.value)
-  const componentManagerShowing = computed(
-    () => appSettingsOpen.value && appSettingsTab.value === 'components',
-  )
   const frontmost = computed<FrontmostSurface | null>(() => {
-    if (appSettingsOpen.value) return appSettingsTab.value === 'models' ? 'models' : 'settings'
+    if (appSettingsOpen.value) return 'settings'
     return agentLibraryView.value ? 'agent' : null
   })
 
@@ -56,7 +53,6 @@ export const useUIStore = defineStore('ui', () => {
     if (tab !== 'components') componentManagerSubView.value = null
   }
 
-  /** The gear's toggle: pressed only while App Settings shows a tab other than the Model Library. */
   function toggleAppSettings() {
     if (frontmost.value === 'settings') closeAppSettings()
     else openAppSettings()
@@ -83,11 +79,6 @@ export const useUIStore = defineStore('ui', () => {
     openAppSettings('models')
   }
 
-  function toggleModelLibrary() {
-    if (frontmost.value === 'models') closeAppSettings()
-    else openModelLibrary()
-  }
-
   function openComponentManager(subView: ComponentManagerSubView | null = null) {
     appSettingsOpen.value = true
     appSettingsTab.value = 'components'
@@ -104,11 +95,6 @@ export const useUIStore = defineStore('ui', () => {
 
   function closeComponentManagerSubView() {
     componentManagerSubView.value = null
-  }
-
-  function toggleComponentManager() {
-    if (componentManagerShowing.value) closeAppSettings()
-    else openComponentManager()
   }
 
   function setAgentLibraryView(view: AgentLibraryView) {
@@ -189,16 +175,13 @@ export const useUIStore = defineStore('ui', () => {
     closeThemePanel,
     setThemePanelLeaveGuard,
     frontmost,
-    componentManagerShowing,
     componentManagerSubView,
     lastChannelsSetupTab,
     openModelLibrary,
-    toggleModelLibrary,
     openComponentManager,
     openChannelsSettings,
     openComponentManagerCloud,
     closeComponentManagerSubView,
-    toggleComponentManager,
     agentLibrary,
     libraryTabOf,
     rememberLibraryTab,

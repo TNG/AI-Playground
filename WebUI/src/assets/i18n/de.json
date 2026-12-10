@@ -1021,7 +1021,6 @@
   "SETTINGS_TOOLS_WORKFLOWS_ARIA": "{tool}-Workflows",
   "SETTINGS_TOOLS_SPEECH_TOOLS_ARIA": "Sprach-Tools",
   "SETTINGS_TOOLS_SPEECH_ARIA": "Sprache",
-  "MODEL_MANAGER_OPEN": "Modellverwaltung",
   "OVMS_MTP_STALE_MODEL": "{model} unterstützt MTP, was die Inferenzgeschwindigkeit erhöht. Um es zu nutzen, löschen Sie dieses Modell in der Modellverwaltung und laden Sie es erneut herunter.",
   "MODEL_MANAGER_ADD_USE_CASE": "Modelltyp",
   "MODEL_MANAGER_ADD_BACKEND": "Backend",

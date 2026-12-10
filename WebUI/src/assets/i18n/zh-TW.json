@@ -1021,7 +1021,6 @@
   "SETTINGS_TOOLS_WORKFLOWS_ARIA": "{tool} 工作流程",
   "SETTINGS_TOOLS_SPEECH_TOOLS_ARIA": "語音工具",
   "SETTINGS_TOOLS_SPEECH_ARIA": "語音",
-  "MODEL_MANAGER_OPEN": "模型管理",
   "OVMS_MTP_STALE_MODEL": "{model} 支援 MTP，可提高推論速度。若要使用，請先在模型管理中刪除目前版本，然後重新下載。",
   "MODEL_MANAGER_ADD_USE_CASE": "模型類型",
   "MODEL_MANAGER_ADD_BACKEND": "後端",

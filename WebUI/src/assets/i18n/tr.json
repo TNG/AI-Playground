@@ -1021,7 +1021,6 @@
   "SETTINGS_TOOLS_WORKFLOWS_ARIA": "{tool} iş akışları",
   "SETTINGS_TOOLS_SPEECH_TOOLS_ARIA": "Konuşma araçları",
   "SETTINGS_TOOLS_SPEECH_ARIA": "Konuşma",
-  "MODEL_MANAGER_OPEN": "Model yönetimi",
   "OVMS_MTP_STALE_MODEL": "{model}, çıkarım hızını artıran MTP'yi destekler. Kullanmak için bu modeli Model yönetimi içinden silip yeniden indirin.",
   "MODEL_MANAGER_ADD_USE_CASE": "Model türü",
   "MODEL_MANAGER_ADD_BACKEND": "Arka uç",

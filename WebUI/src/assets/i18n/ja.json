@@ -1021,7 +1021,6 @@
   "SETTINGS_TOOLS_WORKFLOWS_ARIA": "{tool} のワークフロー",
   "SETTINGS_TOOLS_SPEECH_TOOLS_ARIA": "音声ツール",
   "SETTINGS_TOOLS_SPEECH_ARIA": "音声",
-  "MODEL_MANAGER_OPEN": "モデル管理",
   "OVMS_MTP_STALE_MODEL": "{model} は MTP に対応しており、推論速度が向上します。使うには、モデル管理でこのモデルを削除してから、もう一度ダウンロードしてください。",
   "MODEL_MANAGER_ADD_USE_CASE": "モデルの種類",
   "MODEL_MANAGER_ADD_BACKEND": "バックエンド",

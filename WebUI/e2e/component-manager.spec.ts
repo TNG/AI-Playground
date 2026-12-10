@@ -15,10 +15,7 @@ test('the Component Manager shows the machine as it is and toggles a Component',
   test.setTimeout(40 * 60_000)
   await app.installAllBackends()
 
-  await test.step('the header server button opens App Settings on the Component Manager tab', async () => {
-    await expect(app.components.openButton).toBeVisible()
-    await expect(app.components.openButton).toHaveAttribute('aria-pressed', 'false')
-
+  await test.step('App Settings opens on the Component Manager tab', async () => {
     await app.components.open()
 
     await expect(app.shell.settingsTab('Component Manager')).toHaveAttribute(
@@ -27,7 +24,6 @@ test('the Component Manager shows the machine as it is and toggles a Component',
     )
     await expect(app.components.tabPanel).toBeVisible()
     await expect(app.components.tabPanel).not.toHaveText('Work in progress')
-    await expect(app.components.openButton).toHaveAttribute('aria-pressed', 'true')
   })
 
   await test.step('the health line summarises the Components', async () => {
@@ -213,21 +209,6 @@ test('the Component Manager shows the machine as it is and toggles a Component',
     await expect(app.components.status(name)).toHaveAccessibleName(/Running|Installed/, {
       timeout: 240_000,
     })
-  })
-
-  await test.step('the header button toggles App Settings and is pressed only on this tab', async () => {
-    await app.components.openButton.click()
-    await expect(app.shell.settingsDialog).toBeHidden()
-    await expect(app.components.openButton).toHaveAttribute('aria-pressed', 'false')
-
-    await app.components.open()
-    await app.shell.settingsTab('Model Library').click()
-    await expect(app.components.openButton).toHaveAttribute('aria-pressed', 'false')
-
-    await app.components.openButton.click()
-    await expect(app.components.tabPanel).toBeVisible()
-
-    await app.components.close()
   })
 })
 

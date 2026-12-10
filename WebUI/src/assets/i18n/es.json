@@ -1021,7 +1021,6 @@
   "SETTINGS_TOOLS_WORKFLOWS_ARIA": "Flujos de trabajo de {tool}",
   "SETTINGS_TOOLS_SPEECH_TOOLS_ARIA": "Herramientas de voz",
   "SETTINGS_TOOLS_SPEECH_ARIA": "Voz",
-  "MODEL_MANAGER_OPEN": "Gestión de modelos",
   "OVMS_MTP_STALE_MODEL": "{model} admite MTP, lo que aumenta la velocidad de inferencia. Para usarlo, elimine este modelo en Gestión de modelos y vuelva a descargarlo.",
   "MODEL_MANAGER_ADD_USE_CASE": "Tipo de modelo",
   "MODEL_MANAGER_ADD_BACKEND": "Backend",

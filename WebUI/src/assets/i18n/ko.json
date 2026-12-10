@@ -1021,7 +1021,6 @@
   "SETTINGS_TOOLS_WORKFLOWS_ARIA": "{tool} 워크플로",
   "SETTINGS_TOOLS_SPEECH_TOOLS_ARIA": "음성 도구",
   "SETTINGS_TOOLS_SPEECH_ARIA": "음성",
-  "MODEL_MANAGER_OPEN": "모델 관리",
   "OVMS_MTP_STALE_MODEL": "{model}은 MTP를 지원하여 추론 속도가 높아집니다. 사용하려면 모델 관리에서 이 모델을 삭제한 다음 다시 다운로드하세요.",
   "MODEL_MANAGER_ADD_USE_CASE": "모델 유형",
   "MODEL_MANAGER_ADD_BACKEND": "백엔드",

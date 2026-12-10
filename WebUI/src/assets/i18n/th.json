@@ -1021,7 +1021,6 @@
   "SETTINGS_TOOLS_WORKFLOWS_ARIA": "เวิร์กโฟลว์ของ {tool}",
   "SETTINGS_TOOLS_SPEECH_TOOLS_ARIA": "เครื่องมือเสียงพูด",
   "SETTINGS_TOOLS_SPEECH_ARIA": "เสียงพูด",
-  "MODEL_MANAGER_OPEN": "การจัดการโมเดล",
   "OVMS_MTP_STALE_MODEL": "{model} รองรับ MTP ซึ่งช่วยเพิ่มความเร็วในการอนุมาน หากต้องการใช้ ให้ลบโมเดลนี้ในการจัดการโมเดล แล้วดาวน์โหลดอีกครั้ง",
   "MODEL_MANAGER_ADD_USE_CASE": "ประเภทโมเดล",
   "MODEL_MANAGER_ADD_BACKEND": "แบ็กเอนด์",

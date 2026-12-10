@@ -1021,7 +1021,6 @@
   "SETTINGS_TOOLS_WORKFLOWS_ARIA": "{tool} workflows",
   "SETTINGS_TOOLS_SPEECH_TOOLS_ARIA": "Speech tools",
   "SETTINGS_TOOLS_SPEECH_ARIA": "Speech",
-  "MODEL_MANAGER_OPEN": "Model management",
   "OVMS_MTP_STALE_MODEL": "{model} supports MTP, which increases inference speed. To use it, delete this model in Model management and download it again.",
   "MODEL_MANAGER_ADD_USE_CASE": "Model type",
   "MODEL_MANAGER_ADD_BACKEND": "Backend",

@@ -34,38 +34,6 @@
       />
       <TrialRunIndicator v-if="globalSetup.loadingState === 'running'" />
       <TooltipProvider :delay-duration="200">
-        <Tooltip v-if="globalSetup.loadingState === 'running' && !demoMode.enabled">
-          <TooltipTrigger as-child>
-            <button
-              type="button"
-              :aria-label="languages.SETTINGS_TAB_COMPONENT_MANAGER"
-              :aria-pressed="uiStore.componentManagerShowing"
-              class="-m-1 rounded-md p-1 transition-colors"
-              :class="{ 'bg-primary/20': uiStore.componentManagerShowing }"
-              @click="uiStore.toggleComponentManager()"
-            >
-              <ServerStackIcon class="size-6 text-foreground"></ServerStackIcon>
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{{
-            languages.SETTINGS_TAB_COMPONENT_MANAGER
-          }}</TooltipContent>
-        </Tooltip>
-        <Tooltip v-if="globalSetup.loadingState === 'running'">
-          <TooltipTrigger as-child>
-            <button
-              type="button"
-              :aria-label="languages.MODEL_MANAGER_OPEN"
-              :aria-pressed="uiStore.frontmost === 'models'"
-              class="-m-1 rounded-md p-1 transition-colors"
-              :class="{ 'bg-primary/20': uiStore.frontmost === 'models' }"
-              @click="uiStore.toggleModelLibrary()"
-            >
-              <CircleStackIcon class="size-6 text-foreground"></CircleStackIcon>
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{{ languages.SETTINGS_TAB_MODEL_LIBRARY }}</TooltipContent>
-        </Tooltip>
         <Tooltip v-if="globalSetup.loadingState === 'running'">
           <TooltipTrigger as-child>
             <button
@@ -317,7 +285,7 @@ import InstallationProgressDialog from '@/components/InstallationProgressDialog.
 import MaskEditorDialog from '@/components/MaskEditorDialog.vue'
 import CameraCaptureDialog from '@/components/CameraCaptureDialog.vue'
 import DemoModeIndicator from '@/components/DemoModeIndicator.vue'
-import { CircleStackIcon, Cog6ToothIcon, ServerStackIcon } from '@heroicons/vue/24/solid'
+import { Cog6ToothIcon } from '@heroicons/vue/24/solid'
 import { Bot } from 'lucide-vue-next'
 import AgentLibrary from '@/views/AgentLibrary.vue'
 import TrialRunIndicator from '@/components/TrialRunIndicator.vue'

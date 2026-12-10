@@ -1021,7 +1021,6 @@
   "SETTINGS_TOOLS_WORKFLOWS_ARIA": "Alur kerja {tool}",
   "SETTINGS_TOOLS_SPEECH_TOOLS_ARIA": "Alat suara",
   "SETTINGS_TOOLS_SPEECH_ARIA": "Suara",
-  "MODEL_MANAGER_OPEN": "Manajemen model",
   "OVMS_MTP_STALE_MODEL": "{model} mendukung MTP, yang meningkatkan kecepatan inferensi. Untuk menggunakannya, hapus model ini di Manajemen model, lalu unduh lagi.",
   "MODEL_MANAGER_ADD_USE_CASE": "Jenis model",
   "MODEL_MANAGER_ADD_BACKEND": "Backend",

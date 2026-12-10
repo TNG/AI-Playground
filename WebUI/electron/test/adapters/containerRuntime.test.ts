@@ -6,7 +6,7 @@ import {
   removeLabelledContainers,
 } from '../../adapters/containerRuntime'
 
-const linux = (files: string[], env: NodeJS.ProcessEnv = {}) => ({
+const linux = (files: string[], env: Record<string, string> = {}) => ({
   env: { PATH: ['/usr/local/bin', '/usr/bin'].join(path.delimiter), ...env },
   platform: 'linux' as const,
   isFile: (file: string) => files.includes(file),

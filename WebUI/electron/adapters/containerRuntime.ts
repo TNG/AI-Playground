@@ -14,7 +14,7 @@ const INFO_TIMEOUT_MS = 10_000
 const CLEANUP_TIMEOUT_MS = 30_000
 
 type FindDeps = {
-  env: NodeJS.ProcessEnv
+  env: Record<string, string | undefined>
   platform: NodeJS.Platform
   isFile: (file: string) => boolean
 }

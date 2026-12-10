@@ -1,9 +1,9 @@
 import { type Locator, type Page, expect } from '@playwright/test'
+import { AppShellPage } from './AppShellPage'
 
 /**
  * Page object for the Model Library (`components/models/ModelLibrary.vue`) — the
- * App Settings tab opened from the title bar or from "Manage Models" in the Chat
- * Inferencing tab.
+ * App Settings tab, also opened from "Manage Models" in the Chat Inferencing tab.
  *
  * Everything is located by role + accessible name, so the ARIA the app carries is
  * what this drives: the tab is a `tabpanel` named "Model Library", each model is a
@@ -11,7 +11,11 @@ import { type Locator, type Page, expect } from '@playwright/test'
  * checkbox is `Select <label>`.
  */
 export class ModelLibraryPage {
-  constructor(private readonly page: Page) {}
+  private readonly shell: AppShellPage
+
+  constructor(private readonly page: Page) {
+    this.shell = new AppShellPage(page)
+  }
 
   private get settingsDialog(): Locator {
     return this.page.getByRole('dialog', { name: 'App Settings' })
@@ -23,10 +27,6 @@ export class ModelLibraryPage {
 
   private get list(): Locator {
     return this.tabPanel.getByRole('list', { name: 'Model Library', exact: true })
-  }
-
-  private get openButton(): Locator {
-    return this.page.getByRole('button', { name: 'Model management' })
   }
 
   get searchBox(): Locator {
@@ -95,7 +95,8 @@ export class ModelLibraryPage {
   /** Open the library. Idempotent — a second call with it already open is a no-op. */
   async open(): Promise<void> {
     if (await this.isOpen()) return
-    await this.openButton.click()
+    await this.shell.openAppSettings()
+    await this.shell.settingsTab('Model Library').click()
     await expect(this.tabPanel).toBeVisible()
   }
 

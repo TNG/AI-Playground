@@ -1,22 +1,21 @@
 import { type Locator, type Page, expect } from '@playwright/test'
 import type { BackendDisplayName } from '../backends'
+import { AppShellPage } from './AppShellPage'
 
 /**
- * Page object for App Settings' Component Manager tab (`components/ComponentManager.vue`)
- * and its title-bar entry point.
+ * Page object for App Settings' Component Manager tab (`components/ComponentManager.vue`).
  *
  * Everything is located by role + accessible name: the tab is a `tabpanel` named
  * "Component Manager", each Component is a `group` named after it, its switch is
- * `Enable <name>`, and the header shortcut is a button named "Component Manager"
- * that stays pressed only while this tab shows.
+ * `Enable <name>`.
  */
 type ComponentRowName = BackendDisplayName | 'Hybrid Cloud'
 
 export class ComponentManagerPage {
-  constructor(private readonly page: Page) {}
+  private readonly shell: AppShellPage
 
-  get openButton(): Locator {
-    return this.page.getByRole('banner').getByRole('button', { name: 'Component Manager' })
+  constructor(private readonly page: Page) {
+    this.shell = new AppShellPage(page)
   }
 
   get settingsDialog(): Locator {
@@ -141,10 +140,11 @@ export class ComponentManagerPage {
     await expect(this.cloudView).toBeVisible()
   }
 
-  /** Open the tab from the header button. Idempotent. */
+  /** Open App Settings on this tab. Idempotent. */
   async open(): Promise<void> {
     if (await this.isOpen()) return
-    await this.openButton.click()
+    await this.shell.openAppSettings()
+    await this.shell.settingsTab('Component Manager').click()
     await expect(this.tabPanel).toBeVisible()
   }
 

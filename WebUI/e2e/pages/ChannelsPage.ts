@@ -1,4 +1,5 @@
 import { type Page, type Locator, test, expect } from '@playwright/test'
+import { AppShellPage } from './AppShellPage'
 
 /**
  * Page object for the Channel setup page (ChannelsSetupPage.vue) and the
@@ -7,7 +8,11 @@ import { type Page, type Locator, test, expect } from '@playwright/test'
  * and Slack.
  */
 export class ChannelsPage {
-  constructor(private readonly window: Page) {}
+  private readonly shell: AppShellPage
+
+  constructor(private readonly window: Page) {
+    this.shell = new AppShellPage(window)
+  }
 
   /** The wizard's Channel setup page, or App Settings' Channels tab. */
   private get heading(): Locator {
@@ -16,23 +21,18 @@ export class ChannelsPage {
       .or(this.settingsDialog.getByRole('tabpanel', { name: 'Channels', exact: true }))
   }
 
-  private get setupCog(): Locator {
-    return this.window.getByRole('button', { name: 'Revisit Channel setup' })
-  }
-
   private get masterToggle(): Locator {
     return this.window.getByRole('switch', { name: /^Channels: (on|off)$/ })
   }
 
   /** Reach the Channel setup page — either it's already showing (we were
-   *  routed here straight after installing the backend) or we open it from the
-   *  title-bar gear, which lands on App Settings' Channels tab. */
+   *  routed here straight after installing the backend) or we open App Settings'
+   *  Channels tab. */
   async open(): Promise<void> {
     await test.step('Open Channel setup', async () => {
       if (await this.heading.isVisible().catch(() => false)) return
-      await this.closeSettingsIfOpen()
-      await expect(this.setupCog).toBeEnabled({ timeout: 120_000 })
-      await this.setupCog.click()
+      await this.shell.openAppSettings()
+      await this.shell.settingsTab('Channels').click()
       await expect(this.heading).toBeVisible({ timeout: 30_000 })
     })
   }

@@ -265,6 +265,7 @@
   <warning-dialog v-show="dialogStore.warningDialogVisible"></warning-dialog>
   <close-dialog v-if="dialogStore.closeQuestion"></close-dialog>
   <missing-workspace-dialog v-if="dialogStore.missingWorkspaceQuestion"></missing-workspace-dialog>
+  <PrototypeSwitcher v-if="isDevBuild && globalSetup.loadingState === 'running'" />
 </template>
 
 <script setup lang="ts">
@@ -312,6 +313,7 @@ import DemoModeOverlayDriverJsRef from './components/DemoModeOverlayDriverJs.vue
 import DemoModeNotificationDots from '@/components/DemoModeNotificationDots.vue'
 import DemoModeAutoresetDialog from '@/components/DemoModeAutoresetDialog.vue'
 import ChannelsToggle from '@/components/ChannelsToggle.vue'
+import PrototypeSwitcher from '@/components/channelsTogglePrototype/PrototypeSwitcher.vue'
 import ContextualHelpLayer from '@/components/ContextualHelpLayer.vue'
 import { useContextualHelp } from '@/assets/js/store/contextualHelp'
 import { usePresetSwitching } from '@/assets/js/store/presetSwitching'
@@ -377,6 +379,8 @@ watch(
     uiStore.closeThemePanel()
   },
 )
+
+const isDevBuild = import.meta.env.DEV
 
 // Assistant sessions can notify over Channels; the games presets cannot.
 const showChannelsToggle = computed(() => {

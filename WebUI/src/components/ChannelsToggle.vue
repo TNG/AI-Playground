@@ -8,27 +8,13 @@
             <button
               type="button"
               role="switch"
-              :aria-checked="isOn"
-              :aria-label="`Channels: ${isOn ? 'on' : 'off'}`"
-              :disabled="!isAvailable || !hasConfiguredChannel"
-              class="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-              :class="
-                isOn
-                  ? 'bg-primary/15 border-primary text-foreground'
-                  : 'bg-muted/40 border-border text-muted-foreground hover:bg-muted'
-              "
+              :aria-checked="shownIsOn"
+              :aria-label="`Channels: ${shownIsOn ? 'on' : 'off'}`"
+              :disabled="shownDisabled"
+              class="relative -m-1 inline-flex items-center rounded-md p-1 transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
               @click="channelStore.toggleMaster()"
             >
-              <span class="tabular-nums">
-                {{ channelCount }} {{ channelCount === 1 ? 'channel' : 'channels' }}
-              </span>
-              <span
-                class="w-1.5 h-1.5 rounded-full"
-                :style="{
-                  backgroundColor: isOn ? 'var(--color-primary, #22c55e)' : 'currentColor',
-                }"
-              />
-              <span>{{ isOn ? 'On' : 'Off' }}</span>
+              <component :is="variantComponent" :is-on="shownIsOn" :count="shownCount" />
             </button>
           </span>
         </TooltipTrigger>
@@ -39,7 +25,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watchEffect } from 'vue'
+import VariantA from '@/components/channelsTogglePrototype/VariantA.vue'
+import VariantB from '@/components/channelsTogglePrototype/VariantB.vue'
+import VariantC from '@/components/channelsTogglePrototype/VariantC.vue'
+import VariantD from '@/components/channelsTogglePrototype/VariantD.vue'
+import {
+  prototypeEffective,
+  prototypePreview,
+  prototypeVariant,
+} from '@/components/channelsTogglePrototype/prototypeState'
 import { useChannels } from '@/assets/js/store/channels'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { CHANNELS } from '@/assets/js/store/channels/channelRegistry'
@@ -68,6 +63,23 @@ const channelCount = computed(
         : channelStore.channelPrefs[c.kind].enabled && channelStore.channelPrefs[c.kind].verified,
     ).length,
 )
+
+// PROTOTYPE (throwaway): variant + forced preview state from the dev switcher.
+const variantComponent = computed(
+  () => ({ A: VariantA, B: VariantB, C: VariantC, D: VariantD })[prototypeVariant.value],
+)
+const shownIsOn = computed(() => prototypePreview.value?.isOn ?? isOn.value)
+const shownCount = computed(() => prototypePreview.value?.count ?? channelCount.value)
+const shownDisabled = computed(
+  () => prototypePreview.value?.disabled ?? (!isAvailable.value || !hasConfiguredChannel.value),
+)
+watchEffect(() => {
+  prototypeEffective.value = {
+    isOn: shownIsOn.value,
+    count: shownCount.value,
+    disabled: shownDisabled.value,
+  }
+})
 
 const masterTitle = computed(() => {
   if (!isInstalled.value)

@@ -233,7 +233,7 @@ test('the Component Manager shows the machine as it is and toggles a Component',
 
 // The Hybrid Cloud setup renders inside the Component Manager tab, with Back
 // returning to the Component list. Channels have their own App Settings tab,
-// reached from the title-bar Channels gear and the Permissions link.
+// reached from the Permissions link.
 test('Hybrid Cloud setup opens inside the Component Manager tab, Channels in their own tab', async ({
   app,
   window,
@@ -258,24 +258,14 @@ test('Hybrid Cloud setup opens inside the Component Manager tab, Channels in the
     await expect(app.components.healthLine).toBeVisible()
   })
 
-  await test.step('the title-bar Channels gear opens the Channels tab', async () => {
-    if (!channelsAvailable) return
-
-    await app.shell.ensureSettingsClosed()
-    await window.getByRole('button', { name: 'Revisit Channel setup', exact: true }).click()
-    await expect(app.shell.settingsTab('Channels')).toHaveAttribute('aria-selected', 'true')
-    await expect(app.shell.settingsPanel('Channels')).toBeVisible()
-  })
-
-  await test.step('the Permissions "Set up Channels" link lands on the same tab', async () => {
+  await test.step('the Permissions "Set up Channels" link lands on the Channels tab', async () => {
     if (!channelsAvailable) return
 
     await app.shell.openAppSettings()
     await app.shell.settingsTab('App Settings').click()
 
     // The link only shows while no Channel is configured; a previous run may have
-    // configured one (that config outlives the app window), in which case the gear
-    // above is the entry point this test already covered.
+    // configured one (that config outlives the app window).
     const link = app.shell
       .settingsPanel('App Settings')
       .getByRole('button', { name: 'Set up Channels', exact: true })

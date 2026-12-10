@@ -1414,7 +1414,7 @@ password and a browser tab on loopback — and it goes through the same poll →
 `answerRouter.route` path in `store/channels.ts` that every other Channel does, so what works there
 works there for real, the Python side and the served page included.
 
-Set it up in Channel setup (the gear next to the title-bar toggle), then open the printed URL and
+Set it up in App Settings → Channels, then open the printed URL and
 log in. From there `/help`, `/sessions`, `/new`, a plain message to the Channel Session, an image
 attachment, or an Answer to a Notification from a Reachable Session exercise the real pipeline,
 outbound media included.

@@ -115,7 +115,11 @@ export function useModePromptHandlers(options: { scrollToBottom: () => void }) {
       } catch (error) {
         promptStore.promptSubmitted = false
         imageGeneration.processing = false
-        if (isCancellation(error)) return
+        if (isCancellation(error)) {
+          // The busy flip already cleared the composer; a declined download must not mean retyping.
+          promptStore.injectPromptText(prompt)
+          return
+        }
         errors.report(error, {
           category: 'generation',
           code: 'generation/submit-failed',

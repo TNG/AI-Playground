@@ -17,6 +17,7 @@ import { unregisterAgentModeIpc } from './agentModeIpc'
 import { demoAwareStorage } from '../demoAwareStorage'
 import { makeForwardPersist } from '@/lib/ipcPersist'
 import { settleStreamingParts } from '@/lib/agentTranscript'
+import { failedTurnNotRunMessageId } from '@/lib/agentNotRun'
 import { stampHarnessTurnEnd } from '@/lib/harnessTurnEnd'
 import { applyEditedPrompt } from '@/lib/editedPrompt'
 import { fillTemplate } from '@/lib/fillTemplate'
@@ -100,6 +101,7 @@ import {
 } from '@/types/agentCapabilities'
 import {
   harnessTurnRefusal,
+  MODEL_DOWNLOAD_DECLINED,
   type AgentAnswerOrigin,
   type GameLibraryEntry,
   type HermesIdleTargetRequest,
@@ -1263,12 +1265,17 @@ export const useAgentMode = defineStore(
       })
     }
 
+    /** What a failed turn's raw error text reads like to the user, or undefined to fall back to it. */
+    function describeTurnError(message: string): string | undefined {
+      const refusal = harnessTurnRefusal(message)
+      if (refusal) return i18n.state[refusal]
+      if (message === MODEL_DOWNLOAD_DECLINED) return i18n.state.AGENT_TURN_MODEL_DOWNLOAD_DECLINED
+      return undefined
+    }
+
     const turns = createAgentTurnRuntimes({
       errors,
-      describeTurnError: (message) => {
-        const refusal = harnessTurnRefusal(message)
-        return refusal ? i18n.state[refusal] : undefined
-      },
+      describeTurnError,
       storeTools: {
         [OFFER_GAME_AGENT_TOOL]: (input, sessionId) => offerGameAgent(input, sessionId),
         [RAG_PREPARE_EMBEDDING_MODEL]: (input) => prepareRagEmbeddingModel(input),
@@ -1384,12 +1391,16 @@ export const useAgentMode = defineStore(
       notRunMessages.value = next
     }
 
+    function markNotRun(id: string, messageId: string): void {
+      notRunMessages.value = { ...notRunMessages.value, [id]: messageId }
+    }
+
     function markNotRunMessages(): void {
       const found: Record<string, string> = {}
       for (const [id, record] of Object.entries(sessions.value)) {
-        const last = record.messages.at(-1)
-        if (last?.role !== 'user' || turns.runtimeOf(id)?.hasTurn()) continue
-        found[id] = last.id
+        if (turns.runtimeOf(id)?.hasTurn()) continue
+        const notRun = failedTurnNotRunMessageId(record.messages)
+        if (notRun) found[id] = notRun
       }
       notRunMessages.value = found
     }
@@ -1420,6 +1431,7 @@ export const useAgentMode = defineStore(
           live.push({ tag, messages: runtime.chat.messages, live: true })
           continue
         }
+        const errorText = chat.value.error ? extractMessage(chat.value.error) : undefined
         live.push({
           tag,
           messages: messages.value,
@@ -1430,7 +1442,7 @@ export const useAgentMode = defineStore(
               : undefined,
           notRunMessageId: notRunMessages.value[id],
           canResend: canResendNotRun.value,
-          ...(chat.value.error ? { error: chat.value.error.message } : {}),
+          ...(errorText ? { error: describeTurnError(errorText) ?? errorText } : {}),
         })
       }
       return live
@@ -1715,6 +1727,12 @@ export const useAgentMode = defineStore(
       const stopped = stoppedByUser.delete(sessionId)
       const chat = turns.runtimeOf(sessionId)?.chat
       const failed = chat?.status === 'error'
+      // A turn that failed before any answer ends on its prompt: mark it "not run"
+      // here, or the Resend affordance waits for the boot-time scan.
+      if (failed && chat) {
+        const notRun = failedTurnNotRunMessageId(chat.messages)
+        if (notRun) markNotRun(sessionId, notRun)
+      }
       if (stopped) {
         if (chat) chat.messages = stampHarnessTurnEnd(chat.messages, 'cancelled')
         const record = sessions.value[sessionId]

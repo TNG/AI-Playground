@@ -1260,6 +1260,7 @@
   "AGENT_REGENERATE_NO_PROMPT": "Câu trả lời cần tạo lại không có lời nhắc.",
   "AGENT_DELETE_TURN_FAILED": "Không xóa được tin nhắn: {error}",
   "AGENT_TURN_EDIT_HOST_SHELL": "Câu trả lời này chạy bằng shell hệ thống thật nên không thể xóa hoặc tạo lại.",
+  "AGENT_TURN_MODEL_DOWNLOAD_DECLINED": "Đã từ chối tải xuống mô hình. Gửi lại lời nhắc để thử lại hoặc chọn một mô hình đã tải xuống.",
   "AGENT_TURN_RESTORE_UNRESTORABLE": "Đã xóa lượt đó, nhưng không thể khôi phục các tệp sau: {files}",
   "AGENT_ATTACH_FAILED": "Không thể đính kèm {file}.",
   "AGENT_DOCUMENT_REMOVE": "Xóa {file}",

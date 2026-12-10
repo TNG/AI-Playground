@@ -1260,6 +1260,7 @@
   "AGENT_REGENERATE_NO_PROMPT": "Odpowiedź do ponownego wygenerowania nie ma promptu.",
   "AGENT_DELETE_TURN_FAILED": "Nie udało się usunąć wiadomości: {error}",
   "AGENT_TURN_EDIT_HOST_SHELL": "Ta odpowiedź została uruchomiona z prawdziwą powłoką systemową, więc nie można jej usunąć ani wygenerować ponownie.",
+  "AGENT_TURN_MODEL_DOWNLOAD_DECLINED": "Odrzucono pobieranie modelu. Wyślij prompt ponownie, aby spróbować jeszcze raz, lub wybierz pobrany model.",
   "AGENT_TURN_RESTORE_UNRESTORABLE": "Tura została usunięta, ale nie udało się przywrócić tych plików: {files}",
   "AGENT_ATTACH_FAILED": "Nie udało się dołączyć pliku {file}.",
   "AGENT_DOCUMENT_REMOVE": "Usuń {file}",

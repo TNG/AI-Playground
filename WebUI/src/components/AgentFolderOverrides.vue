@@ -2,9 +2,14 @@
   <section class="flex flex-col gap-2">
     <SettingsHeading>{{ languages.AGENT_FOLDERS }}</SettingsHeading>
     <p class="text-xs text-muted-foreground">{{ languages.AGENT_FOLDERS_HINT }}</p>
-    <p v-if="!view.listsOthers" class="text-xs text-warning">
-      {{ languages.SESSION_WORKSPACE_HERMES_UNSANDBOXED }}
-    </p>
+    <template v-if="!view.listsOthers">
+      <p v-if="developerSettings.hermesToolSandbox" class="text-xs text-muted-foreground">
+        {{ languages.SESSION_WORKSPACE_HERMES_SANDBOXED }}
+      </p>
+      <p v-else class="text-xs text-warning">
+        {{ languages.SESSION_WORKSPACE_HERMES_UNSANDBOXED }}
+      </p>
+    </template>
     <div class="flex flex-col gap-2">
       <Label id="agent-workspace-label" class="text-sm">
         {{ languages.AGENT_FOLDERS_WORKSPACE }}
@@ -87,6 +92,7 @@
 import { computed, ref } from 'vue'
 import { FolderIcon } from '@heroicons/vue/24/outline'
 import { useDemoMode } from '@/assets/js/store/demoMode'
+import { useDeveloperSettings } from '@/assets/js/store/developerSettings'
 import { useErrors } from '@/assets/js/store/errors'
 import { useI18N } from '@/assets/js/store/i18n'
 import MountedFolderList from '@/components/MountedFolderList.vue'
@@ -118,6 +124,7 @@ const emit = defineEmits<{ change: [overrides: AgentFolderOverrides] }>()
 const languages = useI18N().state
 const errors = useErrors()
 const demoMode = useDemoMode()
+const developerSettings = useDeveloperSettings()
 const demo = computed(() => demoMode.enabled)
 const remote = useRendersWorkstation()
 const refusal = ref<MountedFolderRefusal>()

@@ -47,9 +47,14 @@
           {{ languages.AGENT_SETTINGS_HARNESS_LOCKED }}
         </p>
         <template v-if="binding.harness === 'hermes'">
-          <p v-if="hermesHasShell" class="text-xs text-warning">
-            {{ languages.AGENT_SETTINGS_HARNESS_HERMES_UNSANDBOXED }}
-          </p>
+          <template v-if="hermesHasShell">
+            <p v-if="developerSettings.hermesToolSandbox" class="text-xs text-muted-foreground">
+              {{ languages.AGENT_SETTINGS_HARNESS_HERMES_SANDBOXED }}
+            </p>
+            <p v-else class="text-xs text-warning">
+              {{ languages.AGENT_SETTINGS_HARNESS_HERMES_UNSANDBOXED }}
+            </p>
+          </template>
           <p
             v-if="binding.contextSizeSupported && binding.contextSize < HERMES_MIN_CONTEXT"
             class="text-xs text-warning"
@@ -279,6 +284,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { developerMode } from '@/assets/js/store/debugSettings'
+import { useDeveloperSettings } from '@/assets/js/store/developerSettings'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useHermesDashboard } from '@/assets/js/store/hermesDashboard'
 import { useSessions } from '@/assets/js/store/sessions'
@@ -306,6 +312,7 @@ const languages = useI18N().state
 const agentMode = useAgentMode()
 const sessions = useSessions()
 const hermesDashboard = useHermesDashboard()
+const developerSettings = useDeveloperSettings()
 
 const props = defineProps<{
   /** An Agent's Settings Template instead of the open Session's settings. */

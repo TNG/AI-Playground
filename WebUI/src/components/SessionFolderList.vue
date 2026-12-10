@@ -4,6 +4,9 @@
     <p v-if="view.listsOthers" class="text-xs text-muted-foreground">
       {{ languages.SESSION_FOLDERS_HINT }}
     </p>
+    <p v-else-if="developerSettings.hermesToolSandbox" class="text-xs text-muted-foreground">
+      {{ languages.SESSION_WORKSPACE_HERMES_SANDBOXED }}
+    </p>
     <p v-else class="text-xs text-warning">{{ languages.SESSION_WORKSPACE_HERMES_UNSANDBOXED }}</p>
     <p v-if="agentMode.unsandboxed" class="text-xs text-warning">
       {{ languages.AGENT_SETTINGS_MOUNTED_FOLDERS_REAL_SHELL_NOTE }}
@@ -237,6 +240,7 @@ import { StarIcon } from '@heroicons/vue/24/solid'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import { useDemoMode } from '@/assets/js/store/demoMode'
+import { useDeveloperSettings } from '@/assets/js/store/developerSettings'
 import { useErrors } from '@/assets/js/store/errors'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useSessions } from '@/assets/js/store/sessions'
@@ -261,6 +265,7 @@ const sessionSettings = useSessionSettings()
 const agentMode = useAgentMode()
 const agentTasks = useAgentTasks()
 const demoMode = useDemoMode()
+const developerSettings = useDeveloperSettings()
 const refusal = ref<MountedFolderRefusal>()
 const starredNote = ref('')
 

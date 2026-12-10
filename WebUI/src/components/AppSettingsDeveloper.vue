@@ -22,6 +22,18 @@
           :aria-describedby="describedBy"
         />
       </AppSettingsRow>
+      <AppSettingsRow
+        v-if="showHermesSandbox"
+        v-slot="{ id, describedBy }"
+        :label="languages.SETTINGS_DEVELOPER_HERMES_TOOL_SANDBOX"
+        :description="languages.SETTINGS_DEVELOPER_HERMES_TOOL_SANDBOX_INFO"
+      >
+        <Switch
+          :id="id"
+          v-model="developerSettings.hermesToolSandbox"
+          :aria-describedby="describedBy"
+        />
+      </AppSettingsRow>
       <template v-if="showDebugSettings">
         <AppSettingsRow
           v-slot="{ id, describedBy }"
@@ -139,11 +151,17 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { usePresets } from '@/assets/js/store/presets'
+import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useDeveloperSettings } from '@/assets/js/store/developerSettings'
 import { useDemoMode } from '@/assets/js/store/demoMode'
 import { useSetupWizard } from '@/assets/js/store/setupWizard'
-import { useDebugSettings, debugSettingsVisible } from '@/assets/js/store/debugSettings'
+import {
+  useDebugSettings,
+  debugSettingsVisible,
+  developerMode,
+} from '@/assets/js/store/debugSettings'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useErrors } from '@/assets/js/store/errors'
 import AppSettingsRow from '@/components/AppSettingsRow.vue'
@@ -155,9 +173,12 @@ import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import * as toast from '@/assets/js/toast'
 import { createAppError } from '@/assets/js/errors/appError'
+import { hermesInstalled } from '@/lib/agentHarness'
 
 const debugSettings = useDebugSettings()
 const showDebugSettings = debugSettingsVisible()
+const backendServices = useBackendServices()
+const showHermesSandbox = computed(() => developerMode() && hermesInstalled(backendServices.info))
 
 // Vendors the OEM probe can report; `detectOem` treats anything else as unknown.
 const NO_OEM_OVERRIDE = '__none__'

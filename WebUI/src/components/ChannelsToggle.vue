@@ -41,38 +41,18 @@
         </TooltipTrigger>
         <TooltipContent side="bottom">{{ masterTitle }}</TooltipContent>
       </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger as-child>
-          <span class="inline-flex">
-            <button
-              type="button"
-              aria-label="Revisit Channel setup"
-              class="text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              :disabled="!isInstalled"
-              @click="openSetup"
-            >
-              <Cog6ToothIcon class="w-4 h-4" />
-            </button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Revisit Channel setup</TooltipContent>
-      </Tooltip>
     </div>
   </TooltipProvider>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Cog6ToothIcon } from '@heroicons/vue/24/solid'
 import { useChannels } from '@/assets/js/store/channels'
-import { useUIStore } from '@/assets/js/store/ui'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { CHANNELS } from '@/assets/js/store/channels/channelRegistry'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
 const channelStore = useChannels()
-const ui = useUIStore()
 const backendServices = useBackendServices()
 
 const isAvailable = computed(() => channelStore.isAvailable)
@@ -92,16 +72,12 @@ const activeCount = computed(
 
 const masterTitle = computed(() => {
   if (!isInstalled.value)
-    return 'Channels are not installed. Install them from App Settings → Installation Management.'
+    return 'Channels are not installed. Install them from App Settings → Component Manager.'
   if (!isAvailable.value) return 'The Channels service is starting…'
   if (!hasConfiguredChannel.value)
-    return 'No Channel set up yet. Open Setup to connect Telegram, Slack or LAN chat first.'
+    return 'No Channel set up yet. Set one up in App Settings → Channels to connect Telegram, Slack or LAN chat.'
   return channelStore.masterEnabled
     ? 'Channels are on: Reachable Sessions can be reached and send Notifications. Click to turn everything off.'
-    : 'Channels are off: nothing goes in or out. Click to turn on. Enable individual Channels in Setup.'
+    : 'Channels are off: nothing goes in or out. Click to turn on. Enable individual Channels in App Settings → Channels.'
 })
-
-function openSetup() {
-  ui.openComponentManagerChannels()
-}
 </script>

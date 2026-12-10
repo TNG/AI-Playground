@@ -28,6 +28,8 @@
   "COM_SESSIONS": "セッション",
   "COM_APP_SETTINGS": "アプリ設定",
   "SETTINGS_TAB_COMPONENT_MANAGER": "コンポーネント マネージャー",
+  "SETTINGS_TAB_CHANNELS": "チャネル",
+  "SETTINGS_CHANNELS_NOT_INSTALLED": "チャネルがインストールされていません。Telegram、Slack、LAN チャットに接続するには、コンポーネント マネージャーでチャネルを有効にしてインストールしてください。",
   "SETTINGS_TAB_MODEL_LIBRARY": "モデルライブラリ",
   "COMPONENT_MANAGER_HEALTH": "{running} 稼働中 · {updates} 更新あり · {attention} 要対応",
   "COMPONENT_MANAGER_DEFAULT_GPU_CHANGE": "変更",

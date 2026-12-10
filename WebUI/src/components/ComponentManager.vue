@@ -20,7 +20,6 @@ import BackendOptions from '@/components/BackendOptions.vue'
 import ErrorDetailsModal from '@/components/ErrorDetailsModal.vue'
 import type { SetupWizardRowView } from '@/components/SetupWizardRow.vue'
 import type { SetupWizardGroupToggle } from '@/components/SetupWizardGroup.vue'
-import ChannelsSetupPage from '@/components/ChannelsSetupPage.vue'
 import CloudModeSetupPage from '@/components/CloudModeSetupPage.vue'
 import SettingsMenu from '@/components/SettingsMenu.vue'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
@@ -238,15 +237,8 @@ function openCloudSetup() {
 
 <template>
   <div class="flex flex-col">
-    <ChannelsSetupPage
-      v-if="ui.componentManagerSubView === 'channels'"
-      embedded
-      @back="ui.closeComponentManagerSubView()"
-      @done="ui.closeComponentManagerSubView()"
-    />
-
     <CloudModeSetupPage
-      v-else-if="ui.componentManagerSubView === 'cloud'"
+      v-if="ui.componentManagerSubView === 'cloud'"
       embedded
       @back="ui.closeComponentManagerSubView()"
       @done="ui.closeComponentManagerSubView()"

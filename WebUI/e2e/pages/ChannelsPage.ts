@@ -1,4 +1,5 @@
 import { type Page, type Locator, test, expect } from '@playwright/test'
+import { AppShellPage } from './AppShellPage'
 
 /**
  * Page object for the Channel setup page (ChannelsSetupPage.vue) and the
@@ -7,14 +8,17 @@ import { type Page, type Locator, test, expect } from '@playwright/test'
  * and Slack.
  */
 export class ChannelsPage {
-  constructor(private readonly window: Page) {}
+  private readonly shell: AppShellPage
 
-  private get heading(): Locator {
-    return this.window.getByRole('heading', { name: 'Channel Setup' })
+  constructor(private readonly window: Page) {
+    this.shell = new AppShellPage(window)
   }
 
-  private get setupCog(): Locator {
-    return this.window.getByRole('button', { name: 'Revisit Channel setup' })
+  /** The wizard's Channel setup page, or App Settings' Channels tab. */
+  private get heading(): Locator {
+    return this.window
+      .getByRole('heading', { name: 'Channel Setup' })
+      .or(this.settingsDialog.getByRole('tabpanel', { name: 'Channels', exact: true }))
   }
 
   private get masterToggle(): Locator {
@@ -22,30 +26,27 @@ export class ChannelsPage {
   }
 
   /** Reach the Channel setup page — either it's already showing (we were
-   *  routed here straight after installing the backend) or we open it from the
-   *  title-bar gear, which now lands on the Component Manager's sub-view. */
+   *  routed here straight after installing the backend) or we open App Settings'
+   *  Channels tab. */
   async open(): Promise<void> {
     await test.step('Open Channel setup', async () => {
       if (await this.heading.isVisible().catch(() => false)) return
-      await this.closeSettingsIfOpen()
-      await expect(this.setupCog).toBeEnabled({ timeout: 120_000 })
-      await this.setupCog.click()
+      await this.shell.openAppSettings()
+      await this.shell.settingsTab('Channels').click()
       await expect(this.heading).toBeVisible({ timeout: 30_000 })
     })
   }
 
   /**
-   * Leave the setup page via the footer primary button ("Continue" / "Done").
-   * In the wizard that returns to the running app; in the Component Manager tab
-   * Done returns to the Component list and App Settings stays open, so close it
-   * to leave the main view as this page object's callers expect.
+   * Leave the setup page: in the wizard via the footer primary button ("Continue" / "Done"),
+   * which returns to the running app; in App Settings' Channels tab by closing the dialog.
    */
   async finishSetup(): Promise<void> {
     await test.step('Finish Channel setup', async () => {
       const primary = this.window.getByRole('button', { name: /^(Continue|Done)$/ })
       if (await primary.isVisible().catch(() => false)) await primary.click()
-      await expect(this.heading).toBeHidden({ timeout: 30_000 })
       await this.closeSettingsIfOpen()
+      await expect(this.heading).toBeHidden({ timeout: 30_000 })
     })
   }
 

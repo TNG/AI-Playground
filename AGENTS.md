@@ -299,6 +299,44 @@ Remote inference) and `remote-kernel.spec.ts` (pair, connect, a turn on the work
 `tsconfig.json`) and a cheap no-launch smoke: `npx playwright test --config
 playwright-e2e.config.ts --list`.
 
+### Testing Hermes sandboxed (macOS, Colima)
+
+Agents must run sandboxed on developer machines, and Hermes' own file, terminal and code tools
+run on the host unless **Settings → Developer → Run Hermes tools in a container** is on (shown in
+developer mode once Hermes is installed; ADR 0024). The toggle writes Hermes' Docker terminal
+backend into the `config.yaml` AIPG generates; the Hermes processes stay on the host. On a Mac:
+
+```bash
+brew install colima docker
+colima start --vm-type vz --mount-type virtiofs --cpu 4 --memory 8
+docker pull nousresearch/hermes-sandbox:desktop   # large; pull once before the first turn
+```
+
+Then turn the toggle on. Things worth knowing:
+
+- **No runtime, no turn.** With the toggle on, `docker info` must answer or the Hermes turn
+  (and the dashboard) is refused with a message naming Colima. It never falls back to the host.
+  The CLI is found as Hermes finds it — `HERMES_DOCKER_BINARY`, `docker`/`podman` on PATH, then
+  `/opt/homebrew/bin/docker` — and handed to Hermes as `HERMES_DOCKER_BINARY`.
+- **Workspaces must sit under `$HOME`.** Colima shares only the home folder by default; any other
+  Workspace mounts as an empty folder. Session and game folders already live under it.
+- **What the container sees.** Every Hermes Session's Workspace at `/sessions/<sessionId>` and its
+  attachments read-only at `/attachments/<sessionId>`; a turn folder that is no Session's (a game,
+  an Agent override) at `/runs/<harnessSessionId>`. Network is on. The mount set is
+  `electron/agent/hermes/hermesSandboxMounts.ts`.
+- **Restarts are the fingerprint's.** The gateway restarts when the mount set changes (a Hermes
+  Session created, its Workspace replaced, deleted) or the turn's folder does; a running dashboard
+  restarts on a mount-set change. `docker inspect` on a running container shows the mounts it got.
+- **Cleanup.** Containers carry `aipg-hermes=<hash of AIPG's Hermes home>` and are removed once
+  neither the gateway nor the dashboard runs; `docker ps --filter label=aipg-hermes` lists them.
+- **Image.** `hermesSandboxImage` in `settings.json` replaces Hermes' default image, e.g. with a
+  multi-arch one if the default has no arm64 build (or start Colima with `--vz-rosetta`).
+
+"Hermes native tools in a container" in `e2e/hermes/hermes-native-tools.spec.ts` drives the
+toggle on and checks the mount, containment and a Session switch (it skips without a runtime);
+the rest of that file drives the toggle off, since preferences outlive a test. Run it with
+`npm run e2e:hermes:llama`.
+
 ## Code Style
 
 ### Comments
@@ -1027,7 +1065,8 @@ reads them synchronously). The backendServices launch flags went one step furthe
 machine-level `settings.json` — that store has no Pinia persistence left.
 
 **Settings → Developer** is the UI. Always visible: keep models loaded and dev console on
-startup. Behind `showDebugSettingsInUI`: verbose agent logging, dummy media workflows, pretend Phison
+startup; in developer mode with Hermes installed, "Run Hermes tools in a container"
+(`developerSettings.hermesToolSandbox`, read by main from `preferences.json`). Behind `showDebugSettingsInUI`: verbose agent logging, dummy media workflows, pretend Phison
 SSD, OEM vendor override, remote repository, OpenVINO image-gen devices — and the same flag
 unlocks the dev-only test LLM + dummy workflows, so a packaged build can use them. The title-bar
 server button is the Component Manager shortcut and is not gated by that setting; the Setup

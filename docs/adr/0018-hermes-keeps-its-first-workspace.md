@@ -1,6 +1,7 @@
 ---
 status: accepted
 amends: the movable star in ADR-0013 and the Agent folder overrides in ADR-0014, for Hermes only
+amended-by: ADR 0024 (Hermes' tools can run in a container that sees every Hermes Session's Workspace)
 ---
 
 # Hermes works in the Workspace only, and keeps the one it started with

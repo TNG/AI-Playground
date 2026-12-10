@@ -669,7 +669,7 @@
   "SETTINGS_MCP_REMOVE_FAILED": "Không thể xóa máy chủ",
   "SETTINGS_PERMISSIONS": "Quyền",
   "SETTINGS_REMOTE_KERNEL": "Suy luận từ xa",
-  "SETTINGS_REMOTE_KERNEL_INFO": "Ghép hai bản cài AI Playground trong mạng của bạn: máy trạm chạy các mô hình, còn thiết bị nhẹ hơn hiển thị cùng các phiên và kết quả như thể chúng chạy cục bộ.",
+  "SETTINGS_REMOTE_KERNEL_INFO": "Ghép hai bản cài AI Playground trong mạng của bạn: máy trạm chạy các mô hình, còn thiết bị nhẹ hơn hiển thị cùng các phiên và kết quả như thể chúng chạy cục bộ. Đây là tính năng xem trước — hãy đợi những điểm còn thô sơ.",
   "SETTINGS_REMOTE_KERNEL_MODE": "Vai trò của thiết bị này",
   "SETTINGS_REMOTE_KERNEL_MODE_OFF": "Tắt",
   "SETTINGS_REMOTE_KERNEL_MODE_HOST": "Máy trạm: cung cấp AI Playground này trên mạng",

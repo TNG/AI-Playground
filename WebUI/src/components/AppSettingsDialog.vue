@@ -114,7 +114,6 @@ import {
 } from '@heroicons/vue/24/outline'
 import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useDemoMode } from '@/assets/js/store/demoMode'
-import { localDeveloperMode } from '@/assets/js/store/debugSettings'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useModelLibrary } from '@/assets/js/store/modelLibrary'
 import { useUIStore, type AppSettingsTab } from '@/assets/js/store/ui'
@@ -175,7 +174,6 @@ const sections = computed(() =>
   appSettingsSections({
     demoMode: demoMode.lockSettings,
     hasDemoPasscode: demoMode.hasPasscode,
-    developerMode: localDeveloperMode(),
   }),
 )
 const sectionLabels = computed<Record<AppSettingsSectionId, string>>(() => ({

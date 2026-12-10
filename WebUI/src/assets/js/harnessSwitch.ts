@@ -4,7 +4,6 @@ import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useProductMode } from '@/assets/js/store/productMode'
 import { useTextInference } from '@/assets/js/store/textInference'
-import { developerMode } from '@/assets/js/store/debugSettings'
 import { hermesContextSize, hermesInstalled, type AgentHarness } from '@/lib/agentHarness'
 import { hermesHarnessAvailable } from '@/lib/productModeFeatures'
 
@@ -20,8 +19,7 @@ export function useHarnessSwitch() {
     () =>
       agentMode.sessionScoped &&
       hermesHarnessAvailable(productMode.productMode) &&
-      ((developerMode() && hermesInstalled(backendServices.info)) ||
-        agentMode.harness === 'hermes'),
+      (hermesInstalled(backendServices.info) || agentMode.harness === 'hermes'),
   )
 
   const options = computed((): { value: AgentHarness; label: string; hint: string }[] => [

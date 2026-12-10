@@ -705,7 +705,6 @@ function thinClientKernel(target: PairedTarget, relaunch: () => void) {
   } as unknown as LanDiscovery
   return createRemoteKernel({
     settings: () => settings,
-    developerMode: () => true,
     persistSettings: () => {},
     files: { tls: memoryFile(), devices: memoryFile(), pairedHost: memoryFile(target) },
     discovery,

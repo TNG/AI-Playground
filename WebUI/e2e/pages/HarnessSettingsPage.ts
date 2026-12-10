@@ -9,8 +9,8 @@ export type HarnessPanel = { panel: () => Locator; show: () => Promise<void> }
 
 /**
  * The Harness choice in an Attributes tab (SettingsAgentAttributes.vue), shown once Hermes Agent
- * is installed on a developer build: an Assistant Session's by default, or an Agent's Settings
- * Template in the Agent Library when given its panel.
+ * is installed: an Assistant Session's by default, or an Agent's Settings Template in the Agent
+ * Library when given its panel.
  */
 export class HarnessSettingsPage {
   private readonly where: HarnessPanel

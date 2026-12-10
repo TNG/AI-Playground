@@ -27,8 +27,6 @@ export type RemoteKernelStatus = {
   /** The mode this launch runs in; a saved change applies on the next start. */
   activeMode: RemoteKernelMode
   configuredMode: RemoteKernelMode
-  /** This device's own developer mode, which gates Remote inference (not the workstation's). */
-  developerMode: boolean
   hostPort: number
   /** This machine's LAN IPv4 addresses, for typing into a client by hand. */
   hostAddresses: string[]

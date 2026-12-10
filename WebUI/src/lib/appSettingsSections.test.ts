@@ -6,7 +6,6 @@ describe('appSettingsSections', () => {
     const sections = appSettingsSections({
       demoMode: false,
       hasDemoPasscode: false,
-      developerMode: true,
     })
 
     expect(sections.map((section) => section.id)).toEqual([
@@ -25,22 +24,10 @@ describe('appSettingsSections', () => {
     expect(sections.flatMap((section) => section.parts).some((part) => part.blocked)).toBe(false)
   })
 
-  it('hides Remote inference outside developer mode, leaving the other ten sections', () => {
-    const sections = appSettingsSections({
-      demoMode: false,
-      hasDemoPasscode: false,
-      developerMode: false,
-    })
-
-    expect(sections.map((section) => section.id)).not.toContain('remoteKernel')
-    expect(sections).toHaveLength(10)
-  })
-
   it('drops the Theme section in demo mode instead of leaving an empty band', () => {
     const sections = appSettingsSections({
       demoMode: true,
       hasDemoPasscode: true,
-      developerMode: true,
     })
 
     expect(sections.map((section) => section.id)).not.toContain('theme')
@@ -50,7 +37,6 @@ describe('appSettingsSections', () => {
     const parts = appSettingsSections({
       demoMode: true,
       hasDemoPasscode: true,
-      developerMode: true,
     }).flatMap((section) => section.parts)
 
     expect(parts).toEqual([
@@ -70,7 +56,7 @@ describe('appSettingsSections', () => {
 
   it('always shows the demo-mode toggle, disabled until a passcode is set', () => {
     const advanced = (hasDemoPasscode: boolean) =>
-      appSettingsSections({ demoMode: false, hasDemoPasscode, developerMode: true }).find(
+      appSettingsSections({ demoMode: false, hasDemoPasscode }).find(
         (section) => section.id === 'advanced',
       )?.parts
 
@@ -85,12 +71,10 @@ describe('appSettingsSections', () => {
   })
 
   it.each([
-    { demoMode: false, hasDemoPasscode: false, developerMode: true },
-    { demoMode: false, hasDemoPasscode: true, developerMode: true },
-    { demoMode: true, hasDemoPasscode: false, developerMode: true },
-    { demoMode: true, hasDemoPasscode: true, developerMode: true },
-    { demoMode: false, hasDemoPasscode: true, developerMode: false },
-    { demoMode: true, hasDemoPasscode: true, developerMode: false },
+    { demoMode: false, hasDemoPasscode: false },
+    { demoMode: false, hasDemoPasscode: true },
+    { demoMode: true, hasDemoPasscode: false },
+    { demoMode: true, hasDemoPasscode: true },
   ])('never renders a section with nothing in it (%o)', (state) => {
     for (const section of appSettingsSections(state)) {
       expect(section.parts.length, section.id).toBeGreaterThan(0)

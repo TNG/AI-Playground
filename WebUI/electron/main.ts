@@ -926,7 +926,6 @@ const remoteKernelLog = (message: string, level: 'info' | 'warn' | 'error' = 'in
   appLogger[level](message, 'remote-kernel', true)
 const remoteKernel = createRemoteKernel({
   settings: () => settings,
-  developerMode: isDeveloperMode,
   persistSettings: persistLocalSettingsToDisk,
   files: {
     tls: remoteKernelFile('remote-kernel-tls.json'),

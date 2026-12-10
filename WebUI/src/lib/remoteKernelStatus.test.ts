@@ -7,7 +7,6 @@ function status(overrides: Partial<RemoteKernelStatus>): RemoteKernelStatus {
   return {
     activeMode: 'off',
     configuredMode: 'off',
-    developerMode: true,
     hostPort: 47800,
     hostAddresses: [],
     hostPeers: 0,

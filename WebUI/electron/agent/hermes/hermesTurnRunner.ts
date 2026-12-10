@@ -16,7 +16,6 @@ import {
   type TurnPause,
 } from '../../kernel/orchestrator.ts'
 import { ensureChatBackendReady, setTurnChatBackendLoad } from '../../chat/chatReadiness.ts'
-import { isDeveloperMode } from '../../kernel/developerMode.ts'
 import { agentTurns, type AgentTurn } from '../piAgentState.ts'
 import { storedAttachmentsFolder } from '../piSessionLifecycle.ts'
 import type { SkillSource } from '../piCustomTools.ts'
@@ -81,13 +80,6 @@ export async function startHermesTurn(
   const { sessionId } = config
   if (agentTurns.has(sessionId)) {
     return { success: false, error: 'This session already has a turn in flight.' }
-  }
-  // Hermes' shell is unsandboxed; a Session that chose it on a developer build must not carry it to another.
-  if (!isDeveloperMode()) {
-    return {
-      success: false,
-      error: 'Hermes Agent is a developer preview and is not available on this installation.',
-    }
   }
   const service = hermesService()
   if (!service || !(await service.serviceIsSetUp())) {

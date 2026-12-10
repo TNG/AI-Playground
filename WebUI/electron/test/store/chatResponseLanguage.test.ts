@@ -64,6 +64,10 @@ vi.mock('@/assets/js/store/confirmations', () => ({
   useConfirmations: () => ({ cancelForConversation: vi.fn() }),
 }))
 
+vi.mock('@/assets/js/store/promptArea', () => ({
+  usePromptStore: () => ({ injectPromptText: vi.fn() }),
+}))
+
 vi.mock('@/assets/js/store/i18n', () => ({
   useI18N: () => ({ langName: 'de', state: {} }),
 }))

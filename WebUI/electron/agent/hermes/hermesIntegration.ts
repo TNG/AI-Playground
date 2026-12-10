@@ -260,11 +260,21 @@ function collectDashboardMedia(sessionId: string, workspaceDir: string): () => v
 /** The Session's AIPG tools, as its next turn would get them; media they make lands in its folder. */
 async function serveIdleTools(mcp: AipgMcpServer, request: HermesIdleTargetRequest | null) {
   const build = (idleToolsBuild += 1)
-  idleTools?.abort.abort()
-  idleTools?.stopMedia()
-  idleTools = null
-  mcp.setIdleTurn(null)
-  if (!request || !fs.existsSync(request.workspaceDir)) return
+  const retire = (previous: typeof idleTools) => {
+    previous?.abort.abort()
+    previous?.stopMedia()
+  }
+  const clear = () => {
+    retire(idleTools)
+    idleTools = null
+    mcp.setIdleTurn(null)
+  }
+  if (!request || !fs.existsSync(request.workspaceDir)) {
+    clear()
+    return
+  }
+  // The old tools stay listed while the new ones build: clearing first tells Hermes there are none,
+  // and a dashboard session built in that gap keeps no AIPG tools.
   try {
     const workspaceDir = fs.realpathSync(path.resolve(request.workspaceDir))
     const attachments = await storedAttachmentsFolder(request, workspaceDir)
@@ -282,6 +292,7 @@ async function serveIdleTools(mcp: AipgMcpServer, request: HermesIdleTargetReque
       tools.map((tool) => tool.name),
     )
     const abort = new AbortController()
+    const previous = idleTools
     idleTools = { abort, stopMedia: collectDashboardMedia(sessionId, workspaceDir) }
     mcp.setIdleTurn({
       tools,
@@ -289,8 +300,10 @@ async function serveIdleTools(mcp: AipgMcpServer, request: HermesIdleTargetReque
       signal: abort.signal,
       onResult: (toolName, result) => recordDashboardToolResult(sessionId, toolName, result),
     })
+    retire(previous)
   } catch (error) {
     appLoggerInstance.warn(`Hermes dashboard tools unavailable: ${error}`, LOG_SOURCE)
+    if (build === idleToolsBuild) clear()
   }
 }
 

@@ -110,4 +110,23 @@ describe("the Hermes dashboard's AIPG tools", () => {
     expect(media.specialist()?.enableGate).toBeUndefined()
     expect(media.directMedia()?.gate).toBeUndefined()
   })
+
+  it('stay listed while a settings change rebuilds them', async () => {
+    await serve()
+    setIdleTurn.mockClear()
+
+    await serve()
+
+    expect(setIdleTurn).toHaveBeenCalledTimes(1)
+    expect(setIdleTurn).not.toHaveBeenCalledWith(null)
+  })
+
+  it('are withdrawn when no Session is open', async () => {
+    await serve()
+    setIdleTurn.mockClear()
+
+    await setHermesIdleTarget(null)
+
+    await vi.waitFor(() => expect(setIdleTurn).toHaveBeenCalledWith(null))
+  })
 })

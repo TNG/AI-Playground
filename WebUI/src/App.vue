@@ -21,7 +21,8 @@
         <span v-if="productModeStore.productMode" class="text-muted-foreground/60 font-medium">{{
           productModeStore.productMode === 'essentials'
             ? 'essentials'
-            : productModeStore.productMode === 'agent-box'
+            : productModeStore.productMode === 'agent-box' ||
+                productModeStore.productMode === 'nvidia'
               ? 'agent box'
               : 'studio'
         }}</span>

@@ -32,7 +32,7 @@
     <div class="flex items-center">
       <DemoModeIndicator />
     </div>
-    <div class="flex justify-between items-center gap-5">
+    <div class="flex justify-between items-center gap-5 self-stretch">
       <ChannelsToggle
         v-if="globalSetup.loadingState === 'running' && showChannelsToggle"
         class="self-center"
@@ -93,6 +93,7 @@
       >
         ?
       </button>
+      <div v-if="!demoMode.enabled" aria-hidden="true" class="w-px self-stretch bg-border" />
       <button
         v-if="!demoMode.kiosk"
         :title="languages.COM_MINI"

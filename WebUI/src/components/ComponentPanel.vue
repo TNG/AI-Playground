@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18N } from '@/assets/js/store/i18n'
+import { useCloudMode } from '@/assets/js/store/cloudMode'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip'
@@ -17,9 +18,11 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { ChevronDownIcon } from '@heroicons/vue/24/outline'
 import ComponentDefaultGpu from '@/components/ComponentDefaultGpu.vue'
 import SetupWizardRow, { type SetupWizardRowView } from '@/components/SetupWizardRow.vue'
-import SetupWizardGroup, { type SetupWizardGroupToggle } from '@/components/SetupWizardGroup.vue'
+import SetupWizardGroup from '@/components/SetupWizardGroup.vue'
 import type { BackendServiceName } from '@/assets/js/store/backendServices'
 import type { PhisonAidaptivRowViewModel } from '@/assets/js/store/setupWizard'
+import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
+import { mapStatusToColor } from '@/lib/utils'
 
 export type ComponentPanelApplyMode = 'draft' | 'live'
 
@@ -66,8 +69,6 @@ const props = defineProps<{
   coreRow: ComponentPanelBackendRow | null
   coreDependentRows: ComponentPanelBackendRow[]
   groupRows: ComponentPanelBackendRow[]
-  groupToggle: SetupWizardGroupToggle | null
-  cloudRow: SetupWizardRowView
   /** Live mode has no Demo Mode row: that setting stays in App Settings. */
   demoModeRow: SetupWizardRowView | null
   ungroupedRows: ComponentPanelBackendRow[]
@@ -92,7 +93,6 @@ const emit = defineEmits<{
   selectDevice: [key: string]
   overrideDevice: [value: boolean]
   saveDevice: [intent: { key: string; override: boolean }]
-  groupToggle: [value: boolean]
   toggle: [intent: ComponentPanelToggleIntent]
   repair: [row: ComponentPanelOptionsRow]
   showError: [row: ComponentPanelOptionsRow]
@@ -103,6 +103,7 @@ const emit = defineEmits<{
 }>()
 
 const languages = useI18N().state
+const cloudMode = useCloudMode()
 
 const modeDialogOpen = ref(false)
 const draftMode = ref<ProductMode | null>(null)
@@ -136,6 +137,28 @@ function confirmModeChange() {
   modeDialogOpen.value = false
 }
 
+// Hybrid Cloud installs nothing, so its dot borrows the backend colours: grey off,
+// orange on without a configured provider base URL, green once one is set.
+const cloudRow = computed<SetupWizardRowView>(() => {
+  const enabled = cloudMode.isFeatureEnabled
+  const ready = enabled && !!cloudMode.activeProviderBaseUrl
+  return {
+    displayName: HYBRID_CLOUD_NAME,
+    infoTooltip: languages.COMPONENT_MANAGER_CLOUD_INFO,
+    statusColor: mapStatusToColor(!enabled ? 'notInstalled' : ready ? 'running' : 'notYetStarted'),
+    statusText: !enabled
+      ? languages.COM_DISABLED
+      : ready
+        ? languages.COM_ENABLED
+        : languages.COMPONENT_MANAGER_CLOUD_NEEDS_PROVIDER,
+    versionDisplay: '',
+    enabled,
+    toggleTooltip: enabled
+      ? `Toggle off to disable ${HYBRID_CLOUD_NAME}`
+      : `Toggle on to enable ${HYBRID_CLOUD_NAME}`,
+  }
+})
+
 const AI_PLAYGROUND_INFO_URL = 'https://github.com/intel/ai-playground'
 
 function backendOptionsRow(row: ComponentPanelBackendRow): ComponentPanelOptionsRow {
@@ -143,7 +166,7 @@ function backendOptionsRow(row: ComponentPanelBackendRow): ComponentPanelOptions
 }
 
 function featureOptionsRow(kind: 'cloud' | 'demo'): ComponentPanelOptionsRow {
-  if (kind === 'cloud') return { kind, view: props.cloudRow }
+  if (kind === 'cloud') return { kind, view: cloudRow.value }
   return { kind, view: props.demoModeRow! }
 }
 
@@ -363,14 +386,7 @@ function onSelectMode(mode: ProductMode) {
       </h2>
 
       <div class="flex flex-col gap-1.5">
-        <!-- Core cannot be turned off, so the group toggle drives only the optional
-             members (Channels, Hybrid Cloud) — never the nested speech sidecars. -->
-        <SetupWizardGroup
-          title="AI Playground"
-          :info-url="AI_PLAYGROUND_INFO_URL"
-          :toggle="groupToggle"
-          @toggle="(v: boolean) => emit('groupToggle', v)"
-        >
+        <SetupWizardGroup title="AI Playground" :info-url="AI_PLAYGROUND_INFO_URL">
           <Collapsible
             v-if="coreRow"
             :open="coreServicesOpen"

@@ -39,8 +39,6 @@
           :core-row="coreRowData"
           :core-dependent-rows="coreDependentRowData"
           :group-rows="aiPlaygroundOptionalRowData"
-          :group-toggle="aiPlaygroundGroupToggle"
-          :cloud-row="cloudRow"
           :demo-mode-row="demoModeRow"
           :ungrouped-rows="ungroupedRowData"
           :phison-row="wizard.phisonAidaptivRow"
@@ -48,7 +46,6 @@
           @select-mode="wizard.setPendingMode"
           @select-device="onSelectPreferredDevice"
           @override-device="(v: boolean) => (wizard.overrideExistingDeviceSelection = v)"
-          @group-toggle="setAiPlaygroundGroup"
           @toggle="onPanelToggle"
           @repair="onPanelRepair"
           @show-error="onPanelShowError"
@@ -134,7 +131,7 @@
 import { computed, ref, watch } from 'vue'
 import { useSetupWizard, type BackendRowViewModel } from '@/assets/js/store/setupWizard'
 import type { BackendServiceName } from '@/assets/js/store/backendServices'
-import { CORE_DEPENDENT_BACKENDS } from '@/lib/wizardInstallDefaults'
+import { groupComponentRows } from '@/lib/componentRowGroups'
 import { HYBRID_CLOUD_NAME } from '@/lib/cloudModeName'
 import { useProductMode } from '@/assets/js/store/productMode'
 import { useDemoMode } from '@/assets/js/store/demoMode'
@@ -144,7 +141,6 @@ import { useI18N } from '@/assets/js/store/i18n'
 import { mapStatusToColor } from '@/lib/utils'
 import BackendOptions from '@/components/BackendOptions.vue'
 import type { SetupWizardRowView } from '@/components/SetupWizardRow.vue'
-import type { SetupWizardGroupToggle } from '@/components/SetupWizardGroup.vue'
 import SettingsMenu from '@/components/SettingsMenu.vue'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import ComponentPanel, {
@@ -198,35 +194,10 @@ const resolvedModeOptions = computed(() => {
   }))
 })
 
-// --- Row grouping ---------------------------------------------------------
-// The flat list of every backend had grown long enough that related pieces read
-// as unrelated peers. The AI Playground group fixes that; anything not named here
-// keeps its own full-width row, in the order the store returns it.
-const AI_PLAYGROUND_GROUP: BackendServiceName[] = ['ai-backend', 'home-agent-backend']
-const CORE_DEPENDENTS: BackendServiceName[] = [...CORE_DEPENDENT_BACKENDS]
-
-const aiPlaygroundRows = computed(() =>
-  wizard.backendRows.filter((r) => AI_PLAYGROUND_GROUP.includes(r.serviceName)),
-)
-/** The core service itself — owner of the nested speech sidecars below. */
-const coreRow = computed(
-  () => wizard.backendRows.find((r) => r.serviceName === 'ai-backend') ?? null,
-)
-/** Optional members of the group that are NOT nested under Core Services. */
-const aiPlaygroundOptionalRows = computed(() =>
-  aiPlaygroundRows.value.filter((r) => r.serviceName !== 'ai-backend'),
-)
-const coreDependentRows = computed(() =>
-  wizard.backendRows.filter((r) => CORE_DEPENDENTS.includes(r.serviceName)),
-)
-const ungroupedRows = computed(() =>
-  wizard.backendRows.filter(
-    (r) => !AI_PLAYGROUND_GROUP.includes(r.serviceName) && !CORE_DEPENDENTS.includes(r.serviceName),
-  ),
-)
+const rowGroups = computed(() => groupComponentRows(wizard.backendRows))
 
 const coreServicesNeedsAttention = computed(() =>
-  coreDependentRows.value.some(
+  rowGroups.value.coreDependents.some(
     (r) => r.isInstalling || r.status === 'failed' || r.status === 'installationFailed',
   ),
 )
@@ -247,54 +218,6 @@ watch(
   },
   { immediate: true },
 )
-
-/**
- * A group's master toggle reflects and drives only the members that can actually
- * be toggled: a required backend (Core Services) is never touched, so the switch
- * does not snap back to "on" the moment the user turns the group off. `null` when
- * nothing in the group is toggleable — the group then renders without a switch.
- */
-function groupToggle(
-  rows: BackendRowViewModel[],
-  extra?: { enabled: boolean },
-): SetupWizardGroupToggle | null {
-  const toggleable = rows.filter((r) => !r.toggleDisabled)
-  if (toggleable.length === 0 && !extra) return null
-  const enabled = toggleable.some((r) => r.enabled) || extra?.enabled === true
-  const disabled = rows.some((r) => r.isInstalling)
-  return {
-    enabled,
-    disabled,
-    tooltip: disabled
-      ? 'Installation in progress'
-      : enabled
-        ? 'Toggle off to disable every optional component in this group'
-        : 'Toggle on to enable every optional component in this group',
-  }
-}
-
-const aiPlaygroundGroupToggle = computed(() =>
-  groupToggle(aiPlaygroundRows.value, { enabled: cloudMode.isFeatureEnabled }),
-)
-async function setGroup(rows: BackendRowViewModel[], value: boolean) {
-  for (const row of rows) {
-    if (row.toggleDisabled) continue
-    await wizard.toggleBackend(row.serviceName, value)
-  }
-}
-
-async function setAiPlaygroundGroup(value: boolean) {
-  // Only the group's own optional members: the speech sidecars nested under Core
-  // Services are core dependents, so a master switch meant for Channels must
-  // not silently skip the app's audio runtimes. Their opt-out is their own row.
-  await setGroup(aiPlaygroundRows.value, value)
-  // Hybrid Cloud is opt-in and defaults to off: it needs no install, and switching
-  // it on without a configured provider gains the user nothing while making the
-  // row look ready. So the group's master switch never enables it — only its own
-  // row toggle does. Turning the group OFF still disables it, which is what
-  // "disable everything in this group" should mean.
-  if (!value) await cloudMode.toggleFeature(false)
-}
 
 // Per-row ⓘ text: which engine the row installs, and what the alternative is.
 // The speech rows also say whether OpenVINO can serve the same feature in the
@@ -355,14 +278,15 @@ function toPanelRows(rows: BackendRowViewModel[]): ComponentPanelBackendRow[] {
   return rows.map((row) => ({ serviceName: row.serviceName, view: backendRowView(row) }))
 }
 
-const coreRowData = computed<ComponentPanelBackendRow | null>(() =>
-  coreRow.value
-    ? { serviceName: coreRow.value.serviceName, view: backendRowView(coreRow.value) }
-    : null,
+const coreRowData = computed<ComponentPanelBackendRow | null>(() => {
+  const core = rowGroups.value.core
+  return core ? { serviceName: core.serviceName, view: backendRowView(core) } : null
+})
+const coreDependentRowData = computed(() => toPanelRows(rowGroups.value.coreDependents))
+const aiPlaygroundOptionalRowData = computed(() =>
+  toPanelRows(rowGroups.value.aiPlaygroundOptional),
 )
-const coreDependentRowData = computed(() => toPanelRows(coreDependentRows.value))
-const aiPlaygroundOptionalRowData = computed(() => toPanelRows(aiPlaygroundOptionalRows.value))
-const ungroupedRowData = computed(() => toPanelRows(ungroupedRows.value))
+const ungroupedRowData = computed(() => toPanelRows(rowGroups.value.ungrouped))
 
 function onPanelToggle({ row, enabled }: ComponentPanelToggleIntent) {
   if (row.kind === 'cloud') void cloudMode.toggleFeature(enabled)
@@ -378,47 +302,12 @@ function onPanelShowError(row: ComponentPanelOptionsRow) {
   if (row.kind === 'backend') wizard.showErrorModal(row.serviceName)
 }
 
-// Hybrid Cloud is a frontend-only feature, but it presents as a normal backend row
-// — so it must speak the same colour vocabulary as the real rows. It used to
-// hardcode its own green/grey (#22c55e/#6b7280), which matched no other row, and
-// went green the moment the feature was switched on even though nothing was set
-// up yet. Now it goes through `mapStatusToColor` like everything else:
-//   grey   = off (nothing here), mirroring "Not installed"
-//   orange = on but no provider configured yet, mirroring "Installed, not running"
-//   green  = on AND a provider with a base URL, i.e. actually usable
-// A configured base URL is the synchronous signal for "the user completed Setup"
-// (the shipped default provider has none); the API key can't be used here because
-// it is loaded lazily from safeStorage and would make the dot flicker.
-const cloudModeReady = computed(
-  () => cloudMode.isFeatureEnabled && !!cloudMode.activeProviderBaseUrl,
-)
-const cloudRow = computed<SetupWizardRowView>(() => ({
-  displayName: HYBRID_CLOUD_NAME,
-  infoTooltip: languages.COMPONENT_MANAGER_CLOUD_INFO,
-  statusColor: !cloudMode.isFeatureEnabled
-    ? mapStatusToColor('notInstalled')
-    : cloudModeReady.value
-      ? mapStatusToColor('running')
-      : mapStatusToColor('notYetStarted'),
-  statusText: !cloudMode.isFeatureEnabled
-    ? languages.COM_DISABLED
-    : cloudModeReady.value
-      ? languages.COM_ENABLED
-      : languages.COMPONENT_MANAGER_CLOUD_NEEDS_PROVIDER,
-  versionDisplay: '',
-  enabled: cloudMode.isFeatureEnabled,
-  toggleTooltip: cloudMode.isFeatureEnabled
-    ? `Toggle off to disable ${HYBRID_CLOUD_NAME}`
-    : `Toggle on to enable ${HYBRID_CLOUD_NAME}`,
-}))
-
 const cloudMenuOpen = ref(false)
 function openCloudSetup() {
   cloudMenuOpen.value = false
   void wizard.openCloudModeSetup()
 }
 
-// Kept out of the group's master switch: Demo Mode needs a passcode and locks the app.
 const demoModeRow = computed<SetupWizardRowView>(() => {
   const enabled = wizard.demoModeView.enabled
   return {

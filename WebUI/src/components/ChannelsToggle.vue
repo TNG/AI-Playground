@@ -1,13 +1,6 @@
 <template>
   <TooltipProvider :delay-duration="200">
-    <div class="inline-flex items-center gap-3">
-      <span
-        class="text-xs font-medium select-none text-foreground"
-        style="line-height: 1; vertical-align: middle"
-      >
-        Channels
-      </span>
-
+    <div class="inline-flex items-center">
       <Tooltip>
         <!-- The wrapper carries the tip: a disabled button gets no pointer events. -->
         <TooltipTrigger as-child>
@@ -26,16 +19,16 @@
               "
               @click="channelStore.toggleMaster()"
             >
+              <span class="tabular-nums">
+                {{ channelCount }} {{ channelCount === 1 ? 'channel' : 'channels' }}
+              </span>
               <span
                 class="w-1.5 h-1.5 rounded-full"
                 :style="{
                   backgroundColor: isOn ? 'var(--color-primary, #22c55e)' : 'currentColor',
                 }"
               />
-              <span class="tabular-nums">{{ isOn ? 'On' : 'Off' }}</span>
-              <span v-if="isOn && activeCount > 0" class="text-muted-foreground">
-                · {{ activeCount }} {{ activeCount === 1 ? 'channel' : 'channels' }}
-              </span>
+              <span>{{ isOn ? 'On' : 'Off' }}</span>
             </button>
           </span>
         </TooltipTrigger>
@@ -66,8 +59,14 @@ const isOn = computed(
   () => isAvailable.value && hasConfiguredChannel.value && channelStore.masterEnabled,
 )
 
-const activeCount = computed(
-  () => CHANNELS.filter((c) => channelStore.channels[c.kind].active).length,
+// While off, count the Channels that turning it on would start.
+const channelCount = computed(
+  () =>
+    CHANNELS.filter((c) =>
+      isOn.value
+        ? channelStore.channels[c.kind].active
+        : channelStore.channelPrefs[c.kind].enabled && channelStore.channelPrefs[c.kind].verified,
+    ).length,
 )
 
 const masterTitle = computed(() => {

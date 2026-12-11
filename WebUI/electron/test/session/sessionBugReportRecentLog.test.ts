@@ -212,6 +212,29 @@ describe('Bug Report recent app log', () => {
     expect(zip.readAsText('logs/manifest.txt')).toContain('had already dropped')
   })
 
+  it("replaces the user's home folder with ~ and keeps the rest of the line", async () => {
+    await createSessionFolder(sessionFile([PI]))
+    await saveHarness(PI, 'pi')
+    const opened = entry(
+      '2026-12-11T10:00:30.000Z',
+      'info',
+      'agent',
+      `opened ${path.join(os.homedir(), 'work', 'game.js')}`,
+    )
+    const summary = entry(
+      '2026-12-11T10:01:00.000Z',
+      'info',
+      'turn-summary',
+      summaryMessage('2026-12-11T10:00:00.000Z', '2026-12-11T10:01:00.000Z'),
+    )
+
+    const zip = await report({ recentLog: { entries: [opened, summary], dropped: false } })
+
+    const text = zip.readAsText('logs/app-recent.log')
+    expect(text).toContain(`|info|agent|opened ${path.join('~', 'work', 'game.js')}\n`)
+    expect(text).not.toContain(os.homedir())
+  })
+
   it('writes no recent log for a Session without turns in this run', async () => {
     await createSessionFolder(sessionFile([PI]))
     await saveHarness(PI, 'pi')

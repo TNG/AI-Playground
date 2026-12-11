@@ -237,6 +237,28 @@ describe('Bug Report Hermes log', () => {
     expect(zip.readAsText('logs/hermes/gui.log')).toBe(`${GUI_LOG.split('\n')[1]}\n`)
   })
 
+  it("replaces the user's home folder with ~ in the Hermes log lines", async () => {
+    await createSessionFolder(sessionFile([OWN]))
+    await saveHarness(OWN, 'hermes', Date.UTC(2026, 11, 11, 9, 17, 0))
+    const cwd = path.join(os.homedir(), 'AI-Playground', 'hermes')
+    const line = `2026-12-11 10:17:20,000 INFO [${OWN}] agent.tool_executor: tool read_file completed (0.01s, 12 chars) cwd=${cwd}`
+    await writeHermesLogs({
+      'agent.log': `${AGENT_LOG}${line}\n`,
+      'gui.log': `2026-12-11 10:17:21,000 INFO hermes_cli.web_server: serving ${cwd}\n`,
+    })
+
+    const zip = await report()
+
+    const agent = zip.readAsText('logs/hermes/agent.log')
+    expect(agent).toContain(
+      `completed (0.01s, 12 chars) cwd=${path.join('~', 'AI-Playground', 'hermes')}`,
+    )
+    expect(agent).not.toContain(os.homedir())
+    expect(zip.readAsText('logs/hermes/gui.log')).toContain(
+      `serving ${path.join('~', 'AI-Playground', 'hermes')}`,
+    )
+  })
+
   it('notes a Session whose first Hermes turn rotated out of the log', async () => {
     await createSessionFolder(sessionFile([OWN]))
     await saveHarness(OWN, 'hermes', Date.UTC(2026, 11, 1, 9, 0, 0))

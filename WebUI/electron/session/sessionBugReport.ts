@@ -8,6 +8,7 @@ import { readHistoryFile, readSessionFile, readSessionFileText } from '../persis
 import { fallbackLogDirectory, listAppLogFiles, type AppLogFile } from '../observability/logger'
 import type { RecentLogSnapshot } from '../observability/recentLogBuffer'
 import { stripInlineMedia } from './bugReportInlineMedia'
+import { homeScrubber, type TextMapper } from './bugReportText'
 import {
   collectSessionHermesTranscripts,
   HERMES_TRANSCRIPT_DIR,
@@ -369,9 +370,13 @@ async function turnSummaryWindowsFor(
   })
 }
 
-function recentLogEntry(recent: RecentAppLog, budget: LogBudget): Buffer | null {
+function recentLogEntry(
+  recent: RecentAppLog,
+  budget: LogBudget,
+  scrubHome: TextMapper,
+): Buffer | null {
   if (recent.text === null) return null
-  const data = Buffer.from(recent.text, 'utf8')
+  const data = Buffer.from(scrubHome(recent.text), 'utf8')
   const allotment = budget.take(data.length)
   if (allotment.kind === 'truncated') {
     recent.manifest.push(`truncated to ${allotment.kept} of ${data.length} bytes (tail kept)`)
@@ -393,6 +398,7 @@ async function collectLogs(
   const appLogs = chooseAppLogs(deps)
   const recentLog = deps.recentLog ?? { entries: [], dropped: false }
   const budget = createLogBudget(BUG_REPORT_LOG_BUDGET_BYTES)
+  const scrubHome = homeScrubber(os.homedir())
   const entries: ZipEntry[] = []
 
   const comfy = await inspectComfyLog(deps.comfyuiLogPath, createdAtMs, budget)
@@ -406,7 +412,7 @@ async function collectLogs(
     harnessSessions: hermesSessions,
     utcOffsetMinutes: deps.environment?.utcOffsetMinutes ?? -now.getTimezoneOffset(),
     budget,
-    scrubHome: (text) => text,
+    scrubHome,
     turnSummaryWindows: await turnSummaryWindowsFor(file, appLogs, recentLog, startDay, endDay),
   })
   for (const log of hermes.entries) {
@@ -414,7 +420,7 @@ async function collectLogs(
   }
 
   const recent = recentAppLog(recentLog, hermes.windows)
-  const recentData = recentLogEntry(recent, budget)
+  const recentData = recentLogEntry(recent, budget, scrubHome)
   if (recentData) entries.push({ entry: `${LOGS_DIR}/${RECENT_LOG_NAME}`, data: recentData })
 
   const days = selectLogDays(appLogs, createdAtMs, now, budget)
@@ -515,11 +521,13 @@ function readmeFor({
       `${LOGS_DIR}/aip-YYYY-MM-DD.log - the app log for each UTC day overlapping the Session.`,
       `${LOGS_DIR}/${RECENT_LOG_NAME} - this app run's log lines at every level, kept in memory by the`,
       "  app and cut to the Session's turns (padded a few seconds); one line per entry as",
-      '  <utc-iso>|<level>|<source>|<message>. Earlier runs are not covered.',
+      "  <utc-iso>|<level>|<source>|<message>, with the user's home folder replaced by ~. Earlier",
+      '  runs are not covered.',
       `${LOGS_DIR}/comfyui_<port>.log - the running ComfyUI backend's current log, when it overlaps.`,
       `${HERMES_LOGS_DIR}/agent.log - Hermes' own log cut to this Session: lines tagged with one of its`,
       '  Hermes Harness Session ids, plus untagged lines inside its Hermes turns (padded a few',
-      "  seconds), minus Hermes' startup noise. Lines are verbatim, in the reporter's local time.",
+      "  seconds), minus Hermes' startup noise. Lines are verbatim, in the reporter's local time,",
+      "  except that the user's home folder is replaced by ~ in these files.",
       `${HERMES_LOGS_DIR}/gui.log, tui_gateway_crash.log - Hermes dashboard and chat-terminal logs, cut`,
       '  to the same turn windows; written only when a line falls inside one.',
       `${MANIFEST_ENTRY} - which log days were included, truncated, dropped or absent, and which`,

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { tailOf, type LogBudget } from './bugReportLogBudget'
 import { textLines, type TextMapper } from './bugReportText'
 import {
+  inRecordOrder,
   insideTurnWindows,
   localTimeToEpochMs,
   zoneKnown,
@@ -62,10 +63,11 @@ export function hermesTurnWindows(
 ): TurnWindow[] {
   const windows: TurnWindow[] = []
   const open = new Map<string, number>()
+  const epochMs = inRecordOrder(clock)
   for (const record of records) {
     const tag = record.sessionTag
     if (!tag || !ids.has(tag)) continue
-    const timeMs = localTimeToEpochMs(record.localTime, clock)
+    const timeMs = epochMs(record.localTime)
     if (isTurnStart(record)) {
       const started = open.get(tag)
       if (started !== undefined) windows.push({ startMs: started, endMs: timeMs })
@@ -79,7 +81,7 @@ export function hermesTurnWindows(
   }
   const last = records.at(-1)
   if (last) {
-    const endOfLog = localTimeToEpochMs(last.localTime, clock)
+    const endOfLog = epochMs(last.localTime)
     for (const started of open.values()) windows.push({ startMs: started, endMs: endOfLog })
   }
   return windows.sort((a, b) => a.startMs - b.startMs)

@@ -144,7 +144,10 @@ export function createHermesStreamTranslator(
           type: 'tool_execution_start',
           toolCallId,
           toolName,
-          args: str(event.preview) ? { preview: str(event.preview) } : {},
+          args: {
+            ...(str(event.preview) ? { preview: str(event.preview) } : {}),
+            hermesTool: wrapped ?? hermesName,
+          },
         })
         return
       }

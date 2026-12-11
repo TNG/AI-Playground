@@ -19,6 +19,7 @@ export type AipgTurnTools = {
   skills: SkillSource[]
   catalog: string
   documentSearch: boolean
+  capabilityIds: string[]
 }
 
 /** Leaves out what only an Enable Request could switch on: the dashboard has nobody to ask. */
@@ -79,10 +80,8 @@ export async function aipgToolsFor(
       .map((tool) => [tool.name, tool.description, tool.parameters] as const)
       .sort(([a], [b]) => a.localeCompare(b)),
   )
-  appLoggerInstance.info(
-    `hermes capabilities: ${carried.map(({ capability }) => capability.id).join(', ') || 'none'}`,
-    LOG_SOURCE,
-  )
-  const documentSearch = carried.some(({ capability }) => capability.id === 'rag')
-  return { tools, skills, catalog, documentSearch }
+  const capabilityIds = carried.map(({ capability }) => capability.id)
+  appLoggerInstance.info(`hermes capabilities: ${capabilityIds.join(', ') || 'none'}`, LOG_SOURCE)
+  const documentSearch = capabilityIds.includes('rag')
+  return { tools, skills, catalog, documentSearch, capabilityIds }
 }

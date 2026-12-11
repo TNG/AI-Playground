@@ -55,6 +55,8 @@ import {
 import { holdDirectMediaTurn, releaseDirectMediaTurn } from './capabilities/directMediaTurn.ts'
 import { agentWorkspaceOverride } from './turnFolders.ts'
 import { reportAgentTurnEnd, type AgentTurnEnd } from './agentTurnOutcome.ts'
+import { agentTurnSummary, writeTurnSummary } from './turnSummary.ts'
+import { modelContextWindow } from './piModelRuntime.ts'
 import { agentTurnTitle, trackAgentTurnInSession } from '../session/sessionAgentTurns.ts'
 import {
   assertAgentWorkspacePresent,
@@ -460,6 +462,7 @@ export async function startAgentTurn(
   ) {
     return { success: false, error: SESSION_BUSY_MESSAGE }
   }
+  const turnStartedAt = new Date()
   const abortController = new AbortController()
   const turn: AgentTurn = { sessionId, turnId, abort: abortController, live: null }
   agentTurns.set(sessionId, turn)
@@ -743,8 +746,12 @@ export async function startAgentTurn(
           ? replay.images
           : turnAttachments(current.files, prompt, config.modelConfig.supportsVision === true)
               .images
-        const documents =
-          current.documentSearch && !replay ? documentsLine(current.attachments) : ''
+        const documents = replay
+          ? ''
+          : documentsLine(current.attachments, {
+              documentSearch: current.documentSearch,
+              fileTools: false,
+            })
         const text = [note, withUpdate, documents].filter(Boolean).join('\n\n')
         abortController.signal.throwIfAborted()
         await current.session.prompt(text, { images, expandPromptTemplates: !rewound })
@@ -826,6 +833,20 @@ export async function startAgentTurn(
               ...(createdFiles.length > 0 ? { createdFiles } : {}),
             }
     reportAgentTurnEnd(end)
+    writeTurnSummary(
+      agentTurnSummary({
+        config,
+        turnId,
+        harness: 'pi',
+        contextWindow: modelContextWindow(config.modelConfig),
+        toolNames: turn.live?.session.getActiveToolNames() ?? [],
+        ...(turn.live?.samplingParams ? { samplingParams: turn.live.samplingParams } : {}),
+        builtinToolNames: turn.live?.access.definitions.map((tool) => tool.name) ?? [],
+        startedAt: turnStartedAt,
+        endedAt: new Date(),
+        end,
+      }),
+    )
     if (inSession) await inSession.settle(end)
     // The answers of the turn a regenerate replaced leave the Session's timeline
     // here too — success or failure, before the renderer's settle writes the file,

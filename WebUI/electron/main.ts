@@ -2216,15 +2216,23 @@ function initEventHandle() {
       readShowMore,
       setShowMore,
       deleteSession,
-      saveBugReport: (id) =>
-        saveSessionBugReport(id, {
+      saveBugReport: (id) => {
+        const service = serviceRegistry?.getService('hermes-backend')
+        // A broken or half-installed Hermes still leaves its logs, config and transcripts here.
+        const hermes =
+          service instanceof HermesBackendService && fs.existsSync(service.hermesHome)
+            ? service
+            : null
+        return saveSessionBugReport(id, {
           comfyuiLogPath:
             (
               serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | undefined
             )?.currentLogFilePath() ?? null,
           hardwareMode: resolveProductMode(settings),
           services: serviceRegistry?.getServiceInformation() ?? [],
-        }),
+          hermes: hermes ? { home: hermes.hermesHome, env: process.env, cli: hermes.cli() } : null,
+        })
+      },
       revealBugReport: revealSessionBugReport,
       sessionDeletePreview,
       harnessSessionFor,

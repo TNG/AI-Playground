@@ -52,6 +52,7 @@ import { aipgToolsFor } from './hermesAipgTools.ts'
 import type { CompletionUsage } from './hermesLlmProxy.ts'
 import { hermesContextWindow, hermesProxyTarget } from './hermesProxyTarget.ts'
 import { markHermesSessionMirrored } from './hermesSessionMirror.ts'
+import { agentTurnSummary, writeTurnSummary } from '../turnSummary.ts'
 import {
   createHermesStreamTranslator,
   readSseEvents,
@@ -105,6 +106,7 @@ export async function startHermesTurn(
     return { success: false, error: SESSION_BUSY_MESSAGE }
   }
 
+  const startedAt = new Date()
   const abortController = new AbortController()
   const turn: AgentTurn = { sessionId, turnId, abort: abortController, live: null }
   agentTurns.set(sessionId, turn)
@@ -137,6 +139,7 @@ export async function startHermesTurn(
   const aipgResults = new Map<string, unknown[]>()
   let aipgTools: ToolDefinition[] = []
   let aipgSkills: SkillSource[] = []
+  let carriedCapabilities: string[] | undefined
   const translator = createHermesStreamTranslator({
     emit: (chunk) => emitAgentChunk(sessionId, turnId, chunk),
     model: config.readiness?.llmModelName ?? modelConfig.model,
@@ -242,6 +245,7 @@ export async function startHermesTurn(
     )
     aipgTools = turnTools.tools
     aipgSkills = turnTools.skills
+    carriedCapabilities = turnTools.capabilityIds
     mcp.setTurn({
       tools: aipgTools,
       workspaceDir,
@@ -250,11 +254,12 @@ export async function startHermesTurn(
         aipgResults.set(toolName, [...(aipgResults.get(toolName) ?? []), result]),
     })
 
+    const fileTools = hermesFileTools(config)
     await service.prepareRun({
       workspaceDir,
       contextLength: contextWindow,
       ...(hermesId ? { model: hermesId } : {}),
-      fileTools: hermesFileTools(config),
+      fileTools,
       toolSearch: modelConfig.source === 'cloud',
     })
     const starting = {
@@ -283,7 +288,10 @@ export async function startHermesTurn(
       now: new Date(),
       contextWindow,
     })
-    const input = hermesRunInput(prompt, attachments, turnTools.documentSearch)
+    const input = hermesRunInput(prompt, attachments, {
+      documentSearch: turnTools.documentSearch,
+      fileTools,
+    })
     const created = await hermesFetch(gateway.baseUrl, gateway.key, '/v1/runs', {
       method: 'POST',
       headers: { 'Idempotency-Key': turnId },
@@ -360,6 +368,19 @@ export async function startHermesTurn(
           ? { sessionId, turnId, outcome: 'cancelled' }
           : { sessionId, turnId, outcome: 'completed', reply }
     reportAgentTurnEnd(end)
+    writeTurnSummary(
+      agentTurnSummary({
+        config,
+        turnId,
+        harness: 'hermes',
+        contextWindow: hermesContextWindow(modelConfig),
+        ...(carriedCapabilities ? { capabilities: carriedCapabilities } : {}),
+        toolNames: aipgTools.map((tool) => tool.name),
+        startedAt,
+        endedAt: new Date(),
+        end,
+      }),
+    )
     if (inSession) await inSession.settle(end)
     if (sessionRef) releaseSessionTurn(sessionRef, turnId)
     emitAgentTurnDone(sessionId, turnId)

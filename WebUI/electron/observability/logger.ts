@@ -4,9 +4,15 @@ import path from 'node:path'
 import { app } from 'electron'
 import { writableConfigRoot } from '../kernel/aipgRoot.ts'
 import { typedSend } from '../kernel/typedIpc'
-import { listAppLogFiles } from './appLogFiles'
+import { LOG_DIRECTORY_ENV, listAppLogFiles } from './appLogFiles'
+import { createRecentLogBuffer, type RecentLogSnapshot } from './recentLogBuffer'
 
-export { APP_LOG_FILE_PATTERN, listAppLogFiles, type AppLogFile } from './appLogFiles'
+export {
+  APP_LOG_FILE_PATTERN,
+  LOG_DIRECTORY_ENV,
+  listAppLogFiles,
+  type AppLogFile,
+} from './appLogFiles'
 
 export function fallbackLogDirectory(): string | null {
   try {
@@ -46,7 +52,8 @@ class Logger {
   // In a shared all-users install this is the per-user config root, so each
   // user's logs stay private; otherwise it equals the resources root (unchanged).
   readonly pathToLogFiles: string = path.resolve(
-    app?.isPackaged === true ? writableConfigRoot() : path.join(__dirname, '../../external/'),
+    process.env[LOG_DIRECTORY_ENV] ||
+      (app?.isPackaged === true ? writableConfigRoot() : path.join(__dirname, '../../external/')),
   )
   private startupMessageCache: {
     message: string
@@ -56,7 +63,17 @@ class Logger {
 
   level: LogLevel = levelFromEnv()
 
+  private readonly recent = createRecentLogBuffer()
+
   constructor() {}
+
+  recentLog(): RecentLogSnapshot {
+    return this.recent.snapshot()
+  }
+
+  private remember(level: LogLevel, source: string, message: string) {
+    this.recent.append({ time: new Date().toISOString(), level, source, message })
+  }
 
   isEnabled(level: LogLevel): boolean {
     return LOG_LEVELS.indexOf(level) >= LOG_LEVELS.indexOf(this.level)
@@ -83,6 +100,7 @@ class Logger {
   debug(message: string, source: string) {
     if (!this.isEnabled('debug')) return
     const safeMessage = redact(message)
+    this.remember('debug', source, safeMessage)
     console.debug(`[${source}]: ${safeMessage}`)
     if (this.webContents) {
       try {
@@ -93,9 +111,16 @@ class Logger {
     }
   }
 
-  info(message: string, source: string, alsoLogToFile: boolean = false) {
-    if (!this.isEnabled('info')) return
+  /** `whateverTheLevel`: a line read back later (a Turn Summary), not chatter the level may drop. */
+  info(
+    message: string,
+    source: string,
+    alsoLogToFile: boolean = false,
+    whateverTheLevel: boolean = false,
+  ) {
+    if (!whateverTheLevel && !this.isEnabled('info')) return
     const safeMessage = redact(message)
+    this.remember('info', source, safeMessage)
     if (this.shouldLogToFile(alsoLogToFile)) {
       this.logMessageToFile(safeMessage, source)
     }
@@ -114,6 +139,7 @@ class Logger {
   warn(message: string, source: string, alsoLogToFile: boolean = false) {
     if (!this.isEnabled('warn')) return
     const safeMessage = redact(message)
+    this.remember('warn', source, safeMessage)
     if (this.shouldLogToFile(alsoLogToFile)) {
       this.logMessageToFile(safeMessage, source)
     }
@@ -131,6 +157,7 @@ class Logger {
 
   error(message: string, source: string, alsoLogToFile: boolean = false) {
     const safeMessage = redact(message)
+    this.remember('error', source, safeMessage)
     if (this.shouldLogToFile(alsoLogToFile)) {
       this.logMessageToFile(safeMessage, source)
     }

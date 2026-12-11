@@ -1635,6 +1635,7 @@
   "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Den Session-Datensatz",
   "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Das Session-Verlaufsprotokoll",
   "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "Die Harness-Session-Datensätze, auf die die Session verweist",
+  "SESSIONS_BUG_REPORT_CONTENTS_HERMES": "Das eigene Transkript von Hermes zu den Hermes-Unterhaltungen der Session: die vollständige Unterhaltung einschließlich abgerufener Seiteninhalte",
   "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "Eine Umgebungszusammenfassung (App- und Maschinendetails)",
   "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "App-Protokolle, die sich mit der Session überschneiden",
   "SESSIONS_BUG_REPORT_CONTENTS_README": "Eine README, die das Archiv beschreibt",

@@ -1635,6 +1635,7 @@
   "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Rekord sesji",
   "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Dziennik historii sesji",
   "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "Rekordy sesji harness, do których odwołuje się sesja",
+  "SESSIONS_BUG_REPORT_CONTENTS_HERMES": "Własny zapis Hermes z rozmów Hermes w sesji: pełna rozmowa, łącznie z treścią pobranych stron",
   "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "Podsumowanie środowiska (szczegóły aplikacji i maszyny)",
   "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "Dzienniki aplikacji pokrywające się z sesją",
   "SESSIONS_BUG_REPORT_CONTENTS_README": "README opisujący archiwum",

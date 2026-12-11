@@ -9,6 +9,7 @@ import {
   writeSessionBugReport,
   type BugReportDeps,
 } from './sessionBugReport'
+import { hermesCliRunner, type HermesCli } from './bugReportHermesTranscript'
 import {
   collectBugReportEnvironment,
   selectedModelIdsFromPreferences,
@@ -20,6 +21,7 @@ export type SaveBugReportOptions = {
   hardwareMode?: string
   services?: ApiServiceInformation[]
   selectedModelIds?: string[]
+  hermesCli?: HermesCli | null
 }
 
 function requireDeveloperAccess(): void {
@@ -39,6 +41,7 @@ async function bugReportDependencies(options: SaveBugReportOptions): Promise<Bug
     now: () => new Date(),
     logDirectory: appLoggerInstance.pathToLogFiles,
     comfyuiLogPath: options.comfyuiLogPath ?? null,
+    hermesExport: hermesCliRunner(options.hermesCli),
     environment: collectBugReportEnvironment({
       hardwareMode: options.hardwareMode ?? '',
       services: options.services ?? [],

@@ -6,6 +6,14 @@ import type { SessionFile } from '@/types/sessionIpc'
 import { readAgentSessionRecord } from '../persist/agentSessionFiles'
 import { readHistoryFile, readSessionFile, readSessionFileText } from '../persist/sessionFiles'
 import { fallbackLogDirectory, listAppLogFiles, type AppLogFile } from '../observability/logger'
+import { stripInlineMedia } from './bugReportInlineMedia'
+import {
+  collectSessionHermesTranscripts,
+  HERMES_TRANSCRIPT_DIR,
+  hermesTranscriptReadme,
+  type HermesCliRunner,
+  type HermesTranscripts,
+} from './bugReportHermesTranscript'
 
 export type BugReportEnvironmentSnapshot = {
   app: { version: string; commit: string }
@@ -28,6 +36,7 @@ export type BugReportDeps = {
   fallbackLogDirectory?: string
   comfyuiLogPath?: string | null
   environment?: BugReportEnvironmentSnapshot
+  hermesExport?: HermesCliRunner | null
 }
 
 export type BugReportArchive = {
@@ -48,8 +57,6 @@ const MAX_TITLE_LENGTH = 80
 export const BUG_REPORT_LOG_BUDGET_BYTES = 25 * 1024 * 1024
 const DAY_MS = 24 * 60 * 60 * 1000
 const PATH_PLACEHOLDER = '<path>'
-const INLINE_MEDIA_PATTERN = /^data:(?:image|audio|video)\/[^;,]+;base64,/i
-const INLINE_MEDIA_PLACEHOLDER = '[inline media removed]'
 
 type IncludedDay = { day: string; kind: 'included'; name: string; size: number; path: string }
 type TruncatedDay = {
@@ -140,19 +147,6 @@ function harnessIds(file: SessionFile): string[] {
   ]
     .filter((id) => id.length > 0)
     .sort()
-}
-
-function stripInlineMedia(value: unknown): unknown {
-  if (typeof value === 'string') {
-    return INLINE_MEDIA_PATTERN.test(value) ? INLINE_MEDIA_PLACEHOLDER : value
-  }
-  if (Array.isArray(value)) return value.map(stripInlineMedia)
-  if (value && typeof value === 'object') {
-    const scrubbed: Record<string, unknown> = {}
-    for (const [key, child] of Object.entries(value)) scrubbed[key] = stripInlineMedia(child)
-    return scrubbed
-  }
-  return value
 }
 
 async function collectHarnessRecords(file: SessionFile): Promise<HarnessRecords> {
@@ -400,7 +394,12 @@ function harnessReadme(harness: HarnessRecords): string[] {
   return lines
 }
 
-function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): string {
+function readmeFor(
+  file: SessionFile,
+  now: Date,
+  harness: HarnessRecords,
+  hermes: HermesTranscripts,
+): string {
   return (
     [
       'AI Playground Bug Report',
@@ -424,6 +423,10 @@ function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): strin
       `${HISTORY_ENTRY} - the Session history ledger, unmodified.`,
       `${HARNESS_DIR}/<harness-session-id>.json - each Harness Session record the Session references`,
       '  (current, retired and Task Run), parsed and with inline media removed.',
+      `${HERMES_TRANSCRIPT_DIR}/<hermes-session-id>.jsonl - Hermes' own stored transcript of each Hermes`,
+      '  harness session and its compression continuations, from `hermes sessions export --redact`,',
+      '  with inline media and home paths removed. It is the full conversation, including every',
+      '  tool result in full and fetched page content.',
       `${ENVIRONMENT_ENTRY} - app and machine summary: version and commit, platform, timezone and`,
       '  UTC offset, Hardware Mode, selected device, backend versions, selected model ids and the',
       "  Session's used presets.",
@@ -433,6 +436,7 @@ function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): strin
       `${MANIFEST_ENTRY} - which log days were included, truncated, dropped or absent.`,
       `${README_ENTRY} - this file.`,
       ...harnessReadme(harness),
+      ...hermesTranscriptReadme(hermes),
       '',
       'Known gaps',
       '----------',
@@ -467,10 +471,11 @@ export async function writeSessionBugReport(
 ): Promise<BugReportArchive> {
   const file = sessionFile ?? (await readBugReportSession(sessionId))
 
-  const [record, history, harness] = await Promise.all([
+  const [record, history, harness, hermes] = await Promise.all([
     readSessionFileText(sessionId),
     readHistoryFile(sessionId),
     collectHarnessRecords(file),
+    collectSessionHermesTranscripts(harnessIds(file), deps.hermesExport),
   ])
   const logs = await collectLogs(deps, file.createdAt)
   const environment = environmentFor(file, deps.environment)
@@ -479,10 +484,11 @@ export async function writeSessionBugReport(
   zip.addFile(SESSION_ENTRY, Buffer.from(record, 'utf8'))
   zip.addFile(HISTORY_ENTRY, Buffer.from(history, 'utf8'))
   for (const entry of harness.entries) zip.addFile(entry.entry, entry.data)
+  for (const entry of hermes.entries) zip.addFile(entry.entry, entry.data)
   zip.addFile(ENVIRONMENT_ENTRY, Buffer.from(`${JSON.stringify(environment, null, 2)}\n`, 'utf8'))
   for (const log of logs.entries) zip.addFile(log.entry, log.data)
   zip.addFile(MANIFEST_ENTRY, Buffer.from(logs.manifest, 'utf8'))
-  zip.addFile(README_ENTRY, Buffer.from(readmeFor(file, deps.now(), harness), 'utf8'))
+  zip.addFile(README_ENTRY, Buffer.from(readmeFor(file, deps.now(), harness, hermes), 'utf8'))
 
   const directory = path.dirname(destinationPath)
   const temporary = path.join(
@@ -506,6 +512,7 @@ export async function writeSessionBugReport(
       SESSION_ENTRY,
       HISTORY_ENTRY,
       ...harness.entries.map((entry) => entry.entry),
+      ...hermes.entries.map((entry) => entry.entry),
       MANIFEST_ENTRY,
       ...logs.entries.map((log) => log.entry),
     ],

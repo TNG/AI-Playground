@@ -693,3 +693,100 @@ describe('Bug Report file name', () => {
     expect(bugReportFileName('///', fixedNow())).toBe('bug-report-session-2026-01-04.zip')
   })
 })
+
+describe('Bug Report Hermes transcripts', () => {
+  async function saveHarnessOn(id: string, harness: 'pi' | 'hermes' | undefined): Promise<void> {
+    await saveAgentSession({
+      id,
+      workspaceDir: '',
+      title: `Harness ${id}`,
+      createdAt: Date.UTC(2026, 0, 2, 11, 0, 0),
+      updatedAt: Date.UTC(2026, 0, 3, 13, 0, 0),
+      messages: [],
+      ...(harness ? { settings: { harness } } : {}),
+    })
+  }
+
+  const exportRunner = () =>
+    vi.fn(async (args: string[]) => {
+      const id = args[args.indexOf('--session-id') + 1]
+      await fs.writeFile(args[2], `${JSON.stringify({ id, messages: [] })}\n`)
+    })
+
+  it("exports only the Session's Hermes harness sessions", async () => {
+    const id = 'hermes-mixed'
+    const file = sessionFile(id)
+    file.harnessSessions = { Assistant: 'h-hermes', 'Game Agent': 'h-pi' }
+    file.taskRunHarnessSessions = ['h-default']
+    await createSessionFolder(file)
+    await saveHarnessOn('h-hermes', 'hermes')
+    await saveHarnessOn('h-pi', 'pi')
+    await saveHarnessOn('h-default', undefined)
+    const run = exportRunner()
+
+    const target = path.join(destination, 'report.zip')
+    const result = await writeSessionBugReport(id, target, reportDeps({ hermesExport: run }))
+
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(readEntries(target).filter((entry) => entry.startsWith('session/hermes/'))).toEqual([
+      'session/hermes/h-hermes.jsonl',
+    ])
+    expect(result.entries).toContain('session/hermes/h-hermes.jsonl')
+    const readme = new AdmZip(target).readAsText('README.txt')
+    expect(readme).toContain('session/hermes/<hermes-session-id>.jsonl')
+    expect(readme).toMatch(/fetched page content/)
+    expect(readme).toMatch(/Hermes Transcripts[\s\S]*Included:\n {2}h-hermes/)
+  })
+
+  it('does not call Hermes for a Session with only Pi turns', async () => {
+    const id = 'hermes-pi-only'
+    const file = sessionFile(id)
+    file.harnessSessions = { Assistant: 'h-pi-only' }
+    await createSessionFolder(file)
+    await saveHarnessOn('h-pi-only', 'pi')
+    const run = exportRunner()
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps({ hermesExport: run }))
+
+    expect(run).not.toHaveBeenCalled()
+    expect(readEntries(target).some((entry) => entry.startsWith('session/hermes/'))).toBe(false)
+    expect(new AdmZip(target).readAsText('README.txt')).toMatch(
+      /Hermes Transcripts\n-+\nNo Hermes harness sessions\./,
+    )
+  })
+
+  it('says so when Hermes is not installed', async () => {
+    const id = 'hermes-not-installed'
+    const file = sessionFile(id)
+    file.harnessSessions = { Assistant: 'h-orphan' }
+    await createSessionFolder(file)
+    await saveHarnessOn('h-orphan', 'hermes')
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps({ hermesExport: null }))
+
+    expect(readEntries(target).some((entry) => entry.startsWith('session/hermes/'))).toBe(false)
+    expect(new AdmZip(target).readAsText('README.txt')).toMatch(
+      /Hermes Transcripts\n-+\nHermes is not installed; no transcripts were exported\./,
+    )
+  })
+
+  it('notes a failed export and still saves the archive', async () => {
+    const id = 'hermes-failed'
+    const file = sessionFile(id)
+    file.harnessSessions = { Assistant: 'h-broken' }
+    await createSessionFolder(file)
+    await saveHarnessOn('h-broken', 'hermes')
+    const run = vi.fn(async () => {
+      throw new Error('database is locked')
+    })
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps({ hermesExport: run }))
+
+    expect(new AdmZip(target).readAsText('README.txt')).toMatch(
+      /Not exported:\n {2}h-broken \(export failed: database is locked\)/,
+    )
+  })
+})

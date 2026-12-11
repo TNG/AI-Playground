@@ -350,6 +350,11 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.dashboardHooks.onModelPicked?.(picked)
   }
 
+  /** The `hermes` CLI as the gateway runs it, for offline commands such as a session export. */
+  cli(): { bin: string; env: NodeJS.ProcessEnv; cwd: string } {
+    return { bin: this.hermesBin, env: this.childEnv(), cwd: this.hermesHome }
+  }
+
   private childEnv(): NodeJS.ProcessEnv {
     const pathSep = process.platform === 'win32' ? ';' : ':'
     return {

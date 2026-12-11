@@ -2224,6 +2224,10 @@ function initEventHandle() {
             )?.currentLogFilePath() ?? null,
           hardwareMode: resolveProductMode(settings),
           services: serviceRegistry?.getServiceInformation() ?? [],
+          hermesCli: (() => {
+            const hermes = serviceRegistry?.getService('hermes-backend')
+            return hermes instanceof HermesBackendService ? hermes.cli() : null
+          })(),
         }),
       revealBugReport: revealSessionBugReport,
       sessionDeletePreview,

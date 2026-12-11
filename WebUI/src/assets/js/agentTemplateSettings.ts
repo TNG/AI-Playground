@@ -6,7 +6,7 @@ import { HARNESS_CHAT_PRESET, isHarnessChatPreset } from '@/lib/harnessChatPrese
 import { usePresets, type ChatPreset } from '@/assets/js/store/presets'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useProductMode } from '@/assets/js/store/productMode'
-import { developerMode } from '@/assets/js/store/debugSettings'
+
 import { useAgentBackendItems } from '@/assets/js/agentBackendItems'
 import { useCapabilityCatalog } from '@/assets/js/capabilityCatalog'
 import { useEmbeddingModelPicker } from '@/assets/js/embeddingModelPicker'
@@ -179,8 +179,7 @@ export function useTemplateSettingsBinding(source: TemplateSettingsSource) {
     harnessSupported: computed(
       () =>
         hermesHarnessAvailable(productMode.productMode) &&
-        ((developerMode() && hermesInstalled(backendServices.info)) ||
-          template.value.harness === 'hermes'),
+        (hermesInstalled(backendServices.info) || template.value.harness === 'hermes'),
     ),
     harness: computed(() => sessionHarness(template.value)),
     harnessLocked: false,

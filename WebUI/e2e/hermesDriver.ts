@@ -91,7 +91,7 @@ export class HermesDriver {
       }
       expect(
         await this.app.wizard.isAvailable(HERMES_ROW),
-        'Hermes Agent should be offered in the Setup Wizard on a developer build',
+        'Hermes Agent should be offered in the Setup Wizard',
       ).toBe(true)
       await this.app.wizard.enable(HERMES_ROW)
       await this.app.wizard.installAndContinue()

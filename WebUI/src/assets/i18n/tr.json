@@ -669,7 +669,7 @@
   "SETTINGS_MCP_REMOVE_FAILED": "Sunucu kaldırılamadı",
   "SETTINGS_PERMISSIONS": "İzinler",
   "SETTINGS_REMOTE_KERNEL": "Uzaktan çıkarım",
-  "SETTINGS_REMOTE_KERNEL_INFO": "Ağınızdaki iki AI Playground kurulumunu eşleştirin: bir iş istasyonu modelleri çalıştırır, daha hafif bir cihaz ise aynı oturumları ve sonuçları yerelde çalışıyormuş gibi gösterir.",
+  "SETTINGS_REMOTE_KERNEL_INFO": "Ağınızdaki iki AI Playground kurulumunu eşleştirin: bir iş istasyonu modelleri çalıştırır, daha hafif bir cihaz ise aynı oturumları ve sonuçları yerelde çalışıyormuş gibi gösterir. Bu bir önizleme özelliğidir — bazı pürüzler olabilir.",
   "SETTINGS_REMOTE_KERNEL_MODE": "Bu cihazın rolü",
   "SETTINGS_REMOTE_KERNEL_MODE_OFF": "Kapalı",
   "SETTINGS_REMOTE_KERNEL_MODE_HOST": "İş istasyonu: bu AI Playground'u ağda sun",

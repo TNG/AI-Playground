@@ -28,7 +28,10 @@ const pairedHost: PairedTarget = {
   deviceId: 'device-1',
 }
 
-function kernelIn(mode: LocalSettings['remoteKernelMode'], developerMode: boolean) {
+function kernelIn(
+  mode: LocalSettings['remoteKernelMode'],
+  target: PairedTarget | null = pairedHost,
+) {
   const settings = LocalSettingsSchema.parse({
     remoteKernelMode: mode,
     remoteKernelHostPort: 47999,
@@ -38,11 +41,10 @@ function kernelIn(mode: LocalSettings['remoteKernelMode'], developerMode: boolea
     browse: vi.fn(async () => []),
     stop: vi.fn(async () => {}),
   } as unknown as LanDiscovery
-  const pairedHostFile = memoryFile<PairedTarget>(pairedHost)
+  const pairedHostFile = memoryFile<PairedTarget>(target)
   const read = vi.spyOn(pairedHostFile, 'read')
   const kernel = createRemoteKernel({
     settings: () => settings,
-    developerMode: () => developerMode,
     persistSettings: () => {},
     files: { tls: memoryFile(), devices: memoryFile(), pairedHost: pairedHostFile },
     discovery,
@@ -59,37 +61,38 @@ const hostWiring = {
   onKernelEvent: () => () => {},
 }
 
-describe('remote kernel mode outside developer mode', () => {
-  it('does not serve the LAN from a machine left in host mode', async () => {
-    const { kernel, discovery } = kernelIn('host', false)
-    await kernel.startHost(hostWiring)
-    expect(discovery.advertise).not.toHaveBeenCalled()
-    expect(kernel.status()).toMatchObject({
-      activeMode: 'off',
-      configuredMode: 'off',
-      developerMode: false,
-    })
-    await kernel.close()
+describe('remote kernel mode is honored on any install', () => {
+  it('flags a device left in client mode as a thin client', () => {
+    const { kernel } = kernelIn('client')
+    expect(kernel.isThinClientDevice()).toBe(true)
+    expect(kernel.status()).toMatchObject({ activeMode: 'off', configuredMode: 'client' })
+    return kernel.close()
   })
 
-  it('runs a device left in client mode as an ordinary local app', async () => {
-    const { kernel, readPairedHost } = kernelIn('client', false)
-    expect(kernel.isThinClientDevice()).toBe(false)
+  it('enters the client start path; without a paired workstation it runs locally', async () => {
+    const { kernel, readPairedHost } = kernelIn('client', null)
     const started = await kernel.startClient({
       relayKernelEvent: () => {},
       deliverPush: () => {},
       rehydrate: () => {},
     })
     expect(started).toBe(false)
-    expect(readPairedHost).not.toHaveBeenCalled()
+    expect(readPairedHost).toHaveBeenCalled()
     expect(kernel.isClient()).toBe(false)
     await kernel.close()
   })
 
-  it('keeps honouring the saved mode in developer mode', () => {
-    const { kernel } = kernelIn('client', true)
-    expect(kernel.isThinClientDevice()).toBe(true)
-    expect(kernel.status()).toMatchObject({ configuredMode: 'client', developerMode: true })
+  it('reports a saved host mode', () => {
+    const { kernel } = kernelIn('host')
+    expect(kernel.status()).toMatchObject({ activeMode: 'off', configuredMode: 'host' })
+    return kernel.close()
+  })
+
+  it('leaves an off device as an ordinary local app', () => {
+    const { kernel } = kernelIn('off')
+    expect(kernel.isThinClientDevice()).toBe(false)
+    expect(kernel.status()).toMatchObject({ activeMode: 'off', configuredMode: 'off' })
+    return kernel.close()
   })
 })
 
@@ -110,7 +113,6 @@ describe('remote kernel host with unreadable secrets', () => {
     }
     const kernel = createRemoteKernel({
       settings: () => settings,
-      developerMode: () => true,
       persistSettings: () => {},
       files: { tls: locked, devices: memoryFile(), pairedHost: memoryFile() },
       discovery: { advertise, browse: vi.fn(), stop: vi.fn(async () => {}) } as never,

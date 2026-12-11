@@ -669,7 +669,7 @@
   "SETTINGS_MCP_REMOVE_FAILED": "ไม่สามารถลบเซิร์ฟเวอร์ได้",
   "SETTINGS_PERMISSIONS": "สิทธิ์",
   "SETTINGS_REMOTE_KERNEL": "การอนุมานระยะไกล",
-  "SETTINGS_REMOTE_KERNEL_INFO": "จับคู่ AI Playground สองเครื่องในเครือข่ายของคุณ: เวิร์กสเตชันจะรันโมเดล และอุปกรณ์ที่เบากว่าจะแสดงเซสชันและผลลัพธ์เดียวกันเหมือนรันอยู่ในเครื่อง",
+  "SETTINGS_REMOTE_KERNEL_INFO": "จับคู่ AI Playground สองเครื่องในเครือข่ายของคุณ: เวิร์กสเตชันจะรันโมเดล และอุปกรณ์ที่เบากว่าจะแสดงเซสชันและผลลัพธ์เดียวกันเหมือนรันอยู่ในเครื่อง นี่เป็นคุณสมบัติตัวอย่าง — อาจมีจุดที่ยังไม่สมบูรณ์",
   "SETTINGS_REMOTE_KERNEL_MODE": "บทบาทของอุปกรณ์นี้",
   "SETTINGS_REMOTE_KERNEL_MODE_OFF": "ปิด",
   "SETTINGS_REMOTE_KERNEL_MODE_HOST": "เวิร์กสเตชัน: ให้บริการ AI Playground นี้บนเครือข่าย",

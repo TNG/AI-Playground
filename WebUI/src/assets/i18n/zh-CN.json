@@ -669,7 +669,7 @@
   "SETTINGS_MCP_REMOVE_FAILED": "无法移除服务器",
   "SETTINGS_PERMISSIONS": "权限",
   "SETTINGS_REMOTE_KERNEL": "远程推理",
-  "SETTINGS_REMOTE_KERNEL_INFO": "将网络中的两台 AI Playground 配对：工作站运行模型，较轻的设备则像在本地运行一样显示相同的会话和结果。",
+  "SETTINGS_REMOTE_KERNEL_INFO": "将网络中的两台 AI Playground 配对：工作站运行模型，较轻的设备则像在本地运行一样显示相同的会话和结果。这是一项预览功能——可能会有粗糙之处。",
   "SETTINGS_REMOTE_KERNEL_MODE": "此设备的角色",
   "SETTINGS_REMOTE_KERNEL_MODE_OFF": "关闭",
   "SETTINGS_REMOTE_KERNEL_MODE_HOST": "工作站：在网络上提供此 AI Playground",

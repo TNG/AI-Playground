@@ -28,8 +28,6 @@ import { createTlsIdentity, type StoredIdentity, type TlsIdentity } from './tlsI
 
 export type RemoteKernelDeps = {
   settings: () => LocalSettings
-  /** Remote inference is a developer preview: outside developer mode a saved mode is ignored. */
-  developerMode: () => boolean
   persistSettings: () => void
   files: {
     tls: ProtectedJsonFile<StoredIdentity>
@@ -168,10 +166,6 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
     retryTimer = setTimeout(attempt, delay)
   }
 
-  function effectiveMode(): RemoteKernelMode {
-    return deps.developerMode() ? deps.settings().remoteKernelMode : 'off'
-  }
-
   function advertise(): void {
     if (!host || !identity) return
     deps.discovery
@@ -186,7 +180,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
 
   /** Runs before the registries register: a thin client's remote rows become forwarders. */
   async function startClient(wiring: RemoteKernelClientWiring): Promise<boolean> {
-    if (effectiveMode() !== 'client') return false
+    if (deps.settings().remoteKernelMode !== 'client') return false
     let target: PairedTarget | null
     try {
       target = deps.files.pairedHost.read()
@@ -244,7 +238,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
   }
 
   async function startHost(wiring: RemoteKernelHostWiring): Promise<void> {
-    if (effectiveMode() !== 'host') return
+    if (deps.settings().remoteKernelMode !== 'host') return
     hostWiring = wiring
     try {
       await listen(wiring)
@@ -267,8 +261,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
     const lastError = clientState?.lastError ?? clientProblem ?? hostProblem ?? undefined
     return {
       activeMode,
-      configuredMode: effectiveMode(),
-      developerMode: deps.developerMode(),
+      configuredMode: s.remoteKernelMode,
       hostPort: s.remoteKernelHostPort,
       hostAddresses: lanAddresses(),
       hostFingerprint: identity?.fingerprint,
@@ -346,7 +339,7 @@ export function createRemoteKernel(deps: RemoteKernelDeps) {
     },
     isClient: () => activeMode === 'client',
     /** A device set up as a thin client runs no backends of its own, paired yet or not. */
-    isThinClientDevice: () => effectiveMode() === 'client',
+    isThinClientDevice: () => deps.settings().remoteKernelMode === 'client',
     fetchMedia: (request: Request) => client?.fetchMedia(request) ?? null,
     close: async () => {
       stopRetrying()

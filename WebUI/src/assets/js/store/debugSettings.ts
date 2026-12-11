@@ -11,7 +11,6 @@ import { updateLocalSettingsReported } from '@/lib/localSettingsUpdate'
 // ComfyUI workflows are injected while a preset list is being built.
 
 let snapshot: LocalSettings | null = null
-let deviceDeveloperMode = false
 
 /** Fetch the settings snapshot. Awaited in `main.ts` before the app mounts. */
 export async function initDebugSettings(): Promise<void> {
@@ -20,12 +19,6 @@ export async function initDebugSettings(): Promise<void> {
   } catch (e) {
     console.error('initDebugSettings: getLocalSettings failed:', e)
     snapshot = null
-  }
-  try {
-    deviceDeveloperMode = (await window.electronAPI.remoteKernel.getStatus()).developerMode
-  } catch (e) {
-    console.error('initDebugSettings: remoteKernel.getStatus failed:', e)
-    deviceDeveloperMode = false
   }
 }
 
@@ -41,14 +34,6 @@ export function debugSettingsVisible(): boolean {
 /** Running from source (`npm run dev`) or with the debug controls shown. */
 export function developerMode(): boolean {
   return window.envVars?.debugToolsEnabled === true || debugSettingsVisible()
-}
-
-/**
- * This device's own developer mode. A paired thin client reads its settings snapshot from the
- * workstation, so `developerMode()` follows the workstation there; Remote inference must not.
- */
-export function localDeveloperMode(): boolean {
-  return window.envVars?.debugToolsEnabled === true || deviceDeveloperMode
 }
 
 export const useDebugSettings = defineStore('debugSettings', () => {

@@ -669,7 +669,7 @@
   "SETTINGS_MCP_REMOVE_FAILED": "No se pudo eliminar el servidor",
   "SETTINGS_PERMISSIONS": "Permisos",
   "SETTINGS_REMOTE_KERNEL": "Inferencia remota",
-  "SETTINGS_REMOTE_KERNEL_INFO": "Conecta dos instalaciones de AI Playground en tu red: una estación de trabajo ejecuta los modelos y un dispositivo más ligero muestra las mismas sesiones y resultados como si se ejecutaran localmente.",
+  "SETTINGS_REMOTE_KERNEL_INFO": "Conecta dos instalaciones de AI Playground en tu red: una estación de trabajo ejecuta los modelos y un dispositivo más ligero muestra las mismas sesiones y resultados como si se ejecutaran localmente. Esta función está en fase de vista previa: espera algunos fallos.",
   "SETTINGS_REMOTE_KERNEL_MODE": "Función de este dispositivo",
   "SETTINGS_REMOTE_KERNEL_MODE_OFF": "Desactivado",
   "SETTINGS_REMOTE_KERNEL_MODE_HOST": "Estación de trabajo: ofrecer este AI Playground en la red",

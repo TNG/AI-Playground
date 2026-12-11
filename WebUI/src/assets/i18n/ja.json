@@ -669,7 +669,7 @@
   "SETTINGS_MCP_REMOVE_FAILED": "サーバーを削除できませんでした",
   "SETTINGS_PERMISSIONS": "権限",
   "SETTINGS_REMOTE_KERNEL": "リモート推論",
-  "SETTINGS_REMOTE_KERNEL_INFO": "ネットワーク上の 2 つの AI Playground を連携します。ワークステーションがモデルを実行し、軽量なデバイスには同じセッションと結果がローカルで実行したかのように表示されます。",
+  "SETTINGS_REMOTE_KERNEL_INFO": "ネットワーク上の 2 つの AI Playground を連携します。ワークステーションがモデルを実行し、軽量なデバイスには同じセッションと結果がローカルで実行したかのように表示されます。これはプレビュー機能です。粗い部分があることにご注意ください。",
   "SETTINGS_REMOTE_KERNEL_MODE": "このデバイスの役割",
   "SETTINGS_REMOTE_KERNEL_MODE_OFF": "オフ",
   "SETTINGS_REMOTE_KERNEL_MODE_HOST": "ワークステーション: この AI Playground をネットワークに公開する",

@@ -669,7 +669,7 @@
   "SETTINGS_MCP_REMOVE_FAILED": "Failed to remove the server",
   "SETTINGS_PERMISSIONS": "Permissions",
   "SETTINGS_REMOTE_KERNEL": "Remote inference",
-  "SETTINGS_REMOTE_KERNEL_INFO": "Pair two AI Playground installs on your network: a workstation runs the models, and a lighter device shows the same sessions and results as if they ran locally.",
+  "SETTINGS_REMOTE_KERNEL_INFO": "Pair two AI Playground installs on your network: a workstation runs the models, and a lighter device shows the same sessions and results as if they ran locally. This is a preview feature — expect rough edges.",
   "SETTINGS_REMOTE_KERNEL_MODE": "Role of this device",
   "SETTINGS_REMOTE_KERNEL_MODE_OFF": "Off",
   "SETTINGS_REMOTE_KERNEL_MODE_HOST": "Workstation: serve this AI Playground on the network",

@@ -222,10 +222,11 @@ function retentionLine(
   const firstTurnMs = Math.min(...harnessSessions.map((session) => session.createdAt))
   const oldest = records[0]
   const oldestMs = oldest ? localTimeToEpochMs(oldest.localTime, utcOffsetMinutes) : Infinity
-  if (hasBackups && oldestMs > firstTurnMs) {
+  if (oldestMs <= firstTurnMs) return "The Session's first Hermes turn is within the retained log."
+  if (hasBackups) {
     return `The Session's first Hermes turn (${new Date(firstTurnMs).toISOString()}) is older than the oldest retained line; earlier turns rotated out.`
   }
-  return "The Session's first Hermes turn is within the retained log."
+  return "Hermes' log starts after this Session's first Hermes turn; earlier lines are not available."
 }
 
 function spendBudget(cuts: CutLog[], budget: LogBudget, scrubHome: TextMapper) {

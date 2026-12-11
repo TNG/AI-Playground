@@ -269,6 +269,20 @@ describe('Bug Report Hermes log', () => {
     expect(manifest).toContain('rotated out')
   })
 
+  it("says neutrally when Hermes' only log starts after the Session's first Hermes turn", async () => {
+    await createSessionFolder(sessionFile([OWN]))
+    await saveHarness(OWN, 'hermes', Date.UTC(2026, 11, 1, 9, 0, 0))
+    await writeHermesLogs({ 'agent.log': AGENT_LOG })
+
+    const manifest = (await report()).readAsText('logs/manifest.txt')
+
+    expect(manifest).toContain(
+      "Hermes' log starts after this Session's first Hermes turn; earlier lines are not available.",
+    )
+    expect(manifest).not.toContain('rotated out')
+    expect(manifest).not.toContain('within the retained log')
+  })
+
   it('adds nothing when Hermes is not installed', async () => {
     await createSessionFolder(sessionFile([OWN]))
     await saveHarness(OWN, 'hermes', Date.UTC(2026, 11, 9, 9, 11, 0))

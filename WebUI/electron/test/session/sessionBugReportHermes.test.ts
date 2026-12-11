@@ -208,6 +208,26 @@ describe('Bug Report Hermes log', () => {
     ])
   })
 
+  it('recognises a Hermes record by its replies when it carries no settings', async () => {
+    await createSessionFolder(sessionFile([OWN]))
+    await saveAgentSession({
+      id: OWN,
+      workspaceDir: '',
+      title: OWN,
+      createdAt: Date.UTC(2026, 11, 9, 9, 11, 0),
+      updatedAt: Date.UTC(2026, 11, 9, 9, 11, 0),
+      messages: [
+        { id: 'ask', role: 'user', parts: [] },
+        { id: 'turn-reply', role: 'assistant', metadata: { harness: 'hermes' }, parts: [] },
+      ],
+    })
+    await writeHermesLogs({ 'agent.log': AGENT_LOG })
+
+    const zip = await report()
+
+    expect(hermesEntries(zip)).toEqual(['logs/hermes/agent.log'])
+  })
+
   it('states the files read, the lines kept and the local-time offset in the manifest', async () => {
     await createSessionFolder(sessionFile([OWN]))
     await saveHarness(OWN, 'hermes', Date.UTC(2026, 11, 9, 9, 11, 0))

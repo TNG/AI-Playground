@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import AdmZip from 'adm-zip'
+import type { AgentSessionRecordWire } from '@/types/agentSessionIpc'
 import type { SessionFile } from '@/types/sessionIpc'
 import { readAgentSessionRecord } from '../persist/agentSessionFiles'
 import { readHistoryFile, readSessionFile, readSessionFileText } from '../persist/sessionFiles'
@@ -169,6 +170,17 @@ function harnessIds(file: SessionFile): string[] {
     .sort()
 }
 
+// Records rarely carry `settings.harness`; every Hermes reply is stamped in its metadata.
+function ranOnHermes(record: AgentSessionRecordWire): boolean {
+  return (
+    record.settings?.harness === 'hermes' ||
+    record.messages.some(
+      (message) =>
+        (message as { metadata?: { harness?: unknown } } | null)?.metadata?.harness === 'hermes',
+    )
+  )
+}
+
 async function collectHarnessRecords(file: SessionFile): Promise<HarnessRecords> {
   const entries: ZipEntry[] = []
   const included: string[] = []
@@ -181,7 +193,7 @@ async function collectHarnessRecords(file: SessionFile): Promise<HarnessRecords>
       continue
     }
     included.push(id)
-    if (record.settings?.harness === 'hermes') hermes.push({ id, createdAt: record.createdAt })
+    if (ranOnHermes(record)) hermes.push({ id, createdAt: record.createdAt })
     entries.push({
       entry: `${HARNESS_DIR}/${id}.json`,
       data: Buffer.from(`${JSON.stringify(stripInlineMedia(record), null, 2)}\n`, 'utf8'),
@@ -555,11 +567,11 @@ function readmeFor({
       "  except that the user's home folder is replaced by ~ in these files.",
       `${HERMES_LOGS_DIR}/gui.log, tui_gateway_crash.log - Hermes dashboard and chat-terminal logs, cut`,
       '  to the same turn windows; written only when a line falls inside one.',
+      ...hermesReadme(hermesConfig),
       `${MANIFEST_ENTRY} - which log days were included, truncated, dropped or absent, and which`,
       '  Hermes log files were read and how many lines were kept.',
       `${README_ENTRY} - this file.`,
       ...harnessReadme(harness),
-      ...hermesReadme(hermesConfig),
       ...hermesTranscriptReadme(hermesTranscripts),
       '',
       'Known gaps',

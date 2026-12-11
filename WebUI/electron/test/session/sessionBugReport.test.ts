@@ -504,7 +504,9 @@ describe('Bug Report Hermes config', () => {
       webProviderEnv: ['TAVILY_API_KEY'],
       proxyEnv: ['HTTP_PROXY'],
     })
-    expect(zip.readAsText('README.txt')).toContain('hermes/config.yaml')
+    const readme = zip.readAsText('README.txt')
+    expect(readme.indexOf('hermes/config.yaml')).toBeGreaterThan(readme.indexOf('Contents'))
+    expect(readme.indexOf('hermes/config.yaml')).toBeLessThan(readme.indexOf('Harness Sessions'))
   })
 
   it('omits an unparseable config and says so', async () => {

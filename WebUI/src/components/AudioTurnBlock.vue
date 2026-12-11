@@ -5,7 +5,7 @@
       <p
         v-if="status === 'completed'"
         role="region"
-        aria-label="Assistant reply"
+        :aria-label="languages.AGENT_REPLY_ARIA"
         class="whitespace-pre-wrap wrap-break-word"
       >
         {{ transcript }}

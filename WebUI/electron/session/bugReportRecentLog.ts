@@ -52,7 +52,8 @@ export function recentAppLog(snapshot: RecentLogSnapshot, windows: TurnWindow[])
     '',
     'Recent app log',
     '--------------',
-    `${RECENT_LOG_NAME} covers only the app run this report was made in, from memory, at every level.`,
+    `${RECENT_LOG_NAME} covers only the app run this report was made in, from memory: info, warn and`,
+    'error lines, and debug lines only when debug logging was on.',
     entries.length > 0
       ? `Its first buffered line is from ${entries[0].time}; the buffer ${
           dropped ? 'had already dropped' : 'had not dropped'

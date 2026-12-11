@@ -511,8 +511,9 @@ function hermesReadme(config: HermesConfigEntry | null): string[] {
     "  value after a --key/--token style flag and well-known token formats; the user's home folder",
     "  is replaced by ~. A secret in any other form stays, so look it over before sharing. Hermes'",
     '  .env is never included.',
-    `  ${ENVIRONMENT_ENTRY} "hermes" lists which web search provider and proxy variables were set;`,
-    '  their values are never included.',
+    `  ${ENVIRONMENT_ENTRY} "hermes" lists which web search provider and proxy variables AI`,
+    "  Playground passes to Hermes were set, never their values. A key kept only in Hermes' own",
+    '  .env is not listed.',
     ...(config.kind === 'omitted' ? [`  ${config.note}`] : []),
   ]
 }

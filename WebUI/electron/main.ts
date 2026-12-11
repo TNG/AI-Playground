@@ -2218,7 +2218,11 @@ function initEventHandle() {
       deleteSession,
       saveBugReport: (id) => {
         const service = serviceRegistry?.getService('hermes-backend')
-        const hermes = service instanceof HermesBackendService && service.isSetUp ? service : null
+        // A broken or half-installed Hermes still leaves its logs, config and transcripts here.
+        const hermes =
+          service instanceof HermesBackendService && fs.existsSync(service.hermesHome)
+            ? service
+            : null
         return saveSessionBugReport(id, {
           comfyuiLogPath:
             (

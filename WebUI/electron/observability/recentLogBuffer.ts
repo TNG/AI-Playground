@@ -28,8 +28,12 @@ function entryBytes(entry: RecentLogEntry): number {
   )
 }
 
+type Slot = { entry: RecentLogEntry; bytes: number }
+
+const RELEASED: Slot = { entry: { time: '', level: 'info', source: '', message: '' }, bytes: 0 }
+
 export function createRecentLogBuffer(capBytes = RECENT_LOG_CAP_BYTES): RecentLogBuffer {
-  let entries: { entry: RecentLogEntry; bytes: number }[] = []
+  let entries: Slot[] = []
   let head = 0
   let bytes = 0
   let dropped = false
@@ -41,6 +45,7 @@ export function createRecentLogBuffer(capBytes = RECENT_LOG_CAP_BYTES): RecentLo
       bytes += size
       while (bytes > capBytes && entries.length - head > 1) {
         bytes -= entries[head].bytes
+        entries[head] = RELEASED
         head++
         dropped = true
       }

@@ -127,7 +127,11 @@ backend at random, llama.cpp alone on NVIDIA. `@openvino` marks a test that need
 needs no backend and runs once, in the llama.cpp scripts only. A test that needs no backend and
 carries neither runs in both. The Hermes harness suite (`e2e/hermes/`, tagged `@hermes`) is
 kept out of `e2e:full` and split the same way: `e2e:hermes:llama` / `e2e:hermes:openvino`,
-their `:heavy` twins, and `e2e:hermes:full`, one random backend per test.
+their `:heavy` twins, and `e2e:hermes:full`, one random backend per test. The exercises of the
+Agent Box Getting Started guide (`e2e/guide/`, tagged `@guide`) run only under `e2e:guide`: they
+use the guide's own models and presets, or small ones on a GPU known to be under 16 GB
+(`guideProfile.ts`) — except the podcast Agent, which skips there — and stand in LAN chat for its
+Telegram/Slack Channel.
 
 **"Smoke test" means `npm run e2e:fast`.** When a change asks to be smoke-tested — a
 dependency bump, a backend change, anything whose breakage a unit test wouldn't catch —

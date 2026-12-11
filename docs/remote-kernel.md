@@ -4,7 +4,8 @@
 
 One AI Playground (the thin client) can render another's kernel (the workstation) over the LAN:
 its kernel-state IPC rows are forwarded to the workstation and the workstation's kernel event stream
-is relayed back. A developer preview; the code lives in `WebUI/electron/kernel/remoteKernel/`.
+is relayed back. A preview, visible on every install since ADR 0024; the code lives in
+`WebUI/electron/kernel/remoteKernel/`.
 
 ## Modes and settings files
 
@@ -13,8 +14,8 @@ Settings → App → **Remote inference** picks `off` / `host` / `client` (`remo
 userData files via `persist/remoteKernelSecrets.ts`: `remote-kernel-tls.json` and
 `remote-kernel-devices.json` (workstation), `remote-kernel-paired-host.json` (client).
 
-- Outside developer mode the saved mode is treated as `off` (`effectiveMode`) — a preview setting
-  must not reach an end user's build.
+- Not developer-gated (ADR 0024): a packaged build honours a saved `remoteKernelMode`; only demo
+  mode hides the section.
 - Secret files are safeStorage-encrypted when available (owner-only plaintext otherwise) and
   replaced whole via temp file + rename — a crash never leaves half a device list.
 - Only a missing file reads as empty; an undecryptable one throws — a locked keyring must not mint

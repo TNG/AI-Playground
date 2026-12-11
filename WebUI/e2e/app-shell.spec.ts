@@ -161,13 +161,13 @@ test.describe('App shell', () => {
       }
     })
 
-    await test.step('The Demo Mode switch is disabled exactly while no passcode is set', async () => {
+    await test.step('The Shared Use Mode switch is disabled exactly while no passcode is set', async () => {
       const shell = app.shell
       await shell.openAppSettings()
       const advanced = shell
         .settingsPanel('App Settings')
         .getByRole('region', { name: 'Advanced', exact: true })
-      const demoSwitch = advanced.getByRole('switch', { name: 'Demo Mode', exact: true })
+      const demoSwitch = advanced.getByRole('switch', { name: 'Shared Use Mode', exact: true })
       const needsPasscode = advanced.getByText('Set a demo passcode first to turn demo mode on.')
       const setPasscode = advanced.getByRole('button', { name: 'Set passcode…' })
       // A passcode is machine state that outlives the run, so either side can be the one seen.

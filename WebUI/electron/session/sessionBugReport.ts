@@ -17,7 +17,11 @@ import {
   type HermesCliRunner,
   type HermesTranscripts,
 } from './bugReportHermesTranscript'
-import { collectHermesLogs, type HermesHarnessSession } from './bugReportHermesLog'
+import {
+  collectHermesLogs,
+  HERMES_LOG_CAP_BYTES,
+  type HermesHarnessSession,
+} from './bugReportHermesLog'
 import type { TurnWindow } from './bugReportTurnWindows'
 import { createLogBudget, tailOf, type Allotment, type LogBudget } from './bugReportLogBudget'
 import {
@@ -588,8 +592,9 @@ function readmeFor({
       "This archive includes the Session's conversation text, so treat it as sensitive.",
       'Attachments, the Session Workspace, generated media and Mounted Folders are never included.',
       `App logs are limited to ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes in total,`,
-      'ComfyUI and Hermes included. Newest entries are kept; an oversized newest entry is truncated',
-      'to its tail and older days are dropped.',
+      `ComfyUI and Hermes included; Hermes' files take at most ${formatBytes(HERMES_LOG_CAP_BYTES)} of it.`,
+      'Newest entries are kept; an oversized newest entry is truncated to its tail and older days',
+      'are dropped.',
       'Untagged Hermes lines are selected by time only, so lines of a turn that ran in another Session',
       'at the same time can appear. Lines tagged with another Hermes session are always left out.',
       "Hermes log times carry no offset; they are read in the reporter's time zone, each at its own",

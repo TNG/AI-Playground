@@ -39,6 +39,7 @@ const { resetAgentSessionFilesForTest, saveAgentSession, setAgentSessionFileDeps
   await import('../../persist/agentSessionFiles')
 const { BUG_REPORT_LOG_BUDGET_BYTES, writeSessionBugReport } =
   await import('../../session/sessionBugReport')
+const { HERMES_LOG_CAP_BYTES } = await import('../../session/bugReportHermesLog')
 type BugReportDeps = import('../../session/sessionBugReport').BugReportDeps
 
 const SESSION_ID = 'hermes-session'
@@ -365,6 +366,27 @@ describe('Bug Report Hermes log', () => {
     expect(zip.getEntry('logs/aip-2026-12-11.log')!.getData().length).toBe(
       BUG_REPORT_LOG_BUDGET_BYTES - hermesBytes,
     )
+  })
+
+  it('holds the Hermes files to their own share of the budget, leaving room for the app logs', async () => {
+    await createSessionFolder(sessionFile([OWN]))
+    await saveHarness(OWN, 'hermes', Date.UTC(2026, 11, 11, 9, 17, 0))
+    const call = `2026-12-11 10:17:00,000 INFO [${OWN}] agent.conversation_loop: API call #1: ${'x'.repeat(100)}`
+    const huge = [
+      `2026-12-11 10:16:21,665 INFO [${OWN}] agent.turn_context: conversation turn: session=${OWN} msg='hi'`,
+      ...Array.from({ length: 90_000 }, () => call),
+    ].join('\n')
+    await writeHermesLogs({ 'agent.log': huge })
+    await fs.mkdir(logsPrimary, { recursive: true })
+    const appLog = path.join(logsPrimary, 'aip-2026-12-11.log')
+    await fs.writeFile(appLog, '')
+    await fs.truncate(appLog, 4 * 1024 * 1024)
+
+    const zip = await report()
+
+    expect(zip.getEntry('logs/hermes/agent.log')!.getData().length).toBe(HERMES_LOG_CAP_BYTES)
+    expect(zip.getEntry('logs/aip-2026-12-11.log')!.getData().length).toBe(4 * 1024 * 1024)
+    expect(zip.readAsText('logs/manifest.txt')).toMatch(/agent\.log .*truncated to/)
   })
 
   it('describes the Hermes entries and the time-window caveat in the README', async () => {

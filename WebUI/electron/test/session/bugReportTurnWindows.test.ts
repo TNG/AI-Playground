@@ -63,14 +63,29 @@ describe('hermesTurnWindows', () => {
     ])
   })
 
-  it('runs an unterminated turn to the end of the file', () => {
+  it('ends a turn with no end line at its own last line, not at the end of the log', () => {
     const log = [
       `2026-12-10 11:09:21,337 INFO [${SESSION}] agent.turn_context: conversation turn: session=${SESSION} model=Qwen3.5-9B history=0 msg='draw a cat'`,
       `2026-12-10 11:11:35,243 INFO [${SESSION}] agent.tool_executor: tool mcp__aipg__media completed (84.79s, 3379 chars)`,
       '2026-12-10 11:12:05,300 INFO gateway.platforms.api_server: [Api_Server] API server stopped',
+      `2026-12-12 09:00:00,000 INFO [${OTHER}] agent.turn_context: conversation turn: session=${OTHER} msg='later'`,
     ].join('\n')
     expect(hermesTurnWindows(parseHermesLog(log), new Set([SESSION]), BERLIN_WINTER)).toEqual([
-      { startMs: at('2026-12-10T10:09:21.337Z'), endMs: at('2026-12-10T10:12:05.300Z') },
+      { startMs: at('2026-12-10T10:09:21.337Z'), endMs: at('2026-12-10T10:11:35.243Z') },
+    ])
+  })
+
+  it('ends a turn with no end line where the gateway was started again', () => {
+    const log = [
+      `2026-12-10 11:09:21,337 INFO [${SESSION}] agent.turn_context: conversation turn: session=${SESSION} msg='draw a cat'`,
+      `2026-12-10 11:10:00,000 INFO [${SESSION}] agent.conversation_loop: API call #1: in=100 out=10`,
+      '2026-12-10 11:20:00,000 INFO gateway.run: Starting Hermes Gateway...',
+      `2026-12-10 11:21:00,000 INFO [${SESSION}] agent.turn_context: conversation turn: session=${SESSION} msg='again'`,
+      `2026-12-10 11:22:00,000 INFO [${SESSION}] agent.conversation_loop: Turn ended: reason=text_response(finish_reason=stop)`,
+    ].join('\n')
+    expect(hermesTurnWindows(parseHermesLog(log), new Set([SESSION]), BERLIN_WINTER)).toEqual([
+      { startMs: at('2026-12-10T10:09:21.337Z'), endMs: at('2026-12-10T10:10:00.000Z') },
+      { startMs: at('2026-12-10T10:21:00.000Z'), endMs: at('2026-12-10T10:22:00.000Z') },
     ])
   })
 })

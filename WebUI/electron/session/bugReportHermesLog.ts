@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { tailOf, type LogBudget } from './bugReportLogBudget'
+import { cappedLogBudget, tailOf, type LogBudget } from './bugReportLogBudget'
 import { textLines, type TextMapper } from './bugReportText'
 import {
   insideTurnWindows,
@@ -55,33 +55,39 @@ function isTurnEnd(record: HermesLogRecord): boolean {
   return record.logger === 'agent.conversation_loop' && record.text.startsWith('Turn ended')
 }
 
+function isGatewayStart(record: HermesLogRecord): boolean {
+  return record.logger === 'gateway.run' && record.text.startsWith('Starting Hermes Gateway')
+}
+
+// A turn with no end line (a killed gateway, a turn still running) ends at its own last line.
 export function hermesTurnWindows(
   records: HermesLogRecord[],
   ids: ReadonlySet<string>,
   clock: LocalClock,
 ): TurnWindow[] {
   const windows: TurnWindow[] = []
-  const open = new Map<string, number>()
+  const open = new Map<string, { startMs: number; lastMs: number }>()
+  const closeAll = () => {
+    for (const turn of open.values()) windows.push({ startMs: turn.startMs, endMs: turn.lastMs })
+    open.clear()
+  }
   for (const record of records) {
+    if (isGatewayStart(record)) closeAll()
     const tag = record.sessionTag
     if (!tag || !ids.has(tag)) continue
     const timeMs = localTimeToEpochMs(record.localTime, clock)
+    const turn = open.get(tag)
     if (isTurnStart(record)) {
-      const started = open.get(tag)
-      if (started !== undefined) windows.push({ startMs: started, endMs: timeMs })
-      open.set(tag, timeMs)
-    } else if (isTurnEnd(record)) {
-      const started = open.get(tag)
-      if (started === undefined) continue
-      windows.push({ startMs: started, endMs: timeMs })
+      if (turn) windows.push({ startMs: turn.startMs, endMs: timeMs })
+      open.set(tag, { startMs: timeMs, lastMs: timeMs })
+    } else if (turn && isTurnEnd(record)) {
+      windows.push({ startMs: turn.startMs, endMs: timeMs })
       open.delete(tag)
+    } else if (turn) {
+      turn.lastMs = timeMs
     }
   }
-  const last = records.at(-1)
-  if (last) {
-    const endOfLog = localTimeToEpochMs(last.localTime, clock)
-    for (const started of open.values()) windows.push({ startMs: started, endMs: endOfLog })
-  }
+  closeAll()
   return windows.sort((a, b) => a.startMs - b.startMs)
 }
 
@@ -167,6 +173,8 @@ export type HermesLogs = {
   /** Turn Summary windows joined with the Hermes turn spans, padded and merged. */
   windows: TurnWindow[]
 }
+
+export const HERMES_LOG_CAP_BYTES = 8 * 1024 * 1024
 
 const AGENT_LOG = 'agent.log'
 const GUI_LOG = 'gui.log'
@@ -314,7 +322,8 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
     })
   }
 
-  const spent = spendBudget(cuts, input.budget, input.scrubHome)
+  const budget = cappedLogBudget(input.budget, HERMES_LOG_CAP_BYTES)
+  const spent = spendBudget(cuts, budget, input.scrubHome)
   return {
     entries: spent.entries,
     windows,

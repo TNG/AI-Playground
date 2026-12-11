@@ -3,8 +3,6 @@ import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { AgentSessionRecordWire } from '@/types/agentSessionIpc'
-import { readAgentSessionRecord } from '../persist/agentSessionFiles'
 import { stripInlineMedia } from './bugReportInlineMedia'
 
 export type HermesCliRunner = (args: string[], signal: AbortSignal) => Promise<void>
@@ -218,24 +216,11 @@ export function hermesCliRunner(cli: HermesCli | null | undefined): HermesCliRun
     })
 }
 
-export function isHermesHarnessRecord(record: AgentSessionRecordWire | null): boolean {
-  return record?.settings?.harness === 'hermes'
-}
-
-export async function hermesHarnessIds(
-  ids: string[],
-  readRecord: (id: string) => Promise<AgentSessionRecordWire | null> = readAgentSessionRecord,
-): Promise<string[]> {
-  const records = await Promise.all(ids.map(readRecord))
-  return ids.filter((_id, index) => isHermesHarnessRecord(records[index]))
-}
-
 export async function collectSessionHermesTranscripts(
-  harnessIds: string[],
+  hermesIds: string[],
   run: HermesCliRunner | null | undefined,
   options: HermesTranscriptOptions = {},
 ): Promise<HermesTranscripts> {
-  const hermesIds = await hermesHarnessIds(harnessIds)
   if (hermesIds.length === 0 || !run) {
     return { hermesIds, installed: Boolean(run), entries: [], included: [], failed: [] }
   }

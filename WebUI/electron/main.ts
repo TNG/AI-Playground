@@ -2216,19 +2216,20 @@ function initEventHandle() {
       readShowMore,
       setShowMore,
       deleteSession,
-      saveBugReport: (id) =>
-        saveSessionBugReport(id, {
+      saveBugReport: (id) => {
+        const hermes = serviceRegistry?.getService('hermes-backend')
+        return saveSessionBugReport(id, {
           comfyuiLogPath:
             (
               serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | undefined
             )?.currentLogFilePath() ?? null,
           hardwareMode: resolveProductMode(settings),
           services: serviceRegistry?.getServiceInformation() ?? [],
-          hermesCli: (() => {
-            const hermes = serviceRegistry?.getService('hermes-backend')
-            return hermes instanceof HermesBackendService ? hermes.cli() : null
-          })(),
-        }),
+          hermesHome:
+            hermes instanceof HermesBackendService && hermes.isSetUp ? hermes.hermesHome : null,
+          hermesCli: hermes instanceof HermesBackendService && hermes.isSetUp ? hermes.cli() : null,
+        })
+      },
       revealBugReport: revealSessionBugReport,
       sessionDeletePreview,
       harnessSessionFor,

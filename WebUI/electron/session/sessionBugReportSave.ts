@@ -20,6 +20,8 @@ export type SaveBugReportOptions = {
   hardwareMode?: string
   services?: ApiServiceInformation[]
   selectedModelIds?: string[]
+  /** Set only when Hermes is installed. */
+  hermesHome?: string | null
 }
 
 function requireDeveloperAccess(): void {
@@ -39,6 +41,7 @@ async function bugReportDependencies(options: SaveBugReportOptions): Promise<Bug
     now: () => new Date(),
     logDirectory: appLoggerInstance.pathToLogFiles,
     comfyuiLogPath: options.comfyuiLogPath ?? null,
+    hermes: options.hermesHome ? { home: options.hermesHome, env: process.env } : null,
     environment: collectBugReportEnvironment({
       hardwareMode: options.hardwareMode ?? '',
       services: options.services ?? [],

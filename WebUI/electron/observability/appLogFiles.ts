@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+export const LOG_DIRECTORY_ENV = 'AIPG_LOG_DIRECTORY'
+
 export const APP_LOG_FILE_PATTERN = /^aip-(\d{4}-\d{2}-\d{2})\.log$/
 
 export type AppLogFile = { name: string; day: string; path: string; size: number }

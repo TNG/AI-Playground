@@ -5,6 +5,7 @@ import { app } from 'electron'
 import { writableConfigRoot } from '../kernel/aipgRoot.ts'
 import { typedSend } from '../kernel/typedIpc'
 import { LOG_DIRECTORY_ENV, listAppLogFiles } from './appLogFiles'
+import { createRecentLogBuffer, type RecentLogSnapshot } from './recentLogBuffer'
 
 export {
   APP_LOG_FILE_PATTERN,
@@ -62,7 +63,18 @@ class Logger {
 
   level: LogLevel = levelFromEnv()
 
+  private readonly recent = createRecentLogBuffer()
+
   constructor() {}
+
+  /** The current run's recent lines at every level, kept in memory only. */
+  recentLog(): RecentLogSnapshot {
+    return this.recent.snapshot()
+  }
+
+  private remember(level: LogLevel, source: string, message: string) {
+    this.recent.append({ time: new Date().toISOString(), level, source, message })
+  }
 
   isEnabled(level: LogLevel): boolean {
     return LOG_LEVELS.indexOf(level) >= LOG_LEVELS.indexOf(this.level)
@@ -89,6 +101,7 @@ class Logger {
   debug(message: string, source: string) {
     if (!this.isEnabled('debug')) return
     const safeMessage = redact(message)
+    this.remember('debug', source, safeMessage)
     console.debug(`[${source}]: ${safeMessage}`)
     if (this.webContents) {
       try {
@@ -102,6 +115,7 @@ class Logger {
   info(message: string, source: string, alsoLogToFile: boolean = false) {
     if (!this.isEnabled('info')) return
     const safeMessage = redact(message)
+    this.remember('info', source, safeMessage)
     if (this.shouldLogToFile(alsoLogToFile)) {
       this.logMessageToFile(safeMessage, source)
     }
@@ -120,6 +134,7 @@ class Logger {
   warn(message: string, source: string, alsoLogToFile: boolean = false) {
     if (!this.isEnabled('warn')) return
     const safeMessage = redact(message)
+    this.remember('warn', source, safeMessage)
     if (this.shouldLogToFile(alsoLogToFile)) {
       this.logMessageToFile(safeMessage, source)
     }
@@ -137,6 +152,7 @@ class Logger {
 
   error(message: string, source: string, alsoLogToFile: boolean = false) {
     const safeMessage = redact(message)
+    this.remember('error', source, safeMessage)
     if (this.shouldLogToFile(alsoLogToFile)) {
       this.logMessageToFile(safeMessage, source)
     }

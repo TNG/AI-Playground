@@ -6,7 +6,15 @@ import type { SessionFile } from '@/types/sessionIpc'
 import { readAgentSessionRecord } from '../persist/agentSessionFiles'
 import { readHistoryFile, readSessionFile, readSessionFileText } from '../persist/sessionFiles'
 import { fallbackLogDirectory, listAppLogFiles, type AppLogFile } from '../observability/logger'
+import type { RecentLogSnapshot } from '../observability/recentLogBuffer'
 import { collectHermesLogs, type HermesHarnessSession } from './bugReportHermesLog'
+import {
+  RECENT_LOG_NAME,
+  recentAppLog,
+  sessionTurnSummaryWindows,
+  turnSummariesInAppLog,
+  turnSummariesInRecentLog,
+} from './bugReportRecentLog'
 import {
   HERMES_CONFIG_ENTRY,
   hermesEnvironmentNames,
@@ -42,6 +50,8 @@ export type BugReportDeps = {
   environment?: BugReportEnvironmentSnapshot
   /** Absent when Hermes is not installed. */
   hermes?: HermesReportSource | null
+  /** The logger's in-memory lines of the current app run. */
+  recentLog?: RecentLogSnapshot
 }
 
 export type BugReportArchive = {
@@ -318,6 +328,7 @@ function manifestFor(
   days: LogDay[],
   comfy: ComfyLog | null,
   hermes: string[],
+  recent: string[],
   startDay: string,
   endDay: string,
 ) {
@@ -327,7 +338,8 @@ function manifestFor(
     `Window: UTC days ${startDay} .. ${endDay} (Session creation day through report day).`,
     'Each aip-YYYY-MM-DD.log holds one UTC day.',
     `Budget: ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes, spent newest day first.`,
-    'The ComfyUI log is counted first, then the Hermes logs, then the app log days.',
+    `The ComfyUI log is counted first, then the Hermes logs, then ${RECENT_LOG_NAME}, then the app`,
+    'log days.',
     '',
   ]
   for (const day of days) {
@@ -359,18 +371,40 @@ function manifestFor(
       lines.push(`${comfy.name}  absent (${comfy.reason})`)
     }
   }
-  lines.push(...hermes)
+  lines.push(...hermes, ...recent)
   return `${lines.join('\n')}\n`
+}
+
+async function turnSummaryWindowsFor(
+  file: SessionFile,
+  appLogs: AppLogFile[],
+  recentLog: RecentLogSnapshot,
+  startDay: string,
+  endDay: string,
+) {
+  const summaries = turnSummariesInRecentLog(recentLog.entries)
+  for (const log of appLogs) {
+    if (log.day < startDay || log.day > endDay) continue
+    const text = await fs.readFile(log.path, 'utf8').catch(() => '')
+    summaries.push(...turnSummariesInAppLog(text))
+  }
+  return sessionTurnSummaryWindows(summaries, {
+    sessionId: file.id,
+    harnessSessionIds: new Set(harnessIds(file)),
+  })
 }
 
 async function collectLogs(
   deps: BugReportDeps,
-  createdAtMs: number,
+  file: SessionFile,
   hermesSessions: HermesHarnessSession[],
 ): Promise<{ entries: ZipEntry[]; manifest: string }> {
   const now = deps.now()
+  const createdAtMs = file.createdAt
   const startDay = utcDay(new Date(createdAtMs))
   const endDay = utcDay(now)
+  const appLogs = chooseAppLogs(deps)
+  const recentLog = deps.recentLog ?? { entries: [], dropped: false }
 
   let remaining = BUG_REPORT_LOG_BUDGET_BYTES
   let comfy = await inspectComfyLog(deps.comfyuiLogPath, createdAtMs)
@@ -391,13 +425,28 @@ async function collectLogs(
     harnessSessions: hermesSessions,
     utcOffsetMinutes: deps.environment?.utcOffsetMinutes ?? -now.getTimezoneOffset(),
     budgetBytes: remaining,
+    turnSummaryWindows: await turnSummaryWindowsFor(file, appLogs, recentLog, startDay, endDay),
   })
   if (hermes.bytes > 0) {
     remaining -= hermes.bytes
     dropsAppLogs = remaining === 0
   }
 
-  const days = selectLogDays(chooseAppLogs(deps), createdAtMs, now, remaining, dropsAppLogs)
+  const recent = recentAppLog(recentLog, hermes.windows)
+  let recentData: Buffer | null = null
+  if (recent.text !== null && remaining > 0) {
+    const data = Buffer.from(recent.text, 'utf8')
+    recentData = data.length <= remaining ? data : data.subarray(data.length - remaining)
+    if (recentData.length < data.length) {
+      recent.manifest.push(`truncated to ${recentData.length} of ${data.length} bytes (tail kept)`)
+    }
+    remaining -= recentData.length
+    dropsAppLogs = remaining === 0
+  } else if (recent.text !== null) {
+    recent.manifest.push('dropped (does not fit the budget)')
+  }
+
+  const days = selectLogDays(appLogs, createdAtMs, now, remaining, dropsAppLogs)
 
   const entries: ZipEntry[] = []
   if (comfy?.kind === 'included') {
@@ -411,6 +460,7 @@ async function collectLogs(
   for (const log of hermes.entries) {
     entries.push({ entry: `${HERMES_LOGS_DIR}/${log.name}`, data: log.data })
   }
+  if (recentData) entries.push({ entry: `${LOGS_DIR}/${RECENT_LOG_NAME}`, data: recentData })
   for (const day of days) {
     if (day.kind === 'included') {
       entries.push({ entry: `${LOGS_DIR}/${day.name}`, data: await fs.readFile(day.path) })
@@ -421,7 +471,7 @@ async function collectLogs(
 
   return {
     entries,
-    manifest: manifestFor(days, comfy, hermes.manifest, startDay, endDay),
+    manifest: manifestFor(days, comfy, hermes.manifest, recent.manifest, startDay, endDay),
   }
 }
 
@@ -489,6 +539,9 @@ function readmeFor(
       "  Session's used presets.",
       '  It carries no tokens and no user home paths.',
       `${LOGS_DIR}/aip-YYYY-MM-DD.log - the app log for each UTC day overlapping the Session.`,
+      `${LOGS_DIR}/${RECENT_LOG_NAME} - this app run's log lines at every level, kept in memory by the`,
+      "  app and cut to the Session's turns (padded a few seconds); one line per entry as",
+      '  <utc-iso>|<level>|<source>|<message>. Earlier runs are not covered.',
       `${LOGS_DIR}/comfyui_<port>.log - the running ComfyUI backend's current log, when it overlaps.`,
       `${HERMES_LOGS_DIR}/agent.log - Hermes' own log cut to this Session: lines tagged with one of its`,
       '  Hermes Harness Session ids, plus untagged lines inside its Hermes turns (padded a few',
@@ -507,8 +560,10 @@ function readmeFor(
       'the archive is still complete.',
       "ComfyUI's older rotated log files beyond the current one are not included.",
       "aiDAPTIV's own debug log is not included; only logs that reach the app log are.",
-      'Only warn and error lines are reliably written to the app log at runtime; info lines are not,',
-      'so a sparse log does not mean the app was quiet.',
+      'Once the app window is open, main-process warn and error lines reach the app log file only',
+      'through the renderer console, at most 10 lines a second, relabelled "renderer". Info lines',
+      `reach it not at all; they are only in ${RECENT_LOG_NAME}, for the run the report was made in.`,
+      'So a sparse app log does not mean the app was quiet.',
       "This archive includes the Session's conversation text, so treat it as sensitive.",
       'Attachments, the Session Workspace, generated media and Mounted Folders are never included.',
       `App logs are limited to ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes in total,`,
@@ -541,7 +596,7 @@ export async function writeSessionBugReport(
     readHistoryFile(sessionId),
     collectHarnessRecords(file),
   ])
-  const logs = await collectLogs(deps, file.createdAt, harness.hermes)
+  const logs = await collectLogs(deps, file, harness.hermes)
   const environment = environmentFor(file, deps.environment, deps.hermes)
   const hermesConfig = deps.hermes
     ? await readHermesConfigEntry(deps.hermes.home, os.homedir())

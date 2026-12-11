@@ -1,0 +1,70 @@
+import {
+  TURN_SUMMARY_SOURCE,
+  parseTurnSummary,
+  parseTurnSummaryLine,
+  type TurnSummary,
+} from '../agent/turnSummary'
+import type { RecentLogEntry, RecentLogSnapshot } from '../observability/recentLogBuffer'
+import { insideTurnWindows, type TurnWindow } from './bugReportTurnWindows'
+
+export const RECENT_LOG_NAME = 'app-recent.log'
+
+export type SessionTurnRef = { sessionId: string; harnessSessionIds: ReadonlySet<string> }
+
+const isSummary = (summary: TurnSummary | null): summary is TurnSummary => summary !== null
+
+export function turnSummariesInAppLog(text: string): TurnSummary[] {
+  return text.split(/\r?\n/).map(parseTurnSummaryLine).filter(isSummary)
+}
+
+export function turnSummariesInRecentLog(entries: RecentLogEntry[]): TurnSummary[] {
+  return entries
+    .filter((entry) => entry.source === TURN_SUMMARY_SOURCE)
+    .map((entry) => parseTurnSummary(entry.message))
+    .filter(isSummary)
+}
+
+export function sessionTurnSummaryWindows(
+  summaries: TurnSummary[],
+  session: SessionTurnRef,
+): TurnWindow[] {
+  const windows: TurnWindow[] = []
+  for (const summary of summaries) {
+    const own =
+      summary.sessionRef === session.sessionId ||
+      session.harnessSessionIds.has(summary.harnessSessionId)
+    if (!own || !summary.startedAt) continue
+    const startMs = Date.parse(summary.startedAt)
+    const endMs = Date.parse(summary.endedAt)
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) continue
+    windows.push({ startMs, endMs })
+  }
+  return windows.sort((a, b) => a.startMs - b.startMs)
+}
+
+export type RecentAppLog = { text: string | null; manifest: string[] }
+
+export function recentAppLog(snapshot: RecentLogSnapshot, windows: TurnWindow[]): RecentAppLog {
+  const { entries, dropped } = snapshot
+  const kept = entries.filter((entry) => insideTurnWindows(windows, Date.parse(entry.time)))
+  const manifest = [
+    '',
+    'Recent app log',
+    '--------------',
+    `${RECENT_LOG_NAME} covers only the app run this report was made in, from memory, at every level.`,
+    entries.length > 0
+      ? `Its first buffered line is from ${entries[0].time}; the buffer ${
+          dropped ? 'had already dropped' : 'had not dropped'
+        } older lines.`
+      : 'Nothing was buffered in this run.',
+  ]
+  if (kept.length === 0) {
+    manifest.push(`The Session had no turns in this app run; ${RECENT_LOG_NAME} not written.`)
+    return { text: null, manifest }
+  }
+  manifest.push(`${RECENT_LOG_NAME}  ${kept.length} of ${entries.length} buffered lines kept`)
+  const text = kept
+    .map((entry) => `${entry.time}|${entry.level}|${entry.source}|${entry.message}\n`)
+    .join('')
+  return { text, manifest }
+}

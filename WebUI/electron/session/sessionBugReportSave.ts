@@ -41,6 +41,7 @@ async function bugReportDependencies(options: SaveBugReportOptions): Promise<Bug
     now: () => new Date(),
     logDirectory: appLoggerInstance.pathToLogFiles,
     comfyuiLogPath: options.comfyuiLogPath ?? null,
+    recentLog: appLoggerInstance.recentLog(),
     hermes: options.hermesHome ? { home: options.hermesHome, env: process.env } : null,
     environment: collectBugReportEnvironment({
       hardwareMode: options.hardwareMode ?? '',

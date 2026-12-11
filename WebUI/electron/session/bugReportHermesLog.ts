@@ -120,11 +120,19 @@ export type HermesLogInput = {
   harnessSessions: HermesHarnessSession[]
   utcOffsetMinutes: number
   budgetBytes: number
+  /** The Session's Turn Summary windows, unpadded; joined with the Hermes turn spans. */
+  turnSummaryWindows?: TurnWindow[]
 }
 
 export type HermesLogEntry = { name: string; data: Buffer }
 
-export type HermesLogs = { entries: HermesLogEntry[]; manifest: string[]; bytes: number }
+export type HermesLogs = {
+  entries: HermesLogEntry[]
+  manifest: string[]
+  bytes: number
+  /** Turn Summary windows joined with the Hermes turn spans, padded and merged. */
+  windows: TurnWindow[]
+}
 
 const AGENT_LOG = 'agent.log'
 const GUI_LOG = 'gui.log'
@@ -167,8 +175,8 @@ async function agentLogNamesNewestFirst(logDirectory: string): Promise<string[] 
     .map((file) => file.name)
 }
 
-function skipped(reason: string): HermesLogs {
-  return { entries: [], manifest: ['', 'Hermes', '------', reason], bytes: 0 }
+function skipped(reason: string, windows: TurnWindow[]): HermesLogs {
+  return { entries: [], manifest: ['', 'Hermes', '------', reason], bytes: 0, windows }
 }
 
 function retentionLine(
@@ -211,13 +219,19 @@ function spendBudget(cuts: CutLog[], budgetBytes: number) {
 }
 
 export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLogs> {
-  if (!input.hermesHome) return skipped('Hermes is not installed; no Hermes log included.')
+  const summaryWindows = input.turnSummaryWindows ?? []
+  const onlySummaries = mergeTurnWindows(summaryWindows)
+  if (!input.hermesHome) {
+    return skipped('Hermes is not installed; no Hermes log included.', onlySummaries)
+  }
   if (input.harnessSessions.length === 0) {
-    return skipped('This Session has no Hermes turns; no Hermes log included.')
+    return skipped('This Session has no Hermes turns; no Hermes log included.', onlySummaries)
   }
   const logDirectory = path.join(input.hermesHome, 'logs')
   const agentNames = await agentLogNamesNewestFirst(logDirectory)
-  if (agentNames === null) return skipped('Hermes has no log directory; no Hermes log included.')
+  if (agentNames === null) {
+    return skipped('Hermes has no log directory; no Hermes log included.', onlySummaries)
+  }
 
   const agentTexts: string[] = []
   for (const name of [...agentNames].reverse()) {
@@ -226,7 +240,10 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
   const agentText = agentTexts.map((text) => text.replace(/\r?\n$/, '')).join('\n')
   const records = parseHermesLog(agentText)
   const ids = new Set(input.harnessSessions.map((session) => session.id))
-  const windows = mergeTurnWindows(hermesTurnWindows(records, ids, input.utcOffsetMinutes))
+  const windows = mergeTurnWindows([
+    ...summaryWindows,
+    ...hermesTurnWindows(records, ids, input.utcOffsetMinutes),
+  ])
   const selected = selectHermesAgentRecords(records, {
     ids,
     windows,
@@ -260,6 +277,7 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
   return {
     entries: spent.entries,
     bytes: spent.bytes,
+    windows,
     manifest: [
       '',
       'Hermes',

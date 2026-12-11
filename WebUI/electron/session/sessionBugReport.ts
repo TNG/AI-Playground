@@ -5,6 +5,7 @@ import AdmZip from 'adm-zip'
 import type { AgentSessionRecordWire } from '@/types/agentSessionIpc'
 import type { SessionFile } from '@/types/sessionIpc'
 import { readAgentSessionRecord } from '../persist/agentSessionFiles'
+import { sessionTurnStartedAt } from './sessionTurns'
 import { readHistoryFile, readSessionFile, readSessionFileText } from '../persist/sessionFiles'
 import { fallbackLogDirectory, listAppLogFiles, type AppLogFile } from '../observability/logger'
 import type { RecentLogSnapshot } from '../observability/recentLogBuffer'
@@ -378,9 +379,13 @@ async function turnSummaryWindowsFor(
   recentLog: RecentLogSnapshot,
   startDay: string,
   endDay: string,
+  now: Date,
 ): Promise<TurnSummaryWindows> {
   const session = { sessionId: file.id, harnessSessionIds: new Set(harnessIds(file)) }
   const windows = sessionTurnSummaryWindows(turnSummariesInRecentLog(recentLog.entries), session)
+  // A turn still running has no Turn Summary yet, and is often the one being reported.
+  const running = sessionTurnStartedAt(file.id)
+  if (running !== undefined) windows.push({ startMs: running, endMs: now.getTime() })
   const sourceDays: string[] = []
   for (const log of appLogs) {
     if (log.day < startDay || log.day > endDay) continue
@@ -442,7 +447,7 @@ async function collectLogs(
     if (data) entries.push({ entry: `${LOGS_DIR}/${comfy.name}`, data })
   }
 
-  const summaries = await turnSummaryWindowsFor(file, appLogs, recentLog, startDay, endDay)
+  const summaries = await turnSummaryWindowsFor(file, appLogs, recentLog, startDay, endDay, now)
   const hermes = await collectHermesLogs({
     hermesHome: deps.hermes?.home,
     harnessSessions: hermesSessions,

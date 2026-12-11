@@ -31,6 +31,7 @@ vi.mock('../../observability/logger', async () => {
 vi.mock('../../kernel/kernelBus', () => ({
   emitSessionChanged: vi.fn(),
   emitSessionGroupsChanged: vi.fn(),
+  emitSessionTurns: vi.fn(),
   emitStored: vi.fn(),
 }))
 
@@ -41,6 +42,7 @@ const { resetAgentSessionFilesForTest, saveAgentSession, setAgentSessionFileDeps
 const { BUG_REPORT_LOG_BUDGET_BYTES, writeSessionBugReport } =
   await import('../../session/sessionBugReport')
 type BugReportDeps = import('../../session/sessionBugReport').BugReportDeps
+const { claimSessionTurn, resetSessionTurnsForTest } = await import('../../session/sessionTurns')
 
 const SESSION_ID = 'recent-session'
 const PI = 'aipg-agent-pi000001'
@@ -176,6 +178,8 @@ beforeEach(async () => {
 afterEach(() => {
   resetSessionFilesForTest()
   resetAgentSessionFilesForTest()
+  resetSessionTurnsForTest()
+  vi.useRealTimers()
 })
 
 describe('Bug Report recent app log', () => {
@@ -195,6 +199,21 @@ describe('Bug Report recent app log', () => {
     const manifest = zip.readAsText('logs/manifest.txt')
     expect(manifest).toContain('only the app run this report was made in')
     expect(manifest).toContain('2026-12-11T09:05:00.000Z')
+  })
+
+  it('covers the turn still running when the report is made, from when it started', async () => {
+    await createSessionFolder(sessionFile([PI]))
+    await saveHarness(PI, 'pi')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-11T10:15:00.000Z'))
+    claimSessionTurn(SESSION_ID, { turnId: 'running', kind: 'agent' })
+    vi.useRealTimers()
+
+    const zip = await report()
+
+    expect(zip.readAsText('logs/app-recent.log')).toBe(
+      '2026-12-11T10:20:00.000Z|error|other|unrelated failure\n',
+    )
   })
 
   it('takes Turn Summaries from the buffer when the app log has none', async () => {

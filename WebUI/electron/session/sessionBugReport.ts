@@ -25,7 +25,7 @@ import {
   recentAppLog,
   type RecentAppLog,
   sessionTurnSummaryWindows,
-  turnSummariesInAppLog,
+  turnSummariesInAppLogFile,
   turnSummariesInRecentLog,
 } from './bugReportRecentLog'
 import {
@@ -380,8 +380,7 @@ async function turnSummaryWindowsFor(
   const sourceDays: string[] = []
   for (const log of appLogs) {
     if (log.day < startDay || log.day > endDay) continue
-    const text = await fs.readFile(log.path, 'utf8').catch(() => '')
-    const own = sessionTurnSummaryWindows(turnSummariesInAppLog(text), session)
+    const own = sessionTurnSummaryWindows(await turnSummariesInAppLogFile(log.path), session)
     if (own.length === 0) continue
     windows.push(...own)
     sourceDays.push(log.day)

@@ -1,3 +1,5 @@
+import { createReadStream } from 'node:fs'
+import { createInterface } from 'node:readline'
 import {
   TURN_SUMMARY_SOURCE,
   parseTurnSummary,
@@ -5,7 +7,6 @@ import {
   type TurnSummary,
 } from '../agent/turnSummary'
 import type { RecentLogEntry, RecentLogSnapshot } from '../observability/recentLogBuffer'
-import { textLines } from './bugReportText'
 import { insideTurnWindows, type TurnWindow } from './bugReportTurnWindows'
 
 export const RECENT_LOG_NAME = 'app-recent.log'
@@ -14,8 +15,20 @@ export type SessionTurnRef = { sessionId: string; harnessSessionIds: ReadonlySet
 
 const isSummary = (summary: TurnSummary | null): summary is TurnSummary => summary !== null
 
-export function turnSummariesInAppLog(text: string): TurnSummary[] {
-  return textLines(text).map(parseTurnSummaryLine).filter(isSummary)
+export async function turnSummariesInAppLogFile(filePath: string): Promise<TurnSummary[]> {
+  const summaries: TurnSummary[] = []
+  const stream = createReadStream(filePath, { encoding: 'utf8' })
+  try {
+    for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+      const summary = parseTurnSummaryLine(line)
+      if (summary) summaries.push(summary)
+    }
+  } catch {
+    return []
+  } finally {
+    stream.destroy()
+  }
+  return summaries
 }
 
 export function turnSummariesInRecentLog(entries: RecentLogEntry[]): TurnSummary[] {

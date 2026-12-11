@@ -1,9 +1,12 @@
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { RecentLogEntry } from '../../observability/recentLogBuffer'
 import {
   recentAppLog,
   sessionTurnSummaryWindows,
-  turnSummariesInAppLog,
+  turnSummariesInAppLogFile,
   turnSummariesInRecentLog,
 } from '../../session/bugReportRecentLog'
 
@@ -27,7 +30,7 @@ function summary(fields: Record<string, unknown>): string {
 const at = (iso: string) => Date.parse(iso)
 
 describe('Turn Summary windows', () => {
-  it("takes [startedAt, endedAt] of the Session's own summaries from app log lines", () => {
+  it("takes [startedAt, endedAt] of the Session's own summaries from an app log file", async () => {
     const log = [
       '2026-12-11T09:59:00.000Z|agent|unrelated',
       `2026-12-11T10:01:00.000Z|turn-summary|${summary({ sessionRef: SESSION, startedAt: '2026-12-11T10:00:00.000Z' })}`,
@@ -35,8 +38,17 @@ describe('Turn Summary windows', () => {
       `2026-12-11T10:08:00.000Z|turn-summary|${summary({ startedAt: '2026-12-11T10:07:00.000Z', endedAt: '2026-12-11T10:08:00.000Z' })}`,
       `2026-12-11T10:09:00.000Z|turn-summary|${summary({ sessionRef: SESSION, origin: 'dashboard', endedAt: '2026-12-11T10:09:00.000Z' })}`,
     ].join('\r\n')
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-turn-summaries-'))
+    const file = path.join(directory, 'aip-2026-12-11.log')
+    await fs.writeFile(file, log)
 
-    const windows = sessionTurnSummaryWindows(turnSummariesInAppLog(log), {
+    let summaries
+    try {
+      summaries = await turnSummariesInAppLogFile(file)
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true })
+    }
+    const windows = sessionTurnSummaryWindows(summaries, {
       sessionId: SESSION,
       harnessSessionIds: new Set([OWN]),
     })
@@ -45,6 +57,12 @@ describe('Turn Summary windows', () => {
       { startMs: at('2026-12-11T10:00:00.000Z'), endMs: at('2026-12-11T10:01:00.000Z') },
       { startMs: at('2026-12-11T10:07:00.000Z'), endMs: at('2026-12-11T10:08:00.000Z') },
     ])
+  })
+
+  it('reads no summaries from a log file that cannot be read', async () => {
+    expect(await turnSummariesInAppLogFile(path.join(os.tmpdir(), 'aipg-no-such-log.log'))).toEqual(
+      [],
+    )
   })
 
   it('reads summaries from buffered entries too', () => {

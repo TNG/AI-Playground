@@ -24,7 +24,8 @@ export async function turnSummariesInAppLogFile(filePath: string): Promise<TurnS
       if (summary) summaries.push(summary)
     }
   } catch {
-    return []
+    // A file locked or rotated partway through still gives the lines read before.
+    return summaries
   } finally {
     stream.destroy()
   }

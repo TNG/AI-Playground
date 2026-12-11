@@ -119,7 +119,7 @@ async function pollMirror(): Promise<void> {
     for (const session of await recentHermesSessions(access)) {
       if (seenStamps.get(session.id) === session.stamp) continue
       seenStamps.set(session.id, session.stamp)
-      await mirrorHermesSession(session.rootId ?? session.id, access)
+      await mirrorHermesSession(session.rootId ?? session.id, access, service?.dashboardModel())
     }
   } finally {
     polling = false

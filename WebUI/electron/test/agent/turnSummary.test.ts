@@ -212,6 +212,24 @@ describe('a dashboard turn the mirror copied', () => {
       outcome: 'completed',
     })
   })
+
+  it("names the model Hermes' dashboard runs, local or cloud", () => {
+    const base = { harnessSessionId: 'aipg-agent-1', turnId: 't', toolNames: [], endedAt: ENDED }
+    expect(
+      dashboardTurnSummary({ ...base, hermesModel: 'llamaCPP/unsloth/Qwen-GGUF/qwen.gguf' }),
+    ).toMatchObject({
+      modelSource: 'local',
+      backend: 'llamaCPP',
+      model: 'unsloth/Qwen-GGUF/qwen.gguf',
+    })
+    expect(dashboardTurnSummary({ ...base, hermesModel: 'cloud/openai/gpt-5' })).toMatchObject({
+      modelSource: 'cloud',
+      backend: 'cloud',
+      cloudProvider: 'openai',
+      model: 'gpt-5',
+    })
+    expect(dashboardTurnSummary({ ...base, hermesModel: 'aipg-local' })).not.toHaveProperty('model')
+  })
 })
 
 describe('the Turn Summary line', () => {

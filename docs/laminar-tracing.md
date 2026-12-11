@@ -9,8 +9,7 @@ prompt tokens and cache reuse per step. Developer opt-in: no config file, nothin
 ## Switch and configuration
 
 `electron/observability/laminar.ts` reads `WebUI/external/laminar.dev.json`, then
-`laminar.localhost.json` (both gitignored; copy `laminar.dev.example.json`). The renderer learns
-whether tracing is on over `getLaminarConfig` (`src/lib/laminarTelemetry.ts`).
+`laminar.localhost.json` (both gitignored; copy `laminar.dev.example.json`).
 
 ```json
 {
@@ -43,9 +42,6 @@ stamping span processor (`stampingSpanProcessor`).
 - Main initializes the SDK first, with explicit ports — the Pi extension's own `initTracing` passes
   only `baseUrl` (so a self-hosted instance would get the cloud's ports) and is a no-op once
   initialized.
-- `LMNR_MAX_CHARS` is set from `maxChars` (default 1M) — the extension's 20k default truncates the
-  recorded message list from the _end_, so from turn two the new user message is cut and Laminar
-  shows no Input. On an LLM span, empty `input` is healthy; `… [truncated N chars]` is this bug.
 - `forceHttp: true` — the gRPC exporter needs a native addon inside Electron.
 - The stamping processor is a plain object wrapping a `LaminarSpanProcessor`, never a subclass —
   `Laminar.initialize` unwraps its own class and discards the object, hooks included.
@@ -56,12 +52,14 @@ Laminar's own Pi extension traces each run, added through `additionalExtensionPa
 `electron/agent/piSessionLifecycle.ts`: `pi agent run` → `LLM call (turn N)` + one span per tool,
 with `gen_ai.usage.*` including `cache_read_input_tokens`.
 
-- The extension is wired in by the harness, not as a capability — it is not a per-session user choice.
+- The extension is wired in by the harness, not as a capability — it is not a per-session user
+  choice.
 - The agent's trace context is a getter (`traceContext` in `piModelRuntime.ts`) read per span, and
   `reapplySession` re-sets it — thinking can go off mid-run, and another session's turn may have
   run in between.
 - Call speeds come from `piCallTiming.ts`, a `fetch` wrapper that reads the final SSE event of each
-  call to the session's endpoint — Pi uses its own fetch, so there is no AI SDK hook to read them from.
+  call to the session's endpoint — Pi does not call through the AI SDK, so there is no hook to read
+  them from.
 - Every llama.cpp agent turn asks for `timings_per_token: true` (`copySamplingParams`) — the
   metrics footer needs it as well as tracing.
 - The endpoint matched for timings is asked for per request — the local LLM server can come back on
@@ -88,19 +86,14 @@ Chat inference runs in main, so `registerMainChatTelemetry()` registers Laminar'
 - The run's `onStart` is created inside `Laminar.withSpan(openMediaToolSpan())`
   (`underMediaToolCall`) — the AI SDK reads its parent off the OTel context, which nothing sets, so
   the specialist's calls would otherwise form a separate trace.
-- The delegated flag is spent on one `onStart` — the parent may be Pi, which never sends a context
-  that would clear it, so a lingering flag would adopt the next unrelated AI SDK call.
-- Media tool spans are recognized by name at start (`media`, `generateImage`, `editImage`,
-  `comfyUI`, `comfyUiImageEdit`; AI SDK ones prefixed `ai.tool `) — the AI SDK sets the span type
-  one statement after creation.
-- An unparented child attaches to the **oldest** open media tool span — parallel tool calls (a
-  spritesheet) are served one at a time in call order by the orchestrator, so the oldest is the
-  one running.
+- The delegated flag is spent on one `onStart` — the parent may be Pi, which never starts an AI SDK
+  run that would clear it, so a lingering flag would adopt the next unrelated AI SDK call.
 
 ## What gets stamped
 
 `electron/observability/laminarAttributes.ts` stamps both surfaces from the processor's `onStart`
-(trace metadata, `lmnr.association.properties.metadata.<key>`) and `onEnd` (LLM-span numbers).
+(trace metadata, `lmnr.association.properties.metadata.<key>`) and `onEnd` (LLM-span numbers, run
+totals).
 
 | Where          | Key                                                                   | Value                                                       |
 | -------------- | --------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -119,9 +112,10 @@ Chat inference runs in main, so `registerMainChatTelemetry()` registers Laminar'
 | LLM span       | `aipg.gpu.*`, `aipg.host.*`                                           | util / memory over the call                                 |
 
 - Stamping goes through the processor, not `Laminar.setSpanAttributes()` — neither Pi's extension
-  nor the AI SDK integration puts its spans on the OTel context, but both create them via the tracer.
-- Agent metadata lands on every span, chat metadata on `ai.streamText` only — Pi's spans are all
-  parentless at start and are linked by path attributes afterwards.
+  nor the AI SDK integration puts its spans on the OTel context, but both create them via the
+  tracer.
+- Trace metadata is stamped on root spans only: `pi agent run` for an agent run, `ai.streamText`
+  for a chat turn.
 - `hostname` is stamped even without a turn context, and version / launch line come off the live
   service (`llmServerSnapshot.ts`) — two test boxes must never look interchangeable.
 - Speeds prefer llama.cpp's own `timings` (prefill vs generation, `cache_n`); OVMS and cloud fall
@@ -156,20 +150,18 @@ Traces-list custom columns (save the layout as a table view):
 | Prefill tok/s | `simpleJSONExtractFloat(metadata, 'prefillTps')` |
 | LLM calls     | `simpleJSONExtractFloat(metadata, 'llmCalls')`   |
 
-## Renderer spans
+## Media tool spans
 
-`@lmnr-ai/lmnr` cannot run in the renderer (Node library, `nodeIntegration` off), so
-`src/lib/laminarSpans.ts` (`startTraceSpan`, `withTraceSpan`) sends `aipgSpanStart` /
-`aipgSpanEnd` over the `laminarTelemetryEvent` channel; `electron/observability/laminarSpans.ts`
-turns them into real spans, parented to an explicit `parentId` or else the oldest open media tool
-span (a root, still `hostname`-stamped, when none is open).
+`electron/observability/mediaToolSpans.ts` tracks open media tool spans from the stamping
+processor, and `openMediaToolSpan()` hands the delegated run its parent.
 
-- Late attributes and input ride the end event — a span exports when it ends, so per-tick updates
-  would be IPC nobody reads.
-- Current gap: the bridge has no live producer. Its one call site (`models.download` in
-  `imageGenerationPresets.ensureModelsAreAvailableFor`) is never called and
-  `src/lib/comfyTraceParameters.ts` is unused, so ComfyUI work (backend start, GPU swap, model load,
-  generation) shows only as the duration of the media tool span.
+- Recognized by name at start (`media`, `generateImage`, `editImage`, `comfyUI`,
+  `comfyUiImageEdit`; AI SDK ones prefixed `ai.tool `) — the AI SDK sets the span type one statement
+  after creation.
+- The **oldest** open one is the parent — parallel tool calls (a spritesheet) are served one at a
+  time in call order by the orchestrator, so the oldest is the one running.
+- ComfyUI work (backend start, GPU swap, model load, generation) is not spanned; it shows only as
+  the media tool span's duration.
 
 ## Running and verifying
 
@@ -181,14 +173,14 @@ cp .env.example .env   # set LLM_* (only Laminar's own AI features use them)
 docker compose up -d
 ```
 
-Put its project key in `laminar.localhost.json`. The team instance is `https://laminar.aipg.aws.thenerdgroup.ai` (ingestion
+Put its project key in `laminar.localhost.json`. The team instance is
+`https://laminar.aipg.aws.thenerdgroup.ai` (ingestion
 `https://api.laminar.aipg.aws.thenerdgroup.ai`, ports 443 / 8443), key in `laminar.dev.json`. Cap
 container logs in a `docker-compose.override.yml` — a full disk stops ingestion and reads like the
 app broke.
 
-Check the main log for `[laminar]: tracing to <endpoint>` and the renderer console for
-`[laminar] renderer spans via main to …`, run one chat and one agent turn, then query rather than
-guess (ClickHouse on a local stack, or Laminar's SQL editor):
+Check the main log for `[laminar]: tracing to <endpoint>`, run one chat and one agent turn, then
+query rather than guess (ClickHouse on a local stack, or Laminar's SQL editor):
 
 ```sql
 SELECT

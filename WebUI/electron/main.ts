@@ -529,9 +529,7 @@ import {
 import { registerSettingsPersist } from './adapters/hardware/defaultDeviceSelection.ts'
 import { appShutdown, type ShutdownCause } from './kernel/shutdown.ts'
 import {
-  handleChatTelemetryEvent,
   initLaminarTracing,
-  laminarConfig,
   noteLlamaCppChatTimings,
   noteMainChatTurnContext,
   shutdownLaminarTracing,
@@ -2082,7 +2080,6 @@ function initEventHandle() {
     loadDemoProfile,
     getAudioDir,
     saveGeneratedAudioFile,
-    laminarConfig,
     ensureChatBackendReady,
     rememberChatBackendLoad,
     setLastChatBackendLoadActive,
@@ -2112,7 +2109,6 @@ function initEventHandle() {
       getLocalPathFromAipgMediaUrl,
       thinClientMediaCopy,
       externalRes,
-      handleChatTelemetryEvent,
       setVerboseAgentLogging,
     }),
   )

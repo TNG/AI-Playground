@@ -2,7 +2,12 @@
   <SessionAssistantBubble v-if="artifacts.length > 0 || !phase">
     <AudioArtifactCard v-for="artifact in artifacts" :key="artifact.id" :artifact="artifact" />
     <template v-if="kind === 'stt'">
-      <p v-if="status === 'completed'" class="whitespace-pre-wrap wrap-break-word">
+      <p
+        v-if="status === 'completed'"
+        role="region"
+        aria-label="Assistant reply"
+        class="whitespace-pre-wrap wrap-break-word"
+      >
         {{ transcript }}
       </p>
       <p v-else-if="status === 'failed'" class="text-sm text-red-500 wrap-break-word">

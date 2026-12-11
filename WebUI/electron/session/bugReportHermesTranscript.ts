@@ -3,12 +3,13 @@ import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import type { HermesCli } from '../adapters/backends/hermesBackendService.ts'
 import { stripInlineMedia } from './bugReportInlineMedia'
 import { homeScrubber, mapStrings, textLines, type TextMapper } from './bugReportText'
 
-export type HermesCliRunner = (args: string[], signal: AbortSignal) => Promise<void>
+export type { HermesCli }
 
-export type HermesCli = { bin: string; env: NodeJS.ProcessEnv; cwd: string }
+export type HermesCliRunner = (args: string[], signal: AbortSignal) => Promise<void>
 
 export type HermesTranscriptOptions = { homeDirectory?: string; timeoutMs?: number }
 

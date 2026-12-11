@@ -14,7 +14,6 @@ import {
 } from '../install/processLifecycle.ts'
 import { getBundledBackendVersionSync } from '../remoteUpdates.ts'
 import type { HermesDashboardPhase, HermesDashboardProblem } from '@/types/agentIpc'
-import type { HermesCli } from '../../session/bugReportHermesTranscript.ts'
 import {
   buildHermesConfig,
   buildHermesEnv,
@@ -67,6 +66,8 @@ export function hermesDashboardProblemOf(error: unknown): HermesDashboardProblem
 
 /** Where AIPG's own endpoints are, for Hermes to call back into. Set by the integration wiring. */
 export type HermesIntegrationEndpoints = { llm: HermesEndpoint; mcp?: HermesEndpoint }
+
+export type HermesCli = { bin: string; env: NodeJS.ProcessEnv; cwd: string }
 
 export type HermesApiAccess = { baseUrl: string; headers: Record<string, string> }
 

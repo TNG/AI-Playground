@@ -13,6 +13,9 @@ Electron main process orchestrates Vue.js frontend and multiple Python/native ba
 - Use **composition over inheritance** — never introduce new class hierarchies.
 - Do **not** use classes unless extending an existing set of classes of the same type.
 - Use **`type`** instead of `interface`, unless an interface is strictly necessary for implementation.
+- **Sign off every commit** (`git commit -s`). The repo's DCO check blocks a PR while any of its
+  commits lacks a `Signed-off-by: Name <email>` line. Fix commits made without it with
+  `git rebase --signoff <base>`, then `git push --force-with-lease`.
 - **Comment only when it is extremely important**, and keep it to one line where possible.
   See [Comments](#comments).
 - **Never auto-download model weights.** Installing a backend (its `set_up()`) installs only the

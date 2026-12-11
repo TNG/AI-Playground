@@ -52,7 +52,7 @@ function t(key: string): string {
   return languages[key] ?? key
 }
 
-const rowGroups = computed(() => groupComponentRows(manager.rows))
+const rowGroups = computed(() => groupComponentRows(manager.rows.filter((row) => row.listed)))
 
 function toRowView(row: ComponentRow): SetupWizardRowView {
   return {

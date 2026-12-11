@@ -194,7 +194,7 @@ const resolvedModeOptions = computed(() => {
   }))
 })
 
-const rowGroups = computed(() => groupComponentRows(wizard.backendRows))
+const rowGroups = computed(() => groupComponentRows(wizard.backendRows.filter((row) => row.listed)))
 
 const coreServicesNeedsAttention = computed(() =>
   rowGroups.value.coreDependents.some(

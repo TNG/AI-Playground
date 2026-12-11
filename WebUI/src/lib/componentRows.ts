@@ -48,6 +48,8 @@ export type DerivedComponentRow = {
   failed: boolean
   busy: boolean
   availableInCurrentMode: boolean
+  /** False for a row the mode leaves out of the list; it still counts for busy and health. */
+  listed: boolean
   state: ComponentRowState
   status: BackendStatus
   displayStatus: BackendStatus
@@ -140,8 +142,7 @@ function stateFor(
 
 /** Every status, eligibility and attention rule both the wizard (draft) and the manager (live) use. */
 export function deriveComponentRows(input: ComponentRowsInput): DerivedComponentRow[] {
-  const listed = input.serviceNames.filter((name) => isComponentListedInMode(input.mode, name))
-  return listed.map((serviceName) => {
+  return input.serviceNames.map((serviceName) => {
     const info = input.infoFor(serviceName)
     const isRequired = info?.isRequired ?? serviceName === 'ai-backend'
     const available = isComponentAvailableInMode(input.mode, serviceName)
@@ -235,6 +236,7 @@ export function deriveComponentRows(input: ComponentRowsInput): DerivedComponent
       failed,
       busy,
       availableInCurrentMode: available,
+      listed: isComponentListedInMode(input.mode, serviceName),
       state,
       status,
       displayStatus: statusForState(state),

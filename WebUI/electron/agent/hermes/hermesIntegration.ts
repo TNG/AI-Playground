@@ -242,7 +242,12 @@ async function admitDashboardRequest(
   return () => finishTextRequest(runId)
 }
 
-let idleTools: { abort: AbortController; stopMedia: () => void } | null = null
+let idleTools: {
+  sessionId: string
+  workspaceDir: string
+  abort: AbortController
+  stopMedia: () => void
+} | null = null
 let idleToolsBuild = 0
 
 /** Media saved into the workspace while no AIPG turn runs there is the dashboard turn's. */
@@ -260,13 +265,29 @@ function collectDashboardMedia(sessionId: string, workspaceDir: string): () => v
 /** The Session's AIPG tools, as its next turn would get them; media they make lands in its folder. */
 async function serveIdleTools(mcp: AipgMcpServer, request: HermesIdleTargetRequest | null) {
   const build = (idleToolsBuild += 1)
-  idleTools?.abort.abort()
-  idleTools?.stopMedia()
-  idleTools = null
-  mcp.setIdleTurn(null)
-  if (!request || !fs.existsSync(request.workspaceDir)) return
+  const retire = (previous: typeof idleTools) => {
+    previous?.abort.abort()
+    previous?.stopMedia()
+  }
+  const clear = () => {
+    retire(idleTools)
+    idleTools = null
+    mcp.setIdleTurn(null)
+  }
+  if (!request || !fs.existsSync(request.workspaceDir)) {
+    clear()
+    return
+  }
   try {
     const workspaceDir = fs.realpathSync(path.resolve(request.workspaceDir))
+    // A settings change keeps the old tools listed while the new ones build: clearing first tells
+    // Hermes there are none. Another Session's or folder's tools must not serve that gap.
+    if (
+      idleTools &&
+      (idleTools.sessionId !== request.sessionId || idleTools.workspaceDir !== workspaceDir)
+    ) {
+      clear()
+    }
     const attachments = await storedAttachmentsFolder(request, workspaceDir)
     const config = withoutSwitchedOffMedia(request)
     const { tools } = await aipgToolsFor(
@@ -282,15 +303,23 @@ async function serveIdleTools(mcp: AipgMcpServer, request: HermesIdleTargetReque
       tools.map((tool) => tool.name),
     )
     const abort = new AbortController()
-    idleTools = { abort, stopMedia: collectDashboardMedia(sessionId, workspaceDir) }
+    const previous = idleTools
+    idleTools = {
+      sessionId,
+      workspaceDir,
+      abort,
+      stopMedia: collectDashboardMedia(sessionId, workspaceDir),
+    }
     mcp.setIdleTurn({
       tools,
       workspaceDir,
       signal: abort.signal,
       onResult: (toolName, result) => recordDashboardToolResult(sessionId, toolName, result),
     })
+    retire(previous)
   } catch (error) {
     appLoggerInstance.warn(`Hermes dashboard tools unavailable: ${error}`, LOG_SOURCE)
+    if (build === idleToolsBuild) clear()
   }
 }
 

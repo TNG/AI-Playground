@@ -95,6 +95,14 @@ export function rewriteCompletionBody(
     ...(target.samplingParams ?? {}),
     model: target.model,
   }
+  // Hermes' side requests (session titles) turn reasoning off; the Session's thinking switch must
+  // not turn it back on, or a one-line title thinks until Hermes times it out.
+  if (body.reasoning_effort === 'none') {
+    rewritten.chat_template_kwargs = {
+      ...((rewritten.chat_template_kwargs as Record<string, unknown> | undefined) ?? {}),
+      enable_thinking: false,
+    }
+  }
   const uncapped = body.max_tokens === undefined && body.max_completion_tokens === undefined
   if (target.maxOutputTokens && uncapped) {
     rewritten.max_tokens = target.contextWindow

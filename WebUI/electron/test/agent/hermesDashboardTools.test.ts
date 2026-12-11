@@ -72,12 +72,16 @@ wireHermesService({
 
 // Chats typed in Hermes' own web UI reach AIPG's tools while no AIPG turn runs.
 describe("the Hermes dashboard's AIPG tools", () => {
-  async function serve(): Promise<Parameters<ToolsFor>> {
+  const newWorkspace = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-dashboard-'))
+
+  async function serve(
+    target: { sessionId?: string; workspaceDir?: string } = {},
+  ): Promise<Parameters<ToolsFor>> {
     aipgToolsFor.mockClear()
     setIdleTurn.mockClear()
     await setHermesIdleTarget({
-      sessionId: SESSION,
-      workspaceDir: fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-dashboard-')),
+      sessionId: target.sessionId ?? SESSION,
+      workspaceDir: target.workspaceDir ?? newWorkspace(),
       harness: 'hermes',
       modelConfig: { source: 'local', model: 'm', backend: 'llamaCPP', baseUrl: 'http://x' },
       toolSpecs: [GENERATE, EDIT_OFF],
@@ -109,5 +113,34 @@ describe("the Hermes dashboard's AIPG tools", () => {
     ])
     expect(media.specialist()?.enableGate).toBeUndefined()
     expect(media.directMedia()?.gate).toBeUndefined()
+  })
+
+  it('stay listed while a settings change rebuilds them', async () => {
+    const workspaceDir = newWorkspace()
+    await serve({ workspaceDir })
+
+    await serve({ workspaceDir })
+
+    expect(setIdleTurn).toHaveBeenCalledTimes(1)
+    expect(setIdleTurn).not.toHaveBeenCalledWith(null)
+  })
+
+  it("are withdrawn before another Session's tools build", async () => {
+    const workspaceDir = newWorkspace()
+    await serve({ workspaceDir })
+
+    await serve({ sessionId: 'aipg-agent-other', workspaceDir })
+
+    expect(setIdleTurn.mock.calls[0]).toEqual([null])
+    expect(setIdleTurn).toHaveBeenCalledTimes(2)
+  })
+
+  it('are withdrawn when no Session is open', async () => {
+    await serve()
+    setIdleTurn.mockClear()
+
+    await setHermesIdleTarget(null)
+
+    await vi.waitFor(() => expect(setIdleTurn).toHaveBeenCalledWith(null))
   })
 })

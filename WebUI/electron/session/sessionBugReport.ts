@@ -579,6 +579,8 @@ function readmeFor({
       'to its tail and older days are dropped.',
       'Untagged Hermes lines are selected by time only, so lines of a turn that ran in another Session',
       'at the same time can appear. Lines tagged with another Hermes session are always left out.',
+      "Hermes log times carry no offset, so they are converted with the reporter's UTC offset at",
+      'report time; a daylight saving change inside the Session shifts its turn windows by an hour.',
       'Logs come from the primary log directory, or the per-user fallback when the primary one has no',
       'log files or cannot be read. The two directories are not merged.',
     ].join('\n') + '\n'

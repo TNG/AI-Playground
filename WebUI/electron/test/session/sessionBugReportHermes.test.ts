@@ -339,5 +339,6 @@ describe('Bug Report Hermes log', () => {
 
     expect(readme).toContain('logs/hermes/agent.log')
     expect(readme).toMatch(/another Session/)
+    expect(readme).toMatch(/daylight saving change inside the Session shifts/)
   })
 })

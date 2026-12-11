@@ -211,7 +211,10 @@
                   <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_HARNESS }}</li>
                   <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_HERMES }}</li>
                   <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT }}</li>
+                  <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_HERMES_CONFIG }}</li>
                   <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_LOGS }}</li>
+                  <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_RECENT_LOG }}</li>
+                  <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_HERMES_LOGS }}</li>
                   <li>{{ languages.SESSIONS_BUG_REPORT_CONTENTS_README }}</li>
                 </ul>
               </div>

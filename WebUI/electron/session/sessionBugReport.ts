@@ -7,6 +7,14 @@ import { readAgentSessionRecord } from '../persist/agentSessionFiles'
 import { readHistoryFile, readSessionFile, readSessionFileText } from '../persist/sessionFiles'
 import { fallbackLogDirectory, listAppLogFiles, type AppLogFile } from '../observability/logger'
 import { collectHermesLogs, type HermesHarnessSession } from './bugReportHermesLog'
+import {
+  HERMES_CONFIG_ENTRY,
+  hermesEnvironmentNames,
+  readHermesConfigEntry,
+  type HermesConfigEntry,
+  type HermesEnvironmentNames,
+  type HermesReportSource,
+} from './bugReportHermesConfig'
 
 export type BugReportEnvironmentSnapshot = {
   app: { version: string; commit: string }
@@ -21,15 +29,19 @@ export type BugReportEnvironmentSnapshot = {
   selectedModelIds: string[]
 }
 
-export type BugReportEnvironment = BugReportEnvironmentSnapshot & { presets: string[] }
+export type BugReportEnvironment = BugReportEnvironmentSnapshot & {
+  presets: string[]
+  hermes?: HermesEnvironmentNames
+}
 
 export type BugReportDeps = {
   now: () => Date
   logDirectory: string
   fallbackLogDirectory?: string
   comfyuiLogPath?: string | null
-  hermesHome?: string | null
   environment?: BugReportEnvironmentSnapshot
+  /** Absent when Hermes is not installed. */
+  hermes?: HermesReportSource | null
 }
 
 export type BugReportArchive = {
@@ -108,6 +120,7 @@ function pathFree(value: string): string {
 function environmentFor(
   file: SessionFile,
   snapshot: BugReportEnvironmentSnapshot | undefined,
+  hermes: HermesReportSource | null | undefined,
 ): BugReportEnvironment {
   const source = snapshot ?? EMPTY_ENVIRONMENT
   const backendVersions: Record<string, string> = {}
@@ -131,6 +144,7 @@ function environmentFor(
     backendVersions,
     selectedModelIds: source.selectedModelIds.map(pathFree),
     presets: file.presetsUsed.map(pathFree),
+    ...(hermes ? { hermes: hermesEnvironmentNames(hermes.env) } : {}),
   }
 }
 
@@ -373,7 +387,7 @@ async function collectLogs(
   }
 
   const hermes = await collectHermesLogs({
-    hermesHome: deps.hermesHome,
+    hermesHome: deps.hermes?.home,
     harnessSessions: hermesSessions,
     utcOffsetMinutes: deps.environment?.utcOffsetMinutes ?? -now.getTimezoneOffset(),
     budgetBytes: remaining,
@@ -428,7 +442,24 @@ function harnessReadme(harness: HarnessRecords): string[] {
   return lines
 }
 
-function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): string {
+function hermesReadme(config: HermesConfigEntry | null): string[] {
+  if (!config) return []
+  return [
+    `${HERMES_CONFIG_ENTRY} - Hermes' config.yaml as it was when the report was made, with every`,
+    '  value under a key naming a key, token, secret, authorization or password replaced by',
+    "  <redacted> and the user's home folder replaced by ~. Hermes' .env is never included.",
+    `  ${ENVIRONMENT_ENTRY} "hermes" lists which web search provider and proxy variables were set;`,
+    '  their values are never included.',
+    ...(config.kind === 'omitted' ? [`  ${config.note}`] : []),
+  ]
+}
+
+function readmeFor(
+  file: SessionFile,
+  now: Date,
+  harness: HarnessRecords,
+  hermes: HermesConfigEntry | null,
+): string {
   return (
     [
       'AI Playground Bug Report',
@@ -468,6 +499,7 @@ function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): strin
       '  Hermes log files were read and how many lines were kept.',
       `${README_ENTRY} - this file.`,
       ...harnessReadme(harness),
+      ...hermesReadme(hermes),
       '',
       'Known gaps',
       '----------',
@@ -510,16 +542,23 @@ export async function writeSessionBugReport(
     collectHarnessRecords(file),
   ])
   const logs = await collectLogs(deps, file.createdAt, harness.hermes)
-  const environment = environmentFor(file, deps.environment)
+  const environment = environmentFor(file, deps.environment, deps.hermes)
+  const hermesConfig = deps.hermes
+    ? await readHermesConfigEntry(deps.hermes.home, os.homedir())
+    : null
+  const hermesEntries = hermesConfig?.kind === 'included' ? [HERMES_CONFIG_ENTRY] : []
 
   const zip = new AdmZip()
   zip.addFile(SESSION_ENTRY, Buffer.from(record, 'utf8'))
   zip.addFile(HISTORY_ENTRY, Buffer.from(history, 'utf8'))
   for (const entry of harness.entries) zip.addFile(entry.entry, entry.data)
   zip.addFile(ENVIRONMENT_ENTRY, Buffer.from(`${JSON.stringify(environment, null, 2)}\n`, 'utf8'))
+  if (hermesConfig?.kind === 'included') {
+    zip.addFile(HERMES_CONFIG_ENTRY, Buffer.from(hermesConfig.text, 'utf8'))
+  }
   for (const log of logs.entries) zip.addFile(log.entry, log.data)
   zip.addFile(MANIFEST_ENTRY, Buffer.from(logs.manifest, 'utf8'))
-  zip.addFile(README_ENTRY, Buffer.from(readmeFor(file, deps.now(), harness), 'utf8'))
+  zip.addFile(README_ENTRY, Buffer.from(readmeFor(file, deps.now(), harness, hermesConfig), 'utf8'))
 
   const directory = path.dirname(destinationPath)
   const temporary = path.join(
@@ -543,6 +582,7 @@ export async function writeSessionBugReport(
       SESSION_ENTRY,
       HISTORY_ENTRY,
       ...harness.entries.map((entry) => entry.entry),
+      ...hermesEntries,
       MANIFEST_ENTRY,
       ...logs.entries.map((log) => log.entry),
     ],

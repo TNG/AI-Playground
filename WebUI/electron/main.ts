@@ -2223,10 +2223,10 @@ function initEventHandle() {
             (
               serviceRegistry?.getService('comfyui-backend') as ComfyUiBackendService | undefined
             )?.currentLogFilePath() ?? null,
-          hermesHome:
-            hermes instanceof HermesBackendService && hermes.isSetUp ? hermes.hermesHome : null,
           hardwareMode: resolveProductMode(settings),
           services: serviceRegistry?.getServiceInformation() ?? [],
+          hermesHome:
+            hermes instanceof HermesBackendService && hermes.isSetUp ? hermes.hermesHome : null,
         })
       },
       revealBugReport: revealSessionBugReport,

@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import AdmZip from 'adm-zip'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parse } from 'yaml'
 import type { SessionFile } from '@/types/sessionIpc'
 
 const dirs = vi.hoisted(() => ({ real: '', demo: '', agent: '', agentDemo: '' }))
@@ -496,7 +497,9 @@ describe('Bug Report Hermes config', () => {
     ])
     const config = zip.readAsText('hermes/config.yaml')
     expect(config).toContain('<redacted>')
-    expect(config).toContain('~/work')
+    expect((parse(config) as { terminal: { cwd: string } }).terminal.cwd).toBe(
+      path.join('~', 'work'),
+    )
     expect(config).not.toContain('sk-config-secret')
     expect(config).not.toContain(os.homedir())
     expect(zip.getEntries().some((entry) => entry.getData().includes('env-secret'))).toBe(false)

@@ -10,3 +10,11 @@ export function isComponentAvailableInMode(
   if (serviceName === 'hermes-backend' && (mode === 'essentials' || mode === 'studio')) return false
   return true
 }
+
+/** Whether a Component's row is listed at all; the reduced modes leave the Hermes Agent harness out entirely. */
+export function isComponentListedInMode(
+  mode: ProductMode | null,
+  serviceName: BackendServiceName,
+): boolean {
+  return serviceName !== 'hermes-backend' || isComponentAvailableInMode(mode, serviceName)
+}

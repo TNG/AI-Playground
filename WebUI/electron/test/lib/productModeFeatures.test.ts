@@ -4,7 +4,7 @@ import {
   hermesHarnessAvailable,
   overviewsAvailable,
 } from '@/lib/productModeFeatures'
-import { isComponentAvailableInMode } from '@/lib/productModeAvailability'
+import { isComponentAvailableInMode, isComponentListedInMode } from '@/lib/productModeAvailability'
 
 // The reduced modes (Essentials, Studio) ship Game Agent and Quick Coder only;
 // Agent Maker (the Agent Library), Overviews and the Hermes harness belong to
@@ -41,5 +41,14 @@ describe('isComponentAvailableInMode', () => {
     expect(isComponentAvailableInMode('nvidia', 'openvino-backend')).toBe(false)
     expect(isComponentAvailableInMode('studio', 'openvino-backend')).toBe(true)
     expect(isComponentAvailableInMode('agent-box', 'openvino-backend')).toBe(true)
+  })
+})
+
+describe('isComponentListedInMode', () => {
+  it('leaves the Hermes row out of the reduced modes but keeps OpenVINO dimmed on NVIDIA', () => {
+    expect(isComponentListedInMode('essentials', 'hermes-backend')).toBe(false)
+    expect(isComponentListedInMode('studio', 'hermes-backend')).toBe(false)
+    expect(isComponentListedInMode('agent-box', 'hermes-backend')).toBe(true)
+    expect(isComponentListedInMode('nvidia', 'openvino-backend')).toBe(true)
   })
 })

@@ -1,5 +1,5 @@
 import type { BackendServiceName } from '@/assets/js/store/backendServices'
-import { isComponentAvailableInMode } from './productModeAvailability'
+import { isComponentAvailableInMode, isComponentListedInMode } from './productModeAvailability'
 import { setupProgressLabel } from './setupProgress'
 import { compareVersions, mapServiceNameToDisplayName, mapStatusToColor } from './utils'
 
@@ -140,7 +140,8 @@ function stateFor(
 
 /** Every status, eligibility and attention rule both the wizard (draft) and the manager (live) use. */
 export function deriveComponentRows(input: ComponentRowsInput): DerivedComponentRow[] {
-  return input.serviceNames.map((serviceName) => {
+  const listed = input.serviceNames.filter((name) => isComponentListedInMode(input.mode, name))
+  return listed.map((serviceName) => {
     const info = input.infoFor(serviceName)
     const isRequired = info?.isRequired ?? serviceName === 'ai-backend'
     const available = isComponentAvailableInMode(input.mode, serviceName)

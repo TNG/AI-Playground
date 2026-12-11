@@ -93,6 +93,10 @@ the fixture launches the built main (`dist/main`, built on demand) against it vi
 `VITE_DEV_SERVER_URL`. **What belongs in an e2e test**, and the details behind everything below:
 `docs/e2e-testing.md`.
 
+**E2E tests are expensive.** Extend an existing spec where it already reaches the state you need
+rather than adding one, keep AI calls to a minimum, and use the smallest model, short prompts and
+light work (small, few-step generations; dummy workflows when only the plumbing is under test).
+
 **"Smoke test" means `npm run e2e:fast`.** When a change asks to be smoke-tested — a dependency
 bump, a backend change, anything a unit test wouldn't catch — run it yourself and report the
 result. Don't ask the user to run it, and don't substitute `npm test` or `--list`.
@@ -125,9 +129,10 @@ appeared", or a blank window with `chrome-error://chromewebdata` failing to load
 `127.0.0.1:<port>`, means a stale instance: close every Electron and rerun.
 
 **Isolation.** Tests are serial (`workers: 1`) and each launches and closes its own Electron on
-the `ai-playground-e2e` userData (`E2E_USER_DATA_DIR`, `fixtures.ts`), with `AIPG_USER_DATA_ROOT`
-pointing the Documents data inside it, so no dev setting leaks in. Delete that folder for a clean
-slate. `remote-kernel.spec.ts` runs two instances on separate seeded userData folders.
+the `ai-playground-e2e` userData (`E2E_USER_DATA_DIR`, `e2eUserDataDir.ts`), with
+`AIPG_USER_DATA_ROOT` pointing the Documents data inside it, so no dev setting leaks in. Delete
+that folder for a clean slate. `remote-kernel.spec.ts` runs two instances on separate seeded
+userData folders.
 
 **Structure.** `fixtures.ts` launches; `AppDriver` (`appDriver.ts`) is the entry point (`wizard`,
 `shell`, `main`, `settings`); page objects live in `pages/`. Keep flows on the driver and page
@@ -263,7 +268,7 @@ WebUI/
     adapters/      # I/O: backends/, install/, hardware/, vram/, mcp/, cloud, updates, web browser
     test/          # tests mirror the source folders
   src/             # Vue app: components/, views/, assets/js/store/ (Pinia), lib/, types/
-  external/        # presets, workflows, models.json, bundled resources
+  external/        # models.json, bundled resources
   e2e/
 service/           # Python Flask model management (NOT inference)
 home-agent/        # Channels transports (Python)
@@ -344,12 +349,13 @@ indent, trailing newline.
   `src/lib/sessionTabs.ts`. App Settings is a dialog (`AppSettingsDialog.vue`). Agents are made
   and scheduled in the Agent Library overlay (`views/AgentLibrary.vue`), never in a Session.
 - **The preset picks the render mode** (`presetToMode()`, `src/lib/presetModes.ts`): a chat preset
-  with `agentPreset: true` (Assistant, Game Agent, Quick Coder) runs on the agent harness (Pi);
-  others run on the chat turn engine. Assistant keeps the chat UI on top (`hasChatAffordances`).
+  with `agentPreset: true` (Assistant, Game Agent, Quick Coder, Overview Agent) runs on the agent
+  harness (Pi); others run on the chat turn engine. Assistant keeps the chat UI on top
+  (`hasChatAffordances`).
 - The prompt bar lists one Assistant Mode for every conversational preset, then the Agent group,
   saved Agents and "Manage Agents…" — `promptBarModel()` (`src/lib/promptBarModel.ts`),
   `listModeFor()`. The Classic bar (`ClassicBottomBar.vue`) flattens it into one row. A New
-  Session switches to the Assistant preset unless gated (`newSession()`).
+  Session starts on its source Session's preset, else Assistant unless gated (`newSession()`).
 
 ### Backend services (dynamic ports)
 
@@ -414,8 +420,8 @@ Details and reasons: `docs/local-inference.md`.
   holds per-user preferences. Active preset names stay Pinia-persisted because boot reads them
   synchronously.
 - **Settings → Developer**: keep models loaded and dev console on startup are always visible;
-  verbose agent logging, dummy media workflows, pretend Phison SSD, OEM vendor override, remote
-  repository and OpenVINO image-gen devices need `showDebugSettingsInUI`.
+  verbose agent logging, dummy media workflows, simulate aiDAPTIV Cache Memory, OEM vendor
+  override, remote repository and OpenVINO image-gen devices need `showDebugSettingsInUI`.
 - **Developer mode** = `npm run dev` or `showDebugSettingsInUI`: `isDeveloperMode()`
   (`electron/kernel/developerMode.ts`) in main, `developerMode()` (`store/debugSettings.ts`) in
   the renderer. It unlocks the test LLM, dummy workflows and the real-shell folder option — main
@@ -515,12 +521,10 @@ build: its `resources` folder). Setup, attributes and reasons: `docs/laminar-tra
 - Never ship a config; every tracing failure logs a warning and leaves tracing off.
 - Keep `initLaminarTracing()` in main before the first Pi session — the Pi extension's own init
   passes only `baseUrl` and its spans would go to the wrong ports.
-- Keep `LMNR_MAX_CHARS` large (config `maxChars`) — a clipped message list leaves follow-up turns
-  with no Input in Laminar.
 - The stamping span processor stays a plain wrapper; `Laminar.initialize` discards a
   `LaminarSpanProcessor` subclass.
-- `@lmnr-ai/lmnr` cannot run in the renderer; renderer spans cross as `aipgSpanStart` /
-  `aipgSpanEnd` and are rebuilt in `electron/observability/laminarSpans.ts`.
+- Tracing lives entirely in main (`electron/observability/`): `@lmnr-ai/lmnr` is a Node library
+  and cannot run in the renderer. ComfyUI work shows only as its media tool span's duration.
 - A nested AI SDK run inside a media tool call calls `markDelegatedMediaRun()` first, or it becomes
   a separate trace.
 - New attributes are `aipg.*`, stamped in `laminarAttributes.ts`; anything the Traces list must
@@ -548,14 +552,14 @@ must be in the VM's egress allowlist (changes apply to new VM sessions only).
 ### Testing inference end-to-end
 
 In developer mode the models store injects a small test model, `LFM2.5-350M-Q4_K_M.gguf`
-(~255 MB, not in `models.json`). Install the backends, pick it in the Inferencing tab, send a
+(not in `models.json`). Install the backends, pick it in the Inferencing tab, send a
 message, and confirm the download. Its 1024-token window is too small for the Pi-backed presets
 (one-token replies) — demo those with Qwen3.5-4B, thinking off.
 
 ### Dummy media workflows
 
 In developer mode `store/devPresets.ts` injects four ComfyUI presets that return placeholder media
-in ~0.3 s using only core nodes — no models, custom nodes or downloads — to smoke-test the media
+instantly using only core nodes — no models, custom nodes or downloads — to smoke-test the media
 plumbing. The developer setting **Use dummy media workflows** (`forceDummyMediaWorkflows`) offers
 the assistant nothing else; without it, ask for them by name.
 
@@ -568,8 +572,8 @@ the assistant nothing else; without it, ask for them by name.
 
 - Prompts are ignored ("No key found for setting prompt" is harmless); width, height and batch size
   are wired. The edit dummy inverts colours, proving the source image reached ComfyUI.
-- The 3D dummy's fixtures (a tiny `.glb` and preview PNG) are generated and uploaded once per
-  session by `ensureDummyFixtures` (`electron/artifact/runner.ts`); its `Load Image` node is
+- The 3D dummy's fixtures (a tiny `.glb` and preview PNG) are generated and uploaded before each
+  3D dummy run by `ensureDummyFixtures` (`electron/artifact/runner.ts`); its `Load Image` node is
   deliberately unconsumed, to keep the "needs a source image" contract.
 
 ## Agent skills

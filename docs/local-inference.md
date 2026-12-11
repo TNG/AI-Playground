@@ -5,7 +5,7 @@
 How a local chat or agent turn reaches llama.cpp or OVMS: what the model catalog may declare, how
 sampling and thinking reach the request body, which `llama-server` flags a model asks for, and the
 request plumbing Pi needs so local agent turns behave like chat turns. VRAM fitting is covered in
-[vram-fit.md](vram-fit.md); planning-phase thinking in the agent docs.
+[vram-fit.md](vram-fit.md); planning-phase thinking in [game-agent.md](game-agent.md).
 
 ## Chat turn flow
 
@@ -13,8 +13,9 @@ Chat presets that are not agent presets (aiDAPTIV and the like) take this path; 
 Pi (see [Pi agent requests](#pi-agent-requests)).
 
 1. The renderer asks download consent (`checkModelAvailability` / `requestDownload`).
-2. `src/lib/chatModel.ts` resolves the turn — model config (`samplingRequestBody`, template
-   kwargs, `readiness`), optional RAG request, tool specs — and sends `chat:submitTurn`.
+2. `store/openAiCompatibleChat.ts` resolves the turn — model config (`buildChatModelConfig` in
+   `src/lib/chatModel.ts`: `samplingRequestBody`, template kwargs, `readiness`), optional RAG
+   request, tool specs — and sends `chat:submitTurn`.
 3. `electron/chat/turnEngine.ts` writes the user message to the conversation file first.
 4. The turn is admitted as a text request on the orchestrator, then `ensureChatBackendReady` loads
    the local model when `readiness` is set.
@@ -40,10 +41,10 @@ the model library (`src/assets/js/models/library.ts`, `store/modelLibrary.ts`).
 ## Sampling and thinking
 
 `inferenceDefaults` holds the publisher's recommendation: top-level keys are the base, `thinking` /
-`instruct` override per mode, `reasoningEffort` names the default depth. `src/lib/samplingDefaults.ts`
-resolves the profile (`resolveSampling`), maps it to wire names (`toRequestBody`) and builds
-`chat_template_kwargs` (`chatTemplateKwargs`). `textInference` exposes the result as
-`samplingRequestBody`; agent turns get the same via `buildSamplingParams` in
+`instruct` override per mode, `reasoningEffort` names the default depth.
+`src/lib/samplingDefaults.ts` resolves the profile (`resolveSampling`), maps it to wire names
+(`toRequestBody`) and builds `chat_template_kwargs` (`chatTemplateKwargs`). `textInference` exposes
+the result as `samplingRequestBody`; agent turns get the same via `buildSamplingParams` in
 `store/agentModeTurn.ts`.
 
 - `temperature` and `reasoningEffort` become defaults of user-facing settings, replaced only while
@@ -154,5 +155,6 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 - `outputTokenBudget` caps a step at the smallest of the target (32k local, 16k cloud), half the
   window, and what is left after a compact — a `write` carries a whole file, and Pi refuses a
   truncated tool call.
-- `piOutputBudget.ts` re-sizes `max_tokens` per local request with the window-scaled slack (floor 512) — pi-ai subtracts a fixed 4096, so at 8k a ~4k prompt gets one token and the step ends
+- `piOutputBudget.ts` re-sizes `max_tokens` per local request with the window-scaled slack, floored
+  at 512 — pi-ai subtracts a fixed 4096, so at 8k a ~4k prompt gets one token and the step ends
   empty with no error.

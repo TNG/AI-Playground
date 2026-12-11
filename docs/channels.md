@@ -36,14 +36,14 @@ open typed questions, wording) is a mirror the window pushes; anything that chan
 - A Session changed on the desktop repaints the Channel that holds it open (LAN chat only),
   debounced 500 ms and held while a reply is still in flight — a turn's writes arrive as a burst.
 - The queue is per Session across Channels, capped at 10 (`CHANNEL_QUEUE_LIMIT`), memory only, and
-  projected to the desktop as `channel-queues` (`store/queuedChannelMessages.ts`) — ADR 0002: a
-  request left over from before a restart is stale.
+  projected to the desktop as `channel-queues` (`store/queuedChannelMessages.ts`) — ADR 0002: the
+  app must not start queued work by itself at launch.
 - The close question reads the queue from main (`queuedWork()`) — queued messages are In-flight
   Work.
 - The window keeps download consent (`downloadConsent.ts`, `channelQuestions.ts`) and voice
   (`remoteSpeech.ts`) for a Channel turn — only the window has the dialog and the speech engine.
-- On the remote kernel, setup and the switch (`channel:*` config rows, `channelHost:*`) are
-  `remote` — the workstation's bots are the only ones; a client configures them.
+- On the remote kernel, setup and the switch (`channel:*` config rows, `channelHost:*` state rows)
+  are `remote` — the workstation's bots are the only ones; a client configures them.
 
 ## Adapters and the Python side
 
@@ -54,8 +54,6 @@ send/<action>}` in `home-agent/web_api.py`. Adapters send through `channelTransp
 installs a transport straight to the backend, the window keeps the IPC bridge.
 
 - Adding a platform touches no shared logic — one adapter, one module, one registry entry.
-- `discord` exists in `ChannelKindSchema` but has no adapter or Python module yet — reserved so
-  config shapes are stable.
 - Credentials are safeStorage blobs written by main (`homeAgentBackendService.ts`); config outlives
   an app window — e2e tests must drive a setting to the value they want, not assume it.
 - Streaming replies are the Notifier's (`electron/agent/replyDrafts.ts`): one edit budget per

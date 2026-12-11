@@ -121,8 +121,9 @@ Harness Session (`observe` in `store/agentModeTurn.ts`).
 
 ## Channels and Schedules run on the workstation only
 
-- The workstation's kernel polls and routes Channels; `channel:*`, `channelHost:*`, `safeStorage:*`
-  are `remote`, so Channel setup on a client configures the workstation's bots.
+- The workstation's kernel polls and routes Channels; the `channel:*` config rows, `channelHost:*`
+  state rows and `safeStorage:*` are `remote`, so Channel setup on a client configures the
+  workstation's bots.
 - A thin client (`isThinClient`, `src/lib/thinClient.ts`) starts no schedule ticker, skips no missed
   slots and leaves run markers without a turn alone — the tasks file is the workstation's, and a run
   waiting for a busy Session has a marker but no turn yet.
@@ -156,12 +157,12 @@ registries register, or the renderer could call rows before they are bound.
 - The startup probe is short (two tries, ~6 s) because the window waits on it; on failure the client
   runs locally (Settings stays usable) while `retryInBackground` probes (5 s doubling to 60 s).
 - Once the workstation answers, the app restarts through the close coordinator.
-- A revoked token or a swapped certificate is final — no retry, at startup or on a live stream
-  (`noteRevoked`); the reason stays until the device pairs again.
+- A revoked token or a swapped certificate is final at startup — no retry; so is a revoked token
+  on a live stream (`noteRevoked`). The reason stays until the device pairs again.
 - A device set to client mode starts no backends, reaps no orphans and skips startup migrations,
   paired or not (`isThinClientDevice`) — on one box the reap would kill the workstation's processes.
 - `rendersWorkstation()` means connected at startup; `isThinClient()` also counts a client that fell
-  back to local — that matters only for Schedules.
+  back to local — that gates Schedules, Trial Runs and the legacy Channels migration.
 
 ## Two instances on one machine (dev)
 

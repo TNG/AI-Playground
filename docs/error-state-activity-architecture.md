@@ -14,9 +14,9 @@ One typed model and one sink per concern; producers report in, the UI reads. Pat
 value), `extractMessage`, `serializeAppError` / `deserializeAppError`, and the cancellation trio
 `createCancellation` / `isCancellation` / `rethrowCancellationAs`.
 
-- Branded with a plain `__isAppError: true` literal, not a `Symbol` — it must survive structured
-  clone across IPC.
-- `toAppError` returns an `AppError` it is handed unchanged (only merging `context`) — a typed error
+- Branded with a plain `__isAppError: true` literal, which `isAppError` checks; across IPC it
+  travels as the unbranded `SerializedAppError` and is rebuilt by `deserializeAppError`.
+- `toAppError` returns an `AppError` it is handed as is (a copy only when `defaults` carry `context`) — a typed error
   from deep down keeps its code and message, and its identity drives de-duplication.
 - Every new well-defined failure gets a stable `code` (`<area>/<what>`) and a short actionable
   `userMessage`; detail goes in `technicalMessage` — the user sees one string, logs see the rest.
@@ -84,7 +84,7 @@ submission, the websocket, per-item seeds, cancellation; streams `artifact-phase
 - Model check and download consent stay renderer-side, reached over `artifact:request` /
   `artifact:respond` (`src/assets/js/artifact/mediaRequestBridge.ts`) — the models store, HF token
   and download dialog live there.
-- `summarizeComfyExecutionError` (`store/comfyUiMessages.ts`) turns ComfyUI's `execution_error`
+- `summarizeComfyExecutionError` (`src/assets/js/store/comfyUiMessages.ts`) turns ComfyUI's `execution_error`
   into a short `userMessage` (size mismatch, OOM, missing file…) — raw tracebacks are not for users.
 
 **Watchdog** — the runner is the single stall owner: one re-arming 5-minute idle timer over every
@@ -172,7 +172,7 @@ flowchart TD
   consent -->|"begin"| backend["activity: backend prep (backend)"]
   consent --> extras["buildTurnExtras()"]
   extras -->|"track"| tools["activity: Preparing tools (tools)"]
-  extras -->|"begin if rag"| ragAct["activity: Searching documents (rag)"]
+  consent -->|"begin if rag"| ragAct["activity: Searching documents (rag)"]
   extras --> send["chat:submitTurn"]
   send --> engine["turnEngine (main): GPU admit, then RAG"]
   engine -->|"chat-rag ends rag activity"| stream["streamText in main"]

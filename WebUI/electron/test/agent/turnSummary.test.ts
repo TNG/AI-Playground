@@ -1,3 +1,5 @@
+import os from 'node:os'
+import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
 
@@ -150,8 +152,8 @@ describe('a Hermes turn summary', () => {
 })
 
 describe('how a turn ended', () => {
-  it('carries the error of a failed turn without the paths in it', () => {
-    const summary = agentTurnSummary({
+  function failedWith(error: string) {
+    return agentTurnSummary({
       config: config({ answer: { channel: 'telegram' } }),
       turnId: 't4',
       harness: 'pi',
@@ -159,18 +161,23 @@ describe('how a turn ended', () => {
       toolNames: [],
       startedAt: STARTED,
       endedAt: ENDED,
-      end: {
-        sessionId: 'aipg-agent-1',
-        turnId: 't4',
-        outcome: 'failed',
-        error: 'Workspace /home/someone/AI-Playground/x is gone; see https://example.com/help',
-      },
+      end: { sessionId: 'aipg-agent-1', turnId: 't4', outcome: 'failed', error },
     })
-    expect(summary).toMatchObject({
+  }
+
+  it('carries the error of a failed turn with the home folder replaced by ~', () => {
+    const file = path.join(os.homedir(), 'My Docs', 'x.json')
+    expect(failedWith(`ENOENT: open ${file}; see https://example.com/help`)).toMatchObject({
       origin: 'channel',
       outcome: 'failed',
-      error: 'Workspace <path> is gone; see https://example.com/help',
+      error: `ENOENT: open ${path.join('~', 'My Docs', 'x.json')}; see https://example.com/help`,
     })
+  })
+
+  it('keeps routes and paths outside the home folder', () => {
+    expect(failedWith('HTTP 500 from POST /v1/chat/completions').error).toBe(
+      'HTTP 500 from POST /v1/chat/completions',
+    )
   })
 
   it('records a turn cancelled before it ran', () => {

@@ -1,9 +1,11 @@
+import os from 'node:os'
 import { z } from 'zod'
 import { appLoggerInstance } from '../observability/logger.ts'
 import { enabledCapabilityIds } from '@/types/agentCapabilities'
 import { hermesFileTools } from '@/lib/agentHarness'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
 import type { AgentTurnEnd } from './agentTurnOutcome.ts'
+import { homeScrubber } from '../session/bugReportText.ts'
 
 export const TURN_SUMMARY_SOURCE = 'turn-summary'
 
@@ -51,17 +53,7 @@ export type AgentTurnSummaryInput = {
   end: AgentTurnEnd
 }
 
-const PATH_PLACEHOLDER = '<path>'
-const PATH_TOKEN = /(^|[\s"'`([{=:])((?:[A-Za-z]:)?[\\/]|~[\\/])[^\s"'`)\]}]*/g
-
-function withoutPaths(text: string): string {
-  return text.replace(PATH_TOKEN, (match, lead: string, root: string, offset: number) =>
-    // `://` in a URL is not a path.
-    lead === ':' && text.slice(offset + 1, offset + 3) === '//' && root === '/'
-      ? match
-      : `${lead}${PATH_PLACEHOLDER}`,
-  )
-}
+const withoutHome = homeScrubber(os.homedir())
 
 function originOf(config: AgentModeTurnConfig): TurnSummary['origin'] {
   if (config.taskRun) return 'task-run'
@@ -102,7 +94,7 @@ function modelFacts(config: AgentModeTurnConfig): Partial<TurnSummary> {
 
 function endFacts(end: AgentTurnEnd): Pick<TurnSummary, 'outcome' | 'error'> {
   return end.outcome === 'failed'
-    ? { outcome: 'failed', error: withoutPaths(end.error) }
+    ? { outcome: 'failed', error: withoutHome(end.error) }
     : { outcome: end.outcome }
 }
 

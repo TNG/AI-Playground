@@ -455,6 +455,81 @@ describe('Bug Report environment', () => {
   })
 })
 
+describe('Bug Report Hermes config', () => {
+  async function writeHermesHome(config: string): Promise<string> {
+    const home = path.join(root, 'hermes')
+    await fs.rm(home, { recursive: true, force: true })
+    await fs.mkdir(home, { recursive: true })
+    await fs.writeFile(path.join(home, 'config.yaml'), config)
+    await fs.writeFile(path.join(home, '.env'), 'API_SERVER_KEY=env-secret\n')
+    return home
+  }
+
+  it('includes the redacted config and the set variable names, never .env', async () => {
+    const id = 'hermes'
+    await createSessionFolder(sessionFile(id))
+    const hermesHome = await writeHermesHome(
+      JSON.stringify({
+        model: { default: 'aipg-local', api_key: 'sk-config-secret' },
+        terminal: { cwd: path.join(os.homedir(), 'work') },
+      }),
+    )
+
+    const target = path.join(destination, 'report.zip')
+    const result = await writeSessionBugReport(
+      id,
+      target,
+      reportDeps({
+        hermes: { home: hermesHome, env: { TAVILY_API_KEY: 'tvly-x', HTTP_PROXY: 'p' } },
+      }),
+    )
+
+    const zip = new AdmZip(target)
+    expect(result.entries).toContain('hermes/config.yaml')
+    expect(readEntries(target).filter((entry) => entry.startsWith('hermes/'))).toEqual([
+      'hermes/config.yaml',
+    ])
+    const config = zip.readAsText('hermes/config.yaml')
+    expect(config).toContain('<redacted>')
+    expect(config).toContain('~/work')
+    expect(config).not.toContain('sk-config-secret')
+    expect(config).not.toContain(os.homedir())
+    expect(zip.getEntries().some((entry) => entry.getData().includes('env-secret'))).toBe(false)
+    expect(JSON.parse(zip.readAsText('environment.json')).hermes).toEqual({
+      webProviderEnv: ['TAVILY_API_KEY'],
+      proxyEnv: ['HTTP_PROXY'],
+    })
+    expect(zip.readAsText('README.txt')).toContain('hermes/config.yaml')
+  })
+
+  it('omits an unparseable config and says so', async () => {
+    const id = 'hermes-broken'
+    await createSessionFolder(sessionFile(id))
+    const hermesHome = await writeHermesHome('model: [unclosed')
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps({ hermes: { home: hermesHome, env: {} } }))
+
+    expect(readEntries(target)).not.toContain('hermes/config.yaml')
+    expect(new AdmZip(target).readAsText('README.txt')).toMatch(
+      /hermes\/config\.yaml was omitted: it could not be parsed/,
+    )
+  })
+
+  it('leaves Hermes out when it is not installed', async () => {
+    const id = 'no-hermes'
+    await createSessionFolder(sessionFile(id))
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    expect(readEntries(target)).not.toContain('hermes/config.yaml')
+    expect(JSON.parse(new AdmZip(target).readAsText('environment.json'))).not.toHaveProperty(
+      'hermes',
+    )
+  })
+})
+
 describe('Bug Report logs', () => {
   const BUDGET = BUG_REPORT_LOG_BUDGET_BYTES
 

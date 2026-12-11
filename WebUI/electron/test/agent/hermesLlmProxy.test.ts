@@ -218,3 +218,27 @@ describe('the output cap', () => {
     expect(rewriteCompletionBody(body, target).max_tokens).toBeUndefined()
   })
 })
+
+describe('the thinking switch', () => {
+  const target = {
+    baseUrl: () => 'http://x',
+    model: 'm',
+    samplingParams: { chat_template_kwargs: { enable_thinking: true, reasoning_effort: 'low' } },
+  }
+  const body = { model: 'hermes', messages: [{ role: 'user', content: 'hi' }] }
+
+  it("follows the Session's thinking switch on a turn", () => {
+    expect(rewriteCompletionBody(body, target).chat_template_kwargs).toEqual({
+      enable_thinking: true,
+      reasoning_effort: 'low',
+    })
+  })
+
+  it('stays off for a request Hermes sends without reasoning, such as a session title', () => {
+    const title = { ...body, reasoning_effort: 'none' }
+    expect(rewriteCompletionBody(title, target).chat_template_kwargs).toEqual({
+      enable_thinking: false,
+      reasoning_effort: 'low',
+    })
+  })
+})

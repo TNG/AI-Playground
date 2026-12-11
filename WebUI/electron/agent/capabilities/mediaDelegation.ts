@@ -65,6 +65,7 @@ export async function buildDelegatedMediaTool(
           model: specialist.chatModel,
           toolSpecs: specialist.catalog.toolSpecs,
           repairData: specialist.catalog.repairData,
+          guidelines: specialist.catalog.guidelines,
           keepModelsLoaded: specialist.keepModelsLoaded,
           declinedWorkflows,
           ...(specialist.enableGate ? { enableGate: specialist.enableGate } : {}),

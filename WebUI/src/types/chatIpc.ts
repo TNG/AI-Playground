@@ -167,6 +167,10 @@ export type WorkflowRepairData = z.infer<typeof WorkflowRepairDataSchema>
 export const MediaAgentCatalogSchema = z.object({
   system: z.string(),
   toolSpecs: z.array(ChatToolSpecSchema),
+  /** Per-workflow prompt guidelines kept out of toolSpecs; main adds the ones a request needs. */
+  guidelines: z
+    .array(z.object({ workflow: z.string(), text: z.string(), isDefault: z.boolean() }))
+    .optional(),
   repairData: z
     .object({
       comfyUI: WorkflowRepairDataSchema.optional(),

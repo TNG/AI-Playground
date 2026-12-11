@@ -173,7 +173,7 @@ test.describe('Hermes with AI Playground tools', { tag: '@hermes' }, () => {
     await app.hermes.toolTurn(
       'Use the transcribeAudio tool to transcribe the attached audio file and tell me what ' +
         'it says.',
-      { transcribeAudio: ['transcribeAudio'] },
+      { transcribeAudio: ['Transcribe audio'] },
     )
   })
 

@@ -71,6 +71,18 @@ export function llmServerMtpArmed(backend: LocalLlmBackend): boolean {
   return service?.get_info().ovmsMtpArmed === true
 }
 
+/**
+ * Whether the local LLM server can take an image. llama-server only gets `--mmproj` when the
+ * projector is on disk, and a text-only turn never downloads it, so a vision model can be running
+ * without one. Unknown (no launch yet) counts as able, which leaves the catalog's word standing.
+ */
+export function llmServerAcceptsImages(backend: LocalLlmBackend): boolean {
+  if (backend !== 'llamaCPP') return true
+  const service = lookup?.(SERVICE_NAME[backend]) as LlmServiceShape | undefined
+  const args = service?.llmServerArgs?.() ?? null
+  return args === null || args.includes('--mmproj')
+}
+
 export function llmServerSnapshot(backend: LocalLlmBackend): LlmServerSnapshot {
   const service = lookup?.(SERVICE_NAME[backend]) as LlmServiceShape | undefined
   if (!service) return {}

@@ -1,5 +1,5 @@
 import type { BackendServiceName } from '@/assets/js/store/backendServices'
-import { isComponentAvailableInMode } from './productModeAvailability'
+import { isComponentAvailableInMode, isComponentListedInMode } from './productModeAvailability'
 import { setupProgressLabel } from './setupProgress'
 import { compareVersions, mapServiceNameToDisplayName, mapStatusToColor } from './utils'
 
@@ -48,6 +48,8 @@ export type DerivedComponentRow = {
   failed: boolean
   busy: boolean
   availableInCurrentMode: boolean
+  /** False for a row the mode leaves out of the list; it still counts for busy and health. */
+  listed: boolean
   state: ComponentRowState
   status: BackendStatus
   displayStatus: BackendStatus
@@ -234,6 +236,7 @@ export function deriveComponentRows(input: ComponentRowsInput): DerivedComponent
       failed,
       busy,
       availableInCurrentMode: available,
+      listed: isComponentListedInMode(input.mode, serviceName),
       state,
       status,
       displayStatus: statusForState(state),

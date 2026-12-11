@@ -42,7 +42,7 @@ import { createAppError } from '../errors/appError'
 import { buildChatModelConfig } from '@/lib/chatModel'
 import { useUIStore } from './ui'
 import { renamePresetSettings } from '@/lib/presetRenames'
-import { repairChatSettings } from '@/lib/chatSettingsRepair'
+import { npuModelFor, repairChatSettings } from '@/lib/chatSettingsRepair'
 import {
   sessionSettingsToBag,
   usesSessionSettings,
@@ -2435,6 +2435,21 @@ export const useTextInference = defineStore(
           loadSettingsForActivePreset()
           initialSettingsLoaded = true
         }
+      },
+      { immediate: true },
+    )
+
+    // OVMS on an NPU runs only the models marked for it; another one crashes the server at launch.
+    watch(
+      [runningOnOpenvinoNpu, () => selectedModels.value.openVINO, llmModels],
+      ([onNpu, selected]) => {
+        if (!onNpu || !selected || sessionSettingsPinned.value) return
+        const models = llmModels.value
+        if (models.some((m) => m.name === selected && m.type === 'openVINO' && m.npuSupport)) {
+          return
+        }
+        const replacement = npuModelFor(models, activePreset.value?.preferredModels?.openVINO)
+        if (replacement && replacement !== selected) selectModel('openVINO', replacement)
       },
       { immediate: true },
     )

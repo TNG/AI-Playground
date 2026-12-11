@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { repairChatSettings, type ChatSettingsAvailability } from '@/lib/chatSettingsRepair'
+import {
+  npuModelFor,
+  repairChatSettings,
+  type ChatSettingsAvailability,
+} from '@/lib/chatSettingsRepair'
 
 const available = (
   overrides: Partial<ChatSettingsAvailability> = {},
@@ -98,5 +102,36 @@ describe('repairChatSettings: model', () => {
     expect(repairChatSettings({ backend: 'openVINO' }, available(preferred)).model).toBe(
       'Qwen3.5-9B',
     )
+  })
+
+  it('replaces a saved model the NPU cannot run, and keeps one it can', () => {
+    const ov = [
+      { name: 'Qwen3.5-9B', type: 'openVINO' as const },
+      { name: 'Qwen3-8B-cw', type: 'openVINO' as const, npuSupport: true },
+      { name: 'Phi-3.5-cw', type: 'openVINO' as const, npuSupport: true },
+    ]
+    const onNpu = available({ models: ov, onNpu: true })
+    expect(repairChatSettings({ backend: 'openVINO', model: 'Qwen3.5-9B' }, onNpu).model).toBe(
+      'Qwen3-8B-cw',
+    )
+    expect(repairChatSettings({ backend: 'openVINO', model: 'Phi-3.5-cw' }, onNpu).model).toBe(
+      'Phi-3.5-cw',
+    )
+  })
+})
+
+describe('npuModelFor', () => {
+  const ov = [
+    { name: 'Qwen3.5-9B', type: 'openVINO' },
+    { name: 'Qwen3-8B-cw', type: 'openVINO', npuSupport: true },
+  ]
+
+  it('keeps a wanted model the NPU runs, else takes the first one it does', () => {
+    expect(npuModelFor(ov, 'Qwen3-8B-cw')).toBe('Qwen3-8B-cw')
+    expect(npuModelFor(ov, 'Qwen3.5-9B')).toBe('Qwen3-8B-cw')
+  })
+
+  it('finds nothing when no model is marked for the NPU', () => {
+    expect(npuModelFor([{ name: 'Qwen3.5-9B', type: 'openVINO' }], 'Qwen3.5-9B')).toBeUndefined()
   })
 })

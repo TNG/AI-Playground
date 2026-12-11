@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { repairWorkflowToolInput } from '@/lib/comfyToolRepair'
 import {
   describeSwitchedOffWorkflows,
+  describeWorkflowGuidelines,
   describeWorkflowInputs,
   splitBySwitch,
   dynamicInputsSchema,
@@ -206,6 +207,16 @@ function resolveDefaultVideoWorkflow(
   return defaultWorkflow('comfyUI:video', videoNames)
 }
 
+/** The workflows this tool reaches for unless a request names another: image, then video. */
+export function defaultCreateWorkflows(settings?: WorkflowSettings): string[] {
+  const workflows = getAvailableWorkflows(settings?.isWorkflowEnabled)
+  if (workflows.length === 0) return []
+  const imageNames = workflows.filter((w) => w.mediaType !== 'video').map((w) => w.name)
+  const videoNames = workflows.filter((w) => w.mediaType === 'video').map((w) => w.name)
+  const video = resolveDefaultVideoWorkflow(videoNames, settings)
+  return [resolveDefaultImageWorkflow(imageNames, settings), ...(video ? [video] : [])]
+}
+
 // Human-readable "<preset> - <Fast variant>" hint for the default image workflow,
 // so the description keeps recommending the least-costly variant.
 function resolveWorkflowVariantHint(workflowName: string): string {
@@ -315,8 +326,6 @@ function getToolDefinition(settings?: WorkflowSettings) {
     availableWorkflows,
     settings?.isWorkflowSwitchedOn,
   )
-  // Add preset-specific instructions with clear preset -> instruction mapping
-  const presetsWithInstructions = describedWorkflows.filter((w) => w.toolInstructions)
 
   // Base description with prompt generation instructions
   let description =
@@ -352,14 +361,7 @@ function getToolDefinition(settings?: WorkflowSettings) {
     'SETTINGS: When the user specifies concrete settings (steps, resolution, seed, negative prompt, batch size), pass them in the corresponding parameters — never bake them into the prompt text. A named workflow input (see WORKFLOW INPUTS) goes in dynamicInputs, keyed by its label.\n\n'
   description += describeWorkflowInputs(describedWorkflows)
 
-  // Add preset-specific instructions if available
-  if (presetsWithInstructions.length > 0) {
-    description += 'Preset-specific prompt guidelines:\n'
-    for (const preset of presetsWithInstructions) {
-      description += `- ${preset.name}: ${preset.toolInstructions}\n`
-    }
-    description += '\n'
-  }
+  description += describeWorkflowGuidelines(describedWorkflows, settings?.guidelinesApart)
   description += describeSwitchedOffWorkflows(switchedOff)
 
   description += `Available workflows: ${workflowOptions}. `

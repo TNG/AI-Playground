@@ -48,6 +48,7 @@ export async function executeChatMediaTool(options: {
       system: options.catalog.system,
       toolSpecs: options.catalog.toolSpecs,
       repairData: options.catalog.repairData,
+      guidelines: options.catalog.guidelines,
       keepModelsLoaded: options.keepModelsLoaded,
       model: options.model,
       readMediaAsDataUri: options.readMediaAsDataUri,

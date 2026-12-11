@@ -261,11 +261,32 @@ describe('a stored turn with delegation on', () => {
     const description = inner?.toolSpecs.find((spec) => spec.name === 'comfyUI')?.description
 
     expect(description).toContain('Draft Image purpose')
-    expect(description).not.toContain('Draft Image guidelines')
-    expect(description).toContain('HD Image guidelines')
+    expect(inner?.guidelines?.map((g) => g.workflow)).not.toContain('Draft Image')
+    expect(inner?.guidelines).toContainEqual({
+      workflow: 'HD Image',
+      text: 'HD Image guidelines',
+      isDefault: true,
+    })
     expect(workflowEnum(inner?.toolSpecs.find((spec) => spec.name === 'comfyUI'))).toContain(
       'Draft Image',
     )
+  })
+
+  it('ships the Media Specialist its guidelines beside the description, marking the defaults', () => {
+    const inner = serializeMediaAgentInner(turnMediaToolSettings(stored({})))
+    const specs = inner?.toolSpecs ?? []
+
+    for (const spec of specs) expect(spec.description).not.toContain(' guidelines')
+    expect(specs.find((spec) => spec.name === 'comfyUI')?.description).toContain(
+      '- Pro Image: Pro Image purpose',
+    )
+    expect(inner?.guidelines).toEqual([
+      { workflow: 'Draft Image', text: 'Draft Image guidelines', isDefault: true },
+      { workflow: 'HD Image', text: 'HD Image guidelines', isDefault: false },
+      { workflow: 'Pro Image', text: 'Pro Image guidelines', isDefault: false },
+      { workflow: 'Edit By Prompt', text: 'Edit By Prompt guidelines', isDefault: true },
+      { workflow: 'Image To 3D Model', text: 'Image To 3D Model guidelines', isDefault: true },
+    ])
   })
 
   it('keeps a switched-off media Tool in the catalog, marked, for the Media Specialist to ask for', () => {

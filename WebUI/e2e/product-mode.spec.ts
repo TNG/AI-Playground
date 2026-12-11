@@ -67,6 +67,7 @@ test.describe('essentials', () => {
     })
 
     await test.step('the prompt bar offers Assistant but not Game Agent', async () => {
+      await app.shell.ensureSettingsClosed()
       // Game Agent's preset is outside essentials' includePresets list, so its
       // card is absent from the picker; Assistant is the first included one.
       expect(await app.main.selectPreset('Assistant', 'Game Agent')).toBe(false)

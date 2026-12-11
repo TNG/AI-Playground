@@ -1,19 +1,25 @@
 import { type ToolSet } from 'ai'
 import { z } from 'zod'
-import { comfyUI, comfyUIFor, getAvailableWorkflows, createToolRepairData } from '../tools/comfyUi'
 import {
-  comfyUiImageEdit,
+  comfyUIFor,
+  createToolRepairData,
+  defaultCreateWorkflows,
+  getAvailableWorkflows,
+} from '../tools/comfyUi'
+import {
   comfyUiImageEditFor,
-  getAvailableEditWorkflows,
   createEditToolRepairData,
+  defaultEditWorkflows,
+  getAvailableEditWorkflows,
 } from '../tools/comfyUiImageEdit'
 import { useTextInference } from '../store/textInference'
 import { serializeToolSet } from '@/lib/chatToolRegistry'
-import type { ChatToolSpec, WorkflowRepairData } from '@/types/chatIpc'
+import type { ChatToolSpec, MediaAgentCatalog, WorkflowRepairData } from '@/types/chatIpc'
 import {
   everyPresetListed,
   storeMediaToolSettings,
   type MediaToolSettings,
+  type WorkflowSettings,
 } from '@/lib/mediaToolSettings'
 
 // ── Media agent ───────────────────────────────────────────────────────────────
@@ -98,28 +104,59 @@ function buildMediaAgentTools(
   isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled,
   describeEveryPreset = false,
 ): ToolSet {
-  const own = describeEveryPreset ? (settings ?? storeMediaToolSettings(useTextInference())) : null
-  // Every specialist call builds a fresh prompt, so unlike the direct tools a switched-off preset
-  // can be named by its purpose alone: full entries for every preset outgrew an 8k window.
-  const described = own
-    ? { ...everyPresetListed(own), isWorkflowSwitchedOn: own.isWorkflowEnabled }
-    : settings
+  const described = specialistSettings(settings, describeEveryPreset)
   const tools: ToolSet = {}
   if (isToolEnabled('comfyUI') && getAvailableWorkflows(settings?.isWorkflowEnabled).length > 0) {
-    tools.comfyUI = described ? comfyUIFor(described) : comfyUI
+    tools.comfyUI = comfyUIFor(described)
   }
   if (
     isToolEnabled('comfyUiImageEdit') &&
     getAvailableEditWorkflows(settings?.isWorkflowEnabled).length > 0
   ) {
-    tools.comfyUiImageEdit = described ? comfyUiImageEditFor(described) : comfyUiImageEdit
+    tools.comfyUiImageEdit = comfyUiImageEditFor(described)
   }
   return tools
+}
+
+function specialistSettings(
+  settings: MediaToolSettings | undefined,
+  describeEveryPreset: boolean,
+): WorkflowSettings {
+  const own = settings ?? storeMediaToolSettings(useTextInference())
+  // Every specialist call builds a fresh prompt, so unlike the direct tools a switched-off preset
+  // can be named by its purpose alone: full entries for every preset outgrew an 8k window.
+  const listed = describeEveryPreset
+    ? { ...everyPresetListed(own), isWorkflowSwitchedOn: own.isWorkflowEnabled }
+    : own
+  return { ...listed, guidelinesApart: true }
+}
+
+function workflowGuidelines(
+  settings: WorkflowSettings,
+  tools: ToolSet,
+): NonNullable<MediaAgentInnerTools['guidelines']> {
+  const isOn = settings.isWorkflowSwitchedOn ?? (() => true)
+  const workflows = [
+    ...(tools.comfyUI ? getAvailableWorkflows(settings.isWorkflowEnabled) : []),
+    ...(tools.comfyUiImageEdit ? getAvailableEditWorkflows(settings.isWorkflowEnabled) : []),
+  ]
+  const defaults = new Set([
+    ...(tools.comfyUI ? defaultCreateWorkflows(settings) : []),
+    ...(tools.comfyUiImageEdit ? defaultEditWorkflows(settings) : []),
+  ])
+  return workflows
+    .filter((w) => isOn(w.name) && w.toolInstructions)
+    .map((w) => ({
+      workflow: w.name,
+      text: w.toolInstructions!,
+      isDefault: defaults.has(w.name),
+    }))
 }
 
 export type MediaAgentInnerTools = {
   system: string
   toolSpecs: ChatToolSpec[]
+  guidelines?: MediaAgentCatalog['guidelines']
   repairData: {
     comfyUI?: WorkflowRepairData
     comfyUiImageEdit?: WorkflowRepairData
@@ -153,11 +190,13 @@ export function serializeMediaAgentInner(
   const offer = options.offerSwitchedOff === true
   const tools = buildMediaAgentTools(settings, offer ? () => true : isToolEnabled, offer)
   if (Object.keys(tools).length === 0) return undefined
+  const guidelines = workflowGuidelines(specialistSettings(settings, offer), tools)
   const create = createToolRepairData(settings)
   const edit = createEditToolRepairData(settings)
   return {
     system: MEDIA_AGENT_SYSTEM,
     toolSpecs: serializeToolSet(tools),
+    ...(guidelines.length > 0 ? { guidelines } : {}),
     repairData: {
       ...(tools.comfyUI
         ? {

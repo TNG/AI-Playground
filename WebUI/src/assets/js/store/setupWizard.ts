@@ -54,6 +54,7 @@ export type BackendRowViewModel = {
   status: BackendStatus
   enabled: boolean
   availableInCurrentMode: boolean
+  listed: boolean
   toggleDisabled: boolean
   isInstalling: boolean
   statusColor: string
@@ -466,6 +467,7 @@ export const useSetupWizard = defineStore('setupWizard', () => {
         status: row.status,
         enabled: row.enabled,
         availableInCurrentMode: row.availableInCurrentMode,
+        listed: row.listed,
         toggleDisabled,
         isInstalling: row.isInstalling,
         statusColor: row.statusColor,

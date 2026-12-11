@@ -87,13 +87,41 @@ export function splitBySwitch<W extends { name: string }>(
 export function describeSwitchedOffWorkflows(
   workflows: Array<{ name: string; mediaType?: string; description?: string }>,
 ): string {
+  return describePurposes('SWITCHED-OFF WORKFLOWS', workflows)
+}
+
+function describePurposes(
+  heading: string,
+  workflows: Array<{ name: string; mediaType?: string; description?: string }>,
+): string {
   if (workflows.length === 0) return ''
   const lines = workflows.map((w) => {
     const mediaType = w.mediaType && w.mediaType !== 'image' ? ` (${w.mediaType})` : ''
     const purpose = w.description?.trim()
     return `- ${w.name}${mediaType}${purpose ? `: ${purpose}` : ''}`
   })
-  return `SWITCHED-OFF WORKFLOWS, by what each is for:\n${lines.join('\n')}\n\n`
+  return `${heading}, by what each is for:\n${lines.join('\n')}\n\n`
+}
+
+/**
+ * The switched-on workflows' prompt guidelines. With `apart`, each is named by its purpose only:
+ * the Media Specialist gets the guidelines of the defaults and of any workflow its request names
+ * beside its system prompt, since every preset's guidelines together outgrew an 8k window.
+ */
+export function describeWorkflowGuidelines(
+  workflows: Array<{
+    name: string
+    mediaType?: string
+    description?: string
+    toolInstructions?: string
+  }>,
+  apart = false,
+): string {
+  if (apart) return describePurposes('WORKFLOWS', workflows)
+  const withInstructions = workflows.filter((w) => w.toolInstructions)
+  if (withInstructions.length === 0) return ''
+  const lines = withInstructions.map((w) => `- ${w.name}: ${w.toolInstructions}`)
+  return `Preset-specific prompt guidelines:\n${lines.join('\n')}\n\n`
 }
 
 /** The description block enumerating per-workflow inputs, or '' when no workflow has any. */

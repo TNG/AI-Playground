@@ -21,6 +21,7 @@ import { emitMediaAgentEvent, endMediaAgentRun } from '../kernel/kernelBus'
 import { runMediaRequest } from '../kernel/orchestrator'
 import { markDelegatedMediaRun, noteMainChatTurnContext } from '../observability/laminar'
 import { createMainChatModel } from './chatModelMain'
+import { llmServerAcceptsImages } from '../adapters/llmServerSnapshot'
 import { executeChatComfyTool } from './chatComfyTool'
 import { toolDeclinedOutput } from '../artifact/inProcessComfy'
 import type { EnableGate } from '../permissions/enableGate'
@@ -168,6 +169,23 @@ function switchedOffSection(repairData: RepairData): string {
     (tools.length > 0 ? `\n\nTools switched off in this Session:\n${tools.join('\n')}` : '') +
     switchedOffMediaPresetsSection(presets, 'a tool')
   )
+}
+
+/** The prompt guidelines of the default workflows and of every workflow the request names. */
+const PROMPT_TOKEN = /<[A-Za-z][^<>]*>/
+
+export function guidelinesSection(
+  guidelines: MediaAgentRunRequest['guidelines'],
+  request: string,
+): string {
+  const asked = request.toLowerCase()
+  // A guideline that defines a prompt token (`<Picture 1>`) is needed wherever its workflow is picked.
+  const relevant = (guidelines ?? []).filter(
+    (g) => g.isDefault || asked.includes(g.workflow.toLowerCase()) || PROMPT_TOKEN.test(g.text),
+  )
+  if (relevant.length === 0) return ''
+  const lines = relevant.map((g) => `- ${g.workflow}: ${g.text}`)
+  return `\n\nPrompt guidelines for the workflows you are most likely to use:\n${lines.join('\n')}`
 }
 
 function innerComfyTools(
@@ -338,7 +356,10 @@ async function runMediaAgentBracket(
   })
   const agent = createToolAgent({
     name: 'mediaAgent',
-    system: () => request.system + switchedOffSection(repairData),
+    system: () =>
+      request.system +
+      guidelinesSection(request.guidelines, request.request) +
+      switchedOffSection(repairData),
     tools: () => tools,
     maxSteps: 6,
   })
@@ -348,7 +369,9 @@ async function runMediaAgentBracket(
   // Laminar config).
   noteMainChatTurnContext(request.model.trace)
   markDelegatedMediaRun()
-  const vision = request.model.supportsVision === true
+  const vision =
+    request.model.supportsVision === true &&
+    (request.model.backend === 'cloud' || llmServerAcceptsImages(request.model.backend))
   const model = createMainChatModel(request.model)
   const result = await agent.run({
     model: vision ? model : hideImagesFromModel(model),

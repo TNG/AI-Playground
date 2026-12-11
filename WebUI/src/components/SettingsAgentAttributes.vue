@@ -14,11 +14,13 @@
           :aria-label="languages.AGENT_SETTINGS_HARNESS"
           class="flex items-start gap-2 rounded-sm border border-border px-2 py-1.5 text-sm"
         >
-          <LockClosedIcon
-            class="mt-0.5 size-4 flex-none text-muted-foreground"
+          <span
             role="img"
             :aria-label="languages.AGENT_SETTINGS_HARNESS_LOCKED_LABEL"
-          />
+            class="mt-0.5 flex-none"
+          >
+            <LockClosedIcon class="size-4 text-muted-foreground" aria-hidden="true" />
+          </span>
           <span class="flex flex-col">
             <span class="text-foreground">{{ lockedHarness.label }}</span>
             <span class="text-xs text-muted-foreground">{{ lockedHarness.hint }}</span>

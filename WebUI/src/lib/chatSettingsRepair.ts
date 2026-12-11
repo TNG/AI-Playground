@@ -57,11 +57,19 @@ function repairModel(
 ): string | undefined {
   const exists = (name: string) =>
     available.models.some((m) => m.name === name && m.type === backend)
-  if (saved !== undefined) return exists(saved) ? saved : undefined
   const preferred = available.presetPreferredModels?.[backend]
   if (backend === 'openVINO' && available.onNpu) {
-    const npuModels = available.models.filter((m) => m.type === backend && m.npuSupport === true)
-    return (npuModels.find((m) => m.name === preferred) ?? npuModels[0])?.name
+    return npuModelFor(available.models, saved ?? preferred)
   }
+  if (saved !== undefined) return exists(saved) ? saved : undefined
   return preferred && exists(preferred) ? preferred : undefined
+}
+
+/** `wanted` when the NPU can run it, else the first OpenVINO model marked for the NPU. */
+export function npuModelFor(
+  models: ChatSettingsAvailability['models'],
+  wanted: string | undefined,
+): string | undefined {
+  const npuModels = models.filter((m) => m.type === 'openVINO' && m.npuSupport === true)
+  return (npuModels.find((m) => m.name === wanted) ?? npuModels[0])?.name
 }

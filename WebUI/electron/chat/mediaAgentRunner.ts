@@ -170,6 +170,20 @@ function switchedOffSection(repairData: RepairData): string {
   )
 }
 
+/** The prompt guidelines of the default workflows and of every workflow the request names. */
+export function guidelinesSection(
+  guidelines: MediaAgentRunRequest['guidelines'],
+  request: string,
+): string {
+  const asked = request.toLowerCase()
+  const relevant = (guidelines ?? []).filter(
+    (g) => g.isDefault || asked.includes(g.workflow.toLowerCase()),
+  )
+  if (relevant.length === 0) return ''
+  const lines = relevant.map((g) => `- ${g.workflow}: ${g.text}`)
+  return `\n\nPrompt guidelines for the workflows you are most likely to use:\n${lines.join('\n')}`
+}
+
 function innerComfyTools(
   specs: ChatToolSpec[],
   repairData: RepairData,
@@ -338,7 +352,10 @@ async function runMediaAgentBracket(
   })
   const agent = createToolAgent({
     name: 'mediaAgent',
-    system: () => request.system + switchedOffSection(repairData),
+    system: () =>
+      request.system +
+      guidelinesSection(request.guidelines, request.request) +
+      switchedOffSection(repairData),
     tools: () => tools,
     maxSteps: 6,
   })

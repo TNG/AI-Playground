@@ -45,7 +45,8 @@ vi.mock('../../agent/piRuntime.ts', () => ({
   loadPi: async () => ({ defineTool: (definition: unknown) => definition }),
 }))
 
-const { runMediaAgentInMain, cancelMediaAgentRun } = await import('../../chat/mediaAgentRunner')
+const { runMediaAgentInMain, cancelMediaAgentRun, guidelinesSection } =
+  await import('../../chat/mediaAgentRunner')
 const { createMainChatModel } = await import('../../chat/chatModelMain')
 const { setKernelEventWindow, resetKernelBusForTest, onKernelEvent } =
   await import('../../kernel/kernelBus')
@@ -592,5 +593,24 @@ describe('Media Specialist catalog per Session', () => {
     releaseMediaSpecialist('session-a', 'turn-1')
     await tool.execute('a2', { request: 'x' }, signal)
     expect(workflowsRun()).toEqual(['WA'])
+  })
+})
+
+describe('guidelinesSection', () => {
+  const guidelines = [
+    { workflow: 'Draft Image', text: 'draft tips', isDefault: true },
+    { workflow: 'Pro 3 Image', text: 'long captions', isDefault: false },
+    { workflow: 'LTX-2.3', text: 'video tips', isDefault: false },
+  ]
+
+  it("adds the defaults' guidelines and those of any workflow the request names", () => {
+    const section = guidelinesSection(guidelines, 'Make a poster with the pro 3 image preset')
+    expect(section).toContain('- Draft Image: draft tips')
+    expect(section).toContain('- Pro 3 Image: long captions')
+    expect(section).not.toContain('LTX-2.3')
+  })
+
+  it('adds nothing without guidelines', () => {
+    expect(guidelinesSection(undefined, 'anything')).toBe('')
   })
 })

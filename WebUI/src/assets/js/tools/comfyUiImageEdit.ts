@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { repairWorkflowToolInput } from '@/lib/comfyToolRepair'
 import {
   describeSwitchedOffWorkflows,
+  describeWorkflowGuidelines,
   describeWorkflowInputs,
   splitBySwitch,
   dynamicInputsSchema,
@@ -147,6 +148,19 @@ function resolveDefaultTo3DWorkflow(
   return defaultWorkflowOf(settings)('comfyUiImageEdit:model3d', modelNames)
 }
 
+/** The workflows this tool reaches for unless a request names another: edit, animate, 3D. */
+export function defaultEditWorkflows(settings?: WorkflowSettings): string[] {
+  const workflows = getAvailableEditWorkflows(settings?.isWorkflowEnabled)
+  if (workflows.length === 0) return []
+  const namesOf = (type: string) =>
+    workflows.filter((w) => (w.mediaType ?? 'image') === type).map((w) => w.name)
+  return [
+    resolveDefaultEditWorkflow(namesOf('image'), settings),
+    resolveDefaultAnimateWorkflow(namesOf('video'), settings),
+    resolveDefaultTo3DWorkflow(namesOf('model3d'), settings),
+  ].filter((name): name is string => !!name)
+}
+
 function getToolDefinition(settings?: WorkflowSettings) {
   const workflows = getAvailableEditWorkflows(settings?.isWorkflowEnabled)
 
@@ -190,15 +204,7 @@ function getToolDefinition(settings?: WorkflowSettings) {
     workflows,
     settings?.isWorkflowSwitchedOn,
   )
-  // Add preset-specific tool instructions with clear preset -> instruction mapping
-  const presetsWithInstructions = describedWorkflows.filter((w) => w.toolInstructions)
-  if (presetsWithInstructions.length > 0) {
-    description += 'Preset-specific prompt guidelines:\n'
-    for (const preset of presetsWithInstructions) {
-      description += `- ${preset.name}: ${preset.toolInstructions}\n`
-    }
-    description += '\n'
-  }
+  description += describeWorkflowGuidelines(describedWorkflows, settings?.guidelinesApart)
   description += describeSwitchedOffWorkflows(switchedOff)
 
   // Per-output-type defaults: what to reach for unless the user asks otherwise.

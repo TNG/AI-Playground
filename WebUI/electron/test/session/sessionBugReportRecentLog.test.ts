@@ -278,7 +278,9 @@ describe('Bug Report recent app log', () => {
     const zip = await report()
 
     expect(zip.getEntry('logs/app-recent.log')).toBeNull()
-    expect(zip.readAsText('logs/manifest.txt')).toContain('no turns in this app run')
+    expect(zip.readAsText('logs/manifest.txt')).toContain(
+      "No buffered line falls inside the Session's turn windows",
+    )
   })
 
   it("cuts Hermes' untagged lines to the Turn Summary windows too", async () => {

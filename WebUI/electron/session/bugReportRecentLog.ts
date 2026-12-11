@@ -61,7 +61,9 @@ export function recentAppLog(snapshot: RecentLogSnapshot, windows: TurnWindow[])
       : 'Nothing was buffered in this run.',
   ]
   if (kept.length === 0) {
-    manifest.push(`The Session had no turns in this app run; ${RECENT_LOG_NAME} not written.`)
+    manifest.push(
+      `No buffered line falls inside the Session's turn windows; ${RECENT_LOG_NAME} not written.`,
+    )
     return { text: null, manifest }
   }
   manifest.push(`${RECENT_LOG_NAME}  ${kept.length} of ${entries.length} buffered lines kept`)

@@ -86,11 +86,14 @@ describe('recent app log', () => {
     expect(recent.manifest.join('\n')).toContain('had already dropped')
   })
 
-  it('writes no file when the Session had no turns in this run', () => {
-    const recent = recentAppLog({ entries, dropped: false }, [
+  it('writes no file when no buffered line falls in a turn window, keeping the drop note', () => {
+    const recent = recentAppLog({ entries, dropped: true }, [
       { startMs: at('2026-12-10T10:00:00.000Z'), endMs: at('2026-12-10T10:01:00.000Z') },
     ])
     expect(recent.text).toBeNull()
-    expect(recent.manifest.join('\n')).toContain('no turns in this app run')
+    const manifest = recent.manifest.join('\n')
+    expect(manifest).toContain("No buffered line falls inside the Session's turn windows")
+    expect(manifest).not.toContain('no turns')
+    expect(manifest).toContain('had already dropped')
   })
 })

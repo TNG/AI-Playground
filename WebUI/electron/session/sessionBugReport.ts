@@ -6,6 +6,7 @@ import type { SessionFile } from '@/types/sessionIpc'
 import { readAgentSessionRecord } from '../persist/agentSessionFiles'
 import { readHistoryFile, readSessionFile, readSessionFileText } from '../persist/sessionFiles'
 import { fallbackLogDirectory, listAppLogFiles, type AppLogFile } from '../observability/logger'
+import { collectHermesLogs, type HermesHarnessSession } from './bugReportHermesLog'
 
 export type BugReportEnvironmentSnapshot = {
   app: { version: string; commit: string }
@@ -27,6 +28,7 @@ export type BugReportDeps = {
   logDirectory: string
   fallbackLogDirectory?: string
   comfyuiLogPath?: string | null
+  hermesHome?: string | null
   environment?: BugReportEnvironmentSnapshot
 }
 
@@ -42,6 +44,7 @@ const SESSION_ENTRY = 'session/session.json'
 const HISTORY_ENTRY = 'session/session-history.jsonl'
 const HARNESS_DIR = 'session/harness'
 const LOGS_DIR = 'logs'
+const HERMES_LOGS_DIR = 'logs/hermes'
 const MANIFEST_ENTRY = 'logs/manifest.txt'
 
 const MAX_TITLE_LENGTH = 80
@@ -75,6 +78,7 @@ type HarnessRecords = {
   entries: ZipEntry[]
   included: string[]
   missing: string[]
+  hermes: HermesHarnessSession[]
 }
 
 const EMPTY_ENVIRONMENT: BugReportEnvironmentSnapshot = {
@@ -159,6 +163,7 @@ async function collectHarnessRecords(file: SessionFile): Promise<HarnessRecords>
   const entries: ZipEntry[] = []
   const included: string[] = []
   const missing: string[] = []
+  const hermes: HermesHarnessSession[] = []
   for (const id of harnessIds(file)) {
     const record = await readAgentSessionRecord(id)
     if (!record) {
@@ -166,12 +171,13 @@ async function collectHarnessRecords(file: SessionFile): Promise<HarnessRecords>
       continue
     }
     included.push(id)
+    if (record.settings?.harness === 'hermes') hermes.push({ id, createdAt: record.createdAt })
     entries.push({
       entry: `${HARNESS_DIR}/${id}.json`,
       data: Buffer.from(`${JSON.stringify(stripInlineMedia(record), null, 2)}\n`, 'utf8'),
     })
   }
-  return { entries, included, missing }
+  return { entries, included, missing, hermes }
 }
 
 export function sanitizeBugReportTitle(title: string): string {
@@ -294,14 +300,20 @@ async function inspectComfyLog(
   }
 }
 
-function manifestFor(days: LogDay[], comfy: ComfyLog | null, startDay: string, endDay: string) {
+function manifestFor(
+  days: LogDay[],
+  comfy: ComfyLog | null,
+  hermes: string[],
+  startDay: string,
+  endDay: string,
+) {
   const lines = [
     'AI Playground Bug Report - logs',
     '===============================',
     `Window: UTC days ${startDay} .. ${endDay} (Session creation day through report day).`,
     'Each aip-YYYY-MM-DD.log holds one UTC day.',
     `Budget: ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes, spent newest day first.`,
-    'The ComfyUI log is counted before the app log days.',
+    'The ComfyUI log is counted first, then the Hermes logs, then the app log days.',
     '',
   ]
   for (const day of days) {
@@ -333,12 +345,14 @@ function manifestFor(days: LogDay[], comfy: ComfyLog | null, startDay: string, e
       lines.push(`${comfy.name}  absent (${comfy.reason})`)
     }
   }
+  lines.push(...hermes)
   return `${lines.join('\n')}\n`
 }
 
 async function collectLogs(
   deps: BugReportDeps,
   createdAtMs: number,
+  hermesSessions: HermesHarnessSession[],
 ): Promise<{ entries: ZipEntry[]; manifest: string }> {
   const now = deps.now()
   const startDay = utcDay(new Date(createdAtMs))
@@ -358,6 +372,17 @@ async function collectLogs(
     }
   }
 
+  const hermes = await collectHermesLogs({
+    hermesHome: deps.hermesHome,
+    harnessSessions: hermesSessions,
+    utcOffsetMinutes: deps.environment?.utcOffsetMinutes ?? -now.getTimezoneOffset(),
+    budgetBytes: remaining,
+  })
+  if (hermes.bytes > 0) {
+    remaining -= hermes.bytes
+    dropsAppLogs = remaining === 0
+  }
+
   const days = selectLogDays(chooseAppLogs(deps), createdAtMs, now, remaining, dropsAppLogs)
 
   const entries: ZipEntry[] = []
@@ -369,6 +394,9 @@ async function collectLogs(
       data: await readTail(comfy.path, comfy.kept),
     })
   }
+  for (const log of hermes.entries) {
+    entries.push({ entry: `${HERMES_LOGS_DIR}/${log.name}`, data: log.data })
+  }
   for (const day of days) {
     if (day.kind === 'included') {
       entries.push({ entry: `${LOGS_DIR}/${day.name}`, data: await fs.readFile(day.path) })
@@ -379,7 +407,7 @@ async function collectLogs(
 
   return {
     entries,
-    manifest: manifestFor(days, comfy, startDay, endDay),
+    manifest: manifestFor(days, comfy, hermes.manifest, startDay, endDay),
   }
 }
 
@@ -415,7 +443,8 @@ function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): strin
       '-----',
       'All times in this archive are UTC unless stated otherwise. App log lines start with a UTC',
       'ISO timestamp; logs written before that format was introduced start with HH:MM:SS in the',
-      "reporter's local time. ComfyUI log lines use ComfyUI's own local-time stamps. The reporter's",
+      "reporter's local time. ComfyUI log lines use ComfyUI's own local-time stamps, and Hermes'",
+      "agent.log and gui.log lines the reporter's local time without an offset. The reporter's",
       `timezone and UTC offset are in ${ENVIRONMENT_ENTRY}.`,
       '',
       'Contents',
@@ -430,7 +459,13 @@ function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): strin
       '  It carries no tokens and no user home paths.',
       `${LOGS_DIR}/aip-YYYY-MM-DD.log - the app log for each UTC day overlapping the Session.`,
       `${LOGS_DIR}/comfyui_<port>.log - the running ComfyUI backend's current log, when it overlaps.`,
-      `${MANIFEST_ENTRY} - which log days were included, truncated, dropped or absent.`,
+      `${HERMES_LOGS_DIR}/agent.log - Hermes' own log cut to this Session: lines tagged with one of its`,
+      '  Hermes Harness Session ids, plus untagged lines inside its Hermes turns (padded a few',
+      "  seconds), minus Hermes' startup noise. Lines are verbatim, in the reporter's local time.",
+      `${HERMES_LOGS_DIR}/gui.log, tui_gateway_crash.log - Hermes dashboard and chat-terminal logs, cut`,
+      '  to the same turn windows; written only when a line falls inside one.',
+      `${MANIFEST_ENTRY} - which log days were included, truncated, dropped or absent, and which`,
+      '  Hermes log files were read and how many lines were kept.',
       `${README_ENTRY} - this file.`,
       ...harnessReadme(harness),
       '',
@@ -445,8 +480,10 @@ function readmeFor(file: SessionFile, now: Date, harness: HarnessRecords): strin
       "This archive includes the Session's conversation text, so treat it as sensitive.",
       'Attachments, the Session Workspace, generated media and Mounted Folders are never included.',
       `App logs are limited to ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes in total,`,
-      'ComfyUI included. Newest entries are kept; an oversized newest entry is truncated to its tail',
-      'and older days are dropped.',
+      'ComfyUI and Hermes included. Newest entries are kept; an oversized newest entry is truncated',
+      'to its tail and older days are dropped.',
+      'Untagged Hermes lines are selected by time only, so lines of a turn that ran in another Session',
+      'at the same time can appear. Lines tagged with another Hermes session are always left out.',
       'Logs come from the primary log directory, or the per-user fallback when the primary one has no',
       'log files or cannot be read. The two directories are not merged.',
     ].join('\n') + '\n'
@@ -472,7 +509,7 @@ export async function writeSessionBugReport(
     readHistoryFile(sessionId),
     collectHarnessRecords(file),
   ])
-  const logs = await collectLogs(deps, file.createdAt)
+  const logs = await collectLogs(deps, file.createdAt, harness.hermes)
   const environment = environmentFor(file, deps.environment)
 
   const zip = new AdmZip()

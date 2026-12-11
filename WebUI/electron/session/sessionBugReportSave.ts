@@ -17,6 +17,7 @@ import {
 export type SaveBugReportResult = { path: string | null }
 export type SaveBugReportOptions = {
   comfyuiLogPath?: string | null
+  hermesHome?: string | null
   hardwareMode?: string
   services?: ApiServiceInformation[]
   selectedModelIds?: string[]
@@ -39,6 +40,7 @@ async function bugReportDependencies(options: SaveBugReportOptions): Promise<Bug
     now: () => new Date(),
     logDirectory: appLoggerInstance.pathToLogFiles,
     comfyuiLogPath: options.comfyuiLogPath ?? null,
+    hermesHome: options.hermesHome ?? null,
     environment: collectBugReportEnvironment({
       hardwareMode: options.hardwareMode ?? '',
       services: options.services ?? [],

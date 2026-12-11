@@ -225,9 +225,14 @@
               <Button variant="ghost" @click="bugReportOpen = false">{{
                 languages.COM_CANCEL
               }}</Button>
-              <Button :disabled="savingBugReport" @click="saveBugReport">{{
-                languages.SESSIONS_SAVE
-              }}</Button>
+              <Button
+                :disabled="savingBugReport"
+                :aria-busy="savingBugReport"
+                @click="saveBugReport"
+              >
+                <Spinner v-if="savingBugReport" class="size-4" aria-hidden="true" />
+                {{ languages.SESSIONS_SAVE }}
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

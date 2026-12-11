@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { parse, stringify } from 'yaml'
-import { homeScrubber, mapStrings } from './bugReportText'
+import { CYCLIC_VALUE, homeScrubber, mapStrings } from './bugReportText'
 
 export const HERMES_CONFIG_ENTRY = 'hermes/config.yaml'
 
@@ -89,7 +89,16 @@ export async function readHermesConfigEntry(
           : `${HERMES_CONFIG_ENTRY} was omitted: it could not be read (${code ?? 'unknown error'}).`,
     }
   }
-  const redacted = redactHermesConfig(text, userHome)
+  let redacted: string | null
+  try {
+    redacted = redactHermesConfig(text, userHome)
+  } catch (error) {
+    if (!(error instanceof Error && error.message === CYCLIC_VALUE)) throw error
+    return {
+      kind: 'omitted',
+      note: `${HERMES_CONFIG_ENTRY} was omitted: it refers to itself (a recursive YAML alias).`,
+    }
+  }
   if (redacted === null) {
     return { kind: 'omitted', note: `${HERMES_CONFIG_ENTRY} was omitted: it could not be parsed.` }
   }

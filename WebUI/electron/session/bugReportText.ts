@@ -1,18 +1,31 @@
 export type TextMapper = (text: string) => string
 type EntryOverride = (key: string, child: unknown) => unknown
 
-export function mapStrings(value: unknown, fn: TextMapper, override?: EntryOverride): unknown {
+export const CYCLIC_VALUE = 'value refers to itself'
+
+export function mapStrings(
+  value: unknown,
+  fn: TextMapper,
+  override?: EntryOverride,
+  ancestors: Set<object> = new Set(),
+): unknown {
   if (typeof value === 'string') return fn(value)
-  if (Array.isArray(value)) return value.map((child) => mapStrings(child, fn, override))
-  if (value && typeof value === 'object') {
+  if (!value || typeof value !== 'object') return value
+  if (ancestors.has(value)) throw new Error(CYCLIC_VALUE)
+  ancestors.add(value)
+  try {
+    if (Array.isArray(value)) {
+      return value.map((child) => mapStrings(child, fn, override, ancestors))
+    }
     return Object.fromEntries(
       Object.entries(value).map(([key, child]) => [
         fn(key),
-        override?.(key, child) ?? mapStrings(child, fn, override),
+        override?.(key, child) ?? mapStrings(child, fn, override, ancestors),
       ]),
     )
+  } finally {
+    ancestors.delete(value)
   }
-  return value
 }
 
 export function textLines(text: string): string[] {

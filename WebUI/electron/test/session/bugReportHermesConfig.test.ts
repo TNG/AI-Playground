@@ -153,4 +153,38 @@ describe('readHermesConfigEntry', () => {
       await fs.rm(home, { recursive: true, force: true })
     }
   })
+
+  it('omits a config whose YAML refers to itself and says why', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-hermes-config-'))
+    try {
+      await fs.writeFile(path.join(home, 'config.yaml'), 'a: &loop\n  b: *loop\n')
+      expect(await readHermesConfigEntry(home, HOME)).toEqual({
+        kind: 'omitted',
+        note: 'hermes/config.yaml was omitted: it refers to itself (a recursive YAML alias).',
+      })
+    } finally {
+      await fs.rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a config that reuses an alias without looping', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-hermes-config-'))
+    try {
+      await fs.writeFile(
+        path.join(home, 'config.yaml'),
+        'base: &base\n  url: http://127.0.0.1:1\none: *base\ntwo: *base\n',
+      )
+      const entry = await readHermesConfigEntry(home, HOME)
+      expect(entry.kind).toBe('included')
+      if (entry.kind === 'included') {
+        expect(parse(entry.text)).toEqual({
+          base: { url: 'http://127.0.0.1:1' },
+          one: { url: 'http://127.0.0.1:1' },
+          two: { url: 'http://127.0.0.1:1' },
+        })
+      }
+    } finally {
+      await fs.rm(home, { recursive: true, force: true })
+    }
+  })
 })

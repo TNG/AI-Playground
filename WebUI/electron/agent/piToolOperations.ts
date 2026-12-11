@@ -974,10 +974,11 @@ function createSandboxAccess(
   const bash: BashOperations = {
     // just-bash resolves the whole script in-process and returns its output at
     // once, so there is a single onData call rather than incremental streaming.
-    exec: async (command, cwd, { onData, signal, env }) => {
+    // Pi hands over the host's environment; its Windows PATH hides just-bash's own commands
+    // (3.6 resolves them along PATH), and host variables have no business in the sandbox.
+    exec: async (command, cwd, { onData, signal }) => {
       const result = await bashEnv.exec(command, {
         cwd: toSandboxPath(cwd),
-        ...(env ? { env: env as Record<string, string> } : {}),
         ...(signal ? { signal } : {}),
       })
       const output = `${result.stdout}${result.stderr}`

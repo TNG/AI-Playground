@@ -43,8 +43,8 @@ async function runWithTimeout(
   let timer: NodeJS.Timeout | undefined
   const expired = new Promise<typeof TIMED_OUT>((resolve) => {
     timer = setTimeout(() => {
-      controller.abort()
       resolve(TIMED_OUT)
+      controller.abort()
     }, timeoutMs)
   })
   try {

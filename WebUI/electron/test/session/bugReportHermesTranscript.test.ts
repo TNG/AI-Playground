@@ -131,10 +131,10 @@ describe('Hermes transcripts in a Bug Report', () => {
     const aborted: boolean[] = []
     const run = vi.fn<HermesCliRunner>(
       (_args, signal) =>
-        new Promise<void>((resolve) => {
+        new Promise<void>((_resolve, reject) => {
           signal.addEventListener('abort', () => {
             aborted.push(true)
-            setTimeout(resolve, 5_000)
+            reject(new Error('The operation was aborted'))
           })
         }),
     )

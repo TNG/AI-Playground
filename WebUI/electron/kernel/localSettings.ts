@@ -1,11 +1,12 @@
 import z from 'zod'
+import { REMOTE_KERNEL_DEFAULT_PORT } from '@/types/remoteKernelIpc'
 import { SharedUseOptionsSchema } from '@/lib/sharedUsePolicy'
 
 // Machine-level settings (`ai-playground-local-settings.json` / `settings.json`).
 // They live here rather than in `main.ts` so a backend adapter can type its
 // configuration without importing the composition root.
 
-const ProductModeSchema = z.enum(['studio', 'essentials', 'nvidia'])
+const ProductModeSchema = z.enum(['studio', 'essentials', 'nvidia', 'agent-box'])
 
 // User's preferred GPU, captured in the setup wizard. Identified by name
 // (+ PCI id when known) so it can be matched to each backend's own device
@@ -24,6 +25,9 @@ export type PreferredDevice = z.infer<typeof PreferredDeviceSchema>
 
 export const LocalSettingsSchema = z.object({
   productMode: ProductModeSchema.optional(),
+  // One-shot upgrade: "studio" used to mean the full feature set, which is now
+  // "agent-box"; an install that chose full-featured Studio keeps every feature.
+  studioMigratedToAgentBox: z.boolean().default(false),
   isDemoModeEnabled: z.boolean().default(false),
   demoModeResetInSeconds: z.number().min(1).nullable().default(null),
   demoModePasscode: z.string().optional(),
@@ -87,6 +91,11 @@ export const LocalSettingsSchema = z.object({
   // while saving a LAN chat password. Re-applied at startup so decrypt still
   // works; first-time opt-in is the renderer WarningDialog, not a native prompt.
   allowPlaintextSecretStorage: z.boolean().default(false),
+  // Remote kernel: `host` serves this app's kernel to thin clients on the LAN,
+  // `client` renders a workstation's kernel instead of running one. Read at
+  // startup only; certificate, paired devices and the paired host live in userData.
+  remoteKernelMode: z.enum(['off', 'host', 'client']).default('off'),
+  remoteKernelHostPort: z.number().int().min(1024).max(65535).default(REMOTE_KERNEL_DEFAULT_PORT),
 })
 export type LocalSettings = z.infer<typeof LocalSettingsSchema>
 export type ProductMode = z.infer<typeof ProductModeSchema>
@@ -96,5 +105,33 @@ export function resolveProductMode(s: LocalSettings): string {
     ? 'essentials'
     : s.productMode === 'nvidia'
       ? 'nvidia'
-      : 'studio'
+      : s.productMode === 'agent-box'
+        ? 'agent-box'
+        : 'studio'
+}
+
+export type StudioToAgentBoxResult = {
+  settings: LocalSettings
+  // True only for the studio -> agent-box migration; false when just stamping.
+  migrated: boolean
+}
+
+/**
+ * One-shot upgrade: "studio" meant the full feature set when it was chosen,
+ * which is what "agent-box" is now — an install that picked full-featured
+ * Studio keeps every feature. The marker stops a later deliberate re-pick of
+ * the reduced Studio from being migrated away. It is also stamped (and saved)
+ * on the first boot of any install that has nothing to migrate — no
+ * productMode yet, or any mode other than studio — so a Studio picked after
+ * that boot is a deliberate choice, not a leftover to upgrade. Null when the
+ * marker is already set: nothing to write.
+ */
+export function studioToAgentBoxUpgrade(s: LocalSettings): StudioToAgentBoxResult | null {
+  if (s.studioMigratedToAgentBox) return null
+  if (s.productMode === 'studio')
+    return {
+      settings: { ...s, productMode: 'agent-box', studioMigratedToAgentBox: true },
+      migrated: true,
+    }
+  return { settings: { ...s, studioMigratedToAgentBox: true }, migrated: false }
 }

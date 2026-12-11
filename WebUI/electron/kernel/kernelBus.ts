@@ -1,6 +1,8 @@
 import type { BrowserWindow } from 'electron'
 import { appLoggerInstance } from '../observability/logger'
+import { startedByOtherRenderer, type RendererActor } from './rendererSinks'
 import type {
+  AgentTurnOrigin,
   AgentTurnSnapshot,
   AgentTurnState,
   PauseReason,
@@ -11,16 +13,22 @@ import type {
   KernelActivity,
   KernelActivityEvent,
   KernelAgentToolImageEvent,
+  KernelCloudThinkingLearnedEvent,
   KernelErrorEvent,
   KernelEvent,
   KernelEventPayload,
   KernelEventScope,
+  KernelHermesModelPickedEvent,
   KernelInferenceProfile,
   KernelMediaAgentEvent,
   KernelQueueEvent,
   KernelSnapshot,
   KernelStoredEvent,
 } from '@/types/kernelEvents'
+import type { ChannelQueuesState, ChannelsState } from '@/types/channelHostIpc'
+import type { HermesDashboardState } from '@/types/agentIpc'
+import type { SessionDocument, SessionGroupsState, SessionTurns } from '@/types/sessionIpc'
+import type { HeldComponent } from '@/types/componentChange'
 import type { MediaItem } from '@/types/mediaItem'
 import type { UIMessageChunk } from 'ai'
 import {
@@ -77,6 +85,19 @@ export function onKernelEvent(tap: KernelEventTap): () => void {
   }
 }
 
+/** The last stamped seq, the same watermark a snapshot carries. */
+export function kernelSequence(): number {
+  return sequence
+}
+
+// A remote-kernel thin client renders the workstation's stream; its own events
+// would interleave a second `seq` the renderer projection cannot order.
+let relayOnly = false
+
+export function setKernelRelayOnly(on: boolean): void {
+  relayOnly = on
+}
+
 function emit(payload: KernelEventPayload, scope: KernelEventScope): void {
   const event = { ...payload, scope, seq: ++sequence } as KernelEvent
   for (const tap of taps) {
@@ -86,6 +107,15 @@ function emit(payload: KernelEventPayload, scope: KernelEventScope): void {
       appLogger.warn(`kernel event tap failed: ${String(error)}`, 'kernel')
     }
   }
+  if (!relayOnly) sendToWindow(event)
+}
+
+/** Hand an already-stamped event from the workstation to this app's window. */
+export function relayKernelEvent(event: KernelEvent): void {
+  sendToWindow(event)
+}
+
+function sendToWindow(event: KernelEvent): void {
   const target = currentWin
   if (!target || target.isDestroyed()) return
   try {
@@ -93,7 +123,7 @@ function emit(payload: KernelEventPayload, scope: KernelEventScope): void {
   } catch (error) {
     // A destroyed-but-not-yet-collected webContents throws; events are
     // fire-and-forget so the drop is logged, not fatal.
-    appLogger.warn(`kernel event ${payload.type} dropped: ${String(error)}`, 'kernel')
+    appLogger.warn(`kernel event ${event.type} dropped: ${String(error)}`, 'kernel')
   }
 }
 
@@ -135,6 +165,7 @@ export function emitAgentTurnState(
   turnId: string,
   state: AgentTurnState,
   pauseReason?: PauseReason,
+  origin?: AgentTurnOrigin,
 ): void {
   const reason = state === 'paused' ? pauseReason : undefined
   const turn = agentTurnOf(sessionId, turnId)
@@ -142,6 +173,7 @@ export function emitAgentTurnState(
     turn.state = state
     if (reason) turn.pauseReason = reason
     else delete turn.pauseReason
+    if (origin) turn.origin = origin
   }
   emit(
     {
@@ -150,6 +182,7 @@ export function emitAgentTurnState(
       turnId,
       state,
       ...(reason ? { pauseReason: reason } : {}),
+      ...(origin ? { origin } : {}),
     },
     { kind: 'run', runId: turnId },
   )
@@ -228,9 +261,28 @@ export function emitAgentTurnDone(sessionId: string, turnId: string): void {
   if (agentTurnOf(sessionId, turnId)) agentTurns.delete(sessionId)
 }
 
-function agentTurnSnapshots(): AgentTurnSnapshot[] {
+/** A rewound turn: the snapshot carries it so a reconnecting renderer drops the answers too. */
+export function emitAgentTurnRewound(
+  sessionId: string,
+  turnId: string,
+  rewoundTurnId: string,
+): void {
+  let turn = agentTurnOf(sessionId, turnId)
+  if (!turn) {
+    beginAgentTurnSnapshot(sessionId, turnId)
+    turn = agentTurns.get(sessionId)
+  }
+  if (turn) turn.rewoundTurnId = rewoundTurnId
+  emit(
+    { type: 'agent-turn-rewound', sessionId, turnId, rewoundTurnId },
+    { kind: 'run', runId: turnId },
+  )
+}
+
+function agentTurnSnapshots(viewer: RendererActor): AgentTurnSnapshot[] {
   return [...agentTurns.values()].map((turn) => ({
     ...turn,
+    ...(startedByOtherRenderer(turn.sessionId, viewer) ? { startedElsewhere: true as const } : {}),
     chunks: [...turn.chunks],
     toolProgress: { ...turn.toolProgress },
     toolImages: { ...turn.toolImages },
@@ -410,12 +462,78 @@ export function emitFailure(input: CreateAppErrorInput): void {
   emitError(serializeAppError(createAppError(input)))
 }
 
+export function emitCloudThinkingLearned(
+  input: Omit<KernelCloudThinkingLearnedEvent, 'type'>,
+): void {
+  emit({ type: 'cloud-thinking-learned', ...input }, { kind: 'global' })
+}
+
+export function emitCloudThinkingIgnored(input: { providerId: string; modelId: string }): void {
+  emit({ type: 'cloud-thinking-ignored', ...input }, { kind: 'global' })
+}
+
 export function emitStored(
   kind: KernelStoredEvent['kind'],
   id?: string,
   inferenceProfile?: KernelInferenceProfile | null,
 ): void {
   emit({ type: 'stored', kind, id, inferenceProfile }, { kind: 'global' })
+}
+
+export function emitSessionChanged(session: SessionDocument): void {
+  emit({ type: 'session-changed', session }, { kind: 'global' })
+}
+
+export function emitSessionGroupsChanged(state: SessionGroupsState): void {
+  emit({ type: 'session-groups-changed', state }, { kind: 'global' })
+}
+
+let sessionTurns: SessionTurns = {}
+
+export function emitSessionTurns(turns: SessionTurns): void {
+  sessionTurns = { ...turns }
+  emit({ type: 'session-turns', turns: { ...turns } }, { kind: 'global' })
+}
+
+let componentHolds: HeldComponent[] = []
+let anyInFlightWork = false
+let componentHoldsSignature = ''
+
+/** Emits only when the held set or work presence changed. */
+export function setComponentHolds(holds: HeldComponent[], inFlight: boolean): void {
+  const signature = JSON.stringify([holds, inFlight])
+  componentHolds = [...holds]
+  anyInFlightWork = inFlight
+  if (signature === componentHoldsSignature) return
+  componentHoldsSignature = signature
+  emit(
+    { type: 'component-holds', holds: [...holds], anyInFlightWork: inFlight },
+    { kind: 'global' },
+  )
+}
+
+let channelsState: ChannelsState | null = null
+let channelQueues: ChannelQueuesState = { queued: {}, sending: [] }
+
+export function emitChannelsState(state: ChannelsState): void {
+  channelsState = state
+  emit({ type: 'channels-state', state }, { kind: 'global' })
+}
+
+export function emitChannelQueues(queues: ChannelQueuesState): void {
+  channelQueues = queues
+  emit({ type: 'channel-queues', queues }, { kind: 'global' })
+}
+
+export function emitHermesModelPicked(pick: Omit<KernelHermesModelPickedEvent, 'type'>): void {
+  emit({ type: 'hermes-model-picked', ...pick }, { kind: 'global' })
+}
+
+let hermesDashboard: HermesDashboardState = { status: 'idle' }
+
+export function emitHermesDashboard(state: HermesDashboardState): void {
+  hermesDashboard = state
+  emit({ type: 'hermes-dashboard', state }, { kind: 'global' })
 }
 
 export function setInferenceProfileSnapshot(profile: KernelInferenceProfile | null): void {
@@ -580,9 +698,10 @@ export function getActiveChatTurns(): ChatTurnSnapshot[] {
 /**
  * The projection's hydration state. `sequence` is the bus's last stamped seq:
  * the renderer applies only buffered events above it, so nothing recorded in
- * this snapshot can be double-applied.
+ * this snapshot can be double-applied. `viewer` is the renderer asking: it is told which
+ * turns another one started.
  */
-export function getKernelSnapshot(): KernelSnapshot {
+export function getKernelSnapshot(viewer: RendererActor = 'window'): KernelSnapshot {
   // Flush pending chat deltas first: they emit and bump `sequence`, and the
   // watermark must be captured after that so a resumed renderer does not also
   // apply the just-flushed chunks as live events.
@@ -592,11 +711,17 @@ export function getKernelSnapshot(): KernelSnapshot {
     sequence,
     state: {
       services: [...services.values()],
-      agentTurns: agentTurnSnapshots(),
+      agentTurns: agentTurnSnapshots(viewer),
       activeArtifactRun: activeArtifactRun ? { ...activeArtifactRun } : null,
       chatTurns: chatTurnSnapshots,
       activities: [...activeActivities.values()],
       inferenceProfile,
+      sessionTurns: { ...sessionTurns },
+      componentHolds: [...componentHolds],
+      anyInFlightWork,
+      channels: channelsState,
+      channelQueues,
+      hermesDashboard,
     },
   }
 }
@@ -605,6 +730,7 @@ export function getKernelSnapshot(): KernelSnapshot {
 export function resetKernelBusForTest(): void {
   currentWin = null
   sequence = 0
+  relayOnly = false
   services.clear()
   agentTurns.clear()
   activeArtifactRun = null
@@ -619,4 +745,11 @@ export function resetKernelBusForTest(): void {
   taps.clear()
   activeActivities.clear()
   inferenceProfile = null
+  sessionTurns = {}
+  componentHolds = []
+  anyInFlightWork = false
+  componentHoldsSignature = ''
+  channelsState = null
+  channelQueues = { queued: {}, sending: [] }
+  hermesDashboard = { status: 'idle' }
 }

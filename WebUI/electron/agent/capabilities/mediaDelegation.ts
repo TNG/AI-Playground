@@ -7,46 +7,19 @@ import {
 } from '../piCustomTools.ts'
 import { loadPi } from '../piRuntime.ts'
 import type { AgentToolSpec, CapabilityHost } from './types.ts'
-import { condenseMediaAgentRun, slimCondensedMedia } from '@/lib/mediaAgentResult'
-import type { ChatModelConfig } from '@/types/chatIpc'
+import {
+  condenseMediaAgentRun,
+  slimCondensedMedia,
+  type CondensedMediaAgentResult,
+} from '@/lib/mediaAgentResult'
 
 // ── media delegation tool ────────────────────────────────────────────────────
 //
 // The thin `media` tool: the model describes the desired result in natural
 // language and a media specialist (nested AI SDK run in
 // electron/chat/mediaAgentRunner.ts) picks workflows and parameters and can
-// chain steps. Inner Comfy tools run in-process against the Artifact runner
-// (step 12). The renderer only ships the live catalog on the turn; screenshot
-// / web-browse stay on the renderer bridge.
-
-export type MediaSpecialistTurn = {
-  mediaAgent: NonNullable<CapabilityHost['mediaAgent']>
-  chatModel: ChatModelConfig
-  keepModelsLoaded: boolean
-}
-
-let live: MediaSpecialistTurn | null = null
-
-/** Latest turn's specialist payload — session reuse must not freeze the catalog. */
-export function setMediaSpecialistTurn(next: MediaSpecialistTurn | null): void {
-  live = next
-}
-
-export function resetMediaSpecialistTurnForTest(): void {
-  live = null
-}
-
-function resolveSpecialist(host: CapabilityHost): MediaSpecialistTurn | null {
-  if (live?.mediaAgent && live.chatModel) return live
-  if (host.mediaAgent && host.chatModel) {
-    return {
-      mediaAgent: host.mediaAgent,
-      chatModel: host.chatModel,
-      keepModelsLoaded: host.keepModelsLoaded,
-    }
-  }
-  return null
-}
+// chain steps. Inner Comfy tools run in-process against the Artifact runner; the
+// catalog comes from the host's media source (mediaTurnSource.ts).
 
 function sourceImageFromInput(value: unknown): string | undefined {
   return typeof value === 'string' && value.startsWith('data:image/') ? value : undefined
@@ -59,6 +32,7 @@ export async function buildDelegatedMediaTool(
 ): Promise<ToolDefinition> {
   const pi = await loadPi()
   const { workspaceDir } = host
+  const declinedWorkflows = new Set<string>()
   return pi.defineTool({
     name: spec.name,
     label: spec.name,
@@ -69,12 +43,12 @@ export async function buildDelegatedMediaTool(
       for (const key of spec.workspacePathInputs ?? []) {
         const value = dispatchInput[key]
         if (typeof value === 'string' && value !== '') {
-          dispatchInput[key] = workspaceFileToDataUri(workspaceDir, value)
+          dispatchInput[key] = workspaceFileToDataUri(host, value)
         }
       }
-      const specialist = resolveSpecialist(host)
+      const specialist = host.media.specialist()
       if (!specialist) {
-        throw new Error('Media specialist is not configured for this turn')
+        throw new Error('Media specialist is not configured for these tools')
       }
       const request = String(dispatchInput.request ?? '')
       const { runMediaAgentInMain } = await import('../../chat/mediaAgentRunner.ts')
@@ -87,17 +61,42 @@ export async function buildDelegatedMediaTool(
           origin: 'agent',
           request,
           sourceImage: sourceImageFromInput(dispatchInput.sourceImagePath),
-          system: specialist.mediaAgent.system,
+          system: specialist.catalog.system,
           model: specialist.chatModel,
-          toolSpecs: specialist.mediaAgent.toolSpecs,
-          repairData: specialist.mediaAgent.repairData,
+          toolSpecs: specialist.catalog.toolSpecs,
+          repairData: specialist.catalog.repairData,
+          guidelines: specialist.catalog.guidelines,
           keepModelsLoaded: specialist.keepModelsLoaded,
+          declinedWorkflows,
+          ...(specialist.enableGate ? { enableGate: specialist.enableGate } : {}),
+          // The specialist's own model config has no trace; the parent turn's device is what the gate needs.
+          ...(host.sessionDevice ? { sessionDevice: host.sessionDevice } : {}),
         },
         signal ?? undefined,
       )
       const condensed = condenseMediaAgentRun(raw)
-      const saved = await saveGeneratedMediaToWorkspace(slimCondensedMedia(condensed), workspaceDir)
-      return mediaToolResult(saved, condensed.steps)
+      // The workspace save runs on the FULL record, so the savedFiles and
+      // workspace-path annotations land on entries that still carry every
+      // generation setting. The slim copy below is for the parent model's
+      // context only; the transcript's items come from the full one.
+      const saved = (await saveGeneratedMediaToWorkspace(
+        condensed,
+        workspaceDir,
+        host.sessionMedia,
+        host.sessionId,
+      )) as CondensedMediaAgentResult
+      // The model's copy also drops the folder-served URLs — the model would
+      // otherwise quote their Session and folder ids to the user; the files it
+      // may name by their `savedFiles` paths, the transcript's items keep the URLs.
+      const slim = slimCondensedMedia(saved)
+      const forModel = {
+        ...slim,
+        images: (slim.images as Record<string, unknown>[]).map((item) => {
+          const { imageUrl: _image, videoUrl: _video, model3dUrl: _model, ...rest } = item
+          return rest
+        }),
+      }
+      return mediaToolResult(forModel, condensed.steps, saved)
     },
   }) as ToolDefinition
 }

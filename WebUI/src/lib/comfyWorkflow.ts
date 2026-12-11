@@ -63,12 +63,54 @@ export function mediaUrl(relativePath: string): string {
   return `aipg-media://media/${encoded}`
 }
 
+/** An `aipg-media://` URL for a path relative to a Session Folder (e.g. `files/x.png`). */
+export function sessionMediaUrl(sessionId: string, relativePath: string): string {
+  const normalized = relativePath.replace(/\\/g, '/').replace(/^\/+/, '')
+  const encoded = [sessionId, ...normalized.split('/')].map(encodeURIComponent).join('/')
+  return `aipg-media://sessions/${encoded}`
+}
+
+/** An `aipg-media://` URL for a file in one of a Session's listed folders. */
+export function sessionFolderMediaUrl(
+  sessionId: string,
+  folderId: string,
+  relativePath: string,
+): string {
+  const normalized = relativePath.replace(/\\/g, '/').replace(/^\/+/, '')
+  const encoded = [sessionId, folderId, ...normalized.split('/')].map(encodeURIComponent).join('/')
+  return `aipg-media://folders/${encoded}`
+}
+
+/**
+ * The Session file a `sessionMediaUrl` or `sessionFolderMediaUrl` names: a path in the listed
+ * folder `folderId`, or in the Session Folder without one. Null for any other URL.
+ */
+export function sessionMediaPathOf(
+  url: string,
+): { sessionId: string; folderId?: string; path: string } | null {
+  const [, root, rest] = /^aipg-media:\/\/(sessions|folders)\/(.*)$/.exec(url) ?? []
+  if (!root) return null
+  let segments: string[]
+  try {
+    segments = rest.split('/').map(decodeURIComponent)
+  } catch {
+    return null
+  }
+  const [sessionId, ...tail] = segments
+  if (root === 'sessions') {
+    return sessionId && tail.length > 0 ? { sessionId, path: tail.join('/') } : null
+  }
+  const [folderId, ...inside] = tail
+  if (!sessionId || !folderId || inside.length === 0) return null
+  return { sessionId, folderId, path: inside.join('/') }
+}
+
 export const settingToComfyInputsName = {
   seed: ['seed', 'noise_seed'],
   inferenceSteps: ['steps'],
   height: ['height'],
   width: ['width'],
-  prompt: ['text'],
+  prompt: ['text', 'prompt'],
   negativePrompt: ['text'],
   batchSize: ['batch_size'],
 } satisfies Partial<Record<string, string[]>>
@@ -111,9 +153,12 @@ export const findKeysByClassType = (workflow: ComfyUIApiWorkflow, classType: str
     .filter(([_key, value]) => (value as any)?.['class_type'] === classType)
     .map(([key, _value]) => key)
 
+// Too generic to guess a node by: a prompt only goes to a node titled for it.
+const titleOnlyInputs = new Set(['text', 'prompt'])
+
 export const findKeysByInputsName = (workflow: ComfyUIApiWorkflow, setting: ComfySetting) => {
   for (const inputName of settingToComfyInputsName[setting]) {
-    if (inputName === 'text') continue
+    if (titleOnlyInputs.has(inputName)) continue
     const keys = Object.entries(workflow)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .filter(([_key, value]) => (value as any)?.['inputs']?.[inputName ?? ''] !== undefined)

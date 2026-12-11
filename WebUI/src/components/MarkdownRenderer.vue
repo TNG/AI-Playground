@@ -3,15 +3,16 @@ import { base64ToString } from 'uint8array-extras'
 import { parse } from '@/assets/js/markdownParser'
 import { sanitizeMarkdown } from '@/lib/sanitize'
 import { useErrors } from '@/assets/js/store/errors'
+import { useI18N } from '@/assets/js/store/i18n'
+import { copyToClipboard } from '@/lib/chatMessageText'
 
 const props = defineProps<{
   content: string
-  onCopy?: (text: string) => void
 }>()
 
 const errors = useErrors()
+const i18n = useI18N()
 
-const root = ref<HTMLElement | null>(null)
 const renderedHtml = ref('')
 
 let pendingContent: string | null = null
@@ -36,8 +37,7 @@ async function updateRenderedContent(content: string) {
       const nextContent = pendingContent
       pendingContent = null
 
-      renderedHtml.value = sanitizeMarkdown(parse(nextContent) as string)
-      nextTick(attachCopyHandlers)
+      renderedHtml.value = sanitizeMarkdown(parse(nextContent, { copyButtons: true }) as string)
 
       if (pendingContent !== null) {
         const sixtyFpsMax = new Promise((resolve) => setTimeout(resolve, 16))
@@ -54,19 +54,11 @@ async function updateRenderedContent(content: string) {
 }
 
 function copyCode(e: MouseEvent) {
-  if (!(e.target instanceof HTMLElement)) return
-  if (!e.target?.dataset?.code) return
-  props.onCopy?.(base64ToString(e.target?.dataset?.code))
-}
-
-function attachCopyHandlers() {
-  if (!root.value) return
-  root.value.querySelectorAll('.copy-code').forEach((item) => {
-    const el = item as HTMLElement
-    el.classList.remove('hidden')
-    el.removeEventListener('click', copyCode)
-    el.addEventListener('click', copyCode)
-  })
+  if (!(e.target instanceof Element)) return
+  const button = e.target.closest<HTMLElement>('.copy-code')
+  const code = button?.dataset.code
+  if (code === undefined) return
+  copyToClipboard(base64ToString(code), i18n.state.COM_COPY_SUCCESS_TIP)
 }
 
 watch(
@@ -76,10 +68,8 @@ watch(
   },
   { immediate: true },
 )
-
-onMounted(attachCopyHandlers)
 </script>
 
 <template>
-  <div ref="root" v-html="renderedHtml"></div>
+  <div class="markdown-content" @click="copyCode" v-html="renderedHtml"></div>
 </template>

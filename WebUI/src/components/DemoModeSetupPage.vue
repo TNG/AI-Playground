@@ -131,7 +131,7 @@
           <span v-if="strengthInvalid" role="alert" class="text-xs text-destructive">
             {{ t('DEMO_MODE_OPTION_SAFETY_STRENGTH_INVALID') }}
           </span>
-          <span v-else-if="strengthLow" role="status" class="text-xs text-amber-500">
+          <span v-else-if="strengthLow" role="status" class="text-xs text-warning">
             {{ t('DEMO_MODE_OPTION_SAFETY_STRENGTH_LOW') }}
           </span>
         </div>

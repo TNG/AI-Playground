@@ -1,12 +1,12 @@
-import { randomUUID } from 'node:crypto'
 import type { BrowserWindow, WebContents } from 'electron'
 import { typedSend } from './typedIpc'
+import { makeWindowAsk } from './windowAsk'
 import type { CloseAnswer } from './closeCoordinator'
 import type { CloseAnswerPayload, CloseQuestion } from '@/types/lifecycleIpc'
 
 const CLOSE_QUESTION_REFRESH_MS = 1000
 
-const pending = new Map<string, (answer: CloseAnswer) => void>()
+const closeAsk = makeWindowAsk<CloseAnswer>()
 let openQuestion: { webContents: WebContents; requestId: string; question: CloseQuestion } | null =
   null
 
@@ -19,31 +19,28 @@ export function askWindowToClose(
     return Promise.resolve('no-window')
   }
   const { webContents } = win
-  const requestId = randomUUID()
-  return new Promise<CloseAnswer>((resolve) => {
-    const gone = () => settle('no-window')
-    const settle = (answer: CloseAnswer) => {
-      pending.delete(requestId)
+  let requestId = ''
+  return closeAsk
+    .ask(webContents, {
+      fallback: 'no-window',
+      send: (id) => {
+        requestId = id
+        openQuestion = { webContents, requestId, question }
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+        typedSend(webContents, 'lifecycle:askClose', { ...question, requestId })
+      },
+    })
+    .finally(() => {
       if (openQuestion?.requestId === requestId) openQuestion = null
-      webContents.removeListener('render-process-gone', gone)
-      webContents.removeListener('destroyed', gone)
-      resolve(answer)
-    }
-    webContents.once('render-process-gone', gone)
-    webContents.once('destroyed', gone)
-    pending.set(requestId, settle)
-    openQuestion = { webContents, requestId, question }
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
-    typedSend(webContents, 'lifecycle:askClose', { ...question, requestId })
-  })
+    })
 }
 
 export function handleCloseAnswer(payload: CloseAnswerPayload): void {
   const answer = payload?.answer
   if (answer !== 'keep' && answer !== 'minimize' && answer !== 'quit') return
-  pending.get(payload.requestId)?.(answer)
+  closeAsk.answer(payload.requestId, answer)
 }
 
 /**

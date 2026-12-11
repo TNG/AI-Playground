@@ -21,6 +21,11 @@ const isAgentSessionTurn = vi.fn((_key: string | undefined) => false)
 const whenSessionInView = vi.fn(async (_key: string | undefined) => {})
 const whenSessionTurnEnds = vi.fn((_key: string) => new Promise<void>(() => {}))
 const sessionAnswerOrigin = vi.fn((_key: string): AgentAnswerOrigin | undefined => undefined)
+const sessionTurnReachesChannels = vi.fn((_key: string) => true)
+const sessionOnScreen = vi.fn((_key: string) => false)
+const whenSessionOffScreen = vi.fn(
+  (_key: string, _signal: AbortSignal) => new Promise<void>(() => {}),
+)
 const respondMock = vi.fn(async (_payload: unknown) => {})
 const onPromptMock = vi.fn<(callback: (payload: PermissionsPromptPayload) => void) => () => void>()
 
@@ -74,6 +79,9 @@ vi.mock('@/assets/js/permissions/sessionPromptPort', () => ({
   whenSessionTurnEnds,
   isAgentSessionTurn,
   sessionAnswerOrigin,
+  sessionTurnReachesChannels,
+  sessionOnScreen,
+  whenSessionOffScreen,
   sessionLabel: (key: string) => `"${key} title"`,
 }))
 
@@ -129,6 +137,9 @@ beforeEach(() => {
   isActive.mockReturnValue(false)
   canAskChannelQuestion.mockReturnValue(false)
   isAgentSessionTurn.mockImplementation((key) => key === SESSION || key === OTHER)
+  sessionTurnReachesChannels.mockReturnValue(true)
+  sessionOnScreen.mockReturnValue(false)
+  whenSessionOffScreen.mockImplementation(() => new Promise<void>(() => {}))
   whenSessionInView.mockImplementation(async () => {})
   whenSessionTurnEnds.mockImplementation(() => new Promise<void>(() => {}))
   finals.clear()
@@ -369,6 +380,57 @@ describe('an Agent Mode download asked as a Channel Question', () => {
     await vi.waitFor(() => expect(dialogs).toHaveLength(1))
     expect(askDownloadQuestion).not.toHaveBeenCalled()
     expect(downloadModels).not.toHaveBeenCalled()
+  })
+
+  it('is not asked for a turn whose Session no Channel reaches', async () => {
+    sessionTurnReachesChannels.mockImplementation((key) => key !== SESSION)
+    void download('q13', [X], SESSION)
+    await vi.waitFor(() => expect(dialogs).toHaveLength(1))
+    expect(askDownloadQuestion).not.toHaveBeenCalled()
+  })
+
+  it('is not asked while the Session is on screen, where the dialog asks', async () => {
+    sessionOnScreen.mockImplementation((key) => key === SESSION)
+    void download('q14', [X], SESSION)
+    await vi.waitFor(() => expect(dialogs).toHaveLength(1))
+    expect(askDownloadQuestion).not.toHaveBeenCalled()
+  })
+
+  it('is asked once the Session leaves the screen while its dialog is open', async () => {
+    let onScreen = true
+    sessionOnScreen.mockImplementation(() => onScreen)
+    let leave = () => {}
+    whenSessionOffScreen.mockImplementation(() => new Promise<void>((resolve) => (leave = resolve)))
+    const done = download('q16', [X], SESSION)
+    await vi.waitFor(() => expect(dialogs).toHaveLength(1))
+    expect(askDownloadQuestion).not.toHaveBeenCalled()
+    onScreen = false
+    leave()
+    await vi.waitFor(() => expect(askDownloadQuestion).toHaveBeenCalledTimes(1))
+    question.tap(true)
+    await vi.waitFor(() => expect(runs).toHaveLength(1))
+    expect(dialogs[0].dismissed).toBe(true)
+    runs[0].finish()
+    expect(await done).toEqual({ requestId: 'q16', result: true })
+  })
+
+  it('is not asked on leaving the screen once the Session stopped reaching Channels', async () => {
+    sessionOnScreen.mockReturnValueOnce(true)
+    whenSessionOffScreen.mockImplementation(async () => {
+      sessionTurnReachesChannels.mockReturnValue(false)
+    })
+    void download('q17', [X], SESSION)
+    await vi.waitFor(() => expect(dialogs).toHaveLength(1))
+    await flush()
+    expect(askDownloadQuestion).not.toHaveBeenCalled()
+  })
+
+  it('is asked on screen too for a turn a channel Answer started', async () => {
+    sessionOnScreen.mockReturnValue(true)
+    sessionAnswerOrigin.mockReturnValueOnce({ channel: 'slack', replyTo: '1700.0001' })
+    void download('q15', [X], SESSION)
+    await vi.waitFor(() => expect(dialogs).toHaveLength(1))
+    expect(askDownloadQuestion).toHaveBeenCalledTimes(1)
   })
 
   it('is not asked for a desktop Chat or panel download', async () => {

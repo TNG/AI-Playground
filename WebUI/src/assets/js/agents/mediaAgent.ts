@@ -1,19 +1,26 @@
 import { type ToolSet } from 'ai'
 import { z } from 'zod'
-import { comfyUI, getAvailableWorkflows, createToolRepairData } from '../tools/comfyUi'
 import {
-  comfyUiImageEdit,
-  getAvailableEditWorkflows,
+  comfyUIFor,
+  createToolRepairData,
+  defaultCreateWorkflows,
+  getAvailableWorkflows,
+} from '../tools/comfyUi'
+import {
+  comfyUiImageEditFor,
   createEditToolRepairData,
+  defaultEditWorkflows,
+  getAvailableEditWorkflows,
 } from '../tools/comfyUiImageEdit'
 import { useTextInference } from '../store/textInference'
-import { useMediaAgentRuns } from '../store/mediaAgentRuns'
-import type { MediaItem } from '../store/imageGenerationPresets'
-import { mediaEntriesOf } from '@/lib/mediaAgentResult'
 import { serializeToolSet } from '@/lib/chatToolRegistry'
-import type { ChatToolSpec, WorkflowRepairData } from '@/types/chatIpc'
-import type { KernelMediaAgentEvent } from '@/types/kernelEvents'
-import type { MediaToolSettings } from '@/lib/mediaToolSettings'
+import type { ChatToolSpec, MediaAgentCatalog, WorkflowRepairData } from '@/types/chatIpc'
+import {
+  everyPresetListed,
+  storeMediaToolSettings,
+  type MediaToolSettings,
+  type WorkflowSettings,
+} from '@/lib/mediaToolSettings'
 
 // ── Media agent ───────────────────────────────────────────────────────────────
 //
@@ -60,10 +67,26 @@ const MEDIA_AGENT_SYSTEM = [
   '  conversation, or provided with the request) is picked up as the source automatically.',
   '- Chain tools when the request needs it, e.g. first generate an image with comfyUI, then',
   '  convert that image with comfyUiImageEdit.',
+  '- If the request names a specific workflow, use that exact workflow — never substitute',
+  '  the default or a cheaper one. If the named workflow is not available, stop and report',
+  '  that instead of picking another. A workflow listed as switched off is available: call it',
+  '  and the user is asked to switch it on.',
   '- Expand terse prompts into detailed, high-quality generation prompts (subject, composition,',
   '  style, lighting, mood, quality tags).',
+  '- Pass any concrete settings the request mentions (steps, resolution, seed, negative prompt,',
+  '  batch size) in the corresponding tool parameters, never inside the prompt text. If the',
+  '  request names an exact size, forward it in the resolution parameter unchanged.',
+  '- A named workflow input the request mentions (e.g. guidance scale, sampler, model choice)',
+  '  goes in dynamicInputs, keyed by the label the tool description lists for that workflow;',
+  '  the inference device cannot be requested. When a result carries an "inputsNotice", tell',
+  '  the user which of their requested settings were not applied.',
+  '- Every completed tool result reports the size actually used in "size" (and a "sizeNotice"',
+  '  when the requested size was not supported). State that size in your report; never claim',
+  '  the size the request asked for if the tool result says a different one was used.',
   '- If a tool call fails with an actionable error, correct the parameters and retry once;',
   '  otherwise stop and report the failure.',
+  '- If the user declined a model download, never call that workflow again: use another',
+  '  workflow if one fits, otherwise stop and report that the download was declined.',
   '- When done, reply with a short plain-text report of what you created and which workflows',
   '  you used. Do not include URLs, file paths or markdown images — they are delivered',
   '  separately.',
@@ -76,110 +99,126 @@ const MEDIA_AGENT_SYSTEM = [
  * Respects the same user gating as chat (per-tool toggles + per-workflow
  * sub-checkboxes). Schema only; main runs the tools in-process.
  */
-function buildMediaAgentTools(): ToolSet {
-  const textInference = useTextInference()
+function buildMediaAgentTools(
+  settings?: MediaToolSettings,
+  isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled,
+  describeEveryPreset = false,
+): ToolSet {
+  const described = specialistSettings(settings, describeEveryPreset)
   const tools: ToolSet = {}
-  if (textInference.isBuiltinToolEnabled('comfyUI') && getAvailableWorkflows().length > 0) {
-    tools.comfyUI = comfyUI
+  if (isToolEnabled('comfyUI') && getAvailableWorkflows(settings?.isWorkflowEnabled).length > 0) {
+    tools.comfyUI = comfyUIFor(described)
   }
   if (
-    textInference.isBuiltinToolEnabled('comfyUiImageEdit') &&
-    getAvailableEditWorkflows().length > 0
+    isToolEnabled('comfyUiImageEdit') &&
+    getAvailableEditWorkflows(settings?.isWorkflowEnabled).length > 0
   ) {
-    tools.comfyUiImageEdit = comfyUiImageEdit
+    tools.comfyUiImageEdit = comfyUiImageEditFor(described)
   }
   return tools
 }
 
-/** Comfy-shaped entries carry everything a MediaItem needs except its state. */
-function toMediaItems(output: unknown): MediaItem[] {
-  return mediaEntriesOf(output).map((item) => ({ ...item, state: 'done' }) as MediaItem)
+function specialistSettings(
+  settings: MediaToolSettings | undefined,
+  describeEveryPreset: boolean,
+): WorkflowSettings {
+  const own = settings ?? storeMediaToolSettings(useTextInference())
+  // Every specialist call builds a fresh prompt, so unlike the direct tools a switched-off preset
+  // can be named by its purpose alone: full entries for every preset outgrew an 8k window.
+  const listed = describeEveryPreset
+    ? { ...everyPresetListed(own), isWorkflowSwitchedOn: own.isWorkflowEnabled }
+    : own
+  return { ...listed, guidelinesApart: true }
 }
 
-/** Row title inputs for the timeline: which workflow, and with what prompt. */
-function stepDescriptor(input: unknown): { workflow?: string; prompt?: string } {
-  const record = (input ?? {}) as Record<string, unknown>
-  return {
-    workflow: typeof record.workflow === 'string' ? record.workflow : undefined,
-    prompt: typeof record.prompt === 'string' ? record.prompt : undefined,
-  }
-}
-
-/** Translates a run's kernel progress events into mediaAgentRuns store updates. */
-function translateProgressEvent(runKey: string, event: KernelMediaAgentEvent['event']): void {
-  const mediaRuns = useMediaAgentRuns()
-  // The specialist runs in main, so the first kernel event has to open the
-  // timeline row (request text is empty; the UI does not show it).
-  if (!mediaRuns.run(runKey)) mediaRuns.beginRun(runKey, '')
-  switch (event.type) {
-    case 'phase':
-      mediaRuns.setPhase(runKey, event.phase)
-      break
-    case 'narration-delta':
-      mediaRuns.appendNarration(runKey, event.text)
-      break
-    case 'tool-start':
-      mediaRuns.beginStep(runKey, {
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-        ...stepDescriptor(event.input),
-        label: 'Starting…',
-      })
-      break
-    case 'tool-finish': {
-      const output = (event.output ?? {}) as { success?: boolean; message?: string }
-      mediaRuns.endStep(runKey, {
-        toolCallId: event.toolCallId,
-        media: toMediaItems(event.output),
-        error: event.error ?? (output.success === false ? output.message : undefined),
-      })
-      break
-    }
-  }
-}
-
-// The nested loop runs in main; its live progress reaches the timeline as
-// `media-agent-event` kernel events. One listener serves every run, keyed by
-// runKey — registered on first use so module import alone (and unit tests)
-// never subscribes.
-let mediaKernelUnsubscribe: (() => void) | null = null
-export function ensureMediaAgentEventWiring(): void {
-  if (mediaKernelUnsubscribe) return
-  const subscribe = window.electronAPI?.onKernelEvent
-  if (!subscribe) return
-  mediaKernelUnsubscribe = subscribe((event) => {
-    if (event.type !== 'media-agent-event') return
-    translateProgressEvent(event.runKey, event.event)
-  })
-}
-
-if (import.meta.hot) {
-  import.meta.hot.dispose(() => {
-    mediaKernelUnsubscribe?.()
-    mediaKernelUnsubscribe = null
-  })
+function workflowGuidelines(
+  settings: WorkflowSettings,
+  tools: ToolSet,
+): NonNullable<MediaAgentInnerTools['guidelines']> {
+  const isOn = settings.isWorkflowSwitchedOn ?? (() => true)
+  const workflows = [
+    ...(tools.comfyUI ? getAvailableWorkflows(settings.isWorkflowEnabled) : []),
+    ...(tools.comfyUiImageEdit ? getAvailableEditWorkflows(settings.isWorkflowEnabled) : []),
+  ]
+  const defaults = new Set([
+    ...(tools.comfyUI ? defaultCreateWorkflows(settings) : []),
+    ...(tools.comfyUiImageEdit ? defaultEditWorkflows(settings) : []),
+  ])
+  return workflows
+    .filter((w) => isOn(w.name) && w.toolInstructions)
+    .map((w) => ({
+      workflow: w.name,
+      text: w.toolInstructions!,
+      isDefault: defaults.has(w.name),
+    }))
 }
 
 export type MediaAgentInnerTools = {
   system: string
   toolSpecs: ChatToolSpec[]
+  guidelines?: MediaAgentCatalog['guidelines']
   repairData: {
     comfyUI?: WorkflowRepairData
     comfyUiImageEdit?: WorkflowRepairData
   }
 }
 
-/** Inner catalog the specialist needs, frozen at the moment the parent asks. */
-export function serializeMediaAgentInner(): MediaAgentInnerTools | undefined {
-  const tools = buildMediaAgentTools()
+function withSwitchedOff(
+  data: WorkflowRepairData | null,
+  all: Array<{ name: string }>,
+  toolSwitchedOff: boolean,
+): WorkflowRepairData | undefined {
+  if (!data) return undefined
+  const switchedOff = all.map((w) => w.name).filter((name) => !data.names.includes(name))
+  return {
+    ...data,
+    ...(switchedOff.length > 0 ? { switchedOff } : {}),
+    ...(toolSwitchedOff ? { toolSwitchedOff } : {}),
+  }
+}
+
+/**
+ * Inner catalog the specialist needs, frozen at the moment the parent asks.
+ * `settings` defaults to the chat store's live media tool settings.
+ * `offerSwitchedOff` adds the switched-off Media Presets and Tools, for Enable Requests.
+ */
+export function serializeMediaAgentInner(
+  settings?: MediaToolSettings,
+  options: { offerSwitchedOff?: boolean } = {},
+): MediaAgentInnerTools | undefined {
+  const isToolEnabled = settings?.isToolEnabled ?? useTextInference().isBuiltinToolEnabled
+  const offer = options.offerSwitchedOff === true
+  const tools = buildMediaAgentTools(settings, offer ? () => true : isToolEnabled, offer)
   if (Object.keys(tools).length === 0) return undefined
+  const guidelines = workflowGuidelines(specialistSettings(settings, offer), tools)
+  const create = createToolRepairData(settings)
+  const edit = createEditToolRepairData(settings)
   return {
     system: MEDIA_AGENT_SYSTEM,
     toolSpecs: serializeToolSet(tools),
+    ...(guidelines.length > 0 ? { guidelines } : {}),
     repairData: {
-      ...(tools.comfyUI ? { comfyUI: createToolRepairData() ?? undefined } : {}),
+      ...(tools.comfyUI
+        ? {
+            comfyUI: offer
+              ? withSwitchedOff(
+                  create,
+                  getAvailableWorkflows(() => true),
+                  !isToolEnabled('comfyUI'),
+                )
+              : (create ?? undefined),
+          }
+        : {}),
       ...(tools.comfyUiImageEdit
-        ? { comfyUiImageEdit: createEditToolRepairData() ?? undefined }
+        ? {
+            comfyUiImageEdit: offer
+              ? withSwitchedOff(
+                  edit,
+                  getAvailableEditWorkflows(() => true),
+                  !isToolEnabled('comfyUiImageEdit'),
+                )
+              : (edit ?? undefined),
+          }
         : {}),
     },
   }
@@ -187,11 +226,15 @@ export function serializeMediaAgentInner(): MediaAgentInnerTools | undefined {
 
 // Re-exported so callers (agent bridge) can pre-flight without running a turn.
 // `settings` defaults to the chat store's live media tool settings.
+// `offerSwitchedOff` counts a switched-off media Tool too.
 export function mediaAgentHasTools(
   settings?: Pick<MediaToolSettings, 'isToolEnabled' | 'isWorkflowEnabled'>,
+  options: { offerSwitchedOff?: boolean } = {},
 ): boolean {
   const textInference = useTextInference()
-  const isToolEnabled = settings?.isToolEnabled ?? textInference.isBuiltinToolEnabled
+  const isToolEnabled = options.offerSwitchedOff
+    ? () => true
+    : (settings?.isToolEnabled ?? textInference.isBuiltinToolEnabled)
   const isWorkflowEnabled = settings?.isWorkflowEnabled
   return (
     (isToolEnabled('comfyUI') && getAvailableWorkflows(isWorkflowEnabled).length > 0) ||

@@ -4,6 +4,19 @@ import { appLoggerInstance } from '../observability/logger'
 import { fetchCloudUpstream } from '../adapters/cloudUpstream'
 import { llmServerMtpArmed } from '../adapters/llmServerSnapshot'
 import { openAiApiBase } from '@/lib/inferenceApiBase'
+import { cloudReasoningRequestBody } from '@/lib/cloudReasoning'
+import {
+  cloudThinkingCacheKey,
+  cloudThinkingStripsFor,
+  resetCloudRejectionMemoryForTest,
+  stripBodyKeys,
+  type CloudThinkingDirection,
+} from './cloudRejectionMemory'
+import {
+  reportCloudThinkingRecovery,
+  reportCloudThinkingRejectionExhausted,
+  runThinkingRecovery,
+} from './cloudThinkingRecovery'
 import type { ChatModelConfig } from '@/types/chatIpc'
 
 // ── Main-side chat model factory (docs/architecture-target.md §7, step 6) ────
@@ -28,8 +41,6 @@ export type ChatModelDeps = {
   llmApiBase: (backend: 'llamaCPP' | 'openVINO') => string | undefined
   /** Relaunch a local backend (the relaunch-and-retry path). Throws on failure. */
   ensureBackendReadiness: (args: ChatReadinessArgs) => Promise<void>
-  /** Fresh loopback token for the Home Agent proxy (regenerated per spawn). */
-  homeAgentAuthToken: () => string
   /** Decrypt one provider's stored API key. The plaintext stays in main. */
   readCloudProviderKey: (providerId: string) => string | null
 }
@@ -43,6 +54,7 @@ export function setChatModelDeps(deps: ChatModelDeps): void {
 export function resetChatModelDepsForTest(): void {
   chatModelDeps = null
   activeInferenceStreams = 0
+  resetCloudRejectionMemoryForTest()
 }
 
 // ── In-flight inference stream tracking ────────────────────────────────────────
@@ -71,6 +83,11 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
   const deps = chatModelDeps
   const isLocal = config.backend === 'llamaCPP' || config.backend === 'openVINO'
 
+  // Set per request by `transformRequestBody`: the thinking parameters it added
+  // on its own guess (as opposed to the user's explicit off-param), so the
+  // fetch below can strip exactly those if the server rejects them.
+  let autoReasoningParams: Record<string, unknown> | undefined
+
   function resolveApiBase(): string | undefined {
     if (config.backend !== 'cloud') {
       const live = deps.llmApiBase(config.backend)
@@ -97,6 +114,56 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
       if (config.samplingRequestBody) {
         body = { ...body, ...config.samplingRequestBody }
       }
+      if (config.backend === 'cloud' && config.cloudReasoning !== undefined) {
+        // The off-selection — the model's own word or the provider's bundle —
+        // from lib/cloudReasoning, which keeps this in step with what an agent
+        // turn of the same model sends. The field is set only for gate-passing
+        // models: `false` is a toggled-off one, and carries the explicit
+        // disable its hybrid models need or they keep thinking by default.
+        const rawReasoningBody = cloudReasoningRequestBody({
+          model: config.modelId,
+          upstreamBaseUrl: config.cloud?.upstreamBaseUrl ?? config.baseUrl ?? '',
+          enabled: config.cloudReasoning,
+          thinkingOff: config.cloudThinkingOff,
+        })
+        // A turn's parameters are our guess unless they carry the user's own
+        // word: an on-turn is always auto (no manual ask exists), an off-turn
+        // only without the Edit-Capabilities mechanism. The provider's checkbox
+        // bundle is a guess too — its default is ours, not the user's — so it
+        // passes through the 400-retry below and is trimmed to whatever this
+        // server already accepted. A word never does: it goes out and fails
+        // visibly if the server disagrees.
+        const guessed =
+          config.cloudReasoning === true || config.cloudThinkingOff?.kind !== 'mechanism'
+        const rejectionKey =
+          config.cloud?.providerId !== undefined
+            ? cloudThinkingCacheKey(config.cloud.providerId, config.modelId)
+            : undefined
+        // What the server already rejected is pre-applied — to guesses only,
+        // per direction: a remembered off-rejection must never strip the ask,
+        // and the user's own word must not be trimmed either way.
+        const cached =
+          rejectionKey !== undefined
+            ? cloudThinkingStripsFor(rejectionKey, config.cloudReasoning === true ? 'ask' : 'off')
+            : []
+        const reasoningBody = guessed ? stripBodyKeys(rawReasoningBody, cached) : rawReasoningBody
+        autoReasoningParams =
+          guessed && Object.keys(reasoningBody).length > 0 ? reasoningBody : undefined
+        // The one line that says what actually went on the wire — the first
+        // thing to read when a toggle does not seem to bite.
+        appLogger.info(
+          `[chatModel] cloud reasoning ${config.cloudReasoning ? 'on' : 'off'} for ` +
+            `${config.modelId} (off ${JSON.stringify(config.cloudThinkingOff) ?? 'auto'}): ` +
+            (Object.keys(reasoningBody).length > 0
+              ? JSON.stringify(reasoningBody)
+              : 'no parameters sent'),
+          'electron-backend',
+        )
+        body = {
+          ...body,
+          ...reasoningBody,
+        }
+      }
       if (
         config.backend === 'openVINO' &&
         body.num_assistant_tokens !== undefined &&
@@ -115,7 +182,7 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
       return body
     },
     fetch: async (url, init) => {
-      const doFetch = async (): Promise<Response> => {
+      const doFetch = async (initOverride?: RequestInit): Promise<Response> => {
         const requestUrl = new URL(url as string)
         // Re-root onto the latest API base each call (port AND /vN path).
         const latestApiBase = resolveApiBase()
@@ -129,36 +196,18 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
           requestUrl.port = apiBase.port
           requestUrl.pathname = `${basePath}/${endpoint}`
         }
+        const effectiveInit = initOverride ?? init
         if (config.backend === 'cloud' && config.cloud) {
           return await fetchCloudUpstream({
             providerId: config.cloud.providerId,
             baseUrl: config.cloud.upstreamBaseUrl ?? '',
             authStyle: config.cloud.authStyle,
             url: requestUrl.toString(),
-            init,
+            init: effectiveInit,
             getKey: deps.readCloudProviderKey,
           })
         }
-        if (config.homeAgentUpstreamUrl) {
-          const build = (t: string): RequestInit => {
-            const headers = new Headers(init?.headers)
-            headers.set('X-Upstream-Url', config.homeAgentUpstreamUrl!)
-            if (t) headers.set('X-AIPG-Auth', t)
-            return { ...init, headers }
-          }
-          const token = deps.homeAgentAuthToken()
-          let response = await globalThis.fetch(requestUrl.toString(), build(token))
-          if (response.status === 401) {
-            // The proxy restarted with a fresh token; the read above is already
-            // uncached in main, so simply retry with a re-read.
-            response = await globalThis.fetch(
-              requestUrl.toString(),
-              build(deps.homeAgentAuthToken()),
-            )
-          }
-          return response
-        }
-        return await globalThis.fetch(requestUrl.toString(), init)
+        return await globalThis.fetch(requestUrl.toString(), effectiveInit)
       }
 
       // A local inference server briefly answers with a transient error right
@@ -202,6 +251,44 @@ export function createMainChatModel(config: ChatModelConfig): LanguageModel {
         let response: Response
         try {
           response = await doFetchWithRouteRetry()
+          // A server that answers our thinking parameters with a 400 must not
+          // lose the whole chat turn to that guess. The staged retry in
+          // cloudThinkingRecovery decides whether the failure is about the
+          // parameters at all, what to strip in which order, and reports what
+          // it learned (same-run cache + the `cloud-thinking-learned` event,
+          // whose renderer handler writes the durable Edit-Capabilities state).
+          // An explicit off-mechanism never passes through here.
+          if (
+            !response.ok &&
+            autoReasoningParams &&
+            init?.body &&
+            config.cloud?.providerId !== undefined
+          ) {
+            const direction: CloudThinkingDirection = config.cloudReasoning === true ? 'ask' : 'off'
+            const outcome = await runThinkingRecovery({
+              response,
+              requestBody: init.body,
+              sentKeys: Object.keys(autoReasoningParams),
+              refetch: (body) => doFetch({ ...init, body }),
+            })
+            if (outcome.outcome === 'recovered') {
+              reportCloudThinkingRecovery({
+                providerId: config.cloud.providerId,
+                modelId: config.modelId,
+                direction,
+                sentKeys: Object.keys(autoReasoningParams),
+                strippedKeys: outcome.strippedKeys,
+              })
+              response = outcome.response
+            } else if (outcome.outcome === 'exhausted') {
+              reportCloudThinkingRejectionExhausted({
+                providerId: config.cloud.providerId,
+                modelId: config.modelId,
+                direction,
+                sentKeys: Object.keys(autoReasoningParams),
+              })
+            }
+          }
         } catch (error) {
           endInferenceStream()
           throw error

@@ -6,6 +6,7 @@
   "experimental": false,
   "displayOrder": 20,
   "requiresNvidiaGpu": false,
+  "excludePresets": ["overview-agent"],
   "ui": {
     "i18n": {
       "titleOne": "PRODUCT_MODE_STUDIO_TITLE_ONE",

@@ -12,6 +12,15 @@ const LOG_SOURCE = 'tmpCleanup'
 export const TMP_FOLDER_PATTERN = /^[0-9a-f]{16}_tmp$/
 const REQUIRED_PARENT_FOLDER = 'models'
 
+/**
+ * Whether a model-relative path passes through a partial-download temp folder.
+ * Model scans skip these so a resumed download does not show up as a model,
+ * while the folder itself stays on disk for resume.
+ */
+export function isTempDownloadPath(relativePath: string): boolean {
+  return relativePath.split(/[\\/]/).some((segment) => TMP_FOLDER_PATTERN.test(segment))
+}
+
 export async function findTempFolders(baseDir: string): Promise<string[]> {
   try {
     const entries = await fs.promises.readdir(baseDir, { recursive: true, withFileTypes: true })

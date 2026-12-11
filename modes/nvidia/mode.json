@@ -4,8 +4,8 @@
   "recommendForIntelDeviceIds": [],
   "recommendForNvidia": true,
   "experimental": true,
-  "displayOrder": 30,
-  "requiresNvidiaGpu": false,
+  "displayOrder": 40,
+  "requiresNvidiaGpu": true,
   "excludePresets": [],
   "ui": {
     "i18n": {

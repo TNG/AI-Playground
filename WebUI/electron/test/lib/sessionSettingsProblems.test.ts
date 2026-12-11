@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  describeSettingsProblem,
+  harnessModeProblemOnly,
   sessionSettingsProblems,
   type SessionSettingsAvailability,
 } from '@/lib/sessionSettingsProblems'
@@ -14,7 +16,7 @@ const available = (
   embeddingModels: [{ name: 'bge-small', type: 'llamaCPP' }],
   services: [
     { backend: 'llamaCPP', isSetUp: true, devices: [{ id: 'GPU.0', uuid: 'u-arc' }] },
-    { backend: 'openVINO', isSetUp: true, devices: [{ id: 'NPU' }] },
+    { backend: 'openVINO', isSetUp: true, devices: [{ id: 'GPU.1', uuid: 'u-igpu' }] },
   ],
   cloudEnabled: true,
   cloudProviderIds: ['zai'],
@@ -30,7 +32,7 @@ describe('sessionSettingsProblems', () => {
     const settings = {
       backend: 'llamaCPP' as const,
       model: 'Qwen3-9B',
-      device: { id: 'GPU.0', uuid: 'u-arc' },
+      devices: { 'llamacpp-backend': { id: 'GPU.0', uuid: 'u-arc' } },
       capabilities: ['rag', 'mcp:blender'],
       embeddingModel: 'bge-small',
     }
@@ -53,24 +55,29 @@ describe('sessionSettingsProblems', () => {
     const problems = sessionSettingsProblems(
       { backend: 'openVINO', model: 'Phi-4' },
       available({
-        services: [{ backend: 'openVINO', isSetUp: false, devices: [{ id: 'NPU' }] }],
+        services: [{ backend: 'openVINO', isSetUp: false, devices: [{ id: 'GPU.1' }] }],
       }),
     )
     expect(fields(problems)).toEqual(['backend'])
   })
 
-  it('names a device that is gone, matching by uuid before id', () => {
+  it('names a Session device this machine cannot serve, and resolves by uuid', () => {
     expect(
       sessionSettingsProblems(
-        { backend: 'llamaCPP', device: { id: 'GPU.1', uuid: 'u-arc' } },
+        { backend: 'llamaCPP', devices: { 'llamacpp-backend': { id: 'GPU.7' } } },
+        available(),
+      ),
+    ).toEqual([{ field: 'device', value: 'GPU.7' }])
+    // A re-enumerated device keeps its uuid: same accelerator, not a problem.
+    expect(
+      sessionSettingsProblems(
+        {
+          backend: 'llamaCPP',
+          devices: { 'llamacpp-backend': { id: 'GPU.0-renamed', uuid: 'u-arc' } },
+        },
         available(),
       ),
     ).toEqual([])
-    expect(
-      fields(
-        sessionSettingsProblems({ backend: 'llamaCPP', device: { id: 'GPU.7' } }, available()),
-      ),
-    ).toEqual(['device'])
   })
 
   it('names cloud when Cloud Mode is off, and a removed provider', () => {
@@ -101,7 +108,7 @@ describe('sessionSettingsProblems', () => {
     const settings = {
       backend: 'llamaCPP' as const,
       model: 'Gone',
-      device: { id: 'GPU.9' },
+      devices: { 'llamacpp-backend': { id: 'GPU.9' } },
       capabilities: ['rag', 'mcp:removed'],
       embeddingModel: 'gone',
     }
@@ -112,5 +119,44 @@ describe('sessionSettingsProblems', () => {
       mcpServerIds: null,
     })
     expect(sessionSettingsProblems(settings, unloaded)).toEqual([])
+  })
+
+  it('names the Hermes harness when the product mode does not ship it', () => {
+    const settings = { harness: 'hermes' as const }
+    expect(sessionSettingsProblems(settings, available({ harnessAvailable: false }))).toEqual([
+      { field: 'harness', value: 'Hermes Agent' },
+    ])
+    expect(sessionSettingsProblems(settings, available({ harnessAvailable: true }))).toEqual([])
+    // Absent means "not assessed" — chat-preset bags never carry a harness.
+    expect(sessionSettingsProblems(settings, available())).toEqual([])
+  })
+
+  it('never names a harness for a Pi session, however unavailable Hermes is', () => {
+    expect(
+      sessionSettingsProblems({ harness: 'pi' }, available({ harnessAvailable: false })),
+    ).toEqual([])
+  })
+
+  it('words the harness problem as a mode switch, not a settings fix', () => {
+    const problem = { field: 'harness', value: 'Hermes Agent' } as const
+    expect(describeSettingsProblem(problem, {})).toBe(
+      'The Hermes Agent harness is only available in agent box mode. Switch modes in the Component Manager to use it.',
+    )
+    // The generic template names a {setting} field; the harness wording never does.
+    expect(describeSettingsProblem(problem, {})).not.toContain('{')
+    expect(
+      describeSettingsProblem({ field: 'model', value: 'Gone' }, { AGENT_SETTING_MODEL: 'Model' }),
+    ).toBe('Model “Gone” is no longer available.')
+  })
+
+  it('flags a problem list as harness-only when every problem is the mode gate', () => {
+    expect(harnessModeProblemOnly([])).toBe(false)
+    expect(harnessModeProblemOnly([{ field: 'harness', value: 'Hermes Agent' }])).toBe(true)
+    expect(
+      harnessModeProblemOnly([
+        { field: 'harness', value: 'Hermes Agent' },
+        { field: 'model', value: 'Gone' },
+      ]),
+    ).toBe(false)
   })
 })

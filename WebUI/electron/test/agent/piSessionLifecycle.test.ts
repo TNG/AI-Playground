@@ -33,6 +33,7 @@ type FakeSession = {
   getActiveToolNames: () => string[]
   reload: ReturnType<typeof vi.fn>
   agent: { waitForIdle: ReturnType<typeof vi.fn>; state: { systemPrompt: string } }
+  sessionManager: { appendCustomEntry: ReturnType<typeof vi.fn> }
   getSessionStats: () => {
     sessionFile: string
     tokens: Record<string, number>
@@ -65,6 +66,7 @@ async function makeAgentSession(): Promise<{ session: FakeSession }> {
     getActiveToolNames: () => ['read', 'bash', 'media', 'browser'],
     reload: vi.fn(async () => {}),
     agent: { waitForIdle: vi.fn(async () => {}), state: { systemPrompt: 'system' } },
+    sessionManager: { appendCustomEntry: vi.fn() },
     subscribe: vi.fn((callback: (event: unknown) => void) => {
       listener = callback
       return () => {
@@ -73,7 +75,7 @@ async function makeAgentSession(): Promise<{ session: FakeSession }> {
     }),
     getSessionStats: () => ({
       sessionFile,
-      tokens: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, total: 120 },
+      tokens: { input: 100, output: 20, cacheRead: 30, cacheWrite: 4, total: 154 },
       cost: 0,
     }),
     getContextUsage: () => ({ tokens: 1200, contextWindow: 32768, percent: 3.7 }),
@@ -136,6 +138,7 @@ vi.mock('../../agent/piRuntime.ts', () => ({
 }))
 
 vi.mock('../../agent/piToolOperations', () => ({
+  SANDBOX_WORKDIR: '/workspace',
   createAgentToolAccess: vi.fn(async ({ workspaceDir }: { workspaceDir: string }) => ({
     cwd: workspaceDir,
     skillsRoot: '/skills',
@@ -152,21 +155,26 @@ vi.mock('../../agent/piCustomTools', () => ({
   rejectPendingToolCalls: vi.fn(),
 }))
 
+// `web` stands in for a requestable Capability: registered whether on or off.
+const followSettings = vi.hoisted(() => vi.fn((_session: unknown, _ids: string[]) => true))
+
 // The capability registry reaches the MCP manager and the renderer bridge; what
 // matters here is only that the manager feeds its result into the session.
 vi.mock('../../agent/capabilities/index.ts', () => ({
   DEFAULT_CAPABILITY_IDS: ['media', 'web-debug'],
   mcpCapabilityId: (serverId: string) => `mcp:${serverId}`,
   listCapabilities: vi.fn(() => []),
+  capabilityRegistrationKey: (ids: string[]) => ids.filter((id) => id !== 'web'),
   resolveCapabilities: vi.fn(async () => ({
     resolved: [],
     extensionFactories: [],
     extensionPaths: [],
     skillSources: [],
     announcedSkillNames: [],
-    dormantToolNames: [],
+    hiddenToolNames: [],
     dormantIds: [],
-    dormantPromptSection: '',
+    followSettings,
+    isOn: () => false,
   })),
 }))
 
@@ -235,6 +243,18 @@ function configFor(overrides: Partial<AgentModeTurnConfig> = {}): AgentModeTurnC
 
 type Manager = typeof import('../../agent/piAgentManager')
 
+/** What the next request would carry, read off the live sampling extension. */
+function samplingOnTheWire(): Record<string, unknown> {
+  const factory = resourceLoaderOptions.at(-1)?.extensionFactories?.at(-1)
+  let onRequest: ((event: { payload: unknown }) => unknown) | undefined
+  factory?.({
+    on: (name: string, handler: (event: { payload: unknown }) => unknown) => {
+      if (name === 'before_provider_request') onRequest = handler
+    },
+  })
+  return (onRequest?.({ payload: {} }) ?? {}) as Record<string, unknown>
+}
+
 async function loadManager(): Promise<Manager> {
   const manager = await import('../../agent/piAgentManager')
   const { setKernelEventWindow } = await import('../../kernel/kernelBus')
@@ -259,6 +279,8 @@ beforeEach(() => {
   createSessionManager.mockClear()
   submitTextRequest.mockClear()
   finishTextRequest.mockClear()
+  followSettings.mockReset()
+  followSettings.mockReturnValue(true)
   sessionFiles.length = 0
   disposed.length = 0
   resourceLoaderOptions.length = 0
@@ -306,6 +328,316 @@ describe('session reuse', () => {
     expect(createAgentSession).toHaveBeenCalledTimes(2)
     // The replaced session must be released, or its Pi listeners keep running.
     expect(disposed).toHaveLength(1)
+  })
+
+  it('keeps the session when a Capability it registered is switched on, as a yes does', async () => {
+    const manager = await loadManager()
+    await manager.startAgentTurn('t1', 'first', configFor())
+    await manager.startAgentTurn(
+      't2',
+      'second',
+      configFor({ capabilities: ['media', 'web-debug', 'web'] }),
+    )
+
+    expect(createAgentSession).toHaveBeenCalledTimes(1)
+    expect(disposed).toHaveLength(0)
+    expect(followSettings).toHaveBeenLastCalledWith(
+      expect.anything(),
+      ['media', 'web', 'web-debug'],
+      expect.anything(),
+    )
+  })
+
+  it('keeps the session when a yes switches a Media Preset on in the direct media specs', async () => {
+    const generateImage = (allowed: string[], off: string[]) => ({
+      name: 'generateImage',
+      description: 'Generate an image.',
+      inputSchema: {},
+      defaultWorkflow: allowed[0],
+      allowedWorkflows: allowed,
+      ...(off.length > 0 ? { switchedOffWorkflows: off } : {}),
+    })
+    const manager = await loadManager()
+    await manager.startAgentTurn(
+      't1',
+      'first',
+      configFor({ toolSpecs: [generateImage(['Fast'], ['Flux'])] }),
+    )
+    await manager.startAgentTurn(
+      't2',
+      'second',
+      configFor({ toolSpecs: [generateImage(['Flux', 'Fast'], [])] }),
+    )
+
+    expect(createAgentSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the session when a yes switches Generate media on in the direct media specs', async () => {
+    const generateImage = (toolOff: boolean) => ({
+      name: 'generateImage',
+      description: 'Generate an image.',
+      inputSchema: {},
+      ...(toolOff ? { switchedOffTool: 'comfyUI' } : {}),
+    })
+    const manager = await loadManager()
+    await manager.startAgentTurn('t1', 'first', configFor({ toolSpecs: [generateImage(true)] }))
+    await manager.startAgentTurn('t2', 'second', configFor({ toolSpecs: [generateImage(false)] }))
+
+    expect(createAgentSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('rebuilds when the session cannot follow Session Settings', async () => {
+    const manager = await loadManager()
+    await manager.startAgentTurn(
+      't1',
+      'first',
+      configFor({ capabilities: ['media', 'web-debug', 'web'] }),
+    )
+    followSettings.mockReturnValue(false)
+    await manager.startAgentTurn('t2', 'second', configFor())
+
+    expect(createAgentSession).toHaveBeenCalledTimes(2)
+    expect(disposed).toHaveLength(1)
+  })
+
+  describe('Mounted Folders', () => {
+    const mountOf = (hostPath: string) => ({
+      hostPath,
+      name: path.basename(hostPath),
+      access: 'read-only' as const,
+    })
+    const withFolders = (
+      folders: { hostPath: string; name: string; access: 'read-only' | 'read-write' }[],
+    ) => ({
+      folderOverrides: {
+        folders: folders.map(({ hostPath, name, access }) => ({
+          id: name,
+          hostPath,
+          slug: name,
+          access,
+        })),
+      },
+    })
+
+    it('rebuilds when the list changes, keeping the conversation', async () => {
+      const manager = await loadManager()
+      await manager.startAgentTurn('t1', 'first', configFor())
+      await manager.startAgentTurn('t2', 'second', configFor(withFolders([mountOf(workspaceB)])))
+
+      expect(createAgentSession).toHaveBeenCalledTimes(2)
+      expect(disposed).toHaveLength(1)
+      expect(openSession).toHaveBeenLastCalledWith(sessionFiles[0], expect.anything(), workspaceA)
+    })
+
+    it('rebuilds when a folder is switched to read-write', async () => {
+      const manager = await loadManager()
+      await manager.startAgentTurn('t1', 'first', configFor(withFolders([mountOf(workspaceB)])))
+      await manager.startAgentTurn(
+        't2',
+        'second',
+        configFor(withFolders([{ ...mountOf(workspaceB), access: 'read-write' }])),
+      )
+
+      expect(createAgentSession).toHaveBeenCalledTimes(2)
+      const { createAgentToolAccess } = await import('../../agent/piToolOperations')
+      expect(vi.mocked(createAgentToolAccess).mock.lastCall?.[0].mountedFolders).toEqual([
+        { hostPath: workspaceB, name: path.basename(workspaceB), access: 'read-write' },
+      ])
+    })
+
+    it('reuses the session while the list is unchanged', async () => {
+      const manager = await loadManager()
+      const config = configFor(withFolders([mountOf(workspaceB)]))
+      await manager.startAgentTurn('t1', 'first', config)
+      await manager.startAgentTurn('t2', 'second', configFor(withFolders([mountOf(workspaceB)])))
+
+      expect(createAgentSession).toHaveBeenCalledTimes(1)
+    })
+
+    it('rebuilds with the new name when a folder is renamed', async () => {
+      const manager = await loadManager()
+      await manager.startAgentTurn('t1', 'first', configFor(withFolders([mountOf(workspaceB)])))
+      await manager.startAgentTurn(
+        't2',
+        'second',
+        configFor(withFolders([{ ...mountOf(workspaceB), name: 'papers' }])),
+      )
+
+      expect(createAgentSession).toHaveBeenCalledTimes(2)
+      const { buildWorkspaceInstructions } = await import('../../agent/piWorkspaceRuntime')
+      expect(vi.mocked(buildWorkspaceInstructions).mock.lastCall?.[0]).toMatchObject({
+        mountedFolders: [{ name: 'papers' }],
+      })
+    })
+
+    it('mounts each folder by its real path and lists it in the prompt', async () => {
+      const linked = path.join(path.dirname(workspaceB), 'linked-notes')
+      fs.symlinkSync(workspaceB, linked)
+      const manager = await loadManager()
+      await manager.startAgentTurn(
+        't1',
+        'first',
+        configFor(withFolders([{ hostPath: linked, name: 'notes', access: 'read-only' }])),
+      )
+
+      const expected = [{ hostPath: workspaceB, name: 'notes', access: 'read-only' }]
+      const { createAgentToolAccess } = await import('../../agent/piToolOperations')
+      expect(vi.mocked(createAgentToolAccess).mock.lastCall?.[0]).toMatchObject({
+        mountedFolders: expected,
+      })
+      const { buildWorkspaceInstructions } = await import('../../agent/piWorkspaceRuntime')
+      expect(vi.mocked(buildWorkspaceInstructions).mock.lastCall?.[0]).toMatchObject({
+        mountedFolders: expected,
+      })
+    })
+
+    it('fails the turn naming a missing folder, and runs again once it is back', async () => {
+      const notes = path.join(path.dirname(workspaceB), 'notes')
+      const config = configFor(
+        withFolders([{ hostPath: notes, name: 'my-notes', access: 'read-only' }]),
+      )
+      const manager = await loadManager()
+
+      const failed = await manager.startAgentTurn('t1', 'first', config)
+
+      expect(failed.success).toBe(false)
+      expect(!failed.success && failed.error).toContain('my-notes')
+      expect(!failed.success && failed.error).toContain(notes)
+      expect(createAgentSession).not.toHaveBeenCalled()
+
+      fs.mkdirSync(notes)
+      expect(await manager.startAgentTurn('t2', 'second', config)).toEqual({ success: true })
+    })
+
+    function ensureDir(folder: string): string {
+      fs.mkdirSync(folder, { recursive: true })
+      return folder
+    }
+
+    function linkTo(target: string, name: string): string {
+      const link = path.join(path.dirname(target), name)
+      fs.symlinkSync(target, link)
+      return link
+    }
+
+    async function promptsSent(): Promise<string[]> {
+      const sessions = await Promise.all(
+        createAgentSession.mock.results.map(async (result) => (await result.value).session),
+      )
+      return sessions.flatMap((session: FakeSession) =>
+        session.prompt.mock.calls.map(([text]) => text as string),
+      )
+    }
+
+    it('tells the next turn which folders were added and removed', async () => {
+      const old = path.join(path.dirname(workspaceB), 'old')
+      fs.mkdirSync(old)
+      const manager = await loadManager()
+      await manager.startAgentTurn('t1', 'first', configFor(withFolders([mountOf(old)])))
+      const changed = configFor(
+        withFolders([{ hostPath: workspaceB, name: 'notes', access: 'read-write' }]),
+      )
+      await manager.startAgentTurn('t2', 'second', changed)
+      await manager.startAgentTurn('t3', 'third', changed)
+
+      const [first, second, third] = await promptsSent()
+      expect(first).toBe('first')
+      expect(third).toBe('third')
+      const [note, ...rest] = second.split('\n')
+      expect(rest.join('\n').trim()).toBe('second')
+      expect(note).toMatch(/added.*\/mnt\/notes \(read-write\)/i)
+      expect(note).toMatch(/removed.*\/mnt\/old/i)
+    })
+
+    it('still tells the turn after a restart', async () => {
+      const old = path.join(path.dirname(workspaceB), 'old')
+      fs.mkdirSync(old)
+      await (
+        await loadManager()
+      ).startAgentTurn('t1', 'first', configFor(withFolders([mountOf(old)])))
+      vi.resetModules()
+      await (await loadManager()).startAgentTurn('t2', 'second', configFor())
+
+      const [, second] = await promptsSent()
+      expect(second).toMatch(/removed.*\/mnt\/old/i)
+      expect(second).not.toMatch(/added/i)
+    })
+
+    it.each([
+      ['inside the Workspace', () => ensureDir(path.join(workspaceA, 'docs'))],
+      ['containing the Workspace', () => path.dirname(workspaceA)],
+      ['an alias of the Workspace', () => linkTo(workspaceA, 'alias-a')],
+    ])('refuses a turn with a Mounted Folder %s', async (_label, folderFor) => {
+      const folder = folderFor()
+      const manager = await loadManager()
+
+      const failed = await manager.startAgentTurn(
+        't1',
+        'first',
+        configFor(withFolders([mountOf(folder)])),
+      )
+
+      expect(failed.success).toBe(false)
+      expect(!failed.success && failed.error).toMatch(/overlaps the Workspace/)
+      expect(!failed.success && failed.error).toContain(folder)
+      expect(createAgentSession).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['inside another', () => ensureDir(path.join(workspaceB, 'inner'))],
+      ['an alias of another', () => linkTo(workspaceB, 'alias-b')],
+    ])('refuses a turn with one Mounted Folder %s', async (_label, folderFor) => {
+      const second = folderFor()
+      const manager = await loadManager()
+
+      const failed = await manager.startAgentTurn(
+        't1',
+        'first',
+        configFor(withFolders([mountOf(workspaceB), { ...mountOf(second), name: 'second' }])),
+      )
+
+      expect(failed.success).toBe(false)
+      expect(!failed.success && failed.error).toContain(second)
+      expect(!failed.success && failed.error).toContain(workspaceB)
+      expect(createAgentSession).not.toHaveBeenCalled()
+    })
+
+    it('keeps the change note for the next turn when the prompt fails', async () => {
+      const manager = await loadManager()
+      await manager.startAgentTurn('t1', 'first', configFor())
+      const changed = configFor(withFolders([mountOf(workspaceB)]))
+      createAgentSession.mockImplementationOnce(async () => {
+        const made = await makeAgentSession()
+        made.session.prompt.mockRejectedValueOnce(new Error('model went away'))
+        return made
+      })
+      const failed = await manager.startAgentTurn('t2', 'second', changed)
+      await manager.startAgentTurn('t3', 'third', changed)
+
+      expect(failed.success).toBe(false)
+      const [, , third] = await promptsSent()
+      expect(third).toMatch(/added.*\/mnt\/workspace-b/i)
+      expect(third.trim().endsWith('third')).toBe(true)
+    })
+
+    it('fails a turn that would reuse the session once its folder has gone', async () => {
+      const notes = path.join(path.dirname(workspaceB), 'notes')
+      fs.mkdirSync(notes)
+      const config = configFor(withFolders([mountOf(notes)]))
+      const manager = await loadManager()
+      await manager.startAgentTurn('t1', 'first', config)
+      const { session } = (await createAgentSession.mock.results[0].value) as {
+        session: FakeSession
+      }
+
+      fs.rmSync(notes, { recursive: true })
+      fs.writeFileSync(notes, 'a file now, not a folder')
+      const failed = await manager.startAgentTurn('t2', 'second', config)
+
+      expect(failed.success).toBe(false)
+      expect(!failed.success && failed.error).toContain(notes)
+      expect(session.prompt).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('refuses a second turn for the same session while one is running', async () => {
@@ -385,9 +717,10 @@ describe('capability wiring', () => {
     extensionPaths: [] as string[],
     skillSources: [] as unknown[],
     announcedSkillNames: [] as string[],
-    dormantToolNames: [] as string[],
+    hiddenToolNames: [] as string[],
     dormantIds: [] as string[],
-    dormantPromptSection: '',
+    followSettings,
+    isOn: () => false,
     ownSession: undefined as { baseTools: string[]; writableFiles?: string[] } | undefined,
     planningEnd: undefined as 'plan-file' | 'first-write' | undefined,
     planHandoff: undefined as string | undefined,
@@ -420,7 +753,7 @@ describe('capability wiring', () => {
   })
 
   it('hides the tools of capabilities that start dormant', async () => {
-    const manager = await managerWith({ dormantToolNames: ['media', 'browser'] })
+    const manager = await managerWith({ hiddenToolNames: ['media', 'browser'] })
     await manager.startAgentTurn('t1', 'hello', configFor())
 
     const session = await liveSession()
@@ -465,18 +798,6 @@ describe('capability wiring', () => {
     const HANDOFF = 'The plan is approved — build it.'
 
     const planningManager = () => managerWith({ planHandoff: HANDOFF, planningEnd: 'first-write' })
-
-    /** What the next request would carry, read off the live sampling extension. */
-    function samplingOnTheWire(): Record<string, unknown> {
-      const factory = resourceLoaderOptions.at(-1)?.extensionFactories?.at(-1)
-      let onRequest: ((event: { payload: unknown }) => unknown) | undefined
-      factory?.({
-        on: (name: string, handler: (event: { payload: unknown }) => unknown) => {
-          if (name === 'before_provider_request') onRequest = handler
-        },
-      })
-      return (onRequest?.({ payload: {} }) ?? {}) as Record<string, unknown>
-    }
 
     function thinkingConfig(): AgentModeTurnConfig {
       return configFor({
@@ -561,7 +882,26 @@ describe('capability wiring', () => {
 
     const options = resourceLoaderOptions.at(-1)
     expect(options?.systemPromptOverride).toBeUndefined()
-    expect(options?.appendSystemPrompt).toEqual(['workspace instructions', 'Be helpful.'])
+    expect(options?.appendSystemPrompt).toEqual([
+      'workspace instructions',
+      expect.stringContaining('- Today is '),
+      'Be helpful.',
+    ])
+  })
+
+  it("tells the model today's date and how much its context window holds", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 7, 16, 0))
+    try {
+      const manager = await managerWith()
+      await manager.startAgentTurn('t1', 'hello', configFor())
+
+      const circumstances = resourceLoaderOptions.at(-1)?.appendSystemPrompt?.[1] ?? ''
+      expect(circumstances).toContain('Today is Monday, December 7, 2026 (2026-12-07).')
+      expect(circumstances).toMatch(/Your context window holds about \d+k tokens\./)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -680,9 +1020,9 @@ describe('turn streaming', () => {
     expect(finish).toMatchObject({
       type: 'finish',
       messageMetadata: {
-        usage: { inputTokens: 100, outputTokens: 20, costUsd: 0 },
+        usage: { inputTokens: 134, outputTokens: 20, cacheReadTokens: 30, costUsd: 0 },
         contextUsage: { tokens: 1200, contextWindow: 32768, percent: 3.7 },
-        lastStep: { inputTokens: 80, outputTokens: 12, cacheReadTokens: 5 },
+        lastStep: { inputTokens: 85, outputTokens: 12, cacheReadTokens: 5 },
       },
     })
   })
@@ -1075,11 +1415,131 @@ describe('turn streaming', () => {
       expect(model.compat).toMatchObject({ thinkingFormat: 'openai' })
     })
 
+    // A DeepSeek resale asks in DeepSeek's thinking format from the model id,
+    // whoever fronts the API — the GLM id rule's twin.
+    it('registers a gateway DeepSeek in the deepseek thinking format', async () => {
+      const modelConfig = cloudConfig({
+        model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+        upstreamBaseUrl: 'https://api.trustedtokens.eu/v1',
+        reasoningEnabled: true,
+      })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(true)
+      expect(model.compat).toMatchObject({
+        thinkingFormat: 'deepseek',
+        supportsDeveloperRole: false,
+      })
+    })
+
     // Local backends already emit `reasoning_content` of their own accord, and
     // are driven by `chat_template_kwargs` instead of Pi's thinking parameters.
     it('leaves a local model alone', async () => {
       const model = await registeredModel(configFor())
       expect(model.reasoning).toBe(false)
+    })
+
+    // `reasoning: false` only stops the ask — a hybrid model left untold thinks
+    // by default, so the toggled-off turn puts the dialect's disable on every
+    // request through the sampling bag instead.
+    it('switches a toggled-off GLM off explicitly on the wire', async () => {
+      const modelConfig = cloudConfig({ reasoningEnabled: false, reasoningCapable: true })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(false)
+      expect(samplingOnTheWire().thinking).toEqual({ type: 'disabled' })
+    })
+
+    // An ordinary model has no thinking default to switch off: off stays
+    // silent, so no provider is handed a parameter it never modeled.
+    it('sends nothing off the wire for a model nothing made capable', async () => {
+      const manager = await loadManager()
+      const modelConfig = cloudConfig({
+        model: 'gpt-4o',
+        upstreamBaseUrl: 'https://api.openai.com',
+        reasoningEnabled: false,
+      })
+      await manager.startAgentTurn('t1', 'hello', configFor({ modelConfig }))
+      expect(samplingOnTheWire()).toEqual({})
+    })
+
+    // A self-hosted server speaks neither Pi's formats nor the commercial
+    // parameters: the registration stays quiet (no z.ai compat for its GLM),
+    // and the whole switch — on and off, the same kwarg the local backends
+    // send — rides the sampling bag.
+    it('registers a self-hosted GLM without a compat format and switches it off in the bag', async () => {
+      const modelConfig = cloudConfig({
+        upstreamBaseUrl: 'http://192.168.1.10:8080/v1',
+        reasoningEnabled: false,
+        reasoningCapable: true,
+      })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(false)
+      expect(model.compat).toBeUndefined()
+      expect(samplingOnTheWire().chat_template_kwargs).toEqual({ enable_thinking: false })
+    })
+
+    it('switches a self-hosted model on through the same bag kwarg', async () => {
+      const modelConfig = cloudConfig({
+        upstreamBaseUrl: 'http://192.168.1.10:8080/v1',
+        reasoningEnabled: true,
+      })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(false)
+      expect(model.compat).toBeUndefined()
+      expect(samplingOnTheWire().chat_template_kwargs).toEqual({ enable_thinking: true })
+    })
+
+    // The provider's checkbox bundle: every enabled shape at once, minus the
+    // ones its setup form unchecked — the same union a chat turn of the same
+    // model would put on the wire.
+    it('rides the provider bundle in the bag, minus unchecked shapes', async () => {
+      const modelConfig = cloudConfig({
+        reasoningEnabled: false,
+        reasoningCapable: true,
+        thinkingOff: {
+          kind: 'toggles',
+          toggles: { reasoningEffort: false, thinkingBudget: false },
+        },
+      })
+      await registeredModel(configFor({ modelConfig }))
+      const bag = samplingOnTheWire()
+      expect(bag.chat_template_kwargs).toEqual({ enable_thinking: false })
+      expect(bag.thinking).toEqual({ type: 'disabled' })
+      expect(bag.reasoning).toEqual({ enabled: false })
+      expect(bag.enable_thinking).toBe(false)
+      expect(bag).not.toHaveProperty('reasoning_effort')
+      expect(bag).not.toHaveProperty('thinking_budget')
+    })
+
+    // The ask direction's learned state (a server that rejected the ask): the
+    // session never asks again — registered without reasoning — and a
+    // self-hosted switch rides nothing rather than send a disable nobody chose.
+    it('never asks a model whose ask the server rejected', async () => {
+      const modelConfig = cloudConfig({ thinkingAskRejected: true })
+      const model = await registeredModel(configFor({ modelConfig }))
+      expect(model.reasoning).toBe(false)
+      expect(model.compat).toBeUndefined()
+    })
+
+    it('sends no switch parameter for a self-hosted model whose ask was rejected', async () => {
+      const modelConfig = cloudConfig({
+        upstreamBaseUrl: 'http://192.168.1.10:8080/v1',
+        reasoningEnabled: true,
+        thinkingAskRejected: true,
+      })
+      await registeredModel(configFor({ modelConfig }))
+      expect(samplingOnTheWire()).toEqual({})
+    })
+
+    // The two directions are remembered separately: a rejected ask never
+    // strips the explicit off a toggled-off turn still needs.
+    it('keeps the off parameters flowing when only the ask was rejected', async () => {
+      const modelConfig = cloudConfig({
+        reasoningEnabled: false,
+        reasoningCapable: true,
+        thinkingAskRejected: true,
+      })
+      await registeredModel(configFor({ modelConfig }))
+      expect(samplingOnTheWire().thinking).toEqual({ type: 'disabled' })
     })
   })
 
@@ -1095,7 +1555,6 @@ describe('turn streaming', () => {
       }),
       awaitChatWindow: vi.fn(async () => {}),
       stopOvmsImageServer: vi.fn(async () => {}),
-      notifyHomeAgentUpstreamReady: vi.fn(),
     })
     const readiness = { serviceName: 'llamacpp-backend', llmModelName: 'test-model' }
     expect(await manager.startAgentTurn('t1', 'hello', configFor({ readiness }))).toEqual({
@@ -1108,12 +1567,14 @@ describe('turn streaming', () => {
         needsGpu: true,
         joinsTurnQueue: true,
         work: 'agent',
+        component: 'llamacpp-backend',
         pause: expect.any(Object),
       },
       expect.any(AbortSignal),
     )
     expect(ensureBackendReadiness).toHaveBeenCalledWith(
       'test-model',
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -1134,7 +1595,6 @@ describe('turn streaming', () => {
       }),
       awaitChatWindow: vi.fn(async () => {}),
       stopOvmsImageServer: vi.fn(async () => {}),
-      notifyHomeAgentUpstreamReady: vi.fn(),
     })
     expect(await manager.startAgentTurn('t1', 'hello', configFor())).toEqual({ success: true })
     expect(submitTextRequest).toHaveBeenCalledWith(
@@ -1158,7 +1618,6 @@ describe('turn streaming', () => {
       }),
       awaitChatWindow: vi.fn(async () => {}),
       stopOvmsImageServer: vi.fn(async () => {}),
-      notifyHomeAgentUpstreamReady: vi.fn(),
     })
     expect(
       await manager.startAgentTurn(
@@ -1182,6 +1641,35 @@ describe('turn streaming', () => {
     expect(ensureBackendReadiness).not.toHaveBeenCalled()
     expect(finishTextRequest).toHaveBeenCalledWith('t1')
     resetChatReadinessForTest()
+  })
+
+  it('tells a session kept past midnight the new date', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 7, 23, 50))
+    try {
+      const manager = await loadManager()
+      await manager.startAgentTurn('t1', 'hello', configFor())
+      const session = (await createAgentSession.mock.results[0].value).session as FakeSession
+      await manager.startAgentTurn('t2', 'again', configFor())
+      expect(session.sendCustomMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ customType: 'current-date' }),
+        expect.anything(),
+      )
+
+      vi.setSystemTime(new Date(2026, 11, 8, 0, 10))
+      await manager.startAgentTurn('t3', 'next day', configFor())
+
+      expect(createAgentSession).toHaveBeenCalledTimes(1)
+      expect(session.sendCustomMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customType: 'current-date',
+          content: expect.stringContaining('Tuesday, December 8, 2026 (2026-12-08)'),
+        }),
+        { deliverAs: 'nextTurn' },
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('re-asserts the preview URL when the port changed', async () => {

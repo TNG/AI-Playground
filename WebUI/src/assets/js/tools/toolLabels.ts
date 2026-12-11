@@ -3,14 +3,22 @@
 // so a tool reads the same on every surface.
 
 const FRIENDLY_LABELS: Record<string, string> = {
-  getHomeAgentSettings: 'Read settings',
-  listHomeAgentModels: 'List models',
-  configureHomeAgent: 'Change settings',
   captureScreenshot: 'Capture screenshot',
   synthesizeTextToSpeech: 'Synthesize speech',
+  transcribeAudio: 'Transcribe audio',
   comfyUI: 'Generate media',
   comfyUiImageEdit: 'Transform image',
   visualizeObjectDetections: 'Visualize detections',
+}
+
+const SESSION_SETTINGS_LABELS: Record<string, string> = {
+  synthesizeTextToSpeech: 'Text To Speech',
+  transcribeAudio: 'Speech To Text',
+}
+
+/** A Tool's name as Session Settings lists it. */
+export function toolSettingsLabel(name: string): string {
+  return SESSION_SETTINGS_LABELS[name] ?? toolDisplayLabel(name)
 }
 
 /**
@@ -18,7 +26,7 @@ const FRIENDLY_LABELS: Record<string, string> = {
  * `mcp__<server>__<tool>` dynamic name) into a concise human-readable label.
  */
 export function toolDisplayLabel(rawName: string): string {
-  // Tolerate being handed a part type like `tool-getHomeAgentSettings`.
+  // Tolerate being handed a part type like `tool-comfyUI`.
   const name = rawName.startsWith('tool-') ? rawName.slice('tool-'.length) : rawName
 
   if (name.startsWith('mcp__')) {

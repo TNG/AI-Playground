@@ -8,6 +8,10 @@ import type { UIMessageChunk } from 'ai'
 import type { MediaItem } from './mediaItem'
 import type { ActivityCategory, ActivityScope, ActivityState } from '@/assets/js/activities/types'
 import type { SerializedAppError } from '@/assets/js/errors/types'
+import type { SessionDocument, SessionGroupsState, SessionTurns } from './sessionIpc'
+import type { HeldComponent } from './componentChange'
+import type { ChannelQueuesState, ChannelsState } from './channelHostIpc'
+import type { HermesDashboardState } from './agentIpc'
 
 export type KernelEventScope =
   { kind: 'global' } | { kind: 'chat'; conversationKey: string } | { kind: 'run'; runId: string }
@@ -54,6 +58,14 @@ export type KernelAgentToolImageEvent = {
 
 /** The turn settled (success, error or abort); its stream can close. */
 /** The turn moved within the Turn Queue (queued → running when it takes the place). */
+/** What started a turn, so a window that did not start it can show it from its first event. */
+export type AgentTurnOrigin = {
+  prompt: string
+  userMessageId: string
+  /** A regenerate's: the harness turn it replaces, whose answers leave every window's view. */
+  rewindTurnId?: string
+}
+
 export type KernelAgentTurnStateEvent = {
   type: 'agent-turn-state'
   sessionId: string
@@ -61,12 +73,27 @@ export type KernelAgentTurnStateEvent = {
   state: AgentTurnState
   /** What the user is asked; only while `paused`. */
   pauseReason?: PauseReason
+  /** Only on the turn's first event, which precedes every chunk of it. */
+  origin?: AgentTurnOrigin
 }
 
 export type KernelAgentTurnDoneEvent = {
   type: 'agent-turn-done'
   sessionId: string
   turnId: string
+}
+
+/**
+ * A regenerate took the turn's place in the model's memory: everything the rewound
+ * turn contributed is gone from the branch, so its answers must not come back
+ * into the view when the re-run that replaced it fails.
+ */
+export type KernelAgentTurnRewoundEvent = {
+  type: 'agent-turn-rewound'
+  sessionId: string
+  turnId: string
+  /** The harness turn the regenerate rewound to just before. */
+  rewoundTurnId: string
 }
 
 // ── Artifact (media generation) events, docs/architecture-target.md §4.1 ──────
@@ -92,7 +119,7 @@ export type ArtifactPhase =
 
 /**
  * Who a run's progress belongs to. `panel` is the Image Gen / Edit / Video
- * panel (and Home Agent `/imgGen`); `tool` is the tool call that submitted it,
+ * panel; `tool` is the tool call that submitted it,
  * with `parentToolCallId` naming the delegating `media` call for specialist runs.
  */
 export type ArtifactRunOwner =
@@ -179,11 +206,12 @@ export type KernelMediaAgentEvent = {
     | { type: 'narration-delta'; kind: 'reasoning' | 'text'; text: string }
     | { type: 'tool-start'; toolCallId: string; toolName: string; input: unknown }
     | { type: 'tool-finish'; toolCallId: string; output: unknown; error?: string }
+    | { type: 'run-end'; state: 'done' | 'failed' }
 }
 
 /**
- * What a Turn Queue member is: an agent turn, a Chat / Home Agent turn, a title
- * summary, or a panel / Home Agent media run.
+ * What a Turn Queue member is: an agent turn, a Chat turn, a title
+ * summary, or a panel media run.
  */
 export type TurnWork = 'agent' | 'chat' | 'summary' | 'generation'
 
@@ -242,6 +270,32 @@ export type KernelErrorEvent = {
   error: SerializedAppError
 }
 
+/** What a cloud server's rejection of a thinking parameter taught the app, and
+ *  whether it still failed. The renderer's handler (kernelLedgerProjection)
+ *  writes the durable Edit-Capabilities state and raises the notice. */
+export type KernelCloudThinkingLearnedEvent = {
+  type: 'cloud-thinking-learned'
+  providerId: string
+  modelId: string
+  /** Which half of the switch the rejected request was about. */
+  direction: 'off' | 'ask'
+  /** The request body keys whose removal made the server accept. */
+  strippedKeys: string[]
+  /** Accepted only with every thinking key removed: no off parameter worked. */
+  allStripped: boolean
+  /** Even the fully stripped body failed — the turn failed too. */
+  unresolved?: boolean
+}
+
+/** A cloud model still thought on a turn the user toggled thinking off for: its
+ *  server accepts the off parameter and ignores it. The renderer's handler
+ *  raises the one-time notice pointing at Edit Capabilities. */
+export type KernelCloudThinkingIgnoredEvent = {
+  type: 'cloud-thinking-ignored'
+  providerId: string
+  modelId: string
+}
+
 export type KernelStoredKind = 'conversation' | 'session' | 'media' | 'grants' | 'inference-profile'
 
 export type KernelStoredEvent = {
@@ -250,6 +304,58 @@ export type KernelStoredEvent = {
   id?: string
   /** Present when `kind` is `inference-profile`. */
   inferenceProfile?: KernelInferenceProfile | null
+}
+
+/** A Session's `session.json` changed in main (a turn settled into it): its row and timeline. */
+export type KernelSessionChangedEvent = {
+  type: 'session-changed'
+  session: SessionDocument
+}
+
+/** The Session Groups file changed in main: every Group and Pinned "show more". */
+export type KernelSessionGroupsChangedEvent = {
+  type: 'session-groups-changed'
+  state: SessionGroupsState
+}
+
+/** Which Sessions have a turn in flight: the whole ledger on every change. */
+export type KernelSessionTurnsEvent = {
+  type: 'session-turns'
+  turns: SessionTurns
+}
+
+/** Components held by Work in flight, and whether any In-flight Work exists at all. */
+export type KernelComponentHoldsEvent = {
+  type: 'component-holds'
+  holds: HeldComponent[]
+  anyInFlightWork: boolean
+}
+
+/** Whether Channels run, as the kernel decided it; every window shows the same. */
+export type KernelChannelsStateEvent = {
+  type: 'channels-state'
+  state: ChannelsState
+}
+
+/** What the Channels' router has queued per Session, the whole map on every change. */
+export type KernelChannelQueuesEvent = {
+  type: 'channel-queues'
+  queues: ChannelQueuesState
+}
+
+/** The user picked another model in the Hermes dashboard; the open Hermes Session follows it. */
+export type KernelHermesModelPickedEvent = {
+  type: 'hermes-model-picked'
+  backend: 'llamaCPP' | 'openVINO' | 'cloud'
+  model: string
+  /** Only for a cloud model. */
+  providerId?: string
+}
+
+/** Where opening the Hermes dashboard stands; every window shows the same. */
+export type KernelHermesDashboardEvent = {
+  type: 'hermes-dashboard'
+  state: HermesDashboardState
 }
 
 /** Last successful local chat load — kernel memory, not the settings dropdown. */
@@ -269,6 +375,7 @@ export type KernelEventPayload =
   | KernelAgentToolImageEvent
   | KernelAgentTurnStateEvent
   | KernelAgentTurnDoneEvent
+  | KernelAgentTurnRewoundEvent
   | KernelArtifactPhaseEvent
   | KernelArtifactItemEvent
   | KernelArtifactDoneEvent
@@ -279,7 +386,17 @@ export type KernelEventPayload =
   | KernelQueueEvent
   | KernelActivityEvent
   | KernelErrorEvent
+  | KernelCloudThinkingLearnedEvent
+  | KernelCloudThinkingIgnoredEvent
   | KernelStoredEvent
+  | KernelSessionChangedEvent
+  | KernelSessionGroupsChangedEvent
+  | KernelSessionTurnsEvent
+  | KernelComponentHoldsEvent
+  | KernelChannelsStateEvent
+  | KernelChannelQueuesEvent
+  | KernelHermesModelPickedEvent
+  | KernelHermesDashboardEvent
 
 export type KernelEvent = KernelEventPayload & KernelEventEnvelope
 
@@ -307,6 +424,19 @@ export type AgentTurnSnapshot = {
   pauseReason?: PauseReason
   /** Its place in the Turn Queue while queued (1 = next to start). */
   queuePosition?: number
+  /**
+   * The turn this one replaced by rewinding it off the branch: a renderer that
+   * (re)connects mid-turn must drop that turn's answers instead of letting a
+   * stale record put them back. Only while this turn is in flight.
+   */
+  rewoundTurnId?: string
+  /** What asked for the turn, when its window named its message. */
+  origin?: AgentTurnOrigin
+  /**
+   * Another renderer that is still connected started it: this one follows it and leaves
+   * saving to that one. Absent for a turn this renderer started before it reloaded.
+   */
+  startedElsewhere?: true
   chunks: unknown[]
   toolProgress: Record<string, string>
   toolImages: Record<string, KernelAgentToolImageEvent[]>
@@ -357,6 +487,16 @@ export type KernelSnapshotState = {
   activities: KernelActivity[]
   /** Live loaded local chat model; null when none has been loaded this session. */
   inferenceProfile: KernelInferenceProfile | null
+  /** Sessions with a turn in flight, one turn each. */
+  sessionTurns?: SessionTurns
+  /** Components held by Work in flight, for the Component Manager's in-use guard. */
+  componentHolds?: HeldComponent[]
+  /** Whether any In-flight Work exists; a Hardware Mode change waits for it. */
+  anyInFlightWork?: boolean
+  /** Null on a machine whose kernel runs no Channels. */
+  channels?: ChannelsState | null
+  channelQueues?: ChannelQueuesState
+  hermesDashboard?: HermesDashboardState
 }
 
 export type KernelSnapshot = {

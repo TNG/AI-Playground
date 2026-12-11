@@ -17,6 +17,8 @@ WebUI/external/workflows_bak/
 # Snapshot of the model directories as first loaded, written at runtime so
 # "restore defaults" has a pristine copy to restore to (see PathsManager).
 WebUI/external/*.defaults.json
+WebUI/external/model_config.local.json
+WebUI/external/model_config.dev.json
 
 *.DS_Store
 *.pyc
@@ -45,7 +47,7 @@ models/
 !WebUI/src/assets/js/models/
 !WebUI/src/components/models/
 
-# Home Agent — runtime Telegram chat id (local dev); never commit
+# Channels — runtime Telegram chat id (local dev); never commit
 home-agent/.*id
 
 # Laminar tracing — local project API keys (dev opt-in); never commit
@@ -56,3 +58,9 @@ WebUI/external/laminar.localhost.json
 # redistributed, so the raw scores stay on the machine that fetched them; only
 # the thresholded booleans they inform are committed.
 docs/agentic-scores.local.json
+
+# Local markdown issue tracker (docs/agents/issue-tracker.md)
+.scratch/
+
+# Hermes Agent checkout, cloned at install time (dev runs clone into the repo root)
+hermes-agent/

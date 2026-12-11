@@ -28,6 +28,8 @@ vi.mock('../../artifact/comfyClient', async (importOriginal) => {
     clearQueue: vi.fn(async () => {}),
     uploadInputFile: vi.fn(async () => {}),
     getComfySocket: vi.fn(),
+    fetchNodeTypes: vi.fn(),
+    hasPromptOf: vi.fn(async () => false),
   }
 })
 
@@ -38,6 +40,18 @@ const { saveMediaItems } = vi.hoisted(() => ({
 vi.mock('../../persist/mediaItemFiles.ts', () => ({
   saveMediaItems,
 }))
+
+const { recordMediaTurn } = vi.hoisted(() => ({
+  recordMediaTurn: vi.fn(
+    async (turn: { sessionId: string; items: unknown[] }, _settlement?: unknown) =>
+      (turn.items as { id: string }[]).map((item) => ({
+        ...item,
+        imageUrl: `aipg-media://sessions/${turn.sessionId}/files/${item.id}.png`,
+      })),
+  ),
+}))
+
+vi.mock('../../session/sessionMediaTurn.ts', () => ({ recordMediaTurn }))
 
 import {
   artifactRunActive,
@@ -63,7 +77,13 @@ import {
   setKernelEventWindow,
   getKernelSnapshot,
 } from '../../kernel/kernelBus'
-import { submitPrompt, getComfySocket, interruptExecution } from '../../artifact/comfyClient'
+import {
+  submitPrompt,
+  getComfySocket,
+  hasPromptOf,
+  interruptExecution,
+  fetchNodeTypes,
+} from '../../artifact/comfyClient'
 import type {
   ComfyClientDeps,
   ComfySocketHandle,
@@ -94,7 +114,8 @@ let statusListeners: ((status: string) => void)[]
 let consentRequests: number
 let consentApproved: boolean
 let missingModels: ArtifactMissingModel[]
-const setPresetParameters = vi.fn(async (_parameters: string[]) => {})
+let comfyUiVersions: { installed?: string; target: string }
+const setPresetParameters = vi.fn(async (_parameters: string[], _dropped?: string[]) => {})
 
 function deps(overrides: Partial<Parameters<typeof setArtifactRunnerDeps>[0]> = {}) {
   return {
@@ -116,6 +137,8 @@ function deps(overrides: Partial<Parameters<typeof setArtifactRunnerDeps>[0]> = 
         getTorchBackendEnv: () => ({}),
         comfyUiVariantName: 'cpu',
         setPresetParameters,
+        applySessionDevice: vi.fn(async () => {}),
+        getComfyUiVersions: async () => comfyUiVersions,
       }) as unknown as RunnerComfyService,
     onServiceStatusChange: (cb: (status: string) => void) => {
       statusListeners.push(cb)
@@ -132,6 +155,7 @@ function deps(overrides: Partial<Parameters<typeof setArtifactRunnerDeps>[0]> = 
     readMediaAsDataUri: vi.fn(async () => null),
     getPlatform: () => 'darwin' as NodeJS.Platform,
     devPresetsEnabled: () => false,
+    prepareChatForSettlement: vi.fn(async () => {}),
     ...overrides,
   }
 }
@@ -203,6 +227,17 @@ function phases(): string[] {
     .map((event) => String(event.phase ?? ''))
 }
 
+function deferred(): { promise: Promise<void>; resolve: (value?: unknown) => void } {
+  let resolve!: (value?: unknown) => void
+  const promise = new Promise<void>((done) => {
+    resolve = (value) => {
+      void value
+      done()
+    }
+  })
+  return { promise, resolve }
+}
+
 describe('artifact runner', () => {
   beforeEach(() => {
     resetKernelBusForTest()
@@ -220,9 +255,15 @@ describe('artifact runner', () => {
     consentRequests = 0
     consentApproved = true
     missingModels = []
+    comfyUiVersions = { installed: 'v0.46.1', target: 'v0.46.1' }
     socketHandlers = null
+    vi.mocked(fetchNodeTypes).mockReset()
+    vi.mocked(hasPromptOf).mockReset()
+    vi.mocked(hasPromptOf).mockResolvedValue(false)
+    vi.mocked(fetchNodeTypes).mockResolvedValue({ has: () => true } as unknown as Set<string>)
     setPresetParameters.mockClear()
     saveMediaItems.mockClear()
+    recordMediaTurn.mockClear()
     vi.mocked(getComfySocket).mockImplementation(
       (
         _baseUrl: string,
@@ -292,10 +333,242 @@ describe('artifact runner', () => {
       ]),
     )
     expect(kernelEvents.filter((event) => event.type === 'artifact-item')).toHaveLength(2 + 1 + 2)
-    expect(saveMediaItems).toHaveBeenCalledTimes(1)
-    const savedItems = saveMediaItems.mock.calls[0]?.[0] as unknown as MediaItem[]
-    expect(savedItems).toHaveLength(2)
-    expect(savedItems[0]).toMatchObject({ state: 'done' })
+    expect(saveMediaItems).not.toHaveBeenCalled()
+  })
+
+  it('fails before submitting when ComfyUI lacks a workflow node, naming the update', async () => {
+    vi.mocked(fetchNodeTypes).mockResolvedValue(new Set(['EmptyImage']))
+    comfyUiVersions = { installed: 'v0.34.0', target: 'v0.46.1' }
+    setArtifactRunnerDeps(deps())
+
+    const result = await submitArtifactRun(payload())
+
+    expect(result.state).toBe('failed')
+    expect(result.state === 'failed' && result.error).toBe(
+      '"Test Image" needs ComfyUI nodes that are not available: KSampler. ' +
+        "Update ComfyUI to v0.46.1 (installed: v0.34.0) from the ComfyUI backend's options.",
+    )
+    expect(submittedPrompts).toHaveLength(0)
+  })
+
+  it('asks ComfyUI for its nodes once per backend process', async () => {
+    vi.mocked(fetchNodeTypes).mockResolvedValue(new Set(['EmptyImage', 'KSampler']))
+    setArtifactRunnerDeps(deps())
+
+    for (const runId of ['run-1', 'run-2']) {
+      const request = payload({ runId, params: { ...payload().params, batchSize: 1 } })
+      const run = submitArtifactRun({ ...request, items: itemsFor(request) })
+      await vi.waitFor(() => expect(socketHandlers).not.toBeNull())
+      await vi.waitFor(() => expect(submittedPrompts.length).toBeGreaterThan(0))
+      socketHandlers!.onJson({
+        type: 'executed',
+        data: {
+          node: '2',
+          output: { images: [{ filename: 'o.png', subfolder: '', type: 'output' }] },
+        },
+      })
+      expect((await run).state).toBe('completed')
+      submittedPrompts = []
+      socketHandlers = null
+    }
+
+    expect(fetchNodeTypes).toHaveBeenCalledTimes(1)
+  })
+
+  it('submits anyway when the node list cannot be fetched', async () => {
+    vi.mocked(fetchNodeTypes).mockRejectedValue(new Error('401'))
+    setArtifactRunnerDeps(deps())
+    const request = payload()
+    void submitArtifactRun({ ...request, items: itemsFor(request) })
+
+    await vi.waitFor(() => expect(submittedPrompts).toHaveLength(2))
+  })
+
+  it('settles a panel run in a Session into that Session', async () => {
+    setArtifactRunnerDeps(deps())
+    const request = payload({ sessionId: 'session-1', variant: 'Fast' })
+    const run = submitArtifactRun({ ...request, items: itemsFor(request), origin: 'renderer' })
+
+    await vi.waitFor(() => expect(submittedPrompts).toHaveLength(2))
+    for (const filename of ['out0.png', 'out1.png']) {
+      socketHandlers!.onJson({
+        type: 'executed',
+        data: { node: '2', output: { images: [{ filename, subfolder: '', type: 'output' }] } },
+      })
+    }
+
+    const result = await run
+    expect(recordMediaTurn).toHaveBeenCalledTimes(1)
+    expect(recordMediaTurn.mock.calls[0][0]).toMatchObject({
+      sessionId: 'session-1',
+      runId: 'run-1',
+      mode: 'imageGen',
+      preset: 'Test Image',
+      variant: 'Fast',
+      prompt: 'a cat',
+      status: 'completed',
+      durationMs: expect.any(Number),
+      items: [
+        expect.objectContaining({ imageUrl: 'aipg-media://media/out0.png?v=item-0' }),
+        expect.objectContaining({ imageUrl: 'aipg-media://media/out1.png?v=item-1' }),
+      ],
+    })
+    const moved = 'aipg-media://sessions/session-1/files/item-0.png'
+    expect(result.items[0]).toMatchObject({ imageUrl: moved })
+    const done = kernelEvents.findIndex((event) => event.type === 'artifact-done')
+    const movedEvent = kernelEvents.findIndex(
+      (event) =>
+        event.type === 'artifact-item' &&
+        (event.item as MediaItem & { imageUrl: string }).imageUrl === moved,
+    )
+    expect(movedEvent).toBeGreaterThan(-1)
+    expect(movedEvent).toBeLessThan(done)
+  })
+
+  it('hands the GPU back to chat before settling a panel run with a summariser', async () => {
+    const release = vi.fn(async () => {})
+    const settlementHold = deferred()
+    recordMediaTurn.mockImplementationOnce(async () => {
+      await settlementHold.promise
+      return []
+    })
+    const depsUnderTest = deps({ prepareChatForSettlement: release })
+    setArtifactRunnerDeps(depsUnderTest)
+    const request = payload({
+      sessionId: 'session-1',
+      params: { ...payload().params, batchSize: 1 },
+    })
+    const summariser = {
+      model: {
+        backend: 'llamaCPP' as const,
+        modelId: 'qwen-test',
+        readiness: { serviceName: 'llamacpp-backend', llmModelName: 'qwen-test' },
+      },
+      language: 'de',
+    }
+    const run = submitArtifactRun({
+      ...request,
+      items: itemsFor(request),
+      origin: 'renderer',
+      summariser,
+    } as ArtifactRunPayload)
+
+    await vi.waitFor(() => expect(submittedPrompts).toHaveLength(1))
+    socketHandlers!.onJson({
+      type: 'executed',
+      data: {
+        node: '2',
+        output: { images: [{ filename: 'out0.png', subfolder: '', type: 'output' }] },
+      },
+    })
+
+    await vi.waitFor(() => expect(recordMediaTurn).toHaveBeenCalledTimes(1))
+    // The settlement is not done, so the run is not done: the update runs first.
+    let settled = false
+    void run.then(() => {
+      settled = true
+    })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(settled).toBe(false)
+    const settlementOptions = recordMediaTurn.mock.calls[0][1] as {
+      summariser: unknown
+      beforeSummary: () => Promise<void>
+    }
+    expect(settlementOptions.summariser).toEqual(summariser)
+    // The settlement receives the GPU handoff; settleTurn runs it before the update's call.
+    await settlementOptions.beforeSummary()
+    expect(depsUnderTest.prepareChatForSettlement).toHaveBeenCalledTimes(1)
+
+    settlementHold.resolve({})
+    await run
+    expect(settled).toBe(true)
+  })
+
+  it('records a failed panel run in its Session too', async () => {
+    setArtifactRunnerDeps(deps())
+    const request = payload({ sessionId: 'session-1' })
+    const run = submitArtifactRun({ ...request, items: itemsFor(request), origin: 'renderer' })
+    await vi.waitFor(() => expect(submittedPrompts).toHaveLength(2))
+    socketHandlers!.onJson({
+      type: 'execution_error',
+      data: { exception_type: 'RuntimeError', exception_message: 'boom', node_id: '2' },
+    })
+
+    expect((await run).state).toBe('failed')
+    expect(recordMediaTurn).toHaveBeenCalledTimes(1)
+    expect(recordMediaTurn.mock.calls[0][0]).toMatchObject({ status: 'failed', items: [] })
+  })
+
+  it('keeps the slots of a run that failed while generating, and none of one that never began', async () => {
+    setArtifactRunnerDeps(deps())
+    const early = payload({ sessionId: 'session-1' })
+    const earlyRun = submitArtifactRun({ ...early, items: itemsFor(early), origin: 'renderer' })
+    await vi.waitFor(() => expect(submittedPrompts).toHaveLength(2))
+    socketHandlers!.onJson({
+      type: 'execution_error',
+      data: { exception_type: 'RuntimeError', exception_message: 'boom', node_id: '2' },
+    })
+    expect((await earlyRun).unfinished).toBeUndefined()
+
+    const late = payload({ runId: 'run-2', sessionId: 'session-1' })
+    const lateRun = submitArtifactRun({ ...late, items: itemsFor(late), origin: 'renderer' })
+    await vi.waitFor(() => expect(submittedPrompts).toHaveLength(4))
+    socketHandlers!.onJson({ type: 'progress', data: { value: 1, max: 8 } })
+    socketHandlers!.onJson({
+      type: 'execution_error',
+      data: { exception_type: 'RuntimeError', exception_message: 'boom', node_id: '2' },
+    })
+    const result = await lateRun
+    expect(result.unfinished?.map((item) => [item.state, item.settings.width])).toEqual(
+      itemsFor(late).map((item) => ['failed', item.settings.width]),
+    )
+    expect(recordMediaTurn.mock.calls[1][0]).toMatchObject({ unfinished: result.unfinished })
+  })
+
+  it('leaves agent runs out of the Session History', async () => {
+    setArtifactRunnerDeps(deps())
+    const request = payload({
+      sessionId: 'session-1',
+      origin: 'agent',
+      params: { ...payload().params, batchSize: 1 },
+    })
+    const run = submitArtifactRun(request)
+    await vi.waitFor(() => expect(submittedPrompts).toHaveLength(1))
+    socketHandlers!.onJson({
+      type: 'executed',
+      data: {
+        node: '2',
+        output: { images: [{ filename: 'a.png', subfolder: '', type: 'output' }] },
+      },
+    })
+    await run
+    expect(recordMediaTurn).not.toHaveBeenCalled()
+  })
+
+  it('gives two outputs distinct URLs when ComfyUI reuses a filename', async () => {
+    setArtifactRunnerDeps(deps())
+    const urls: string[] = []
+    for (const runId of ['chat-run', 'agent-run']) {
+      const run = submitArtifactRun(
+        payload({ runId, origin: 'agent', params: { ...payload().params, batchSize: 1 } }),
+      )
+      await vi.waitFor(() => expect(artifactRunActive()).toBe(true))
+      await vi.waitFor(() => expect(socketHandlers).not.toBeNull())
+      socketHandlers!.onJson({
+        type: 'executed',
+        data: {
+          node: '2',
+          output: { images: [{ filename: 'ComfyUI_00001_.png', subfolder: '', type: 'output' }] },
+        },
+      })
+      const result = await run
+      socketHandlers = null
+      const item = result.items[0]
+      urls.push(isImage(item) ? item.imageUrl : '')
+    }
+    expect(urls[0]).not.toBe(urls[1])
+    expect(urls[0]).toMatch(/^aipg-media:\/\/media\/ComfyUI_00001_\.png\?/)
+    expect(urls[1]).toMatch(/^aipg-media:\/\/media\/ComfyUI_00001_\.png\?/)
   })
 
   describe('Shared Use enforcement', () => {
@@ -439,11 +712,12 @@ describe('artifact runner', () => {
     request.preset = {
       ...preset(),
       requiredComfyUiParameters: ['--use-quad-cross-attention'],
+      droppedComfyUiParameters: ['--lowvram'],
     } as ComfyUiPreset
     const run = submitArtifactRun({ ...request, items: itemsFor(request) })
 
     await vi.waitFor(() => expect(submittedPrompts).toHaveLength(2))
-    expect(setPresetParameters).toHaveBeenCalledWith(['--use-quad-cross-attention'])
+    expect(setPresetParameters).toHaveBeenCalledWith(['--use-quad-cross-attention'], ['--lowvram'])
 
     socketHandlers!.onJson({ type: 'execution_start' })
     socketHandlers!.onJson({
@@ -643,10 +917,35 @@ describe('artifact runner', () => {
       { repo_id: 'some/model.gguf', type: 'unet', backend: 'comfyui', model_path: '/models' },
     ]
     consentApproved = false
-    setArtifactRunnerDeps(deps())
-    const result = await submitArtifactRun(payload({ modelsConsented: undefined }))
+    const asked = deps()
+    setArtifactRunnerDeps(asked)
+    const result = await submitArtifactRun(
+      payload({ modelsConsented: undefined, conversationKey: 'session-a' }),
+    )
+    expect(asked.modelsMissing).toHaveBeenCalledWith(expect.anything(), {
+      runId: expect.any(String),
+      conversationKey: 'session-a',
+    })
     expect(consentRequests).toBe(1)
     expect(result.state).toBe('cancelled')
+    expect(result.declined).toBe(true)
+    expect(submittedPrompts).toHaveLength(0)
+  })
+
+  it('fails, rather than calls declined, a run whose model download broke', async () => {
+    missingModels = [
+      { repo_id: 'some/model.gguf', type: 'unet', backend: 'comfyui', model_path: '/models' },
+    ]
+    setArtifactRunnerDeps(
+      deps({
+        requestModelConsent: vi.fn(async () => {
+          throw new Error('disk full')
+        }),
+      }),
+    )
+    const result = await submitArtifactRun(payload({ modelsConsented: undefined }))
+    expect(result).toMatchObject({ state: 'failed', error: expect.stringContaining('disk full') })
+    expect(result.declined).toBeUndefined()
     expect(submittedPrompts).toHaveLength(0)
   })
 
@@ -747,6 +1046,44 @@ describe('artifact runner', () => {
     const result = await run
     expect(result.state).toBe('failed')
     expect(result.error).toContain('stalled')
+  })
+
+  // A video model's load plus its first step can stay silent for longer than the window.
+  it('keeps waiting while ComfyUI still holds the prompt, and fails once it does not', async () => {
+    vi.useFakeTimers()
+    vi.mocked(hasPromptOf).mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    setArtifactRunnerDeps(deps())
+    const request = payload({ params: { ...payload().params, batchSize: 1 } })
+    const run = submitArtifactRun({ ...request, items: itemsFor(request) })
+    await vi.advanceTimersByTimeAsync(10)
+
+    await vi.advanceTimersByTimeAsync(6 * 60_000)
+    expect(
+      kernelEvents.some((event) => event.type === 'artifact-phase' && event.phase === 'failed'),
+    ).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    const result = await run
+    expect(result.error).toContain('stalled')
+    expect(hasPromptOf).toHaveBeenCalledTimes(2)
+  })
+
+  it('counts any ComfyUI message as a sign of life, not only progress', async () => {
+    vi.useFakeTimers()
+    setArtifactRunnerDeps(deps())
+    const request = payload({ params: { ...payload().params, batchSize: 1 } })
+    const run = submitArtifactRun({ ...request, items: itemsFor(request) })
+    await vi.advanceTimersByTimeAsync(10)
+
+    await vi.advanceTimersByTimeAsync(4 * 60_000)
+    socketHandlers!.onJson({ type: 'progress_state', data: {} })
+    await vi.advanceTimersByTimeAsync(4 * 60_000)
+    expect(
+      kernelEvents.some((event) => event.type === 'artifact-phase' && event.phase === 'failed'),
+    ).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    expect((await run).error).toContain('stalled')
   })
 })
 
@@ -864,7 +1201,7 @@ describe('media from a turn asks for its models before the GPU is taken', () => 
     await vi.waitFor(() => expect(answers).toHaveLength(1))
 
     answers[0].answer(false)
-    expect(await run).toMatchObject({ state: 'cancelled', error: 'Generation cancelled.' })
+    expect(await run).toMatchObject({ state: 'cancelled', declined: true })
     expect(orchestrator.stopChatForMedia).not.toHaveBeenCalled()
     expect(orchestrator.restartChatBackend).not.toHaveBeenCalled()
     expect(submittedPrompts).toHaveLength(0)

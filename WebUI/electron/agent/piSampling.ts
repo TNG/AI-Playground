@@ -26,7 +26,8 @@ export function createSamplingExtension(
       if (!sampling || typeof event.payload !== 'object' || event.payload === null) return
       // Pi owns the shape of the request (model, messages, tools, stream); this
       // only adds the sampling fields on top.
-      const body = { ...(event.payload as Record<string, unknown>), ...sampling }
+      const payload = event.payload as Record<string, unknown>
+      const body = { ...payload, ...withoutThinkingForSummary(payload, sampling) }
       // A stale snapshot starts OVMS without the draft graph; asking for drafted
       // tokens then fails the request, so drop them until the launch is armed.
       if (body.num_assistant_tokens !== undefined && getMtpArmed && !getMtpArmed()) {
@@ -35,4 +36,33 @@ export function createSamplingExtension(
       return body
     })
   }
+}
+
+// Pi's compaction and branch summaries share this system prompt (compaction/utils.js).
+const SUMMARY_PROMPT_START = 'You are a context summarization assistant.'
+
+function isSummaryRequest(payload: Record<string, unknown>): boolean {
+  const messages = payload.messages
+  if (!Array.isArray(messages)) return false
+  const first = messages[0] as { role?: string; content?: unknown } | undefined
+  const role = first?.role
+  return (
+    (role === 'system' || role === 'developer') &&
+    typeof first?.content === 'string' &&
+    first.content.startsWith(SUMMARY_PROMPT_START)
+  )
+}
+
+/**
+ * A summary needs no reasoning, and Pi holds the turn open until compaction ends:
+ * with thinking on, a small local model spent minutes per summary after the reply.
+ */
+function withoutThinkingForSummary(
+  payload: Record<string, unknown>,
+  sampling: Record<string, unknown>,
+): Record<string, unknown> {
+  const kwargs = sampling.chat_template_kwargs
+  if (!kwargs || typeof kwargs !== 'object' || !('enable_thinking' in kwargs)) return sampling
+  if (!isSummaryRequest(payload)) return sampling
+  return { ...sampling, chat_template_kwargs: { ...kwargs, enable_thinking: false } }
 }

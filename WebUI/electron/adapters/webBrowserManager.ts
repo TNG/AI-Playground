@@ -1,3 +1,4 @@
+import net from 'node:net'
 import { BrowserWindow, session } from 'electron'
 import { appLoggerInstance } from '../observability/logger'
 import { typedSend } from '../kernel/typedIpc'
@@ -20,6 +21,44 @@ export type WebPageSnapshot = {
   url: string
   text: string
   links: WebPageLink[]
+  /** Text fields on the page, each with a selector the `type` interaction takes. */
+  fields?: WebPageField[]
+  images?: WebPageImage[]
+}
+
+export type WebPageField = { selector: string; label: string }
+
+export type WebPageImage = {
+  number: number
+  src: string
+  label: string
+  width?: number
+  height?: number
+  preview?: true
+}
+
+export type FetchedPageImage = {
+  kind: 'fetched'
+  ok: boolean
+  status: number
+  contentType: string
+  bytes: Buffer
+  src: string
+  pageUrl: string
+}
+
+export type PageImageFetch =
+  | { kind: 'no-page'; readPages: string[] }
+  | { kind: 'unknown-page'; readPages: string[] }
+  | { kind: 'unknown-image'; count: number; pageUrl: string }
+  | FetchedPageImage
+
+export type PageImageFetchOptions = {
+  /** A page read earlier, by its URL; the page read last when absent. */
+  page?: string
+  /** Reading stops one byte past this, so the caller can tell the file was larger. */
+  maxBytes: number
+  signal?: AbortSignal
 }
 
 export type WebBrowserState = {
@@ -32,6 +71,7 @@ export type WebBrowserState = {
 export type WebBrowserInteraction =
   | { action: 'click'; linkIndex?: number; selector?: string }
   | { action: 'scroll'; selector?: string }
+  | { action: 'type'; selector: string; text: string; submit?: boolean }
   | { action: 'back' }
 
 export type WebSearchResult = {
@@ -53,13 +93,16 @@ const NAV_TIMEOUT_MS = 30_000
 const CLICK_NAV_TIMEOUT_MS = 6_000
 const MAX_TEXT_LENGTH = 8_000
 const MAX_LINKS = 50
+const MAX_FIELDS = 20
+const MAX_IMAGES = 8
+const MIN_IMAGE_SIDE = 150
 const DEFAULT_MAX_SEARCH_RESULTS = 8
 const MAX_SEARCH_RESULT_TITLE = 300
 const MAX_SEARCH_RESULT_SNIPPET = 500
 
-// Collects the page's visible text and salient links. Kept in sync with the
-// click handler so a `linkIndex` returned by `readPage` resolves to the same
-// anchor when interacting.
+// Collects the page's visible text, links, text fields and main images. Kept in
+// sync with the click handler so a `linkIndex` returned by `readPage` resolves
+// to the same anchor when interacting.
 const READ_SCRIPT = `(() => {
   const text = document.body && document.body.innerText ? document.body.innerText : ''
   const anchors = Array.from(document.querySelectorAll('a[href]'))
@@ -72,13 +115,79 @@ const READ_SCRIPT = `(() => {
     links.push({ text: t.slice(0, 200), href })
     if (links.length >= ${MAX_LINKS}) break
   }
-  return { title: document.title, url: location.href, text, links }
+  const fields = []
+  const inputs = document.querySelectorAll(
+    'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]), textarea, [contenteditable=true]',
+  )
+  for (const el of inputs) {
+    if (!el.getClientRects().length || el.disabled || el.readOnly) continue
+    // Tagged so the field can be named back without guessing a selector.
+    el.setAttribute('data-aipg-field', String(fields.length))
+    const label = (el.labels && el.labels[0] && el.labels[0].innerText) ||
+      el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name || el.type || 'text'
+    fields.push({ selector: '[data-aipg-field="' + fields.length + '"]', label: String(label).trim().slice(0, 100) })
+    if (fields.length >= ${MAX_FIELDS}) break
+  }
+  const images = []
+  const absolute = (value) => {
+    const raw = String(value || '').trim()
+    if (!raw) return ''
+    try {
+      const url = new URL(raw, location.href).href
+      return /^https?:/i.test(url) ? url : ''
+    } catch {
+      return ''
+    }
+  }
+  const clean = (value) => String(value || '').trim().replace(/\\s+/g, ' ').slice(0, 200)
+  const addImage = (image) => {
+    const same = images.find((other) => other.src === image.src)
+    if (!same) return images.length < ${MAX_IMAGES} && images.push(image)
+    if (!same.label) same.label = image.label
+    if (!same.width) Object.assign(same, { width: image.width, height: image.height })
+  }
+  const meta = (property) => {
+    const el = document.querySelector('meta[property="' + property + '"]')
+    return el ? el.getAttribute('content') : ''
+  }
+  const preview = absolute(meta('og:image'))
+  if (preview) images.push({ src: preview, label: clean(meta('og:image:alt')), preview: true })
+  const bestSource = (img) => {
+    const chosen = img.currentSrc || img.src
+    const candidates = String(img.getAttribute('srcset') || '').split(/,\\s+/).map((part) => {
+      const [url, descriptor = '1x'] = part.trim().split(/\\s+/)
+      return { url: absolute(url), unit: descriptor.slice(-1), size: parseFloat(descriptor) || 0 }
+    }).filter((c) => c.url && (c.unit === 'w' || c.unit === 'x'))
+    if (!candidates.length) return absolute(chosen)
+    const largest = candidates.reduce((a, b) => (b.size > a.size ? b : a))
+    const current = candidates.find((c) => c.url === absolute(chosen))
+    const currentSize = current ? current.size : largest.unit === 'w' ? img.naturalWidth || 0 : 1
+    return absolute(largest.size > currentSize ? largest.url : chosen)
+  }
+  for (const img of document.querySelectorAll('img')) {
+    if (!img.getClientRects().length) continue
+    const rect = img.getBoundingClientRect()
+    if (rect.width < ${MIN_IMAGE_SIDE} || rect.height < ${MIN_IMAGE_SIDE}) continue
+    const src = bestSource(img)
+    if (!src) continue
+    const figure = img.closest('figure')
+    const caption = figure && figure.querySelector('figcaption')
+    const label = clean(img.alt) || clean(img.getAttribute('aria-label')) ||
+      clean(img.getAttribute('title')) || clean(caption && caption.innerText)
+    addImage({ src, label, width: Math.round(rect.width), height: Math.round(rect.height) })
+  }
+  return { title: document.title, url: location.href, text, links, fields, images }
 })()`
 
 let browserWin: BrowserWindow | null = null
 let mainWin: BrowserWindow | null = null
 let currentUrl = ''
 let currentTitle = ''
+type ReadPage = { url: string; images: WebPageImage[] }
+let lastPage: ReadPage | null = null
+// Kept so an image of an earlier page can be saved without reading that page again.
+const readPages: ReadPage[] = []
+const MAX_READ_PAGES = 20
 // Set during app shutdown / main-window close so the window actually closes
 // instead of merely hiding (see the `close` handler below).
 let forceClose = false
@@ -199,6 +308,7 @@ function ensureWindow(): BrowserWindow {
     browserWin = null
     currentUrl = ''
     currentTitle = ''
+    forgetPages()
     emitState()
   })
 
@@ -269,6 +379,8 @@ async function readPageNow(): Promise<WebPageSnapshot> {
     url?: string
     text?: string
     links?: { text: string; href: string }[]
+    fields?: WebPageField[]
+    images?: Omit<WebPageImage, 'number'>[]
   }
   currentUrl = raw.url ?? currentUrl
   currentTitle = raw.title ?? currentTitle
@@ -277,12 +389,40 @@ async function readPageNow(): Promise<WebPageSnapshot> {
     text: l.text,
     href: l.href,
   }))
+  const images: WebPageImage[] = (raw.images ?? []).map((image, i) => ({ ...image, number: i + 1 }))
   const text = String(raw.text ?? '').slice(0, MAX_TEXT_LENGTH)
+  rememberPage({ url: currentUrl, images })
   emitState()
-  return { title: currentTitle, url: currentUrl, text, links }
+  return { title: currentTitle, url: currentUrl, text, links, fields: raw.fields ?? [], images }
+}
+
+const pageKey = (url: string) => {
+  try {
+    const parsed = new URL(normalizeUrl(url))
+    parsed.hash = ''
+    return parsed.toString().replace(/\/$/, '')
+  } catch {
+    return url.trim()
+  }
+}
+
+function rememberPage(page: ReadPage): void {
+  lastPage = page
+  const key = pageKey(page.url)
+  const earlier = readPages.findIndex((candidate) => pageKey(candidate.url) === key)
+  if (earlier !== -1) readPages.splice(earlier, 1)
+  if (page.images.length === 0) return
+  readPages.push(page)
+  if (readPages.length > MAX_READ_PAGES) readPages.shift()
+}
+
+function forgetPages(): void {
+  lastPage = null
+  readPages.length = 0
 }
 
 async function navigateNow(url: string): Promise<WebPageSnapshot> {
+  lastPage = null
   const normalized = normalizeUrl(url)
   const win = ensureWindow()
   appLogger.info(`Navigating web browser to ${normalized}`, 'web-browser')
@@ -348,6 +488,13 @@ async function searchNow(
 }
 
 async function interactNow(interaction: WebBrowserInteraction): Promise<WebPageSnapshot> {
+  const before = lastPage
+  lastPage = null
+  // Nothing was done to the page, so its image numbers still hold.
+  const untouched = (message: string) => {
+    lastPage = before
+    return new Error(message)
+  }
   const win = ensureWindow()
   const wc = win.webContents
 
@@ -367,6 +514,36 @@ async function interactNow(interaction: WebBrowserInteraction): Promise<WebPageS
       await wc.executeJavaScript(script, true)
       break
     }
+    case 'type': {
+      // The native value setter, so frameworks that track their own input state see the change.
+      const typed = (await wc.executeJavaScript(
+        `(() => {
+          const el = document.querySelector(${JSON.stringify(interaction.selector)})
+          if (!el) return false
+          el.focus()
+          const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+          const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+          if (setter && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) setter.call(el, ${JSON.stringify(interaction.text)})
+          else if (el.isContentEditable) el.textContent = ${JSON.stringify(interaction.text)}
+          else return false
+          el.dispatchEvent(new Event('input', { bubbles: true }))
+          el.dispatchEvent(new Event('change', { bubbles: true }))
+          if (${interaction.submit === true}) {
+            const keys = { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }
+            el.dispatchEvent(new KeyboardEvent('keydown', keys))
+            el.dispatchEvent(new KeyboardEvent('keyup', keys))
+            if (el.form) el.form.requestSubmit()
+          }
+          return true
+        })()`,
+        true,
+      )) as boolean
+      if (!typed) {
+        throw untouched(`No text field matched selector: ${interaction.selector}`)
+      }
+      if (interaction.submit) await waitForPossibleNavigation(win)
+      break
+    }
     case 'click': {
       if (interaction.selector) {
         const clicked = (await wc.executeJavaScript(
@@ -374,7 +551,7 @@ async function interactNow(interaction: WebBrowserInteraction): Promise<WebPageS
           true,
         )) as boolean
         if (!clicked) {
-          throw new Error(`No element matched selector: ${interaction.selector}`)
+          throw untouched(`No element matched selector: ${interaction.selector}`)
         }
         await waitForPossibleNavigation(win)
       } else if (typeof interaction.linkIndex === 'number') {
@@ -392,11 +569,11 @@ async function interactNow(interaction: WebBrowserInteraction): Promise<WebPageS
           true,
         )) as string | null
         if (!href) {
-          throw new Error(`No link at index ${interaction.linkIndex}`)
+          throw untouched(`No link at index ${interaction.linkIndex}`)
         }
         return await navigateNow(href)
       } else {
-        throw new Error('click requires either a linkIndex or a selector')
+        throw untouched('click requires either a linkIndex or a selector')
       }
       break
     }
@@ -434,6 +611,138 @@ async function captureScreenshot(): Promise<string> {
   return image.toPNG().toString('base64')
 }
 
+export function fetchPageImage(
+  number: number,
+  options: PageImageFetchOptions,
+): Promise<PageImageFetch> {
+  return withBrowserLock(() => fetchPageImageNow(number, options))
+}
+
+function stoppedError(number: number): Error {
+  const error = new Error(`Fetching image i${number} was stopped.`)
+  error.name = 'AbortError'
+  return error
+}
+
+const LOCAL_NETWORKS = (() => {
+  const list = new net.BlockList()
+  for (const [address, prefix] of [
+    ['0.0.0.0', 8],
+    ['10.0.0.0', 8],
+    ['127.0.0.0', 8],
+    ['169.254.0.0', 16],
+    ['172.16.0.0', 12],
+    ['192.168.0.0', 16],
+  ] as const) {
+    list.addSubnet(address, prefix, 'ipv4')
+  }
+  for (const [address, prefix] of [
+    ['::', 128],
+    ['::1', 128],
+    ['fc00::', 7],
+    ['fe80::', 10],
+  ] as const) {
+    list.addSubnet(address, prefix, 'ipv6')
+  }
+  return list
+})()
+
+// The fetch carries the browser's cookies, so a page must not be able to aim it at this machine
+// or the LAN. Only literal addresses are judged: there is no resolver here to ask about a name.
+function isLocalNetworkHost(src: string): boolean {
+  const host = new URL(src).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === 'localhost' || host.endsWith('.localhost')) return true
+  const family = net.isIP(host)
+  return family !== 0 && LOCAL_NETWORKS.check(host, family === 4 ? 'ipv4' : 'ipv6')
+}
+
+// Chromium cancels a request whose Referer breaks strict-origin-when-cross-origin with
+// ERR_BLOCKED_BY_CLIENT, so send what a browser would: the origin to another origin.
+function referrerFor(pageUrl: string, imageUrl: string): string | undefined {
+  const page = new URL(pageUrl)
+  const image = new URL(imageUrl)
+  if (page.protocol === 'https:' && image.protocol === 'http:') return undefined
+  return page.origin === image.origin ? page.href : `${page.origin}/`
+}
+
+function pageNamed(url: string | undefined): ReadPage | undefined {
+  if (url === undefined) return lastPage ?? undefined
+  const key = pageKey(url)
+  return readPages.findLast((candidate) => pageKey(candidate.url) === key)
+}
+
+async function fetchPageImageNow(
+  number: number,
+  { page: pageUrl, maxBytes, signal }: PageImageFetchOptions,
+): Promise<PageImageFetch> {
+  const page = pageNamed(pageUrl)
+  if (!page) {
+    const urls = readPages.map((candidate) => candidate.url)
+    return pageUrl === undefined
+      ? { kind: 'no-page', readPages: urls }
+      : { kind: 'unknown-page', readPages: urls }
+  }
+  const image = page.images.find((candidate) => candidate.number === number)
+  if (!image) return { kind: 'unknown-image', count: page.images.length, pageUrl: page.url }
+  if (signal?.aborted) throw stoppedError(number)
+  if (isLocalNetworkHost(image.src)) {
+    throw new Error(
+      `Image i${number} is on a local or private network address; it was not fetched.`,
+    )
+  }
+
+  const timeout = new AbortController()
+  const timer = setTimeout(() => timeout.abort(), NAV_TIMEOUT_MS)
+  const aborted = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal
+  const referrer = referrerFor(page.url, image.src)
+  try {
+    const response = await session.fromPartition(PARTITION).fetch(image.src, {
+      credentials: 'include',
+      ...(referrer ? { headers: { Referer: referrer } } : {}),
+      signal: aborted,
+    })
+    if (!response.ok) {
+      appLogger.warn(
+        `Page image i${number} answered HTTP ${response.status}: ${image.src} (page ${page.url})`,
+        'web-browser',
+      )
+    }
+    return {
+      kind: 'fetched',
+      ok: response.ok,
+      status: response.status,
+      contentType: response.headers.get('content-type') ?? '',
+      bytes: await readAtMost(response, maxBytes + 1),
+      src: image.src,
+      pageUrl: page.url,
+    }
+  } catch (error) {
+    if (signal?.aborted) throw stoppedError(number)
+    const message = timeout.signal.aborted
+      ? `Image i${number} (${image.src}) did not arrive within ${NAV_TIMEOUT_MS / 1000} s.`
+      : `Image i${number} (${image.src}) could not be fetched: ${error instanceof Error ? error.message : String(error)}`
+    appLogger.warn(`${message} (page ${page.url})`, 'web-browser')
+    throw new Error(message)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function readAtMost(response: Response, limit: number): Promise<Buffer> {
+  if (!response.body) return Buffer.alloc(0)
+  const reader = response.body.getReader()
+  const chunks: Buffer[] = []
+  let length = 0
+  while (length < limit) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(Buffer.from(value))
+    length += value.length
+  }
+  await reader.cancel().catch(() => undefined)
+  return Buffer.concat(chunks).subarray(0, limit)
+}
+
 export function show(): WebBrowserState {
   const win = ensureWindow()
   win.show()
@@ -465,4 +774,5 @@ export function destroyWebBrowser(): void {
   browserWin = null
   currentUrl = ''
   currentTitle = ''
+  forgetPages()
 }

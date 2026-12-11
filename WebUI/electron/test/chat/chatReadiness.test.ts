@@ -22,7 +22,6 @@ function wire(overrides: Record<string, unknown> = {}) {
   const ensureBackendReadiness = vi.fn(async () => {})
   const awaitChatWindow = vi.fn(async () => {})
   const stopOvmsImageServer = vi.fn(async () => {})
-  const notifyHomeAgentUpstreamReady = vi.fn()
   const getService = vi.fn(() => ({
     ensureBackendReadiness,
     baseUrl: 'http://127.0.0.1:39100',
@@ -31,14 +30,12 @@ function wire(overrides: Record<string, unknown> = {}) {
     getService,
     awaitChatWindow,
     stopOvmsImageServer,
-    notifyHomeAgentUpstreamReady,
     ...overrides,
   })
   return {
     ensureBackendReadiness,
     awaitChatWindow,
     stopOvmsImageServer,
-    notifyHomeAgentUpstreamReady,
     getService,
   }
 }
@@ -60,14 +57,19 @@ describe('chatReadiness', () => {
     await expect(ensureChatBackendReady(loadArgs)).rejects.toThrow('not wired')
   })
 
-  it('admits the GPU window, stops OVMS image, loads, remembers, and notifies', async () => {
+  it('admits the GPU window, stops OVMS image, loads and remembers', async () => {
     const d = wire()
     await ensureChatBackendReady(loadArgs)
 
     expect(d.awaitChatWindow).toHaveBeenCalledTimes(1)
     expect(d.stopOvmsImageServer).toHaveBeenCalledTimes(1)
-    expect(d.ensureBackendReadiness).toHaveBeenCalledWith('Qwen3-9B', 'bge', 8192, '--jinja')
-    expect(d.notifyHomeAgentUpstreamReady).toHaveBeenCalledWith('http://127.0.0.1:39100')
+    expect(d.ensureBackendReadiness).toHaveBeenCalledWith(
+      'Qwen3-9B',
+      'bge',
+      8192,
+      '--jinja',
+      undefined,
+    )
     expect(lastChatBackendLoadForTest()).toEqual(loadArgs)
   })
 
@@ -105,7 +107,13 @@ describe('chatReadiness', () => {
 
     expect(d.awaitChatWindow).not.toHaveBeenCalled()
     expect(d.stopOvmsImageServer).toHaveBeenCalledTimes(1)
-    expect(d.ensureBackendReadiness).toHaveBeenCalledWith('Qwen3-9B', 'bge', 8192, '--jinja')
+    expect(d.ensureBackendReadiness).toHaveBeenCalledWith(
+      'Qwen3-9B',
+      'bge',
+      8192,
+      '--jinja',
+      undefined,
+    )
   })
 
   it('reload labels the activity Reloading chat model…', async () => {
@@ -177,6 +185,7 @@ describe('chatReadiness', () => {
       'bge',
       8192,
       '--jinja',
+      undefined,
     )
     expect(lastChatBackendLoadForTest()?.llmModelName).toBe('Qwen3-9B')
   })
@@ -194,7 +203,13 @@ describe('chatReadiness', () => {
 
     setLastChatBackendLoadActive(true)
     await reloadLastChatBackend()
-    expect(d.ensureBackendReadiness).toHaveBeenCalledWith('Qwen3-9B', 'bge', 8192, '--jinja')
+    expect(d.ensureBackendReadiness).toHaveBeenCalledWith(
+      'Qwen3-9B',
+      'bge',
+      8192,
+      '--jinja',
+      undefined,
+    )
   })
 
   it('a remembered load re-arms swap-back after a cloud disarm', async () => {
@@ -211,7 +226,13 @@ describe('chatReadiness', () => {
     d.ensureBackendReadiness.mockClear()
     await reloadLastChatBackend()
     expect(d.awaitChatWindow).not.toHaveBeenCalled()
-    expect(d.ensureBackendReadiness).toHaveBeenCalledWith('LFM2.5', 'bge', 8192, '--jinja')
+    expect(d.ensureBackendReadiness).toHaveBeenCalledWith(
+      'LFM2.5',
+      'bge',
+      8192,
+      '--jinja',
+      undefined,
+    )
   })
 
   it('rememberChatBackendLoad notes the dropdown without loading', async () => {
@@ -229,7 +250,13 @@ describe('chatReadiness', () => {
     d.ensureBackendReadiness.mockClear()
     await reloadLastChatBackend()
     expect(d.awaitChatWindow).not.toHaveBeenCalled()
-    expect(d.ensureBackendReadiness).toHaveBeenCalledWith('Qwen3-27B', undefined, 32768, undefined)
+    expect(d.ensureBackendReadiness).toHaveBeenCalledWith(
+      'Qwen3-27B',
+      undefined,
+      32768,
+      undefined,
+      undefined,
+    )
   })
 
   it("a swap-back mid-turn restores the holder's model, not a dropdown change", async () => {
@@ -237,7 +264,13 @@ describe('chatReadiness', () => {
     setTurnChatBackendLoad(loadArgs)
     rememberChatBackendLoad({ serviceName: 'llamacpp-backend', llmModelName: 'Qwen3-27B' })
     await reloadLastChatBackend()
-    expect(d.ensureBackendReadiness).toHaveBeenLastCalledWith('Qwen3-9B', 'bge', 8192, '--jinja')
+    expect(d.ensureBackendReadiness).toHaveBeenLastCalledWith(
+      'Qwen3-9B',
+      'bge',
+      8192,
+      '--jinja',
+      undefined,
+    )
   })
 
   it('rememberChatBackendLoad ignores a non-chat service', () => {

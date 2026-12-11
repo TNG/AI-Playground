@@ -1,11 +1,12 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { demoAwareStorage } from '../demoAwareStorage'
 import {
   makeFileBackedPreference,
   type FileBackedPreferencesApi,
 } from '@/lib/fileBackedPreferences'
-import { useBackendServices, type BackendServiceName } from './backendServices'
+import { useBackendServices } from './backendServices'
 import { useModels } from './models'
 import type { EmbedInquiry, IndexedDocument } from '@/types/rag'
 import type { PhisonKmIngestConfig } from '@/types/phisonKmRag'
@@ -31,9 +32,8 @@ import {
 } from '@/lib/ovmsMtp'
 import { usePresets, type ChatPreset } from './presets'
 import { useDeveloperSettings } from './developerSettings'
-import { useHomeAgent } from './homeAgent'
 import { useCloudMode, CLOUD_DEFAULT_MODEL, ASSUME_ALL_CAPABILITIES } from './cloudMode'
-import { useConversations, HOME_AGENT_CHAT_PRESET_NAME } from './conversations'
+import { useConversations } from './conversations'
 import * as toast from '@/assets/js/toast.ts'
 import { useActivities } from './activities'
 import { useI18N } from './i18n'
@@ -41,8 +41,8 @@ import { useErrors } from './errors'
 import { createAppError } from '../errors/appError'
 import { buildChatModelConfig } from '@/lib/chatModel'
 import { useUIStore } from './ui'
-import { renamePresetKeys } from '@/lib/presetRenames'
-import { repairChatSettings } from '@/lib/chatSettingsRepair'
+import { renamePresetSettings } from '@/lib/presetRenames'
+import { npuModelFor, repairChatSettings } from '@/lib/chatSettingsRepair'
 import {
   sessionSettingsToBag,
   usesSessionSettings,
@@ -67,16 +67,32 @@ import {
   type ToolEnablement,
 } from '@/lib/builtinToolEnablement'
 import { isWorkflowEnabled, resolveDefaultWorkflow } from '@/lib/mediaToolSettings'
+import {
+  cloudReasoningCapable as isCloudReasoningCapable,
+  resolveThinkingOffSelection,
+  type CloudThinkingOffSelection,
+} from '@/lib/cloudReasoning'
 import { createPhisonKmRag, PHISON_KM_CONTEXT_FLOOR } from '@/assets/js/phisonKmRag'
 import { useModelPreferences } from './modelPreferences'
 import { useProductMode } from './productMode'
 import { pathKeyForCatalogModel } from '../models/library'
+import { CLOUD_MODEL_PATH_KEY } from '../models/types'
+import { mergeCapabilities } from '../models/overrides'
 import { withPreferenceFlags } from '../models/favorites'
 import {
   contextSizeSettingSupported as contextSizeSupportedFor,
   isNpuDevice,
 } from '@/lib/llmBackendChoices'
 import { modelSupportsThinkingToggle as supportsThinkingToggleFor } from '@/lib/llmModelChoices'
+import { sessionIdOfChatKey } from '@/lib/sessionChat'
+import { coerceDeviceMap, OVMS_STT_DEVICE_KEY, resolveSessionDevice } from '@/lib/deviceChoice'
+import {
+  getStoredPreferredDevice,
+  hydrateStoredPreferredDevice,
+  preferredDeviceKey,
+  seededDevicePicks,
+} from '@/lib/preferredDevice'
+import type { DeviceChoice } from '@/types/chatIpc'
 
 const LlmBackendSchema = z.enum(llmBackendTypes)
 export type LlmBackend = z.infer<typeof LlmBackendSchema>
@@ -97,6 +113,8 @@ export const backendToAipgBackendName = {
 
 export type LlmModel = {
   name: string
+  displayName?: string
+  quant?: string
   mmproj?: string
   type: LlmBackend
   active: boolean
@@ -107,6 +125,27 @@ export type LlmModel = {
   supportsCoding?: boolean
   supportsAgentic?: boolean
   supportsThinkingToggle?: boolean
+  /**
+   * Cloud rows only: the model may be asked to think through a request
+   * parameter — the provider advertised reasoning, the id is a GLM's, or the
+   * user overrode the capability (lib/cloudReasoning's strict gate).
+   * `supportsThinkingToggle` stays false for cloud models: `enable_thinking`
+   * is a local-template kwarg remote providers may reject.
+   */
+  cloudReasoningCapable?: boolean
+  /**
+   * Cloud rows only: the resolved off-selection (lib/cloudReasoning) — the
+   * model's own Edit-Capabilities word, its checkbox bundle, the provider's
+   * bundle, or absent on a known provider to fall back to the auto dialect's
+   * single shape.
+   */
+  cloudThinkingOff?: CloudThinkingOffSelection
+  /**
+   * Cloud rows only: this provider rejected the model's thinking-on request
+   * (the ask direction's learned state, Edit Capabilities) — an on-turn sends
+   * no ask parameter rather than fail.
+   */
+  cloudThinkingAskRejected?: boolean
   maxContextSize?: number
   inferenceDefaults?: InferenceDefaults
   llamaCppArgs?: string
@@ -122,9 +161,11 @@ export type LlmModel = {
 
 /**
  * Cloud model ids are remote and have no model directory, but favoriting one
- * should still work, so their preferences are keyed under this synthetic path key.
+ * should still work, so their preferences are keyed under this synthetic path
+ * key. Defined in `models/types.ts` (pure) so the model library can build the
+ * same id without importing this store; re-exported for existing importers.
  */
-export const CLOUD_MODEL_PATH_KEY = 'cloud'
+export { CLOUD_MODEL_PATH_KEY }
 
 // Thinking model markers for different models
 export const thinkingModels: Record<string, string> = {
@@ -162,7 +203,6 @@ export const useTextInference = defineStore(
     const models = useModels()
     const presetsStore = usePresets()
     const developerSettings = useDeveloperSettings()
-    const homeAgent = useHomeAgent()
     const cloudMode = useCloudMode()
     const conversations = useConversations()
     const activities = useActivities()
@@ -288,6 +328,8 @@ export const useTextInference = defineStore(
 
           return {
             name: m.name,
+            displayName: m.displayName,
+            quant: m.quant,
             mmproj: m.mmproj,
             type: m.type as LlmBackend,
             downloaded: m.downloaded ?? false,
@@ -329,35 +371,68 @@ export const useTextInference = defineStore(
           // Capabilities are parsed from the provider's /v1/models response;
           // models with no advertised capabilities are assumed fully capable so
           // capability-gated presets (e.g. Vision) can use them. `enable_thinking`
-          // is a local-template kwarg remote providers may reject, so we never
-          // claim the thinking toggle for cloud models (reasoning still surfaces
-          // via the <think> extraction middleware in the chat store).
+          // is a local-template kwarg remote providers may reject, so the thinking
+          // toggle is never claimed for cloud models — reasoning is asked through
+          // a request parameter instead (lib/cloudReasoning), gated on the
+          // provider's own word: the strict `cloudReasoningCapable` below, not
+          // the assumed `supportsReasoning`.
           const caps = cloudMode.capabilitiesFor(name)
+          const overrides = modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
+          // A ticked Reasoning override also widens the strict gate: it asks
+          // this model to think even when the provider advertised nothing.
+          const cloudReasoningCapable = isCloudReasoningCapable({
+            model: name,
+            reasoningAdvertised: caps.reasoningAdvertised,
+            overrideReasoning: overrides?.supportsReasoning,
+          })
+          const resolved = mergeCapabilities(
+            {
+              supportsToolCalling: caps.supportsToolCalling,
+              supportsVision: caps.supportsVision,
+              supportsReasoning: caps.supportsReasoning,
+              maxContextSize: caps.contextLength,
+            },
+            overrides,
+          )
           newModels.push({
             name,
             mmproj: undefined,
             type: 'cloud',
             downloaded: true, // remote — nothing to download
             active: name === selectedCloud || (!hasValidCloudSelection && index === 0),
-            supportsToolCalling: caps.supportsToolCalling,
-            supportsVision: caps.supportsVision,
-            supportsReasoning: caps.supportsReasoning,
-            // Remote providers say nothing about coding fitness; the picker does
-            // not filter cloud models on capability anyway.
-            supportsCoding: undefined,
-            supportsAgentic: undefined,
+            supportsToolCalling: resolved.supportsToolCalling,
+            supportsVision: resolved.supportsVision,
+            supportsReasoning: resolved.supportsReasoning,
+            supportsCoding: resolved.supportsCoding,
+            supportsAgentic: resolved.supportsAgentic,
             supportsThinkingToggle: false,
+            cloudReasoningCapable,
+            // Model word first, then the model's own checkbox bundle, then the
+            // provider's — and with nothing stored at all, a known provider's
+            // single dialect shape (resolveThinkingOffSelection).
+            cloudThinkingOff: resolveThinkingOffSelection(
+              overrides?.thinkingOffParam,
+              cloudMode.selectedProvider?.thinkingOffToggles,
+              {
+                model: name,
+                upstreamBaseUrl: cloudMode.selectedProvider?.baseUrl ?? '',
+                modelToggles: overrides?.thinkingOffToggles,
+              },
+            ),
+            // The ask direction's own learned state: this server rejected the
+            // model's thinking-on request, so an on-turn asks for nothing.
+            cloudThinkingAskRejected: overrides?.thinkingAskRejected === true,
             // From the provider's `context_length`; undefined when it stays
             // silent, in which case consumers fall back to their own defaults.
-            maxContextSize: caps.contextLength,
+            maxContextSize: resolved.maxContextSize,
             // Sampling recommendations come from our own catalog, which only
             // describes local models.
             inferenceDefaults: undefined,
             llamaCppArgs: undefined,
             reasoningParser: undefined,
             enableMtp: undefined,
-            npuSupport: undefined,
-            largeMoe: undefined,
+            npuSupport: resolved.npuSupport,
+            largeMoe: resolved.largeMoe,
             requiresPhison: undefined,
             isPredefined: false,
             // Cloud model ids have no on-disk path of their own, so their flags
@@ -411,13 +486,53 @@ export const useTextInference = defineStore(
       return newEmbeddingModels
     })
 
-    const runningOnOpenvinoNpu = computed(() =>
-      isNpuDevice(
-        backendServices.info
-          .find((s) => s.serviceName === backendToService[backend.value])
-          ?.devices.find((d) => d.selected)?.id,
-      ),
-    )
+    const runningOnOpenvinoNpu = computed(() => isNpuDevice(selectedDeviceFor('openVINO')?.id))
+
+    /**
+     * The Session's own inference devices, keyed by backend service name (the
+     * whisper sub-list under `OVMS_STT_DEVICE_KEY`). Absent entries inherit the
+     * machine selection, which stays what a new Session starts with.
+     */
+    const sessionDevices = ref<Record<string, DeviceChoice>>({})
+
+    function setSessionDevice(serviceName: string, choice: DeviceChoice): void {
+      sessionDevices.value = { ...sessionDevices.value, [serviceName]: choice }
+    }
+
+    /** The Session's stored choice for a service, when it made one. */
+    function sessionDeviceChoice(serviceName: string): DeviceChoice | undefined {
+      return sessionDevices.value[serviceName]
+    }
+
+    /** What a bound dropdown shows: the Session's pick, else the machine selection. */
+    function sessionDeviceDisplayId(serviceName: string): string | undefined {
+      const info = backendServices.info.find((s) => s.serviceName === serviceName)
+      const device = resolveSessionDevice(info?.devices ?? [], sessionDevices.value[serviceName])
+      return device?.id
+    }
+
+    /** The same for the OpenVINO whisper sub-list, which keeps its own devices. */
+    function sessionSttDeviceDisplayId(): string | undefined {
+      const info = backendServices.info.find((s) => s.serviceName === 'openvino-backend')
+      const device = resolveSessionDevice(
+        info?.sttDevices ?? [],
+        sessionDevices.value[OVMS_STT_DEVICE_KEY],
+      )
+      return device?.id
+    }
+
+    /** The choice a turn's readiness ships, verified against the live device list. */
+    function readinessDeviceChoice(serviceName: string): DeviceChoice | undefined {
+      const info = backendServices.info.find((s) => s.serviceName === serviceName)
+      const choice = sessionDevices.value[serviceName]
+      if (!info || !choice) return undefined
+      const device = resolveSessionDevice(info.devices, choice)
+      // Fall back to the machine selection when the Session's device is gone,
+      // so the turn launches instead of failing on a vanished id.
+      return device && (device.id === choice.id || device.uuid === choice.uuid)
+        ? { id: device.id, uuid: device.uuid }
+        : undefined
+    }
 
     const selectModel = (backend: LlmBackend, modelName: string) => {
       selectedModels.value[backend] = modelName
@@ -446,11 +561,13 @@ export const useTextInference = defineStore(
 
     // Get the selected device for a backend, defaulting to the active one. The
     // vRAM estimator asks about `llamaCPP` whatever is active, because it only
-    // ever judges GGUF models.
+    // ever judges GGUF models. A Session-owned device wins over the machine's.
     const selectedDeviceFor = (which: LlmBackend = backend.value): InferenceDevice | undefined => {
-      const serviceName = backendToService[which] as BackendServiceName
+      const serviceName = backendToService[which]
+      if (!serviceName) return undefined
       const serviceInfo = backendServices.info.find((s) => s.serviceName === serviceName)
-      return serviceInfo?.devices.find((d) => d.selected)
+      if (!serviceInfo) return undefined
+      return resolveSessionDevice(serviceInfo.devices, sessionDevices.value[serviceName])
     }
 
     const selectedDevice = (): InferenceDevice | undefined => selectedDeviceFor()
@@ -461,15 +578,6 @@ export const useTextInference = defineStore(
 
     const getDeviceNameForBackend = (which: LlmBackend): string | null =>
       selectedDeviceFor(which)?.name ?? null
-
-    // Stable UUID of the currently selected device, when the backend exposes one.
-    // Persisted alongside the id so a preset re-binds to the same physical device
-    // even if its backend-local id shifts (driver update / enumeration reorder).
-    const getCurrentDeviceUuid = (): string | null => {
-      const serviceName = backendToService[backend.value] as BackendServiceName
-      const serviceInfo = backendServices.info.find((s) => s.serviceName === serviceName)
-      return serviceInfo?.devices.find((d) => d.selected)?.uuid ?? null
-    }
 
     const backendToAipgModelType = {
       openVINO: 'openvinoLLM',
@@ -575,12 +683,12 @@ export const useTextInference = defineStore(
     const aipgToolsEnabled = ref(true)
     // "Speak replies": read a reply aloud when the user's input was speech. Edited on
     // the Text To Speech tool row (SettingsBuiltinTools) and stored per chat preset
-    // like the other tool settings, so it applies to whichever preset is active —
-    // the assistant auto-plays in the app, the Home Agent answers a voice message
-    // with a voice message. Initialized per preset on load; see
-    // `defaultSpeakReplies` / `speakRepliesAllowed`.
+    // like the other tool settings, so it applies to whichever preset is active.
+    // Off until the user turns it on; see `speakRepliesAllowed`.
     const speakReplies = ref(false)
     const mcpToolsEnabled = ref(true)
+    // Opt-in: empty until the user ticks servers in the Attributes tab.
+    const mcpServerIds = ref<string[]>([])
     // Route the heavy media tools (comfyUI + comfyUiImageEdit) through the
     // nested media specialist agent: the parent model sees one thin `media`
     // tool instead of the full workflow catalog/schemas. In Agent Mode,
@@ -609,7 +717,9 @@ export const useTextInference = defineStore(
     const screenshotWindow = ref<ScreenshotWindow | null>(null)
 
     function isBuiltinToolEnabled(toolName: string): boolean {
-      return isToolEnabled(builtinToolEnablement.value, toolName)
+      return isToolEnabled(builtinToolEnablement.value, toolName, {
+        onNpu: runningOnOpenvinoNpu.value && activePreset.value?.agentPreset === true,
+      })
     }
 
     function setBuiltinToolEnabled(toolName: string, enabled: boolean): void {
@@ -629,32 +739,14 @@ export const useTextInference = defineStore(
     }
 
     /**
-     * Default for "Speak replies": on for the Home Agent, where a voice message
-     * asks for a voice answer, and off elsewhere so the desktop app never starts
-     * talking without the user having asked for it.
-     */
-    function defaultSpeakReplies(presetName?: string): boolean {
-      return presetName === HOME_AGENT_CHAT_PRESET_NAME
-    }
-
-    /**
-     * Whether replies may be spoken for a preset: its "Speak replies" toggle and
-     * tools must be on, and the Text To Speech tool (which supplies the voice) must
+     * Whether replies may be spoken for the active preset: its "Speak replies" toggle
+     * and tools must be on, and the Text To Speech tool (which supplies the voice) must
      * be enabled — that is what the toggle rides on in the UI.
-     *
-     * Pass `presetName` to read the *stored* value for a preset instead of the live
-     * refs. The Home Agent needs that: it answers on its own preset, while the live
-     * refs may already hold the desktop user's preset again. A preset with nothing
-     * saved yet falls back to that preset's default.
      */
-    function speakRepliesAllowed(presetName?: string): boolean {
-      if (!isBuiltinToolEnabled('synthesizeTextToSpeech')) return false
-      if (!presetName) return aipgToolsEnabled.value && speakReplies.value
-      const saved = findSettingsForPreset(presetName)
-      const toolsOn = (saved?.aipgToolsEnabled as boolean | undefined) ?? aipgToolsEnabled.value
-      const speakOn =
-        (saved?.speakReplies as boolean | undefined) ?? defaultSpeakReplies(presetName)
-      return toolsOn && speakOn
+    function speakRepliesAllowed(): boolean {
+      // Not the NPU default: speaking replies costs the prompt nothing.
+      if (!isToolEnabled(builtinToolEnablement.value, 'synthesizeTextToSpeech')) return false
+      return aipgToolsEnabled.value && speakReplies.value
     }
 
     /** Stored settings for a preset, by exact key or the first of its variants. */
@@ -811,6 +903,31 @@ export const useTextInference = defineStore(
       modelSupportsThinkingToggle.value
         ? thinkingEnabled.value
         : activeLlmModel.value?.supportsReasoning === true,
+    )
+
+    // Whether the active cloud model may be asked to think: the strict gate
+    // (advertised / GLM id / manual override — see lib/cloudReasoning), not the
+    // loose `supportsReasoning` the catalog assumes for a silent provider.
+    const modelSupportsCloudReasoning = computed(
+      () => backend.value === 'cloud' && activeLlmModel.value?.cloudReasoningCapable === true,
+    )
+
+    // Whether the next cloud turn asks the model to think. The cloud twin of
+    // `thinkingActive`: remote reasoning rides the request body in the
+    // provider's own dialect (lib/cloudReasoning), not a chat-template kwarg.
+    const cloudReasoningActive = computed(
+      () => modelSupportsCloudReasoning.value && thinkingEnabled.value,
+    )
+
+    // The resolved off-selection for a cloud turn — only meaningful on a cloud
+    // row with the strict gate's word that there is something to switch off.
+    const cloudThinkingOff = computed<CloudThinkingOffSelection | undefined>(() =>
+      backend.value === 'cloud' ? activeLlmModel.value?.cloudThinkingOff : undefined,
+    )
+
+    // The ask direction's learned state, from the same cloud row.
+    const cloudThinkingAskRejected = computed(
+      () => backend.value === 'cloud' && activeLlmModel.value?.cloudThinkingAskRejected === true,
     )
 
     const recommendedSampling = computed(() =>
@@ -1017,6 +1134,9 @@ export const useTextInference = defineStore(
       // The old global tool map is not a section field; seed it into the
       // hydrated per-preset settings from the leftover captured at setup.
       migrateGlobalToolEnablement(settingsPrefs.legacyRaw)
+      // A first-use bag's device seed reads the stored default GPU
+      // synchronously, so hydrate it before the first settings load below.
+      await hydrateStoredPreferredDevice()
       // The catalog-ready watch can fire before this hydrate (preset files
       // load during conversations/media init) and would otherwise apply
       // defaults from an empty map, then never reload.
@@ -1031,10 +1151,6 @@ export const useTextInference = defineStore(
       syncRagSelectionForActiveKey()
     }
 
-    // Raw URL of the selected local inference backend. When Home Agent is
-    // active, `currentBackendUrl` is that agent's loopback proxy instead
-    // (X-AIPG-Auth / X-Upstream-Url); callers that cannot attach those headers
-    // dial the backend through this.
     const localBackendUrl = computed(
       () =>
         backendServices.info.find((item) => item.serviceName === backendToService[backend.value])
@@ -1045,16 +1161,8 @@ export const useTextInference = defineStore(
       if (backend.value === 'cloud') {
         return cloudMode.activeProviderBaseUrl
       }
-      if (homeAgent.isHomeAgentActive && homeAgent.homeAgentBaseUrl) {
-        return homeAgent.homeAgentBaseUrl
-      }
       return localBackendUrl.value
     })
-
-    // When Home Agent is active, the real inference backend URL to proxy through
-    const homeAgentUpstreamUrl = computed(() =>
-      homeAgent.isHomeAgentActive ? localBackendUrl.value : undefined,
-    )
 
     async function getDownloadParamsForCurrentModelIfRequired(
       type: 'llm' | 'embedding',
@@ -1106,7 +1214,7 @@ export const useTextInference = defineStore(
       const checkList = [{ repo_id: model, type: modelType, backend: backendName }]
       // A text turn runs without the projector (llama.cpp only passes --mmproj when
       // the file is beside the model), so asking for it would be a gigabyte the
-      // turn does not use — and on a remote Home Agent turn, a download question
+      // turn does not use — and on a Channel, a download question
       // nobody expected.
       const mmproj = llmModels.value.find(
         (m) => m.type === localBackend && m.name === model,
@@ -1191,7 +1299,7 @@ export const useTextInference = defineStore(
       const existing = ragList.value.find((item) => item.hash === langchainDocument.hash)
       if (existing) {
         // Same content (by hash) is already indexed. Don't duplicate, but honor
-        // an explicit request to enable it (e.g. a Home Agent document upload
+        // an explicit request to enable it (e.g. an attached document
         // stub arrives with isChecked: true) so re-sending a file the user
         // already has makes it usable instead of silently no-op'ing.
         if (langchainDocument.isChecked) {
@@ -1337,7 +1445,7 @@ export const useTextInference = defineStore(
       if (!claimOvmsMtpStaleNotice(modelRepoId, localStorage)) return
       const message = (i18nState.OVMS_MTP_STALE_MODEL ?? '').replace('{model}', modelRepoId ?? '')
       notify(message, () => {
-        uiStore.openModelManager()
+        uiStore.openModelLibrary()
       })
     }
 
@@ -1373,7 +1481,7 @@ export const useTextInference = defineStore(
             // in the main process from the catalog's `enableMtp` flag.
             backend.value === 'llamaCPP' ? activeLlmModel.value?.llamaCppArgs : undefined,
             skipGpuAdmissionFromKeepModelsLoaded(developerSettings.keepModelsLoaded),
-            options,
+            { ...options, device: readinessDeviceChoice(serviceName) },
           )
           if (backend.value === 'openVINO') notifyOvmsMtpStale()
         } catch (error) {
@@ -1383,16 +1491,6 @@ export const useTextInference = defineStore(
           // regardless of what triggered the (re)load.
           toast.error(error instanceof Error ? error.message : String(error))
           throw error
-        }
-      }
-
-      // If Home Agent is active, also ensure it is running
-      if (homeAgent.isHomeAgentActive) {
-        const homeAgentInfo = backendServices.info.find(
-          (s) => s.serviceName === 'home-agent-backend',
-        )
-        if (homeAgentInfo && homeAgentInfo.isSetUp && homeAgentInfo.status !== 'running') {
-          await backendServices.startService('home-agent-backend')
         }
       }
     }
@@ -1418,7 +1516,7 @@ export const useTextInference = defineStore(
 
       if (uniqueDownloads.length === 0) return
       // The permissions layer owns the prompt: the download modal, or the
-      // channel when a remote Home Agent turn is active.
+      // Channel when a remote turn is active.
       await requestDownload(uniqueDownloads, { conversationKey: options.conversationKey })
     }
 
@@ -1511,7 +1609,7 @@ export const useTextInference = defineStore(
      * it (the settings key is the preset's name, plus its variant).
      */
     function migrateRenamedPresetSettings(): void {
-      settingsPerPreset.value = renamePresetKeys(settingsPerPreset.value)
+      settingsPerPreset.value = renamePresetSettings(settingsPerPreset.value)
     }
 
     const isSystemPromptVisible = computed(() => activePreset.value?.advancedMode === true)
@@ -1527,6 +1625,54 @@ export const useTextInference = defineStore(
       return preset.toolsEnabledByDefault ?? preset.requiresToolCalling === true
     }
 
+    /** Local services the active chat preset can run on — the seed's targets. */
+    function presetDeviceServices(): BackendServiceName[] {
+      const preset = activePreset.value
+      if (!preset?.backends) return []
+      return [...new Set(preset.backends.flatMap((b) => backendToService[b] ?? []))]
+    }
+
+    function serviceDevices(serviceName: string): readonly InferenceDevice[] {
+      return backendServices.info.find((s) => s.serviceName === serviceName)?.devices ?? []
+    }
+
+    // A first-use bag may seed before a service's device list arrives. Detection is
+    // fired and the missing picks land when the lists do — same settings still
+    // active, still unpinned, and only where no pick was made since.
+    let pendingDeviceSeed: { settingsKey: string; services: BackendServiceName[] } | null = null
+
+    function armPendingDeviceSeed(
+      services: readonly BackendServiceName[],
+      pref: PreferredDevice | null,
+      settingsKey: string,
+    ): void {
+      pendingDeviceSeed = null
+      if (!pref) return
+      const missing = services.filter((s) => serviceDevices(s).length === 0)
+      if (missing.length === 0) return
+      pendingDeviceSeed = { settingsKey, services: missing }
+      for (const serviceName of missing) {
+        void backendServices.detectDevices(serviceName).then(settlePendingDeviceSeed, () => {})
+      }
+    }
+
+    function settlePendingDeviceSeed(): void {
+      const pending = pendingDeviceSeed
+      if (!pending) return
+      pendingDeviceSeed = null
+      if (getSettingsKey() !== pending.settingsKey) return
+      const binding = activeSettingsBinding()
+      if (!binding || binding.pinned()) return
+      const picks = seededDevicePicks(pending.services, getStoredPreferredDevice(), serviceDevices)
+      for (const serviceName of Object.keys(picks)) {
+        if (sessionDevices.value[serviceName] === undefined) continue
+        delete picks[serviceName]
+      }
+      if (Object.keys(picks).length === 0) return
+      console.log('Seeding late device picks', pending.settingsKey, picks)
+      sessionDevices.value = { ...sessionDevices.value, ...picks }
+    }
+
     // Load saved settings for the active preset
     function loadSettingsForActivePreset() {
       console.log('Loading settings for active preset', activePreset.value)
@@ -1539,28 +1685,52 @@ export const useTextInference = defineStore(
       isLoadingSettings = true
 
       const defaultSettings = settingsPerPreset.value[settingsKey] || {}
-      const binding = usesSessionSettings(activePreset.value) ? sessionSettingsBinding : null
+      const binding = activeSettingsBinding()
       const sessionSettings = binding?.load(defaultSettings, embeddingBackend.value) ?? null
       const savedSettings = sessionSettings ?? defaultSettings
+
+      // The device is a Session Setting: restore the Session's own picks, or
+      // fall back to the machine selection (an empty map, including when no
+      // Session holds this preset's settings). Any service the Session never
+      // chose — a bag this load creates, or a stored one whose `devices` map
+      // lacks the entry (main mints new records with `settings: {}`, and a "+"
+      // copy carries the source's) — starts on the stored default GPU where it
+      // differs from the machine selection. A sent Session never re-seeds: it
+      // keeps whatever it ran on.
+      const pinned = binding !== null && sessionSettings !== null && binding.pinned()
+      let restoredDevices = coerceDeviceMap(savedSettings.devices)
+      let seededIntoBag = false
+      if (!pinned) {
+        const missing = presetDeviceServices().filter((s) => restoredDevices[s] === undefined)
+        const pref = getStoredPreferredDevice()
+        const picks = seededDevicePicks(missing, pref, serviceDevices)
+        if (Object.keys(picks).length > 0) {
+          console.log(
+            'Seeding device picks for new session',
+            settingsKey,
+            sessionSettings === null ? '(first use)' : '(bag had no device entry)',
+            'preferred:',
+            pref ? preferredDeviceKey(pref) : null,
+            'picks:',
+            picks,
+          )
+          restoredDevices = { ...restoredDevices, ...picks }
+          seededIntoBag = true
+        }
+        armPendingDeviceSeed(missing, pref, settingsKey)
+      }
+      sessionDevices.value = restoredDevices
       // A sent session's stored backend is applied as-is; an unusable one blocks Send instead.
-      const pinned = sessionSettings !== null && binding !== null && binding.pinned()
       const pinnedBackend = pinned ? (savedSettings.backend as LlmBackend | undefined) : undefined
       console.log('Loading settings for preset', settingsKey, savedSettings)
       const preset = activePreset.value
 
-      // Backend, device and preferred model go through the shared silent repair:
-      // an unavailable choice is replaced rather than restored. A preset with no
-      // saved backend never inherits the previously active preset's backend.
-      const savedDeviceId = savedSettings.selectedDeviceId as string | undefined
+      // Backend and preferred model go through the shared silent repair: an unavailable
+      // choice is replaced rather than restored. A preset with no saved backend never
+      // inherits the previously active preset's backend. The device is a Session
+      // Setting, restored above from the same bag.
       const repaired = repairChatSettings(
-        {
-          backend: savedSettings.backend as LlmBackend | undefined,
-          deviceId: savedDeviceId,
-          deviceUuid:
-            typeof savedSettings.selectedDeviceUuid === 'string'
-              ? savedSettings.selectedDeviceUuid
-              : null,
-        },
+        { backend: savedSettings.backend as LlmBackend | undefined },
         {
           presetBackends: pinnedBackend ? [pinnedBackend] : (preset.backends ?? []),
           presetPreferredModels: preset.preferredModels,
@@ -1569,19 +1739,11 @@ export const useTextInference = defineStore(
             const info = backendServices.info.find((s) => s.serviceName === backendToService[b])
             return info?.status === 'running'
           }),
-          devices: (b) =>
-            backendServices.info.find((s) => s.serviceName === backendToService[b])?.devices ?? [],
           models: llmModels.value,
+          onNpu: isNpuDevice(selectedDeviceFor('openVINO')?.id),
         },
       )
       if (repaired.backend) backend.value = repaired.backend
-
-      const serviceName = backendToService[backend.value] as BackendServiceName
-      const serviceInfo = backendServices.info.find((s) => s.serviceName === serviceName)
-      const targetDevice = serviceInfo?.devices.find((d) => d.id === repaired.deviceId)
-      if (targetDevice && (savedDeviceId !== undefined || !targetDevice.selected)) {
-        backendServices.selectDevice(serviceName, targetDevice.id)
-      }
 
       // Load selected models (per backend)
       if (savedSettings.selectedModels !== undefined) {
@@ -1696,6 +1858,9 @@ export const useTextInference = defineStore(
         (savedSettings.aipgToolsEnabled as boolean | undefined) ?? defaultToolsEnabled
       mcpToolsEnabled.value =
         (savedSettings.mcpToolsEnabled as boolean | undefined) ?? defaultToolsEnabled
+      mcpServerIds.value = ((savedSettings.mcpServerIds as unknown[] | undefined) ?? []).filter(
+        (id): id is string => typeof id === 'string',
+      )
       toolDelegationEnabled.value =
         (savedSettings.toolDelegationEnabled as boolean | undefined) ?? true
 
@@ -1707,8 +1872,7 @@ export const useTextInference = defineStore(
         toolsOffByDefault.value ? allToolsOff() : {},
       )
 
-      speakReplies.value =
-        (savedSettings.speakReplies as boolean | undefined) ?? defaultSpeakReplies(preset.name)
+      speakReplies.value = (savedSettings.speakReplies as boolean | undefined) ?? false
 
       // Per-workflow enablement for preset-backed tools (defaults to all-enabled
       // when unsaved, matching isWorkflowPresetEnabled's default).
@@ -1803,8 +1967,13 @@ export const useTextInference = defineStore(
         cloudMode.selectProvider(sessionProvider)
       }
 
-      // A session with no settings of its own (a Draft Session) takes the repaired defaults.
-      if (binding && !sessionSettings) binding.save(sessionSettingsBag(), embeddingBackend.value)
+      // A session with no settings of its own (a Draft Session) takes the repaired
+      // defaults, and a load that seeded device picks into an existing bag writes
+      // them back so they survive without re-seeding on every load.
+      const repairedFromDefaults = !pinned && binding === presetSessionBinding
+      if (binding && (!sessionSettings || seededIntoBag || repairedFromDefaults)) {
+        binding.save(sessionSettingsBag(), embeddingBackend.value, true)
+      }
       if (pinned) binding.loaded(sessionSettingsBag(), embeddingBackend.value)
 
       // Defer clearing the flag so the persistence watcher (default flush:
@@ -1835,20 +2004,11 @@ export const useTextInference = defineStore(
 
     /**
      * Resolve the chat preset (+ variant) that should drive inference for a
-     * given conversation. Home Agent threads are always pinned to the bundled
-     * Home Agent preset; main threads mirror the live sidebar selection.
+     * given conversation: the live settings selection.
      */
     function resolvePresetForConversation(
-      conversationKey: string,
+      _conversationKey: string,
     ): { presetName: string; variant: string | null } | null {
-      const kind = conversations.getThreadKind(conversationKey)
-      if (kind === 'homeAgent') {
-        const meta = conversations.getThreadMeta(conversationKey)
-        return {
-          presetName: HOME_AGENT_CHAT_PRESET_NAME,
-          variant: meta?.variant ?? null,
-        }
-      }
       const presetName = presetsStore.activePresetName
       if (!presetName) return null
       return {
@@ -1891,23 +2051,18 @@ export const useTextInference = defineStore(
      * Stamp `conversationThreadMeta[conversationKey]` so the thread keeps a
      * record of which preset (+ variant) drove its most recent inference.
      * Called from generate/regenerate before running inference.
-     *
-     * For Home Agent threads this also enforces routing to the bundled preset
-     * regardless of what the desktop sidebar happened to show.
      */
     function stampMetaForConversation(conversationKey: string): void {
       const resolved = resolvePresetForConversation(conversationKey)
       if (!resolved) return
-      const existingKind = conversations.getThreadMeta(conversationKey)?.kind
       conversations.setThreadMeta(conversationKey, {
         presetName: resolved.presetName,
         variant: resolved.variant,
-        kind: existingKind ?? 'main',
       })
     }
 
     /**
-     * Ensure the live sidebar/`textInference` refs match the meta (or kind)
+     * Ensure the live `textInference` refs match the meta
      * of the target conversation, then return what was applied. Used by
      * `generate`/`regenerate` so the in-flight stream uses the thread's
      * preset, not whatever was last selected for an unrelated chat.
@@ -1924,14 +2079,22 @@ export const useTextInference = defineStore(
     // Track if we're currently loading settings to prevent watcher from saving during load
     let isLoadingSettings = false
 
+    /** Ticks/unticks one MCP server for the active chat preset (Attributes tab). */
+    function setMcpServerSelected(serverId: string, selected: boolean) {
+      const current = mcpServerIds.value
+      mcpServerIds.value = selected
+        ? current.includes(serverId)
+          ? current
+          : [...current, serverId]
+        : current.filter((id) => id !== serverId)
+    }
+
     /** The live settings in the shape `settingsPerPreset` stores them. */
     function currentSettingsBag(): SettingsBag {
       return {
         backend: backend.value,
         selectedModels: { ...selectedModels.value },
         selectedEmbeddingModels: { ...selectedEmbeddingModels.value },
-        selectedDeviceId: getCurrentDeviceId(),
-        selectedDeviceUuid: getCurrentDeviceUuid(),
         maxTokens: maxTokens.value,
         contextSize: contextSize.value,
         requestedContextSize: requestedContextSize.value,
@@ -1944,6 +2107,7 @@ export const useTextInference = defineStore(
         metricsEnabled: metricsEnabled.value,
         aipgToolsEnabled: aipgToolsEnabled.value,
         mcpToolsEnabled: mcpToolsEnabled.value,
+        mcpServerIds: [...mcpServerIds.value],
         toolDelegationEnabled: toolDelegationEnabled.value,
         builtinToolEnablement: { ...builtinToolEnablement.value },
         speakReplies: speakReplies.value,
@@ -1968,7 +2132,12 @@ export const useTextInference = defineStore(
         defaults: SettingsBag,
         embeddingBackend: Exclude<LlmBackend, 'cloud'>,
       ) => SettingsBag | null
-      save: (bag: SettingsBag, embeddingBackend: Exclude<LlmBackend, 'cloud'>) => void
+      /** `fromLoad` marks the repaired values a load hands back, as opposed to an edit. */
+      save: (
+        bag: SettingsBag,
+        embeddingBackend: Exclude<LlmBackend, 'cloud'>,
+        fromLoad?: boolean,
+      ) => void
       /** Whether the active session was already sent, so its stored values must not be swapped. */
       pinned: () => boolean
       /** The live values right after a pinned session loaded. */
@@ -1987,8 +2156,13 @@ export const useTextInference = defineStore(
     }
 
     /** The live bag plus the cloud provider, which only a session stores. */
+    /** The live bag plus the session-owned values that never touch the preset defaults. */
     function sessionSettingsBag(): SettingsBag {
-      return { ...currentSettingsBag(), cloudProviderId: cloudMode.selectedProviderId }
+      return {
+        ...currentSettingsBag(),
+        cloudProviderId: cloudMode.selectedProviderId,
+        devices: { ...sessionDevices.value },
+      }
     }
 
     const sessionSettingsBindingRef = shallowRef<SessionSettingsBinding | null>(null)
@@ -1998,12 +2172,36 @@ export const useTextInference = defineStore(
       sessionSettingsBindingRef.value = binding
     }
 
-    /** True while the Agent preset shows a sent session: nothing may replace its stored model. */
-    const sessionSettingsPinned = computed(
-      () =>
-        usesSessionSettings(activePreset.value) &&
-        sessionSettingsBindingRef.value?.pinned() === true,
-    )
+    /**
+     * Every other chat preset's Session Settings (ADR-0004), bound by the Session Settings
+     * store. `applies` says whether the open Session holds the given preset's settings.
+     */
+    type PresetSessionBinding = SessionSettingsBinding & {
+      applies: (preset: ChatPreset) => boolean
+    }
+    let presetSessionBinding: PresetSessionBinding | null = null
+    const presetSessionBindingRef = shallowRef<PresetSessionBinding | null>(null)
+
+    function bindPresetSessionSettings(binding: PresetSessionBinding | null): void {
+      presetSessionBinding = binding
+      presetSessionBindingRef.value = binding
+    }
+
+    function activeSettingsBinding(): SessionSettingsBinding | null {
+      const preset = activePreset.value
+      if (!preset) return null
+      if (usesSessionSettings(preset)) return sessionSettingsBinding
+      return presetSessionBinding?.applies(preset) ? presetSessionBinding : null
+    }
+
+    /** True while the active preset shows settings the Session sent with: nothing may replace its stored model. */
+    const sessionSettingsPinned = computed(() => {
+      const preset = activePreset.value
+      if (!preset) return false
+      if (usesSessionSettings(preset)) return sessionSettingsBindingRef.value?.pinned() === true
+      const binding = presetSessionBindingRef.value
+      return binding?.applies(preset) === true && binding.pinned()
+    })
 
     /** What can be served right now, for checking a sent session's stored settings. */
     const settingsAvailability = computed(() => ({
@@ -2048,13 +2246,40 @@ export const useTextInference = defineStore(
           cloudProviders: cloudMode.providers.map((provider) => ({
             ...provider,
             models: provider.models.length ? provider.models : [CLOUD_DEFAULT_MODEL],
-            capabilitiesFor: (name: string) =>
-              provider.modelCapabilities?.[name] ?? { ...ASSUME_ALL_CAPABILITIES },
+            capabilitiesFor: (name: string) => ({
+              ...(provider.modelCapabilities?.[name] ?? { ...ASSUME_ALL_CAPABILITIES }),
+              // The user's Edit-Capabilities word rides along so the strict
+              // reasoning gate (storedSessionInference) sees the override too.
+              overrideReasoning:
+                modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
+                  ?.supportsReasoning === true,
+              // Same resolution for the off-selection: a Channel turn run on
+              // stored settings must switch thinking off the same way an
+              // interactive one does (storedSessionInference). Each provider
+              // contributes its own bundle — stored settings pin their
+              // provider, which need not be the selected one.
+              thinkingOff: resolveThinkingOffSelection(
+                modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
+                  ?.thinkingOffParam,
+                provider.thinkingOffToggles,
+                {
+                  model: name,
+                  upstreamBaseUrl: provider.baseUrl,
+                  modelToggles: modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
+                    ?.thinkingOffToggles,
+                },
+              ),
+              // And the ask direction's learned state, for the same reason.
+              thinkingAskRejected:
+                modelPreferences.capabilityOverridesFor(CLOUD_MODEL_PATH_KEY, name)
+                  ?.thinkingAskRejected === true,
+            }),
           })),
           selectedCloudProviderId: cloudMode.selectedProviderId,
           cloudEmbeddingBackend: embeddingBackend.value,
           presetTemperature: chatPreset?.temperature,
           presetContextSize: chatPreset?.contextSize,
+          presetMaxTokens: chatPreset?.maxNewTokens,
         },
       )
     }
@@ -2076,6 +2301,7 @@ export const useTextInference = defineStore(
         metricsEnabled,
         aipgToolsEnabled,
         mcpToolsEnabled,
+        mcpServerIds,
         toolDelegationEnabled,
         builtinToolEnablement,
         speakReplies,
@@ -2085,6 +2311,7 @@ export const useTextInference = defineStore(
         numAssistantTokens,
         ragMode,
         stashedStandardContextSize,
+        sessionDevices,
         () => cloudMode.selectedProviderId,
       ],
       () => {
@@ -2096,7 +2323,11 @@ export const useTextInference = defineStore(
         if (!settingsKey) return
 
         const bag = currentSettingsBag()
-        const binding = usesSessionSettings(activePreset.value) ? sessionSettingsBinding : null
+        const binding = activeSettingsBinding()
+        if (binding && binding === presetSessionBinding) {
+          binding.save(sessionSettingsBag(), embeddingBackend.value)
+          return
+        }
         if (binding) {
           // The preset's bag holds the Default Settings; session-owned values go to the session.
           binding.save(sessionSettingsBag(), embeddingBackend.value)
@@ -2109,31 +2340,6 @@ export const useTextInference = defineStore(
         // Before a product mode is chosen the tool values are only a guess at its defaults.
         const saved = productMode.productMode === null ? withoutToolChoices(bag) : bag
         settingsPerPreset.value[settingsKey] = { ...settingsPerPreset.value[settingsKey], ...saved }
-      },
-      { deep: true },
-    )
-
-    // Watch for device changes to save per-preset
-    watch(
-      () => backendServices.info,
-      () => {
-        // Don't save if we're loading settings (prevents overwriting during preset switch)
-        if (isLoadingSettings) return
-
-        const settingsKey = getSettingsKey()
-        if (!settingsKey) return
-
-        const currentDeviceId = getCurrentDeviceId()
-        const binding = usesSessionSettings(activePreset.value) ? sessionSettingsBinding : null
-        if (currentDeviceId && binding) {
-          binding.save(sessionSettingsBag(), embeddingBackend.value)
-        } else if (currentDeviceId) {
-          settingsPerPreset.value[settingsKey] = {
-            ...settingsPerPreset.value[settingsKey],
-            selectedDeviceId: currentDeviceId,
-            selectedDeviceUuid: getCurrentDeviceUuid(),
-          }
-        }
       },
       { deep: true },
     )
@@ -2153,18 +2359,13 @@ export const useTextInference = defineStore(
     watch(
       () => conversations.activeKey,
       (newKey) => {
-        if (!newKey) return
+        // A Session's chat follows the live preset; opening a Session restores its preset itself.
+        if (!newKey || sessionIdOfChatKey(newKey)) return
         const meta = conversations.getThreadMeta(newKey)
-        // Home Agent threads are always pinned to the bundled Home Agent preset,
-        // even before they've been stamped, so opening one switches the picker.
-        if (conversations.getThreadKind(newKey) === 'homeAgent') {
-          applyPresetToGlobals(HOME_AGENT_CHAT_PRESET_NAME, meta?.variant ?? null)
-          return
-        }
         if (!meta?.presetName) return
         const exists = presetsStore.presets.some((p) => p.name === meta.presetName)
         if (!exists) {
-          // Preset removed since last use — leave the sidebar untouched and let
+          // Preset removed since last use — leave the settings untouched and let
           // the next outbound generate stamp meta from current globals.
           return
         }
@@ -2180,9 +2381,7 @@ export const useTextInference = defineStore(
     // Mirror the active conversation's RAG selection into the shared library's
     // live `isChecked` flags whenever the active conversation changes. A new /
     // empty conversation has no stored selection, so it starts with no enabled
-    // RAG documents; switching back to a thread restores its selection. Home
-    // Agent turns set `activeKey` to the remote thread before generating, so
-    // this works uniformly for remote threads too. `immediate: true` restores
+    // RAG documents; switching back to a thread restores its selection. `immediate: true` restores
     // the resumed thread's selection on startup.
     watch(() => conversations.activeKey, syncRagSelectionForActiveKey, {
       flush: 'post',
@@ -2202,7 +2401,7 @@ export const useTextInference = defineStore(
     //   1. First launch: activePresetName is null.
     //   2. Subsequent launches: the persisted activePresetName can point at a
     //      non-chat preset (e.g. an image preset left active after the last
-    //      image-gen session, or a picker-excluded one like Home Agent).
+    //      image-gen session).
     // In both cases, reconcile it to the last-used chat preset (falling back to
     // the highest-priority one). Without this, Chat Settings' PresetSelector —
     // which filters to chat presets — can't find the active preset and renders
@@ -2240,13 +2439,30 @@ export const useTextInference = defineStore(
       { immediate: true },
     )
 
+    // OVMS on an NPU runs only the models marked for it; another one crashes the server at launch.
+    watch(
+      [runningOnOpenvinoNpu, () => selectedModels.value.openVINO, llmModels],
+      ([onNpu, selected]) => {
+        if (!onNpu || !selected || sessionSettingsPinned.value) return
+        const models = llmModels.value
+        if (models.some((m) => m.name === selected && m.type === 'openVINO' && m.npuSupport)) {
+          return
+        }
+        const replacement = npuModelFor(models, activePreset.value?.preferredModels?.openVINO)
+        if (replacement && replacement !== selected) selectModel('openVINO', replacement)
+      },
+      { immediate: true },
+    )
+
     return {
       bindSessionSettings,
+      bindPresetSessionSettings,
       sessionSettingsPinned,
       settingsAvailability,
       inferenceForSettings,
       backend,
       activeModel,
+      activeLlmModel,
       selectedModels,
       loadedInferenceProfile,
       applyInferenceProfile,
@@ -2259,6 +2475,8 @@ export const useTextInference = defineStore(
       metricsEnabled,
       aipgToolsEnabled,
       mcpToolsEnabled,
+      mcpServerIds,
+      setMcpServerSelected,
       toolDelegationEnabled,
       builtinToolEnablement,
       isBuiltinToolEnabled,
@@ -2346,9 +2564,23 @@ export const useTextInference = defineStore(
       getCurrentDeviceName,
       getDeviceNameForBackend,
 
+      // Session-owned devices (per backend service)
+      sessionDevices,
+      setSessionDevice,
+      sessionDeviceChoice,
+      sessionDeviceDisplayId,
+      sessionSttDeviceDisplayId,
+      readinessDeviceChoice,
+
       // Thinking toggle support
       thinkingEnabled,
       modelSupportsThinkingToggle,
+
+      // Cloud reasoning (strict capability gate + the thinking toggle)
+      modelSupportsCloudReasoning,
+      cloudReasoningActive,
+      cloudThinkingOff,
+      cloudThinkingAskRejected,
 
       // MTP draft length (OpenVINO speculative decoding)
       numAssistantTokens,
@@ -2375,9 +2607,6 @@ export const useTextInference = defineStore(
 
       // RAG state
       willUseRag,
-
-      // Home Agent
-      homeAgentUpstreamUrl,
 
       // In-flight inference stream tracking (used by image tools to avoid
       // resetting an open chat-backend socket when freeing the GPU)

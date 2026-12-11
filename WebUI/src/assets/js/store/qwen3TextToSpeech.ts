@@ -3,10 +3,11 @@ import { ref } from 'vue'
 import { acceptHMRUpdate } from 'pinia'
 import { makeFileBackedPreference } from '@/lib/fileBackedPreferences'
 import { useBackendServices } from './backendServices'
+import { useTextInference } from './textInference'
 import { useModels } from './models'
 import { requestDownload } from '@/assets/js/permissions/permissions'
 import * as toast from '@/assets/js/toast'
-import { createAppError } from '../errors/appError'
+import { createAppError, rethrowCancellationAs } from '../errors/appError'
 import { qwen3TtsFetch } from '@/lib/loopbackAuth'
 import { resolveTtsSpeakerLabel } from '@/lib/ttsSpeakerLabel'
 import { voicePreviewSentence } from '@/lib/ttsVoicePreview'
@@ -23,6 +24,7 @@ import type {
 
 export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
   const backendServices = useBackendServices()
+  const textInference = useTextInference()
 
   /** Default voice when the agent omits `speaker`. User can change in settings or chat. */
   const defaultSpeaker = ref<Qwen3TtsSpeakerId>('Ryan')
@@ -84,13 +86,9 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
     const models = useModels()
     const missing = await models.getMissingQwenTtsModels([modelRepoForMode(mode)])
     if (missing.length === 0) return
-    try {
-      await requestDownload(missing)
-    } catch (reason) {
-      throw reason instanceof Error
-        ? reason
-        : new Error('Text To Speech model download was cancelled')
-    }
+    await requestDownload(missing).catch(
+      rethrowCancellationAs('Text To Speech model download was cancelled'),
+    )
     await restartForDownloadedModel()
   }
 
@@ -106,6 +104,22 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
     }
   }
 
+  /**
+   * The Session's TTS device pick, applied before the sidecar is (re)started:
+   * a running server on another device is bounced by the apply call itself.
+   * Best-effort — a failure falls back to the machine selection.
+   */
+  async function applySessionTtsDevice(): Promise<void> {
+    try {
+      await backendServices.applySessionDevice(
+        'qwen3-tts-backend',
+        textInference.sessionDeviceChoice('qwen3-tts-backend'),
+      )
+    } catch {
+      // The wrapper logged; synthesis continues on the machine selection.
+    }
+  }
+
   async function ensureBackendRunning(): Promise<string> {
     const info = backendServices.info.find((s) => s.serviceName === 'qwen3-tts-backend')
     if (!info?.isSetUp) {
@@ -113,6 +127,7 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
         'Text To Speech is not installed. Install it from Settings → Installation Management, then try again.',
       )
     }
+    await applySessionTtsDevice()
     // Note: the per-mode model download is handled by ensureModelInstalled(mode),
     // called by ensureModelLoaded()/synthesize() so we only fetch the model the
     // user actually needs — not both. Starting the service does not download.

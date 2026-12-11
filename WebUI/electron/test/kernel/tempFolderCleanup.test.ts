@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdirSync, rmSync, existsSync, writeFileSync } from 'node:fs'
-import { cleanupTempFolders, TMP_FOLDER_PATTERN } from '../../kernel/tempFolderCleanup'
+import {
+  cleanupTempFolders,
+  isTempDownloadPath,
+  TMP_FOLDER_PATTERN,
+} from '../../kernel/tempFolderCleanup'
 
 vi.mock('../../observability/logger.ts', () => ({
   appLoggerInstance: {
@@ -25,6 +29,19 @@ describe('TMP_FOLDER_PATTERN', () => {
     expect(TMP_FOLDER_PATTERN.test('1234567890abcdef_tmpr')).toBe(false)
     expect(TMP_FOLDER_PATTERN.test('1234abcd_tmp')).toBe(false)
     expect(TMP_FOLDER_PATTERN.test('1234567890ABCDEF_tmp')).toBe(false)
+  })
+})
+
+describe('isTempDownloadPath', () => {
+  it('matches a temp folder anywhere in a model-relative path', () => {
+    expect(isTempDownloadPath('fd824df26f56f9a3_tmp/model.gguf')).toBe(true)
+    expect(isTempDownloadPath('llamaCPP/fd824df26f56f9a3_tmp/model.gguf')).toBe(true)
+    expect(isTempDownloadPath('fd824df26f56f9a3_tmp\\model.gguf')).toBe(true)
+  })
+
+  it('leaves a finished model path alone', () => {
+    expect(isTempDownloadPath('org---repo/model.gguf')).toBe(false)
+    expect(isTempDownloadPath('normal_folder/model.gguf')).toBe(false)
   })
 })
 

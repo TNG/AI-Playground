@@ -42,6 +42,7 @@ const MARKDOWN_CONFIG = {
     // Code blocks
     'pre',
     'code',
+    'figure',
     // Links and images
     'a',
     'img',
@@ -91,6 +92,12 @@ const MARKDOWN_CONFIG = {
   ALLOWED_URI_REGEXP:
     /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|cid|xmpp|aipg-media):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
 } satisfies Config
+
+/**
+ * The tags raw assistant HTML may keep when rendered. Shared with the markdown
+ * parser, so a tag allowed here is also allowed to pass through unescaped there.
+ */
+export const MARKDOWN_ALLOWED_TAGS: readonly string[] = MARKDOWN_CONFIG.ALLOWED_TAGS
 
 /**
  * Sanitizes HTML output from the markdown parser.

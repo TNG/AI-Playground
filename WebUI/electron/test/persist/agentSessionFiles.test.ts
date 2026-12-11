@@ -21,9 +21,11 @@ vi.mock('../../observability/logger', () => ({
 
 const { appLoggerInstance } = await import('../../observability/logger')
 const {
+  appendAgentSessionMessages,
   bootstrapAgentSessions,
   deleteAgentSessionRecord,
   migrateLegacyAgentSessions,
+  readAgentSession,
   resetAgentSessionFilesForTest,
   saveAgentSession,
   saveAgentSessionActiveId,
@@ -214,6 +216,18 @@ describe('migrateLegacyAgentSessions', () => {
 })
 
 describe('saveAgentSession', () => {
+  it('reads back what was saved, for a window that did not save it', async () => {
+    const pending = saveAgentSession(record('aipg-agent-1', { updatedAt: 7 }))
+    // Queued behind the write, so it never sees the record before it.
+    expect(await readAgentSession('aipg-agent-1')).toMatchObject({
+      id: 'aipg-agent-1',
+      updatedAt: 7,
+    })
+    await pending
+    expect(await readAgentSession('aipg-agent-missing')).toBeNull()
+    expect(await readAgentSession('../escape')).toBeNull()
+  })
+
   it('keeps the channel an Answer came from across a reload', async () => {
     const answer = {
       id: 'm2',
@@ -328,6 +342,24 @@ describe('saveAgentSession', () => {
 
   it('rejects a path-shaped id', async () => {
     await expect(saveAgentSession(record('../x'))).rejects.toThrow(/invalid agent session id/)
+    expect(await listDir(dirs.real)).toEqual([])
+  })
+})
+
+describe('appendAgentSessionMessages', () => {
+  const reply = { id: 'r1', role: 'assistant', parts: [{ type: 'text', text: 'Brie.' }] }
+
+  it('adds messages once and moves the record up the list', async () => {
+    await saveAgentSession(record('aipg-agent-1'))
+    await expect(appendAgentSessionMessages('aipg-agent-1', [reply])).resolves.toBe(true)
+    await expect(appendAgentSessionMessages('aipg-agent-1', [reply])).resolves.toBe(false)
+    const saved = await readAgentSession('aipg-agent-1')
+    expect(saved?.messages.map((message) => (message as { id: string }).id)).toEqual(['m1', 'r1'])
+    expect(saved!.updatedAt).toBeGreaterThan(2)
+  })
+
+  it('creates no record for a session that has none', async () => {
+    await expect(appendAgentSessionMessages('aipg-agent-9', [reply])).resolves.toBe(false)
     expect(await listDir(dirs.real)).toEqual([])
   })
 })

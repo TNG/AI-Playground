@@ -25,7 +25,7 @@
     "mode-button-imageGen",
     "mode-button-imageEdit",
     "app-settings-button",
-    "advanced-settings-button"
+    "session-tab-inferencing"
   ],
   "presetOverrides": {
     "Sketch to Photo": {

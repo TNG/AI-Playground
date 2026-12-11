@@ -12,12 +12,30 @@ import {
   buildSkillsPromptSection,
   rejectPendingToolCalls,
   writeAgentSkills,
+  type SessionMediaTarget,
 } from './piCustomTools.ts'
-import { resolveCapabilities, type CapabilityHost } from './capabilities/index.ts'
-import { enabledCapabilityIds } from '@/types/agentCapabilities'
-import { createAgentToolAccess } from './piToolOperations.ts'
+import {
+  capabilityRegistrationKey,
+  resolveCapabilities,
+  type CapabilityHost,
+} from './capabilities/index.ts'
+import { hideCapabilityTools } from './capabilities/hiddenTools.ts'
+import { enabledCapabilityIds, FILES_CAPABILITY_ID } from '@/types/agentCapabilities'
+import { mountedFolderSandboxPath, type ResolvedMountedFolder } from '@/lib/mountedFolders'
+import { turnModelToolUse } from '@/lib/modelToolUse'
+import { createAgentToolAccess, SANDBOX_WORKDIR } from './piToolOperations.ts'
+import { trialAgentIdOf, trialAgentOf, turnFolders, type TurnFolders } from './turnFolders.ts'
+import { trialFilesDir } from '../persist/trialRunFiles.ts'
+import {
+  assertMountedFoldersApart,
+  assertMountedFoldersPresent,
+  mountedFoldersChangeNote,
+} from './mountedFolderTurn.ts'
 import { buildWorkspaceInstructions, ensureWorkspaceRuntime } from './piWorkspaceRuntime.ts'
+import { circumstancesSection, dateChangedNote, localDateIso } from './promptCircumstances.ts'
 import { createSamplingExtension } from './piSampling.ts'
+import { createOutputBudgetExtension } from './piOutputBudget.ts'
+import { reconcileHarnessSessionRecord } from './harnessTurns.ts'
 import { laminarPiExtensionPath } from '../observability/laminar.ts'
 import { llmServerMtpArmed } from '../adapters/llmServerSnapshot.ts'
 import { withLiveEndpoint } from './piLocalEndpoint.ts'
@@ -26,18 +44,41 @@ import {
   clearAgentTraceContext,
   setAgentTraceContext,
 } from '../observability/laminarAttributes.ts'
-import type { AgentModeTurnConfig } from '@/types/agentIpc'
-import { chatModelFromAgentConfig } from './chatModelFromAgent.ts'
-import { setMediaSpecialistTurn } from './capabilities/mediaDelegation.ts'
-import { piAgentDir, piSessionDir, loadSessionFilePath, savePointer } from './piSessionStore.ts'
+import type { AgentModeModelConfig, AgentModeTurnConfig, AgentToolSpec } from '@/types/agentIpc'
+import { releaseMediaSpecialist } from './capabilities/mediaSpecialistCatalog.ts'
+import { releaseDirectMediaTurn } from './capabilities/directMediaTurn.ts'
+import { turnMediaSource } from './capabilities/mediaTurnSource.ts'
+import {
+  piAgentDir,
+  piSessionDir,
+  loadSessionFilePath,
+  readSessionStore,
+  savePointer,
+  type SessionPointer,
+} from './piSessionStore.ts'
 import { compactionSettingsForWindow } from './piCompaction.ts'
+import {
+  currentWorkspaceEntry,
+  ensureSessionWorkspace,
+  workspaceEntryAt,
+} from '../session/sessionWorkspace'
+import { attachmentsFolderFor } from '../session/sessionAttachments'
+import {
+  attachmentsSeenBy,
+  SANDBOX_ATTACHMENTS_DIR,
+  type AttachmentsFolder,
+} from './workspaceAttachments.ts'
+import { agentHistoryReader, buildSessionHistoryTool } from './sessionHistoryTool.ts'
+import { replayChatEngineTurns } from './piHistoryReplay.ts'
 import {
   copySamplingParams,
   ensureModelRuntime,
   modelContextWindow,
+  modelMaxTokens,
   registerModel,
   traceContext,
 } from './piModelRuntime.ts'
+import { cloudReasoningBody } from './piCloudReasoning.ts'
 import { briefly, LOG_SOURCE } from './piAgentLog.ts'
 import {
   active,
@@ -49,7 +90,9 @@ import {
 
 const logger = appLoggerInstance
 
-function configKeyOf(config: AgentModeTurnConfig): string {
+const FALLBACK_OWN_PROMPT = 'You are a helpful assistant.'
+
+function configKeyOf(config: AgentModeTurnConfig, folders: TurnFolders): string {
   // The tool set is fixed at session construction, so a changed tool set needs a
   // rebuild — including the enabled capabilities, which decide what tools,
   // skills and extensions the session gets. The session id is part of the key
@@ -59,18 +102,35 @@ function configKeyOf(config: AgentModeTurnConfig): string {
     config.sessionId,
     config.workspaceDir,
     modelKeyOf(config.modelConfig),
-    config.toolSpecs ?? [],
+    (config.toolSpecs ?? []).map(registeredToolSpec),
     // Part of the system prompt, which is fixed once the session exists: editing
     // the preset's instructions (or switching preset) has to rebuild.
     config.instructions ?? '',
-    enabledCapabilityIds(config),
+    config.ownsPrompt ?? false,
+    // What is registered, not what is on: a yes to an Enable Request must not rebuild.
+    capabilityRegistrationKey(enabledCapabilityIds(config)),
     config.unsandboxed ?? false,
+    folders,
     config.planningThinkingOnly ?? false,
     // The rag tool is frozen on the host at session build, so a different
     // embedding model or backend has to rebuild.
     config.embeddingModel ?? '',
     config.embeddingBackend ?? '',
+    // Decides whether session_history is among the frozen tools.
+    config.taskRun ? '' : (config.sessionRef ?? ''),
   ])
+}
+
+/** A spec minus the Tool and Media Preset switches read per Turn (`directMediaTurnOf`, `followSettings`). */
+function registeredToolSpec(spec: AgentToolSpec): AgentToolSpec {
+  const {
+    allowedWorkflows: _allowed,
+    switchedOffWorkflows: _off,
+    switchedOffTool: _toolOff,
+    defaultWorkflow: _default,
+    ...registered
+  } = spec
+  return registered
 }
 
 /**
@@ -85,18 +145,58 @@ function modelKeyOf(config: AgentModeModelConfig): unknown {
   return rest
 }
 
+/**
+ * The sampling a cloud turn rides on every request: the user's temperature,
+ * plus the thinking parameters of `cloudReasoningBody` — for a known commercial
+ * dialect the explicit disable of a toggled-off model (registration alone is
+ * not an off: `reasoning: false` only stops the ask, and a hybrid model left
+ * untold thinks by default), and for a self-hosted upstream the whole switch,
+ * on and off, since those servers are not asked through registration at all.
+ * The result travels in the sampling bag (piSampling merges it into each
+ * request body). Nothing when both are empty.
+ */
+function cloudSamplingOf(
+  config: Extract<AgentModeModelConfig, { source: 'cloud' }>,
+): Record<string, unknown> | undefined {
+  // The reasoning body rides the bag as built — a server that already refused
+  // some of these parameters is trimmed by the fetch wrapper
+  // (piCloudRecovery), which runs the staged retry chat gets and remembers what
+  // worked, per direction. The user's own mechanism word is never trimmed
+  // there either: it goes out and fails visibly, as in chat.
+  const reasoningBody = cloudReasoningBody(config)
+  // The one line that says what rides every request of the session — the
+  // first thing to read when a toggle does not seem to bite.
+  if (Object.keys(reasoningBody).length > 0) {
+    const state =
+      config.reasoningEnabled === undefined ? 'auto' : config.reasoningEnabled ? 'on' : 'off'
+    logger.info(
+      `cloud reasoning ${state}: ${config.model} sampling carries ${briefly(reasoningBody)}`,
+      LOG_SOURCE,
+    )
+  }
+  if (config.temperature === undefined && Object.keys(reasoningBody).length === 0) return undefined
+  return {
+    ...(config.temperature !== undefined ? { temperature: config.temperature } : {}),
+    ...reasoningBody,
+  }
+}
+
 export async function endActiveSession(): Promise<void> {
   const current = active
   setActive(null)
   clearAgentTraceContext()
   clearAgentRunIdentity()
-  setMediaSpecialistTurn(null)
   if (!current) return
   await disposeSession(current)
 }
 
 /** Tears one live session down; the per-call globals are the caller's business. */
 export async function disposeSession(current: ActiveSession): Promise<void> {
+  const turn = agentTurns.get(current.sessionId)
+  if (!turn || turn.live === current) {
+    releaseMediaSpecialist(current.sessionId)
+    releaseDirectMediaTurn(current.sessionId)
+  }
   rejectPendingToolCalls('Agent session ended.', current.sessionId)
   current.unsubscribe()
   await shutdownSessionExtensions(current.session)
@@ -124,7 +224,58 @@ async function shutdownSessionExtensions(session: AgentSession): Promise<void> {
   }
 }
 
-async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession> {
+/** Where a turn's attachments are kept: a Session's or Trial Run's storage, else the Workspace. */
+export async function storedAttachmentsFolder(
+  config: Pick<AgentModeTurnConfig, 'sessionRef' | 'sessionId' | 'workspaceDir'>,
+  workspaceDir: string,
+): Promise<AttachmentsFolder> {
+  const trialAgent = await trialAgentOf(config)
+  return attachmentsFolderFor({
+    sessionId: config.sessionRef,
+    workspaceDir,
+    ...(trialAgent && trialAgentIdOf(workspaceDir) !== trialAgent
+      ? { trialAgentId: trialAgent }
+      : {}),
+  })
+}
+
+/** A Session's turn works in its Workspace, an Agent's override or a game folder; media follows. */
+export function sessionMediaOf(
+  sessionRef: string | undefined,
+  workspaceDir: string,
+): SessionMediaTarget | undefined {
+  if (!sessionRef) {
+    const agentId = trialAgentIdOf(workspaceDir)
+    return agentId ? trialMediaOf(agentId, workspaceDir) : undefined
+  }
+  const workspace = currentWorkspaceEntry(sessionRef)
+  if (!workspace) return undefined
+  const own = workspaceEntryAt(sessionRef, workspaceDir)
+  if (own) return { sessionRef, workspace: 'files', folderId: own.id }
+  return {
+    sessionRef,
+    workspace: 'game',
+    filesDir: () => ensureSessionWorkspace(sessionRef),
+    folderId: workspace.id,
+  }
+}
+
+/** A Trial Run's media is always served from a copy in its scratch folder. */
+export function trialMediaOf(agentId: string, workspaceDir: string): SessionMediaTarget {
+  if (trialAgentIdOf(workspaceDir) === agentId) return { workspace: 'trial', agentId }
+  const filesDir = trialFilesDir(agentId)
+  return { workspace: 'trial', agentId, filesDir: async () => filesDir }
+}
+
+const realpathed = (folder: ResolvedMountedFolder): ResolvedMountedFolder => ({
+  ...folder,
+  hostPath: fs.realpathSync(path.resolve(folder.hostPath)),
+})
+
+async function createSession(
+  config: AgentModeTurnConfig,
+  turnMounts: TurnFolders,
+): Promise<ActiveSession> {
   if (!fs.existsSync(config.workspaceDir) || !fs.statSync(config.workspaceDir).isDirectory()) {
     throw new Error(`Workspace folder does not exist: ${config.workspaceDir}`)
   }
@@ -133,6 +284,26 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
   const workspaceDir = fs.realpathSync(path.resolve(config.workspaceDir))
   const sessionId = config.sessionId
   const unsandboxed = config.unsandboxed === true
+  const folders: TurnFolders = {
+    ...(turnMounts.workspace
+      ? { workspace: { ...turnMounts.workspace, hostPath: workspaceDir } }
+      : {}),
+    mounted: turnMounts.mounted.map(realpathed),
+  }
+  const mountedFolders = folders.mounted
+  const workspaceMount = folders.workspace && mountedFolderSandboxPath(folders.workspace)
+  const sandboxFolders = [...(folders.workspace ? [folders.workspace] : []), ...mountedFolders]
+  const trialAgent = await trialAgentOf(config)
+  const stored = await storedAttachmentsFolder(config, workspaceDir)
+  const attachmentsDir = stored.reference === SANDBOX_ATTACHMENTS_DIR ? stored.dir : undefined
+  const attachments = attachmentsSeenBy(stored, unsandboxed)
+  const sessionMedia = trialAgent
+    ? trialMediaOf(trialAgent, workspaceDir)
+    : sessionMediaOf(config.sessionRef, workspaceDir)
+  const historyReader = agentHistoryReader(workspaceDir, folders, {
+    unsandboxed,
+    games: sessionMedia?.workspace === 'game',
+  })
   setLastSessionId(sessionId)
 
   const pi = await loadPi()
@@ -150,7 +321,7 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
   const samplingParams =
     config.modelConfig.source === 'local'
       ? copySamplingParams(config.modelConfig.samplingParams, config.modelConfig.backend)
-      : undefined
+      : cloudSamplingOf(config.modelConfig)
   const sessionTraceContext = traceContext(config.modelConfig, () => samplingParams)
   setAgentTraceContext(sessionTraceContext)
   // The model still carries it as well, since that is where pi-ai's own request
@@ -165,15 +336,35 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
   // this session (capabilities/index.ts): its tools, skills and Pi extensions.
   // embeddingModel and embeddingBackend are in configKeyOf, so changing them
   // rebuilds and resolveCapabilities can start or stop offering rag.
+  const modelToolUse = turnModelToolUse(
+    config.modelConfig.source === 'local' ? config.modelConfig : {},
+  )
   const capabilityHost: CapabilityHost = {
     sessionId,
+    ...(config.sessionRef ? { sessionRef: config.sessionRef } : {}),
+    modelToolUse,
+    ...(config.ownsPrompt ? { ownsPrompt: true } : {}),
     workspaceDir,
+    ...(attachmentsDir ? { attachmentsDir } : {}),
+    mountedFolders,
+    ...(workspaceMount ? { workspaceMount } : {}),
     toolSpecs: config.toolSpecs ?? [],
-    mediaAgent: config.mediaAgent,
-    chatModel: chatModelFromAgentConfig(config.modelConfig),
     agentDir: piAgentDir(),
     contextWindow: config.modelConfig.contextWindow,
+    supportsVision: config.modelConfig.supportsVision === true,
     keepModelsLoaded: config.keepModelsLoaded ?? false,
+    media: turnMediaSource(sessionId),
+    sessionMedia,
+    ...(config.responseLocale ? { responseLocale: config.responseLocale } : {}),
+    ...(config.overviewChrome ? { overviewChrome: config.overviewChrome } : {}),
+    ...(config.modelConfig.source === 'local' && config.modelConfig.deviceName
+      ? {
+          sessionDevice: {
+            ...(config.modelConfig.device ? { id: config.modelConfig.device } : {}),
+            name: config.modelConfig.deviceName,
+          },
+        }
+      : {}),
     ...(config.embeddingModel
       ? {
           embeddingModel: config.embeddingModel,
@@ -196,11 +387,21 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
   const skillsDir = path.join(piAgentDir(), 'skills')
   const skills = writeAgentSkills(skillsDir, capabilities.skillSources)
 
+  // A preset can own the prompt the way a capability owns the session; it keeps the file
+  // and shell builtins only while the user has `files` switched on.
+  const presetOwnsPrompt = config.ownsPrompt === true && !capabilities.ownSession
+  const presetFileTools =
+    presetOwnsPrompt &&
+    capabilities.resolved.some(({ capability }) => capability.id === FILES_CAPABILITY_ID)
   const access = await createAgentToolAccess({
     workspaceDir,
     unsandboxed,
+    sessionId,
     skillsDir,
     skills,
+    mountedFolders,
+    ...(workspaceMount ? { workspaceMount } : {}),
+    ...(attachmentsDir ? { attachmentsDir } : {}),
     ...(capabilities.ownSession
       ? {
           baseTools: capabilities.ownSession.baseTools,
@@ -208,7 +409,9 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
             ? { writableFiles: capabilities.ownSession.writableFiles }
             : {}),
         }
-      : {}),
+      : (presetOwnsPrompt && !presetFileTools) || !modelToolUse.toolCalling
+        ? { baseTools: [] }
+        : {}),
   })
 
   // Serve the workspace over localhost so the agent can preview/debug pages over
@@ -218,18 +421,47 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
 
   const instructions = buildWorkspaceInstructions({
     cwd: access.cwd,
-    workspaceDir,
+    ...(unsandboxed || !workspaceMount ? { workspaceDir } : {}),
     baseUrl: runtime.baseUrl,
     unsandboxed,
+    mountedFolders,
+    ...(folders.workspace ? { workspace: folders.workspace } : {}),
+    ...(attachmentsDir ? { attachments: attachments.reference } : {}),
   })
 
-  const sessionFilePath = loadSessionFilePath(sessionId, workspaceDir)
+  // A Session's conversation follows its starred Workspace; a game's stays with its folder.
+  const sessionFilePath = loadSessionFilePath(sessionId, workspaceDir, {
+    anyWorkspace: sessionMedia?.workspace === 'files',
+  })
   const sessionManager = sessionFilePath
     ? pi.SessionManager.open(sessionFilePath, piSessionDir(), access.cwd)
     : pi.SessionManager.create(access.cwd, piSessionDir())
   if (sessionFilePath) {
     logger.info(`resumed Pi session ${sessionId} (${workspaceDir})`, LOG_SOURCE)
   }
+  await reconcileHarnessSessionRecord(sessionId, sessionFilePath, sessionManager)
+  const replayedEntryIds =
+    !sessionFilePath && config.sessionRef && !config.taskRun && !config.followUp
+      ? await replayChatEngineTurns(sessionManager, {
+          sessionRef: config.sessionRef,
+          presetName: config.presetName ?? '',
+          reader: historyReader,
+          model,
+        })
+      : []
+  // Only a resumed conversation has a last turn; a new one learns its folders from the prompt.
+  const pointer = sessionFilePath ? readSessionStore()[sessionId] : undefined
+  const previousMountedFolders = pointer ? (pointer.mountedFolders ?? []) : sandboxFolders
+  const mountedFoldersNote = mountedFoldersChangeNote(
+    previousMountedFolders,
+    sandboxFolders,
+    unsandboxed,
+    {
+      before: pointer ? previousWorkdir(pointer, unsandboxed, workspaceDir) : access.cwd,
+      after: access.cwd,
+    },
+    turnMounts.leftOut,
+  )
 
   const announcedSkills = skills.filter((skill) =>
     capabilities.announcedSkillNames.includes(skill.name),
@@ -238,10 +470,22 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
   // coding-agent instructions, the workspace orientation, the skills index and
   // any AGENTS.md are replaced by the preset's own text, which is the point of
   // such a session. The orientation is the fallback for a preset whose
-  // instructions the user emptied, so the prompt is never blank.
+  // instructions the user emptied, so the prompt is never blank. A preset that owns its
+  // prompt gets the same replacement, plus what its enabled capabilities need.
+  const skillsSection = buildSkillsPromptSection(announcedSkills, access.skillsRoot)
+  const now = new Date()
+  const circumstances = circumstancesSection(now, modelContextWindow(config.modelConfig))
   const ownPrompt = capabilities.ownSession
     ? (config.instructions ?? '').trim() || instructions
-    : undefined
+    : presetOwnsPrompt
+      ? [
+          (config.instructions ?? '').trim() || FALLBACK_OWN_PROMPT,
+          ...(presetFileTools ? [instructions, skillsSection] : []),
+          circumstances,
+        ]
+          .filter((section) => section !== '')
+          .join('\n\n')
+      : undefined
   const resourceLoader = new pi.DefaultResourceLoader({
     cwd: workspaceDir,
     agentDir: piAgentDir(),
@@ -263,7 +507,15 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
     skillsOverride: () => ({ skills: [], diagnostics: [] }),
     extensionFactories: [
       ...capabilities.extensionFactories,
-      reclaimBeforeModelCall(sessionId),
+      beforeModelCall(sessionId),
+      ...(config.modelConfig.source === 'local'
+        ? [
+            createOutputBudgetExtension(
+              modelContextWindow(config.modelConfig),
+              modelMaxTokens(config.modelConfig),
+            ),
+          ]
+        : []),
       // Pi's agent path ignores `Model.samplingParams`, so the turn's sampling
       // is merged into each request here instead (piSampling.ts).
       createSamplingExtension(
@@ -291,10 +543,10 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
     // fresh on every session build, so it always carries the live preview URL.
     appendSystemPrompt: [
       instructions,
+      circumstances,
       // The preset's own instructions come last so they read as the task the app
       // was opened for, after the environment it is working in.
-      buildSkillsPromptSection(announcedSkills, access.skillsRoot),
-      capabilities.dormantPromptSection,
+      skillsSection,
       (config.instructions ?? '').trim(),
     ].filter((section) => section !== ''),
   })
@@ -315,7 +567,12 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
     // piToolOperations.ts, so its builtins are switched off entirely. Capability
     // tools arrive through their extensions, not here.
     noTools: 'builtin',
-    customTools: access.definitions,
+    customTools: [
+      ...access.definitions,
+      ...(config.sessionRef && !config.taskRun && modelToolUse.toolCalling
+        ? [await buildSessionHistoryTool(config.sessionRef, historyReader)]
+        : []),
+    ],
     resourceLoader,
   })
 
@@ -323,7 +580,7 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
   // and `resources_discover` only fire from bindExtensions, and third-party
   // extensions (persistent memory) do all their work there.
   await bindSessionExtensions(session, sessionId)
-  hideDormantTools(session, capabilities.dormantToolNames)
+  hideCapabilityTools(session, capabilities)
 
   const unsubscribe = session.subscribe((event) => agentTurns.get(sessionId)?.onEvent?.(event))
   savePointer({
@@ -331,15 +588,24 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
     workspaceDir,
     sessionFilePath: session.getSessionStats().sessionFile ?? '',
     updatedAt: Date.now(),
+    mountedFolders: previousMountedFolders,
+    workdir: pointer ? previousWorkdir(pointer, unsandboxed, workspaceDir) : access.cwd,
   })
 
   return {
-    configKey: configKeyOf(config),
+    configKey: configKeyOf(config, turnMounts),
     sessionId,
     workspaceDir,
+    files: {
+      workspaceDir,
+      ...(workspaceMount ? { workspaceMount } : {}),
+      ...(attachmentsDir ? { attachmentsDir } : {}),
+    },
+    attachments,
     session,
     access,
     instructedBaseUrl: runtime.baseUrl,
+    instructedDate: localDateIso(now),
     unsubscribe,
     samplingParams,
     traceContext: sessionTraceContext,
@@ -352,7 +618,24 @@ async function createSession(config: AgentModeTurnConfig): Promise<ActiveSession
     // starts empty. A resumed one is past the point where a plan is what is
     // wanted, and the request it reopens with is a change to a finished game.
     planPending: Boolean(capabilities.planHandoff) && !sessionFilePath,
+    documentSearch: capabilities.isOn('rag'),
+    capabilities,
+    folders,
+    mountedFolders: sandboxFolders,
+    workdir: access.cwd,
+    ...(mountedFoldersNote ? { mountedFoldersNote } : {}),
+    replayedEntryIds,
+    historyReader,
   }
+}
+
+/** Where the conversation's last turn worked; pointers from before `/mnt` Workspaces lack it. */
+function previousWorkdir(
+  pointer: SessionPointer,
+  unsandboxed: boolean,
+  workspaceDir: string,
+): string {
+  return pointer.workdir ?? (unsandboxed ? workspaceDir : SANDBOX_WORKDIR)
 }
 
 /**
@@ -437,29 +720,6 @@ function extensionUiContext(sessionId: string): ExtensionUIContext {
   return context as unknown as ExtensionUIContext
 }
 
-/**
- * Hide the tools of capabilities that start dormant. Everything Pi registered is
- * active by default, which is the fast path, so this narrows rather than pins the
- * set — tools a third-party extension registered for itself stay untouched.
- */
-function hideDormantTools(session: AgentSession, dormantToolNames: string[]): void {
-  if (dormantToolNames.length === 0) return
-  const dormant = new Set(dormantToolNames)
-  session.setActiveToolsByName(session.getActiveToolNames().filter((name) => !dormant.has(name)))
-}
-
-function applyMediaSpecialistTurn(config: AgentModeTurnConfig): void {
-  setMediaSpecialistTurn(
-    config.mediaAgent
-      ? {
-          mediaAgent: config.mediaAgent,
-          chatModel: chatModelFromAgentConfig(config.modelConfig),
-          keepModelsLoaded: config.keepModelsLoaded ?? false,
-        }
-      : null,
-  )
-}
-
 // The renderer's opt-in is persisted, so a stale one must not outlive developer mode.
 function withShellPolicy(config: AgentModeTurnConfig): AgentModeTurnConfig {
   if (!config.unsandboxed || isDeveloperMode()) return config
@@ -467,20 +727,36 @@ function withShellPolicy(config: AgentModeTurnConfig): AgentModeTurnConfig {
   return { ...config, unsandboxed: false }
 }
 
+/** The shell a turn actually runs with: the opt-in only counts in developer mode. */
+export function effectiveHostShell(config: AgentModeTurnConfig): boolean {
+  return withShellPolicy(config).unsandboxed === true
+}
+
 export async function ensureSession(requested: AgentModeTurnConfig): Promise<ActiveSession> {
   const config = withShellPolicy(requested)
-  const configKey = configKeyOf(config)
-  if (active && active.configKey === configKey) {
-    applyMediaSpecialistTurn(config)
+  const folders = await turnFolders(config)
+  assertMountedFoldersPresent(folders.mounted)
+  assertMountedFoldersApart(config.workspaceDir, folders.mounted)
+  const configKey = configKeyOf(config, folders)
+  if (
+    active &&
+    active.configKey === configKey &&
+    active.capabilities.followSettings(
+      active.session,
+      enabledCapabilityIds(config),
+      config.toolSpecs ?? [],
+    )
+  ) {
+    active.documentSearch = active.capabilities.isOn('rag')
     await reassertPreviewUrl(active)
+    await reassertDate(active)
     return active
   }
   // A paused turn is still mid-prompt on this session: leave it to that turn,
   // which disposes it when it ends (`releaseTurnSession`).
   if (active && agentTurns.get(active.sessionId)?.live === active) setActive(null)
   await endActiveSession()
-  const next = await createSession(config)
-  applyMediaSpecialistTurn(config)
+  const next = await createSession(config, folders)
   setActive(next)
   return next
 }
@@ -496,8 +772,8 @@ export async function reapplySession(
 ): Promise<void> {
   await registerModel(config.modelConfig)
   setAgentTraceContext(current.traceContext)
-  applyMediaSpecialistTurn(config)
   await reassertPreviewUrl(current)
+  await reassertDate(current)
 }
 
 /** A turn ended on a session it kept alive while paused; nothing else will reuse it. */
@@ -507,14 +783,14 @@ export async function releaseTurnSession(current: ActiveSession): Promise<void> 
 }
 
 /**
- * A paused turn gave up its Turn Queue place, and Pi is about to call the model
- * for it again: take the place back first. The `context` event is awaited before
- * the request is built, so the request goes to the endpoint readiness left behind.
+ * Pi is about to call the model: a stopped turn stops here, and a paused one takes
+ * its Turn Queue place back first. The `context` event is awaited before the
+ * request is built, so the request goes to the endpoint readiness left behind.
  */
-function reclaimBeforeModelCall(sessionId: string): ExtensionFactory {
+function beforeModelCall(sessionId: string): ExtensionFactory {
   return (pi) => {
     pi.on('context', async () => {
-      await agentTurns.get(sessionId)?.reclaim?.()
+      await agentTurns.get(sessionId)?.beforeModelCall?.()
     })
   }
 }
@@ -543,5 +819,21 @@ async function reassertPreviewUrl(current: ActiveSession): Promise<void> {
     )
   } catch (error) {
     logger.warn(`failed to re-assert preview URL: ${error}`, LOG_SOURCE)
+  }
+}
+
+/** A session kept alive past midnight still has yesterday's date in its system prompt. */
+async function reassertDate(current: ActiveSession): Promise<void> {
+  const now = new Date()
+  const today = localDateIso(now)
+  if (today === current.instructedDate) return
+  current.instructedDate = today
+  try {
+    await current.session.sendCustomMessage(
+      { customType: 'current-date', content: dateChangedNote(now), display: false },
+      { deliverAs: 'nextTurn' },
+    )
+  } catch (error) {
+    logger.warn(`failed to re-assert the date: ${error}`, LOG_SOURCE)
   }
 }

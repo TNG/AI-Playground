@@ -1,13 +1,7 @@
 import { test } from './fixtures'
 
-// Smoke tests covering the unified "Assistant" chat preset across its capabilities
-// (plain text, reasoning, vision, RAG): install backends, select the preset,
-// (optionally attach a fixture), send a prompt and assert a non-empty, well-formed
-// text reply. Excludes "aiDAPTIV™" (Phison) and "Home Agent" per request; the
-// Assistant agentic/tool flow has its own richer coverage in
-// assistant-media-flow.spec.ts, and the speech presets live in the Audio mode with
-// their own specs (preset-tts, preset-tts-kokoro, preset-stt). A preset not offered
-// in the running product mode skips itself.
+// Assistant as a chat: plain text, reasoning, and a Session document the answer must come
+// from. aiDAPTIV™ is left out; media and speech have their own specs.
 
 type ChatCase = {
   preset: string
@@ -16,6 +10,8 @@ type ChatCase = {
   doc?: 'txt' | 'pdf'
   /** Appended to the test title to distinguish same-preset variants (e.g. txt vs pdf). */
   label?: string
+  /** Click the answer's code-block Copy button and check the clipboard holds that code. */
+  copiesCode?: boolean
 }
 
 const CHAT_PRESETS: ChatCase[] = [
@@ -28,6 +24,14 @@ const CHAT_PRESETS: ChatCase[] = [
     preset: 'Assistant',
     prompt: 'What is 17 multiplied by 23? Reply with just the number.',
     label: 'reasoning',
+  },
+  {
+    preset: 'Assistant',
+    prompt:
+      'Write a Python function that adds two numbers. Do not create any files: reply in ' +
+      'this chat with exactly one fenced Python code block.',
+    label: 'code block copy',
+    copiesCode: true,
   },
   // NOTE: A vision case is intentionally omitted here. Attaching an image is gated
   // on the selected model supporting vision (PromptArea.vue `canAttachImages`), and
@@ -52,14 +56,17 @@ const CHAT_PRESETS: ChatCase[] = [
 ]
 
 test.describe('Chat presets', () => {
-  for (const { preset, prompt, attach, doc, label } of CHAT_PRESETS) {
+  for (const { preset, prompt, attach, doc, label, copiesCode } of CHAT_PRESETS) {
     const title = label
       ? `"${preset}" preset replies to a prompt (${label})`
       : `"${preset}" preset replies to a prompt`
-    test(title, async ({ app }) => {
+    test(title, async ({ app, electronApp }) => {
       test.setTimeout(40 * 60_000)
       await app.installAllBackends()
       await app.runChatPreset({ preset, prompt, attach, doc })
+      if (!copiesCode) return
+      await test.step('Copy the code block to the clipboard', () =>
+        app.main.expectCodeBlockCopies(electronApp))
     })
   }
 })

@@ -12,7 +12,7 @@ import { takeLegacyPlanningThinkingOnly } from '@/assets/js/store/agentModeSessi
 const AGENT: ChatPreset = {
   type: 'chat',
   category: 'chat',
-  name: 'Agent',
+  name: 'Assistant',
   backends: ['llamaCPP'],
   agentPreset: true,
   agentWorkspace: 'pick',
@@ -98,6 +98,7 @@ const gamesList = vi.fn(async () => [{ dir: '/games/space-dodger' }])
 globalThis.window = {
   electronAPI: {
     agentMode: {
+      sessionDocuments: vi.fn(async () => []),
       cancel: vi.fn(async () => {}),
       deleteSession: vi.fn(async () => ({ success: true })),
       // Agent notifications ride the kernel stream; only the executeTool
@@ -122,7 +123,7 @@ function seedSessions(store: Store): void {
       messages: [],
       createdAt: 1,
       updatedAt: 3,
-      presetName: 'Agent',
+      presetName: 'Assistant',
     },
     'game-1': {
       id: 'game-1',
@@ -207,7 +208,7 @@ describe('agentMode sessions', () => {
         messages: [],
         createdAt: 9,
         updatedAt: 9,
-        presetName: 'Agent',
+        presetName: 'Assistant',
       },
     }
 
@@ -243,7 +244,7 @@ describe('agentMode sessions', () => {
     await store.migrateSessionPresets()
 
     expect(store.sessions.game.presetName).toBe('Game Agent')
-    expect(store.sessions.code.presetName).toBe('Agent')
+    expect(store.sessions.code.presetName).toBe('Assistant')
     expect(store.presetSessions.map((session) => session.id)).toEqual(['code'])
   })
 
@@ -272,6 +273,29 @@ describe('agentMode sessions', () => {
     activePreset.value = GAME_AGENT
     await flush()
     expect(store.presetSessions.map((session) => session.id)).toEqual(['game'])
+  })
+
+  it('lets an unsent Assistant Session pick Hermes, then holds the choice once it has run', async () => {
+    const store = useAgentMode()
+    seedSessions(store)
+    await store.switchSession('agent-1')
+    expect(store.harness).toBe('pi')
+    expect(store.harnessLocked).toBe(false)
+
+    store.setHarness('hermes')
+    expect(store.harness).toBe('hermes')
+    expect(store.sessions['agent-1'].settings?.harness).toBe('hermes')
+
+    store.sessions = {
+      ...store.sessions,
+      'agent-1': {
+        ...store.sessions['agent-1'],
+        messages: [{ id: 'm1', role: 'user', parts: [] }],
+      },
+    }
+    expect(store.harnessLocked).toBe(true)
+    store.setHarness('pi')
+    expect(store.harness).toBe('hermes')
   })
 
   it('starts a new game under Game Agent and a new conversation otherwise', async () => {

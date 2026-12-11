@@ -12,6 +12,7 @@ import { createEnhancedErrorDetails, type ApiService, type ErrorDetails } from '
 import { emitServiceUpdate } from '../../kernel/kernelBus.ts'
 import { createApplicationControlWatch } from './applicationControl.ts'
 import { fetchInstallArtifact } from '../install/fetchInstallArtifact.ts'
+import { splitParameterString } from '@/lib/parameterString'
 import {
   spawnBackend,
   terminateProcessTree,
@@ -25,11 +26,15 @@ import {
 } from '../hardware/deviceDetection.ts'
 import { resolveDefaultDevice } from '../hardware/defaultDeviceSelection.ts'
 import type { LocalSettings } from '../../kernel/localSettings.ts'
+import type { DeviceChoice } from '@/types/chatIpc'
+import { resolveSessionDevice } from '@/lib/deviceChoice'
 import getPort, { portNumbers } from 'get-port'
 import { binary, extract, restoreTreeWritePermissions } from '../install/tools.ts'
 import { runElevatedBatch } from '../install/elevatedBatch.ts'
 import * as llamaCppPhison from './llamaCppPhison.ts'
 import type { LlamaCppBuildVariant } from './llamaCppPhison.ts'
+import { mmprojPathFor } from '../vram/llamaCppVramInputs.ts'
+import { backendModelDir } from '../../kernel/pathsManager.ts'
 
 const execAsync = promisify(exec)
 const execFileAsync = promisify(execFile)
@@ -46,7 +51,21 @@ const execFileAsync = promisify(execFile)
 // the switch and is restored instead of re-prefilled (idle-slot saving is on
 // by default and depends on this cache).
 export const LLAMACPP_DEFAULT_PARAMETERS =
-  '--gpu-layers 999 --log-prefix --jinja --no-mmap -fa on --cache-ram 16384'
+  '--gpu-layers 999 --log-prefix --jinja --load-mode none -fa on --cache-ram 16384'
+
+// llama.cpp v1.1 folded these into `--load-mode` and rejects them, but a saved parameter string
+// can still carry them. The ssd-offload build is an older fork that still takes them.
+const REMOVED_LOAD_FLAGS: Record<string, string> = {
+  '--no-mmap': 'none',
+  '--mmap': 'mmap',
+  '--mlock': 'mlock',
+}
+
+export function withLoadModeParameters(parameters: string[]): string[] {
+  return parameters.flatMap((arg) =>
+    arg in REMOVED_LOAD_FLAGS ? ['--load-mode', REMOVED_LOAD_FLAGS[arg]] : [arg],
+  )
+}
 
 /**
  * llama-server does not list the CPU, so the app offers it itself. Selecting it
@@ -156,40 +175,7 @@ export function parseLlamaCppBuildNumber(versionOutput: string): string | undefi
   return build ? `b${build}` : undefined
 }
 
-/**
- * Split a parameter string into argv tokens the way a shell would, so a flag
- * can carry a sentence: `--reasoning-budget-message "time to act"` is two
- * tokens, not four. The quotes are shell syntax and are dropped — these tokens
- * go straight to `spawn`, with no shell to strip them later.
- */
-export function splitParameterString(raw: string): string[] {
-  const tokens: string[] = []
-  let current = ''
-  let pending = false
-  let quote: '"' | "'" | null = null
-  for (const char of raw) {
-    if (quote) {
-      if (char === quote) quote = null
-      else current += char
-      continue
-    }
-    if (char === '"' || char === "'") {
-      quote = char
-      pending = true
-      continue
-    }
-    if (/\s/.test(char)) {
-      if (pending) tokens.push(current)
-      current = ''
-      pending = false
-      continue
-    }
-    current += char
-    pending = true
-  }
-  if (pending) tokens.push(current)
-  return tokens
-}
+export { splitParameterString } from '@/lib/parameterString'
 
 export function sanitizeUserLlamaCppParameters(
   raw: string,
@@ -323,6 +309,8 @@ export class LlamaCppBackendService implements ApiService {
   /** The device the running servers were launched with; a device change relaunches them. */
   private currentLlmDeviceId: string | null = null
   private currentEmbeddingDeviceId: string | null = null
+  /** The Session device the next readiness launch uses; null means the machine selection. */
+  private deviceOverride: DeviceChoice | null = null
   /**
    * The full command line the running LLM server was launched with. Flags are
    * baked into the process, so this is the only place the effective sampling /
@@ -389,6 +377,12 @@ export class LlamaCppBackendService implements ApiService {
     )
   }
 
+  subServerPorts(): number[] {
+    return [this.llamaLlmProcess, this.llamaEmbeddingProcess].flatMap((server) =>
+      server ? [server.port] : [],
+    )
+  }
+
   constructor(name: BackendServiceName, port: number, win: BrowserWindow, settings: LocalSettings) {
     this.name = name
     this.port = port
@@ -441,11 +435,15 @@ export class LlamaCppBackendService implements ApiService {
     embeddingModelName?: string,
     contextSize?: number,
     modelArgs?: string,
+    device?: DeviceChoice,
   ): Promise<void> {
     this.appLogger.info(
-      `Ensuring LlamaCPP backend readiness for LLM: ${llmModelName}, Embedding: ${embeddingModelName ?? 'none'}, Context: ${contextSize ?? 'default'}, Model args: ${modelArgs ?? 'none'}`,
+      `Ensuring LlamaCPP backend readiness for LLM: ${llmModelName}, Embedding: ${embeddingModelName ?? 'none'}, Context: ${contextSize ?? 'default'}, Model args: ${modelArgs ?? 'none'}, Device: ${device?.id ?? 'machine default'}`,
       this.name,
     )
+    // The device is a launch argument, so a Session's pick only affects the
+    // servers this call (re)launches; the machine selection stays untouched.
+    this.deviceOverride = device ?? null
     // Launching mid-overwrite would run a build whose directory is being replaced.
     await this.ssdOffloadOverwrite
 
@@ -542,6 +540,9 @@ export class LlamaCppBackendService implements ApiService {
   async selectDevice(deviceId: string): Promise<void> {
     if (!this.devices.find((d) => d.id === deviceId)) return
     this.devices = this.devices.map((d) => ({ ...d, selected: d.id === deviceId }))
+    // A machine-level pick replaces any Session override: the wizard's Default
+    // GPU is what the next plain launch must use.
+    this.deviceOverride = null
     this.updateStatus()
   }
 
@@ -1411,7 +1412,7 @@ export class LlamaCppBackendService implements ApiService {
   }
 
   private selectedDevice(): InferenceDevice | undefined {
-    return this.devices.find((d) => d.selected)
+    return resolveSessionDevice(this.devices, this.deviceOverride ?? undefined)
   }
 
   private selectedDeviceId(): string | undefined {
@@ -1514,7 +1515,7 @@ export class LlamaCppBackendService implements ApiService {
               sanitizedParameters,
               this.getRelativeSsdOffloadConfigPath(),
             )
-          : sanitizedParameters,
+          : withLoadModeParameters(sanitizedParameters),
         this.selectedDevice(),
       )
       // Flags the model itself asks for (models.json `llamaCppArgs`), e.g.
@@ -1538,17 +1539,13 @@ export class LlamaCppBackendService implements ApiService {
         userParameters,
       })
 
-      const modelFolder = path.dirname(modelPath)
-      // find mmproj*.gguf file in the same folder
-      const files = await filesystem.readdir(modelFolder)
-      const mmprojFiles = files.filter(
-        (file) => file.startsWith('mmproj') && file.endsWith('.gguf'),
-      )
-      const mmprojFile = mmprojFiles.at(0)
-      if (mmprojFile) {
-        const mmprojPath = path.join(modelFolder, mmprojFile)
+      const mmprojPath = mmprojPathFor(modelPath)
+      if (mmprojPath) {
         args.push('--mmproj', mmprojPath)
-        this.appLogger.info(`Using mmproj file ${mmprojFile} for model ${modelRepoId}`, this.name)
+        this.appLogger.info(
+          `Using mmproj file ${path.basename(mmprojPath)} for model ${modelRepoId}`,
+          this.name,
+        )
       }
 
       const childProcess = spawnBackend(this.getActiveLlamaCppExePath(), args, {
@@ -1699,7 +1696,7 @@ export class LlamaCppBackendService implements ApiService {
               sanitizedParameters,
               this.getRelativeSsdOffloadEmbeddingConfigPath(),
             )
-          : sanitizedParameters,
+          : withLoadModeParameters(sanitizedParameters),
         this.selectedDevice(),
       )
       const args = [
@@ -1831,10 +1828,10 @@ export class LlamaCppBackendService implements ApiService {
 
   private resolveModelPath(modelRepoId: string): string {
     // Use the same logic as the Python backend
-    const modelBasePath = 'models/LLM/ggufLLM'
+    const modelBasePath = backendModelDir('ggufLLM', this.baseDir)
     const [namespace, repo, ...model] = modelRepoId.split('/')
     const modelPath = path.resolve(
-      path.join(this.baseDir, modelBasePath, `${namespace}---${repo}`, model.join('/')),
+      path.join(modelBasePath, `${namespace}---${repo}`, model.join('/')),
     )
 
     if (!filesystem.existsSync(modelPath)) {
@@ -1846,10 +1843,10 @@ export class LlamaCppBackendService implements ApiService {
 
   private resolveEmbeddingModelPath(modelRepoId: string): string {
     // Use the same logic as resolveModelPath but with embedding model path
-    const modelBasePath = 'models/LLM/embedding/llamaCPP'
+    const modelBasePath = path.join(backendModelDir('embedding', this.baseDir), 'llamaCPP')
     const [namespace, repo, ...model] = modelRepoId.split('/')
     const modelPath = path.resolve(
-      path.join(this.baseDir, modelBasePath, `${namespace}---${repo}`, model.join('/')),
+      path.join(modelBasePath, `${namespace}---${repo}`, model.join('/')),
     )
 
     if (!filesystem.existsSync(modelPath)) {

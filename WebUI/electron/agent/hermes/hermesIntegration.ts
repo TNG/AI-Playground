@@ -242,7 +242,12 @@ async function admitDashboardRequest(
   return () => finishTextRequest(runId)
 }
 
-let idleTools: { abort: AbortController; stopMedia: () => void } | null = null
+let idleTools: {
+  sessionId: string
+  workspaceDir: string
+  abort: AbortController
+  stopMedia: () => void
+} | null = null
 let idleToolsBuild = 0
 
 /** Media saved into the workspace while no AIPG turn runs there is the dashboard turn's. */
@@ -273,10 +278,16 @@ async function serveIdleTools(mcp: AipgMcpServer, request: HermesIdleTargetReque
     clear()
     return
   }
-  // The old tools stay listed while the new ones build: clearing first tells Hermes there are none,
-  // and a dashboard session built in that gap keeps no AIPG tools.
   try {
     const workspaceDir = fs.realpathSync(path.resolve(request.workspaceDir))
+    // A settings change keeps the old tools listed while the new ones build: clearing first tells
+    // Hermes there are none. Another Session's or folder's tools must not serve that gap.
+    if (
+      idleTools &&
+      (idleTools.sessionId !== request.sessionId || idleTools.workspaceDir !== workspaceDir)
+    ) {
+      clear()
+    }
     const attachments = await storedAttachmentsFolder(request, workspaceDir)
     const config = withoutSwitchedOffMedia(request)
     const { tools } = await aipgToolsFor(
@@ -293,7 +304,12 @@ async function serveIdleTools(mcp: AipgMcpServer, request: HermesIdleTargetReque
     )
     const abort = new AbortController()
     const previous = idleTools
-    idleTools = { abort, stopMedia: collectDashboardMedia(sessionId, workspaceDir) }
+    idleTools = {
+      sessionId,
+      workspaceDir,
+      abort,
+      stopMedia: collectDashboardMedia(sessionId, workspaceDir),
+    }
     mcp.setIdleTurn({
       tools,
       workspaceDir,

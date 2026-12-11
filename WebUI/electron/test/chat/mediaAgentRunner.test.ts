@@ -610,6 +610,14 @@ describe('guidelinesSection', () => {
     expect(section).not.toContain('LTX-2.3')
   })
 
+  it('always adds a guideline that defines a prompt token', () => {
+    const withToken = [
+      ...guidelines,
+      { workflow: 'Edit by Prompt 3', text: 'refer to the input as <Picture 1>', isDefault: false },
+    ]
+    expect(guidelinesSection(withToken, 'a detailed edit')).toContain('- Edit by Prompt 3:')
+  })
+
   it('adds nothing without guidelines', () => {
     expect(guidelinesSection(undefined, 'anything')).toBe('')
   })

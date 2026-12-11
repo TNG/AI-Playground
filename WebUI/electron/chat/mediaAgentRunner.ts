@@ -172,13 +172,16 @@ function switchedOffSection(repairData: RepairData): string {
 }
 
 /** The prompt guidelines of the default workflows and of every workflow the request names. */
+const PROMPT_TOKEN = /<[A-Za-z][^<>]*>/
+
 export function guidelinesSection(
   guidelines: MediaAgentRunRequest['guidelines'],
   request: string,
 ): string {
   const asked = request.toLowerCase()
+  // A guideline that defines a prompt token (`<Picture 1>`) is needed wherever its workflow is picked.
   const relevant = (guidelines ?? []).filter(
-    (g) => g.isDefault || asked.includes(g.workflow.toLowerCase()),
+    (g) => g.isDefault || asked.includes(g.workflow.toLowerCase()) || PROMPT_TOKEN.test(g.text),
   )
   if (relevant.length === 0) return ''
   const lines = relevant.map((g) => `- ${g.workflow}: ${g.text}`)

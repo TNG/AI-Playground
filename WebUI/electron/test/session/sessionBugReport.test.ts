@@ -484,7 +484,7 @@ describe('Bug Report Hermes config', () => {
         hermes: {
           home: hermesHome,
           env: { TAVILY_API_KEY: 'tvly-x', HTTP_PROXY: 'p' },
-          cli: null,
+          cli: async () => undefined,
         },
       }),
     )
@@ -516,7 +516,7 @@ describe('Bug Report Hermes config', () => {
     await writeSessionBugReport(
       id,
       target,
-      reportDeps({ hermes: { home: hermesHome, env: {}, cli: null } }),
+      reportDeps({ hermes: { home: hermesHome, env: {}, cli: async () => undefined } }),
     )
 
     expect(readEntries(target)).not.toContain('hermes/config.yaml')

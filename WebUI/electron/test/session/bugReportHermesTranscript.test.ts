@@ -3,6 +3,7 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   collectHermesTranscripts,
+  hermesCliRunner,
   type HermesCliRunner,
 } from '../../session/bugReportHermesTranscript'
 
@@ -201,5 +202,21 @@ describe('Hermes transcripts in a Bug Report', () => {
     })
 
     expect(transcripts.failed).toEqual([{ id: 'aipg-agent-7777', reason: 'not found in Hermes' }])
+  })
+
+  it('reports a missing Hermes command as an export failure', async () => {
+    const run = hermesCliRunner({
+      bin: path.join(HOME, 'no-such-venv', 'bin', 'hermes'),
+      env: process.env,
+      cwd: HOME,
+    })
+
+    const transcripts = await collectHermesTranscripts(['aipg-agent-8888'], run, {
+      homeDirectory: HOME,
+    })
+
+    expect(transcripts.failed).toEqual([
+      { id: 'aipg-agent-8888', reason: 'export failed: Hermes command not found' },
+    ])
   })
 })

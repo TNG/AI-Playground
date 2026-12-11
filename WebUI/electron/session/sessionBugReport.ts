@@ -63,7 +63,7 @@ export type BugReportDeps = {
   recentLog?: RecentLogSnapshot
 }
 
-export type BugReportHermes = HermesReportSource & { cli: HermesCliRunner | null }
+export type BugReportHermes = HermesReportSource & { cli: HermesCliRunner }
 
 export type BugReportArchive = {
   path: string

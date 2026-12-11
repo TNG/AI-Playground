@@ -178,10 +178,10 @@ export async function collectHermesTranscripts(
   return result
 }
 
-export function hermesCliRunner(cli: HermesCli | null | undefined): HermesCliRunner | null {
-  if (!cli || !existsSync(cli.bin)) return null
+export function hermesCliRunner(cli: HermesCli): HermesCliRunner {
   return (args, signal) =>
     new Promise((resolve, reject) => {
+      if (!existsSync(cli.bin)) return reject(new Error('Hermes command not found'))
       execFile(
         cli.bin,
         args,

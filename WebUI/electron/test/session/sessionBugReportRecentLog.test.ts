@@ -265,7 +265,7 @@ describe('Bug Report recent app log', () => {
     await fs.mkdir(path.join(hermesHome, 'logs'), { recursive: true })
     await fs.writeFile(path.join(hermesHome, 'logs', 'agent.log'), hermesLog)
 
-    const zip = await report({ hermes: { home: hermesHome, env: {}, cli: null } })
+    const zip = await report({ hermes: { home: hermesHome, env: {}, cli: async () => undefined } })
 
     const lines = zip.readAsText('logs/hermes/agent.log')
     expect(lines).toContain('Web extract via firecrawl')

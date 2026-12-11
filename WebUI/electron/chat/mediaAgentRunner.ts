@@ -21,6 +21,7 @@ import { emitMediaAgentEvent, endMediaAgentRun } from '../kernel/kernelBus'
 import { runMediaRequest } from '../kernel/orchestrator'
 import { markDelegatedMediaRun, noteMainChatTurnContext } from '../observability/laminar'
 import { createMainChatModel } from './chatModelMain'
+import { llmServerAcceptsImages } from '../adapters/llmServerSnapshot'
 import { executeChatComfyTool } from './chatComfyTool'
 import { toolDeclinedOutput } from '../artifact/inProcessComfy'
 import type { EnableGate } from '../permissions/enableGate'
@@ -365,7 +366,9 @@ async function runMediaAgentBracket(
   // Laminar config).
   noteMainChatTurnContext(request.model.trace)
   markDelegatedMediaRun()
-  const vision = request.model.supportsVision === true
+  const vision =
+    request.model.supportsVision === true &&
+    (request.model.backend === 'cloud' || llmServerAcceptsImages(request.model.backend))
   const model = createMainChatModel(request.model)
   const result = await agent.run({
     model: vision ? model : hideImagesFromModel(model),

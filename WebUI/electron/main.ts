@@ -2217,7 +2217,8 @@ function initEventHandle() {
       setShowMore,
       deleteSession,
       saveBugReport: (id) => {
-        const hermes = serviceRegistry?.getService('hermes-backend')
+        const service = serviceRegistry?.getService('hermes-backend')
+        const hermes = service instanceof HermesBackendService && service.isSetUp ? service : null
         return saveSessionBugReport(id, {
           comfyuiLogPath:
             (
@@ -2225,9 +2226,7 @@ function initEventHandle() {
             )?.currentLogFilePath() ?? null,
           hardwareMode: resolveProductMode(settings),
           services: serviceRegistry?.getServiceInformation() ?? [],
-          hermesHome:
-            hermes instanceof HermesBackendService && hermes.isSetUp ? hermes.hermesHome : null,
-          hermesCli: hermes instanceof HermesBackendService && hermes.isSetUp ? hermes.cli() : null,
+          hermes: hermes ? { home: hermes.hermesHome, env: process.env, cli: hermes.cli() } : null,
         })
       },
       revealBugReport: revealSessionBugReport,

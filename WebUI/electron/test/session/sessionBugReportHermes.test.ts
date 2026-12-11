@@ -133,7 +133,7 @@ function reportDeps(overrides: Partial<BugReportDeps> = {}): BugReportDeps {
     logDirectory: logsPrimary,
     fallbackLogDirectory: logsFallback,
     comfyuiLogPath: null,
-    hermes: { home: hermesHome, env: {} },
+    hermes: { home: hermesHome, env: {}, cli: null },
     environment: {
       app: { version: '1.2.3', commit: 'abc1234' },
       platform: 'darwin',

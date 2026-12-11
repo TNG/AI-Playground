@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { tailOf, type LogBudget } from './bugReportLogBudget'
+import { textLines, type TextMapper } from './bugReportText'
 import {
-  hermesTurnWindows,
   insideTurnWindows,
   localTimeToEpochMs,
   mergeTurnWindows,
@@ -22,9 +23,7 @@ const RECORD_LINE =
 
 export function parseHermesLog(text: string): HermesLogRecord[] {
   const records: HermesLogRecord[] = []
-  const lines = text.split(/\r?\n/)
-  if (lines.at(-1) === '') lines.pop()
-  for (const line of lines) {
+  for (const line of textLines(text)) {
     const match = RECORD_LINE.exec(line)
     if (match) {
       const [, localTime, level, sessionTag, logger, message] = match
@@ -44,6 +43,44 @@ export function parseHermesLog(text: string): HermesLogRecord[] {
     previous.raw += `\n${line}`
   }
   return records
+}
+
+function isTurnStart(record: HermesLogRecord): boolean {
+  return record.logger === 'agent.turn_context' && record.text.startsWith('conversation turn:')
+}
+
+function isTurnEnd(record: HermesLogRecord): boolean {
+  return record.logger === 'agent.conversation_loop' && record.text.startsWith('Turn ended')
+}
+
+export function hermesTurnWindows(
+  records: HermesLogRecord[],
+  ids: ReadonlySet<string>,
+  utcOffsetMinutes: number,
+): TurnWindow[] {
+  const windows: TurnWindow[] = []
+  const open = new Map<string, number>()
+  for (const record of records) {
+    const tag = record.sessionTag
+    if (!tag || !ids.has(tag)) continue
+    const timeMs = localTimeToEpochMs(record.localTime, utcOffsetMinutes)
+    if (isTurnStart(record)) {
+      const started = open.get(tag)
+      if (started !== undefined) windows.push({ startMs: started, endMs: timeMs })
+      open.set(tag, timeMs)
+    } else if (isTurnEnd(record)) {
+      const started = open.get(tag)
+      if (started === undefined) continue
+      windows.push({ startMs: started, endMs: timeMs })
+      open.delete(tag)
+    }
+  }
+  const last = records.at(-1)
+  if (last) {
+    const endOfLog = localTimeToEpochMs(last.localTime, utcOffsetMinutes)
+    for (const started of open.values()) windows.push({ startMs: started, endMs: endOfLog })
+  }
+  return windows.sort((a, b) => a.startMs - b.startMs)
 }
 
 export type HermesSelection = {
@@ -102,9 +139,7 @@ const UTC_STAMP = /^(?:\[[^\]]*\] )?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+
 
 export function cutHermesUtcLog(text: string, windows: TurnWindow[]): string {
   const entries: { timeMs: number; raw: string }[] = []
-  const lines = text.split(/\r?\n/)
-  if (lines.at(-1) === '') lines.pop()
-  for (const line of lines) {
+  for (const line of textLines(text)) {
     const stamp = UTC_STAMP.exec(line)?.[1]
     const previous = entries.at(-1)
     if (stamp) entries.push({ timeMs: Date.parse(stamp), raw: line })
@@ -119,7 +154,8 @@ export type HermesLogInput = {
   hermesHome: string | null | undefined
   harnessSessions: HermesHarnessSession[]
   utcOffsetMinutes: number
-  budgetBytes: number
+  budget: LogBudget
+  scrubHome: TextMapper
   /** The Session's Turn Summary windows, unpadded; joined with the Hermes turn spans. */
   turnSummaryWindows?: TurnWindow[]
 }
@@ -129,7 +165,6 @@ export type HermesLogEntry = { name: string; data: Buffer }
 export type HermesLogs = {
   entries: HermesLogEntry[]
   manifest: string[]
-  bytes: number
   /** Turn Summary windows joined with the Hermes turn spans, padded and merged. */
   windows: TurnWindow[]
 }
@@ -142,8 +177,7 @@ const AGENT_LOG_FILE = /^agent\.log(?:\.(\d+))?$/
 type CutLog = { name: string; text: string; linesRead: number }
 
 function lineCount(text: string): number {
-  if (text.length === 0) return 0
-  return text.split(/\r?\n/).length - (/\r?\n$/.test(text) ? 1 : 0)
+  return textLines(text).length
 }
 
 function formatUtcOffset(minutes: number): string {
@@ -175,8 +209,8 @@ async function agentLogNamesNewestFirst(logDirectory: string): Promise<string[] 
     .map((file) => file.name)
 }
 
-function skipped(reason: string, windows: TurnWindow[]): HermesLogs {
-  return { entries: [], manifest: ['', 'Hermes', '------', reason], bytes: 0, windows }
+function emptyHermesLogs(reason: string, windows: TurnWindow[]): HermesLogs {
+  return { entries: [], manifest: ['', 'Hermes', '------', reason], windows }
 }
 
 function retentionLine(
@@ -194,43 +228,43 @@ function retentionLine(
   return "The Session's first Hermes turn is within the retained log."
 }
 
-function spendBudget(cuts: CutLog[], budgetBytes: number) {
+function spendBudget(cuts: CutLog[], budget: LogBudget, scrubHome: TextMapper) {
   const entries: HermesLogEntry[] = []
   const lines: string[] = []
-  let remaining = budgetBytes
   for (const cut of cuts) {
-    const data = Buffer.from(cut.text, 'utf8')
+    const data = Buffer.from(scrubHome(cut.text), 'utf8')
     const kept = `${cut.name}  ${lineCount(cut.text)} of ${cut.linesRead} lines kept`
     if (data.length === 0) {
       lines.push(`${kept} (not written)`)
-    } else if (data.length <= remaining) {
-      entries.push({ name: cut.name, data })
-      remaining -= data.length
-      lines.push(`${kept} (${data.length} bytes)`)
-    } else if (remaining > 0) {
-      entries.push({ name: cut.name, data: data.subarray(data.length - remaining) })
-      lines.push(`${kept}, truncated to ${remaining} of ${data.length} bytes (tail kept)`)
-      remaining = 0
-    } else {
-      lines.push(`${kept}, dropped (does not fit the budget)`)
+      continue
     }
+    const allotment = budget.take(data.length)
+    const written = tailOf(data, allotment)
+    if (written) entries.push({ name: cut.name, data: written })
+    if (allotment.kind === 'included') lines.push(`${kept} (${data.length} bytes)`)
+    else if (allotment.kind === 'truncated') {
+      lines.push(`${kept}, truncated to ${allotment.kept} of ${data.length} bytes (tail kept)`)
+    } else lines.push(`${kept}, dropped (does not fit the budget)`)
   }
-  return { entries, lines, bytes: budgetBytes - remaining }
+  return { entries, lines }
 }
 
 export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLogs> {
   const summaryWindows = input.turnSummaryWindows ?? []
   const onlySummaries = mergeTurnWindows(summaryWindows)
   if (!input.hermesHome) {
-    return skipped('Hermes is not installed; no Hermes log included.', onlySummaries)
+    return emptyHermesLogs('Hermes is not installed; no Hermes log included.', onlySummaries)
   }
   if (input.harnessSessions.length === 0) {
-    return skipped('This Session has no Hermes turns; no Hermes log included.', onlySummaries)
+    return emptyHermesLogs(
+      'This Session has no Hermes turns; no Hermes log included.',
+      onlySummaries,
+    )
   }
   const logDirectory = path.join(input.hermesHome, 'logs')
   const agentNames = await agentLogNamesNewestFirst(logDirectory)
   if (agentNames === null) {
-    return skipped('Hermes has no log directory; no Hermes log included.', onlySummaries)
+    return emptyHermesLogs('Hermes has no log directory; no Hermes log included.', onlySummaries)
   }
 
   const agentTexts: string[] = []
@@ -273,10 +307,9 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
     })
   }
 
-  const spent = spendBudget(cuts, input.budgetBytes)
+  const spent = spendBudget(cuts, input.budget, input.scrubHome)
   return {
     entries: spent.entries,
-    bytes: spent.bytes,
     windows,
     manifest: [
       '',

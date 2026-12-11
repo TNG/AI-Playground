@@ -14,6 +14,7 @@ import {
 } from '../install/processLifecycle.ts'
 import { getBundledBackendVersionSync } from '../remoteUpdates.ts'
 import type { HermesDashboardPhase, HermesDashboardProblem } from '@/types/agentIpc'
+import type { HermesCli } from '../../session/bugReportHermesTranscript.ts'
 import {
   buildHermesConfig,
   buildHermesEnv,
@@ -351,7 +352,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   }
 
   /** The `hermes` CLI as the gateway runs it, for offline commands such as a session export. */
-  cli(): { bin: string; env: NodeJS.ProcessEnv; cwd: string } {
+  cli(): HermesCli {
     return { bin: this.hermesBin, env: this.childEnv(), cwd: this.hermesHome }
   }
 

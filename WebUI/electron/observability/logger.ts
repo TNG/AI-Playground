@@ -67,7 +67,6 @@ class Logger {
 
   constructor() {}
 
-  /** The current run's recent lines at every level, kept in memory only. */
   recentLog(): RecentLogSnapshot {
     return this.recent.snapshot()
   }

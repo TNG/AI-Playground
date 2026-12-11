@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   cutHermesLocalLog,
   cutHermesUtcLog,
+  hermesTurnWindows,
   parseHermesLog,
   selectHermesAgentRecords,
 } from '../../session/bugReportHermesLog'
-import { hermesTurnWindows, mergeTurnWindows } from '../../session/bugReportTurnWindows'
+import { mergeTurnWindows } from '../../session/bugReportTurnWindows'
 
 const TURN_START =
   "2026-12-11 10:17:14,122 INFO [aipg-agent-dc277a22] agent.turn_context: conversation turn: session=aipg-agent-dc277a22 model=llamaCPP/Qwen3.5-9B-Q4_K_M.gguf provider=custom platform=api_server history=2 msg='fetch the page'"

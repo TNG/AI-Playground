@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { parseHermesLog } from '../../session/bugReportHermesLog'
+import { hermesTurnWindows, parseHermesLog } from '../../session/bugReportHermesLog'
 import {
   TURN_WINDOW_PADDING_MS,
-  hermesTurnWindows,
   insideTurnWindows,
   localTimeToEpochMs,
   mergeTurnWindows,

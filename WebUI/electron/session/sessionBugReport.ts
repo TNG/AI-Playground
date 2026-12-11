@@ -16,9 +16,11 @@ import {
   type HermesTranscripts,
 } from './bugReportHermesTranscript'
 import { collectHermesLogs, type HermesHarnessSession } from './bugReportHermesLog'
+import { createLogBudget, tailOf, type Allotment, type LogBudget } from './bugReportLogBudget'
 import {
   RECENT_LOG_NAME,
   recentAppLog,
+  type RecentAppLog,
   sessionTurnSummaryWindows,
   turnSummariesInAppLog,
   turnSummariesInRecentLog,
@@ -56,12 +58,11 @@ export type BugReportDeps = {
   fallbackLogDirectory?: string
   comfyuiLogPath?: string | null
   environment?: BugReportEnvironmentSnapshot
-  /** Absent when Hermes is not installed. */
-  hermes?: HermesReportSource | null
-  /** The logger's in-memory lines of the current app run. */
+  hermes?: BugReportHermes | null
   recentLog?: RecentLogSnapshot
-  hermesExport?: HermesCliRunner | null
 }
+
+export type BugReportHermes = HermesReportSource & { cli: HermesCliRunner | null }
 
 export type BugReportArchive = {
   path: string
@@ -83,22 +84,11 @@ export const BUG_REPORT_LOG_BUDGET_BYTES = 25 * 1024 * 1024
 const DAY_MS = 24 * 60 * 60 * 1000
 const PATH_PLACEHOLDER = '<path>'
 
-type IncludedDay = { day: string; kind: 'included'; name: string; size: number; path: string }
-type TruncatedDay = {
-  day: string
-  kind: 'truncated'
-  name: string
-  size: number
-  kept: number
-  path: string
-}
-type DroppedDay = { day: string; kind: 'dropped'; name: string; size: number }
-type AbsentDay = { day: string; kind: 'absent' }
-type LogDay = IncludedDay | TruncatedDay | DroppedDay | AbsentDay
+type FoundLog = { name: string; size: number; path: string }
+type LogDay = { day: string; log: null } | { day: string; log: FoundLog; allotment: Allotment }
 
 type ComfyLog =
-  | { kind: 'included'; name: string; size: number; path: string }
-  | { kind: 'truncated'; name: string; size: number; kept: number; path: string }
+  | (FoundLog & { kind: 'found'; allotment: Allotment })
   | { kind: 'absent'; name: string; reason: string }
 
 type ZipEntry = { entry: string; data: Buffer }
@@ -247,8 +237,7 @@ function selectLogDays(
   files: AppLogFile[],
   createdAtMs: number,
   now: Date,
-  initialRemaining: number,
-  startDropping: boolean,
+  budget: LogBudget,
 ): LogDay[] {
   const startDay = utcDay(new Date(createdAtMs))
   const endDay = utcDay(now)
@@ -259,29 +248,15 @@ function selectLogDays(
   )
 
   const days: LogDay[] = []
-  let remaining = initialRemaining
-  let firstExisting = !startDropping
-  let dropping = startDropping
-
+  let newestExisting = true
   for (const day of daysBetween(startDay, endDay).reverse()) {
     const file = byDay.get(day)
     if (!file) {
-      days.push({ day, kind: 'absent' })
+      days.push({ day, log: null })
       continue
     }
-    if (!dropping && file.size <= remaining) {
-      days.push({ ...file, kind: 'included' })
-      remaining -= file.size
-      firstExisting = false
-    } else if (!dropping && firstExisting && remaining > 0) {
-      days.push({ ...file, kind: 'truncated', kept: remaining })
-      remaining = 0
-      firstExisting = false
-      dropping = true
-    } else {
-      dropping = true
-      days.push({ day, kind: 'dropped', name: file.name, size: file.size })
-    }
+    days.push({ day, log: file, allotment: budget.take(file.size, { truncate: newestExisting }) })
+    newestExisting = false
   }
   return days
 }
@@ -300,9 +275,23 @@ async function readTail(filePath: string, bytes: number): Promise<Buffer> {
   }
 }
 
+async function readAllotted(log: FoundLog, allotment: Allotment): Promise<Buffer | null> {
+  if (allotment.kind === 'dropped') return null
+  return allotment.kind === 'truncated' ? readTail(log.path, allotment.kept) : fs.readFile(log.path)
+}
+
+function allotmentNote(allotment: Allotment, size: number): string {
+  if (allotment.kind === 'included') return `(${formatBytes(size)})`
+  if (allotment.kind === 'truncated') {
+    return `(${formatBytes(allotment.kept)} of ${formatBytes(size)}, tail kept)`
+  }
+  return '(does not fit the budget)'
+}
+
 async function inspectComfyLog(
   logPath: string | null | undefined,
   createdAtMs: number,
+  budget: LogBudget,
 ): Promise<ComfyLog | null> {
   if (!logPath) return null
   const name = path.basename(logPath)
@@ -312,60 +301,52 @@ async function inspectComfyLog(
     if (stat.mtimeMs < createdAtMs) {
       return { kind: 'absent', name, reason: 'outside the Session lifetime' }
     }
-    return { kind: 'included', name, size: stat.size, path: logPath }
+    const allotment = budget.take(stat.size)
+    return { kind: 'found', name, size: stat.size, path: logPath, allotment }
   } catch {
     return { kind: 'absent', name, reason: 'not found' }
   }
 }
 
-function manifestFor(
-  days: LogDay[],
-  comfy: ComfyLog | null,
-  hermes: string[],
-  recent: string[],
-  startDay: string,
-  endDay: string,
-) {
+type ManifestSections = {
+  startDay: string
+  endDay: string
+  days: LogDay[]
+  comfy: ComfyLog | null
+  hermes: string[]
+  recent: string[]
+}
+
+function dayLine(day: LogDay): string {
+  if (!day.log) return `${day.day}  absent`
+  const { kind } = day.allotment
+  return `${day.day}  ${kind.padEnd(9)}  ${day.log.name} ${allotmentNote(day.allotment, day.log.size)}`
+}
+
+function comfyLines(comfy: ComfyLog | null): string[] {
+  if (!comfy) return []
+  const status =
+    comfy.kind === 'absent'
+      ? `absent (${comfy.reason})`
+      : `${comfy.allotment.kind} ${allotmentNote(comfy.allotment, comfy.size)}`
+  return ['', 'ComfyUI', '-------', `${comfy.name}  ${status}`]
+}
+
+function manifestFor(sections: ManifestSections) {
   const lines = [
     'AI Playground Bug Report - logs',
     '===============================',
-    `Window: UTC days ${startDay} .. ${endDay} (Session creation day through report day).`,
+    `Window: UTC days ${sections.startDay} .. ${sections.endDay} (Session creation day through report day).`,
     'Each aip-YYYY-MM-DD.log holds one UTC day.',
     `Budget: ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes, spent newest day first.`,
     `The ComfyUI log is counted first, then the Hermes logs, then ${RECENT_LOG_NAME}, then the app`,
     'log days.',
     '',
+    ...sections.days.map(dayLine),
+    ...comfyLines(sections.comfy),
+    ...sections.hermes,
+    ...sections.recent,
   ]
-  for (const day of days) {
-    if (day.kind === 'included') {
-      lines.push(`${day.day}  included   ${day.name} (${formatBytes(day.size)})`)
-    } else if (day.kind === 'truncated') {
-      lines.push(
-        `${day.day}  truncated  ${day.name} (${formatBytes(day.kept)} of ${formatBytes(
-          day.size,
-        )}, tail kept)`,
-      )
-    } else if (day.kind === 'dropped') {
-      lines.push(`${day.day}  dropped    ${day.name} (does not fit the budget)`)
-    } else {
-      lines.push(`${day.day}  absent`)
-    }
-  }
-  if (comfy) {
-    lines.push('', 'ComfyUI', '-------')
-    if (comfy.kind === 'included') {
-      lines.push(`${comfy.name}  included (${formatBytes(comfy.size)})`)
-    } else if (comfy.kind === 'truncated') {
-      lines.push(
-        `${comfy.name}  truncated (${formatBytes(comfy.kept)} of ${formatBytes(
-          comfy.size,
-        )}, tail kept)`,
-      )
-    } else {
-      lines.push(`${comfy.name}  absent (${comfy.reason})`)
-    }
-  }
-  lines.push(...hermes, ...recent)
   return `${lines.join('\n')}\n`
 }
 
@@ -388,6 +369,18 @@ async function turnSummaryWindowsFor(
   })
 }
 
+function recentLogEntry(recent: RecentAppLog, budget: LogBudget): Buffer | null {
+  if (recent.text === null) return null
+  const data = Buffer.from(recent.text, 'utf8')
+  const allotment = budget.take(data.length)
+  if (allotment.kind === 'truncated') {
+    recent.manifest.push(`truncated to ${allotment.kept} of ${data.length} bytes (tail kept)`)
+  } else if (allotment.kind === 'dropped') {
+    recent.manifest.push('dropped (does not fit the budget)')
+  }
+  return tailOf(data, allotment)
+}
+
 async function collectLogs(
   deps: BugReportDeps,
   file: SessionFile,
@@ -399,73 +392,47 @@ async function collectLogs(
   const endDay = utcDay(now)
   const appLogs = chooseAppLogs(deps)
   const recentLog = deps.recentLog ?? { entries: [], dropped: false }
+  const budget = createLogBudget(BUG_REPORT_LOG_BUDGET_BYTES)
+  const entries: ZipEntry[] = []
 
-  let remaining = BUG_REPORT_LOG_BUDGET_BYTES
-  let comfy = await inspectComfyLog(deps.comfyuiLogPath, createdAtMs)
-  let dropsAppLogs = false
-  if (comfy?.kind === 'included') {
-    if (comfy.size <= remaining) {
-      remaining -= comfy.size
-      dropsAppLogs = remaining === 0
-    } else {
-      comfy = { ...comfy, kind: 'truncated', kept: remaining }
-      remaining = 0
-      dropsAppLogs = true
-    }
+  const comfy = await inspectComfyLog(deps.comfyuiLogPath, createdAtMs, budget)
+  if (comfy?.kind === 'found') {
+    const data = await readAllotted(comfy, comfy.allotment)
+    if (data) entries.push({ entry: `${LOGS_DIR}/${comfy.name}`, data })
   }
 
   const hermes = await collectHermesLogs({
     hermesHome: deps.hermes?.home,
     harnessSessions: hermesSessions,
     utcOffsetMinutes: deps.environment?.utcOffsetMinutes ?? -now.getTimezoneOffset(),
-    budgetBytes: remaining,
+    budget,
+    scrubHome: (text) => text,
     turnSummaryWindows: await turnSummaryWindowsFor(file, appLogs, recentLog, startDay, endDay),
   })
-  if (hermes.bytes > 0) {
-    remaining -= hermes.bytes
-    dropsAppLogs = remaining === 0
-  }
-
-  const recent = recentAppLog(recentLog, hermes.windows)
-  let recentData: Buffer | null = null
-  if (recent.text !== null && remaining > 0) {
-    const data = Buffer.from(recent.text, 'utf8')
-    recentData = data.length <= remaining ? data : data.subarray(data.length - remaining)
-    if (recentData.length < data.length) {
-      recent.manifest.push(`truncated to ${recentData.length} of ${data.length} bytes (tail kept)`)
-    }
-    remaining -= recentData.length
-    dropsAppLogs = remaining === 0
-  } else if (recent.text !== null) {
-    recent.manifest.push('dropped (does not fit the budget)')
-  }
-
-  const days = selectLogDays(appLogs, createdAtMs, now, remaining, dropsAppLogs)
-
-  const entries: ZipEntry[] = []
-  if (comfy?.kind === 'included') {
-    entries.push({ entry: `${LOGS_DIR}/${comfy.name}`, data: await fs.readFile(comfy.path) })
-  } else if (comfy?.kind === 'truncated') {
-    entries.push({
-      entry: `${LOGS_DIR}/${comfy.name}`,
-      data: await readTail(comfy.path, comfy.kept),
-    })
-  }
   for (const log of hermes.entries) {
     entries.push({ entry: `${HERMES_LOGS_DIR}/${log.name}`, data: log.data })
   }
+
+  const recent = recentAppLog(recentLog, hermes.windows)
+  const recentData = recentLogEntry(recent, budget)
   if (recentData) entries.push({ entry: `${LOGS_DIR}/${RECENT_LOG_NAME}`, data: recentData })
+
+  const days = selectLogDays(appLogs, createdAtMs, now, budget)
   for (const day of days) {
-    if (day.kind === 'included') {
-      entries.push({ entry: `${LOGS_DIR}/${day.name}`, data: await fs.readFile(day.path) })
-    } else if (day.kind === 'truncated') {
-      entries.push({ entry: `${LOGS_DIR}/${day.name}`, data: await readTail(day.path, day.kept) })
-    }
+    const data = day.log ? await readAllotted(day.log, day.allotment) : null
+    if (data && day.log) entries.push({ entry: `${LOGS_DIR}/${day.log.name}`, data })
   }
 
   return {
     entries,
-    manifest: manifestFor(days, comfy, hermes.manifest, recent.manifest, startDay, endDay),
+    manifest: manifestFor({
+      startDay,
+      endDay,
+      days,
+      comfy,
+      hermes: hermes.manifest,
+      recent: recent.manifest,
+    }),
   }
 }
 
@@ -498,13 +465,21 @@ function hermesReadme(config: HermesConfigEntry | null): string[] {
   ]
 }
 
-function readmeFor(
-  file: SessionFile,
-  now: Date,
-  harness: HarnessRecords,
-  hermesConfig: HermesConfigEntry | null,
-  hermesTranscripts: HermesTranscripts,
-): string {
+type ReadmeSections = {
+  file: SessionFile
+  now: Date
+  harness: HarnessRecords
+  hermesConfig: HermesConfigEntry | null
+  hermesTranscripts: HermesTranscripts
+}
+
+function readmeFor({
+  file,
+  now,
+  harness,
+  hermesConfig,
+  hermesTranscripts,
+}: ReadmeSections): string {
   return (
     [
       'AI Playground Bug Report',
@@ -598,7 +573,7 @@ export async function writeSessionBugReport(
   ])
   const hermesTranscripts = await collectSessionHermesTranscripts(
     harness.hermes.map((session) => session.id),
-    deps.hermesExport,
+    deps.hermes?.cli,
   )
   const logs = await collectLogs(deps, file, harness.hermes)
   const environment = environmentFor(file, deps.environment, deps.hermes)
@@ -620,7 +595,10 @@ export async function writeSessionBugReport(
   zip.addFile(MANIFEST_ENTRY, Buffer.from(logs.manifest, 'utf8'))
   zip.addFile(
     README_ENTRY,
-    Buffer.from(readmeFor(file, deps.now(), harness, hermesConfig, hermesTranscripts), 'utf8'),
+    Buffer.from(
+      readmeFor({ file, now: deps.now(), harness, hermesConfig, hermesTranscripts }),
+      'utf8',
+    ),
   )
 
   const directory = path.dirname(destinationPath)

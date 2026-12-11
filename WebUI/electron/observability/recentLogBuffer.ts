@@ -1,7 +1,6 @@
 export type RecentLogLevel = 'debug' | 'info' | 'warn' | 'error'
 
 export type RecentLogEntry = {
-  /** UTC ISO time. */
   time: string
   level: RecentLogLevel
   source: string
@@ -10,7 +9,6 @@ export type RecentLogEntry = {
 
 export type RecentLogSnapshot = {
   entries: RecentLogEntry[]
-  /** True once the buffer has dropped its oldest entries to stay under the cap. */
   dropped: boolean
 }
 

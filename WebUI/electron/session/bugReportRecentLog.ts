@@ -5,6 +5,7 @@ import {
   type TurnSummary,
 } from '../agent/turnSummary'
 import type { RecentLogEntry, RecentLogSnapshot } from '../observability/recentLogBuffer'
+import { textLines } from './bugReportText'
 import { insideTurnWindows, type TurnWindow } from './bugReportTurnWindows'
 
 export const RECENT_LOG_NAME = 'app-recent.log'
@@ -14,7 +15,7 @@ export type SessionTurnRef = { sessionId: string; harnessSessionIds: ReadonlySet
 const isSummary = (summary: TurnSummary | null): summary is TurnSummary => summary !== null
 
 export function turnSummariesInAppLog(text: string): TurnSummary[] {
-  return text.split(/\r?\n/).map(parseTurnSummaryLine).filter(isSummary)
+  return textLines(text).map(parseTurnSummaryLine).filter(isSummary)
 }
 
 export function turnSummariesInRecentLog(entries: RecentLogEntry[]): TurnSummary[] {

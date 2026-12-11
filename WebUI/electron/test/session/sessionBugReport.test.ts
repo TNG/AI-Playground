@@ -45,6 +45,7 @@ const { resetAgentSessionFilesForTest, saveAgentSession, setAgentSessionFileDeps
 const { BUG_REPORT_LOG_BUDGET_BYTES, bugReportFileName, writeSessionBugReport } =
   await import('../../session/sessionBugReport')
 type BugReportDeps = import('../../session/sessionBugReport').BugReportDeps
+type HermesCliRunner = import('../../session/bugReportHermesTranscript').HermesCliRunner
 type BugReportEnvironmentSnapshot =
   import('../../session/sessionBugReport').BugReportEnvironmentSnapshot
 
@@ -480,7 +481,11 @@ describe('Bug Report Hermes config', () => {
       id,
       target,
       reportDeps({
-        hermes: { home: hermesHome, env: { TAVILY_API_KEY: 'tvly-x', HTTP_PROXY: 'p' } },
+        hermes: {
+          home: hermesHome,
+          env: { TAVILY_API_KEY: 'tvly-x', HTTP_PROXY: 'p' },
+          cli: null,
+        },
       }),
     )
 
@@ -508,7 +513,11 @@ describe('Bug Report Hermes config', () => {
     const hermesHome = await writeHermesHome('model: [unclosed')
 
     const target = path.join(destination, 'report.zip')
-    await writeSessionBugReport(id, target, reportDeps({ hermes: { home: hermesHome, env: {} } }))
+    await writeSessionBugReport(
+      id,
+      target,
+      reportDeps({ hermes: { home: hermesHome, env: {}, cli: null } }),
+    )
 
     expect(readEntries(target)).not.toContain('hermes/config.yaml')
     expect(new AdmZip(target).readAsText('README.txt')).toMatch(
@@ -782,6 +791,12 @@ describe('Bug Report Hermes transcripts', () => {
     })
   }
 
+  const hermesWith = (cli: HermesCliRunner) => ({
+    home: path.join(root, 'hermes-without-logs'),
+    env: {},
+    cli,
+  })
+
   const exportRunner = () =>
     vi.fn(async (args: string[]) => {
       const id = args[args.indexOf('--session-id') + 1]
@@ -800,7 +815,7 @@ describe('Bug Report Hermes transcripts', () => {
     const run = exportRunner()
 
     const target = path.join(destination, 'report.zip')
-    const result = await writeSessionBugReport(id, target, reportDeps({ hermesExport: run }))
+    const result = await writeSessionBugReport(id, target, reportDeps({ hermes: hermesWith(run) }))
 
     expect(run).toHaveBeenCalledTimes(1)
     expect(readEntries(target).filter((entry) => entry.startsWith('session/hermes/'))).toEqual([
@@ -822,7 +837,7 @@ describe('Bug Report Hermes transcripts', () => {
     const run = exportRunner()
 
     const target = path.join(destination, 'report.zip')
-    await writeSessionBugReport(id, target, reportDeps({ hermesExport: run }))
+    await writeSessionBugReport(id, target, reportDeps({ hermes: hermesWith(run) }))
 
     expect(run).not.toHaveBeenCalled()
     expect(readEntries(target).some((entry) => entry.startsWith('session/hermes/'))).toBe(false)
@@ -839,7 +854,7 @@ describe('Bug Report Hermes transcripts', () => {
     await saveHarnessOn('h-orphan', 'hermes')
 
     const target = path.join(destination, 'report.zip')
-    await writeSessionBugReport(id, target, reportDeps({ hermesExport: null }))
+    await writeSessionBugReport(id, target, reportDeps({ hermes: null }))
 
     expect(readEntries(target).some((entry) => entry.startsWith('session/hermes/'))).toBe(false)
     expect(new AdmZip(target).readAsText('README.txt')).toMatch(
@@ -858,7 +873,7 @@ describe('Bug Report Hermes transcripts', () => {
     })
 
     const target = path.join(destination, 'report.zip')
-    await writeSessionBugReport(id, target, reportDeps({ hermesExport: run }))
+    await writeSessionBugReport(id, target, reportDeps({ hermes: hermesWith(run) }))
 
     expect(new AdmZip(target).readAsText('README.txt')).toMatch(
       /Not exported:\n {2}h-broken \(export failed: database is locked\)/,

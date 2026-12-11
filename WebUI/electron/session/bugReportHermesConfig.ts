@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { parse, stringify } from 'yaml'
+import { homeScrubber, mapStrings } from './bugReportText'
 
 export const HERMES_CONFIG_ENTRY = 'hermes/config.yaml'
 
@@ -41,29 +42,6 @@ function isSecretEntry(key: string, value: unknown): boolean {
   return SECRET_KEY.test(key)
 }
 
-function homePattern(home: string): RegExp | null {
-  const parts = home.split(/[\\/]+/).filter(Boolean)
-  if (parts.length === 0) return null
-  const escaped = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  const leading = /^[\\/]/.test(home) ? '[\\\\/]' : ''
-  return new RegExp(`${leading}${escaped.join('[\\\\/]+')}(?=[\\\\/]|$)`, 'gi')
-}
-
-function redactValue(value: unknown, home: RegExp | null): unknown {
-  if (typeof value === 'string') return home ? value.replace(home, '~') : value
-  if (Array.isArray(value)) return value.map((entry) => redactValue(entry, home))
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, entry]) => [
-        redactValue(key, home),
-        isSecretEntry(key, entry) ? REDACTED : redactValue(entry, home),
-      ]),
-    )
-  }
-  return value
-}
-
-/** `config.yaml` with secrets and the home folder taken out, or null when it does not parse. */
 export function redactHermesConfig(text: string, home: string): string | null {
   let config: unknown
   try {
@@ -71,7 +49,11 @@ export function redactHermesConfig(text: string, home: string): string | null {
   } catch {
     return null
   }
-  return stringify(redactValue(config, homePattern(home)))
+  return stringify(
+    mapStrings(config, homeScrubber(home), (key, child) =>
+      isSecretEntry(key, child) ? REDACTED : undefined,
+    ),
+  )
 }
 
 /** Names of the set variables that steer Hermes' web backend or proxying; never their values. */

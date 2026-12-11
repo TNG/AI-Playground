@@ -103,12 +103,11 @@ function endFacts(end: AgentTurnEnd): Pick<TurnSummary, 'outcome' | 'error'> {
     : { outcome: end.outcome }
 }
 
-const sorted = (values: string[]) => [...new Set(values)].sort()
+const uniqueSorted = (values: string[]) => [...new Set(values)].sort()
 
 export function agentTurnSummary(input: AgentTurnSummaryInput): TurnSummary {
   const { config, harness } = input
-  const capabilities =
-    harness === 'pi' ? enabledCapabilityIds(config) : (input.capabilities ?? undefined)
+  const capabilities = harness === 'pi' ? enabledCapabilityIds(config) : input.capabilities
   return {
     ...(config.sessionRef ? { sessionRef: config.sessionRef } : {}),
     harnessSessionId: config.sessionId,
@@ -119,8 +118,8 @@ export function agentTurnSummary(input: AgentTurnSummaryInput): TurnSummary {
     ...modelFacts(config),
     contextWindow: input.contextWindow,
     ...thinkingAsSent(config),
-    ...(capabilities ? { capabilities: sorted(capabilities) } : {}),
-    toolNames: sorted(input.toolNames),
+    ...(capabilities ? { capabilities: uniqueSorted(capabilities) } : {}),
+    toolNames: uniqueSorted(input.toolNames),
     ...(harness === 'hermes'
       ? { fileTools: hermesFileTools(config), toolSearch: config.modelConfig.source === 'cloud' }
       : {}),
@@ -148,7 +147,7 @@ export function dashboardTurnSummary(input: DashboardTurnSummaryInput): TurnSumm
     harness: 'hermes',
     origin: 'dashboard',
     ...(input.preset ? { preset: input.preset } : {}),
-    toolNames: sorted(input.toolNames),
+    toolNames: uniqueSorted(input.toolNames),
     endedAt: input.endedAt.toISOString(),
     outcome: 'completed',
   }

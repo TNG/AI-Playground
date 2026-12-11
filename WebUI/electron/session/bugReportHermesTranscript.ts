@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { stripInlineMedia } from './bugReportInlineMedia'
+import { homeScrubber, mapStrings, textLines, type TextMapper } from './bugReportText'
 
 export type HermesCliRunner = (args: string[], signal: AbortSignal) => Promise<void>
 
@@ -11,41 +12,25 @@ export type HermesCli = { bin: string; env: NodeJS.ProcessEnv; cwd: string }
 
 export type HermesTranscriptOptions = { homeDirectory?: string; timeoutMs?: number }
 
-export type HermesTranscripts = {
-  hermesIds: string[]
-  installed: boolean
+export type HermesExport = {
   entries: { entry: string; data: Buffer }[]
   included: { id: string; continuations: string[] }[]
   failed: { id: string; reason: string }[]
 }
 
+export type HermesTranscripts = HermesExport & { hermesIds: string[]; installed: boolean }
+
 export const HERMES_TRANSCRIPT_DIR = 'session/hermes'
-const HOME_PLACEHOLDER = '~'
 const NOT_FOUND = /^No session '/m
 export const HERMES_EXPORT_TIMEOUT_MS = 30_000
 const TIMED_OUT = Symbol('timed out')
 const COMPRESSION = 'compression'
 
-function homeFree(text: string, home: string): string {
-  return home ? text.split(home).join(HOME_PLACEHOLDER) : text
-}
-
-function withoutHome(value: unknown, home: string): unknown {
-  if (typeof value === 'string') return homeFree(value, home)
-  if (Array.isArray(value)) return value.map((child) => withoutHome(child, home))
-  if (value && typeof value === 'object') {
-    const scrubbed: Record<string, unknown> = {}
-    for (const [key, child] of Object.entries(value)) scrubbed[key] = withoutHome(child, home)
-    return scrubbed
-  }
-  return value
-}
-
-function failureReason(error: unknown, home: string): string {
+function failureReason(error: unknown, scrubHome: TextMapper): string {
   const message = error instanceof Error ? error.message : String(error)
   if (NOT_FOUND.test(message)) return 'not found in Hermes'
   const firstLine = message.split('\n').find((line) => line.trim()) ?? 'unknown error'
-  return `export failed: ${homeFree(firstLine.trim(), home)}`
+  return `export failed: ${scrubHome(firstLine.trim())}`
 }
 
 async function runWithTimeout(
@@ -71,7 +56,7 @@ async function runWithTimeout(
 type ExportContext = {
   run: HermesCliRunner
   directory: string
-  home: string
+  scrubHome: TextMapper
   timeoutMs: number
 }
 
@@ -88,13 +73,12 @@ async function runStep<T>(
     }
     return { ok: true, value: await read() }
   } catch (error) {
-    return { ok: false, reason: failureReason(error, context.home) }
+    return { ok: false, reason: failureReason(error, context.scrubHome) }
   }
 }
 
 function jsonLines(text: string): Record<string, unknown>[] {
-  return text
-    .split('\n')
+  return textLines(text)
     .filter((line) => line.trim())
     .map((line) => JSON.parse(line) as Record<string, unknown>)
 }
@@ -142,25 +126,19 @@ export async function collectHermesTranscripts(
   ids: string[],
   run: HermesCliRunner,
   options: HermesTranscriptOptions = {},
-): Promise<HermesTranscripts> {
-  const home = options.homeDirectory ?? os.homedir()
-  const result: HermesTranscripts = {
-    hermesIds: ids,
-    installed: true,
-    entries: [],
-    included: [],
-    failed: [],
-  }
+): Promise<HermesExport> {
+  const scrubHome = homeScrubber(options.homeDirectory ?? os.homedir())
+  const result: HermesExport = { entries: [], included: [], failed: [] }
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-hermes-export-'))
   const context: ExportContext = {
     run,
     directory,
-    home,
+    scrubHome,
     timeoutMs: options.timeoutMs ?? HERMES_EXPORT_TIMEOUT_MS,
   }
   const add = (id: string, sessions: Record<string, unknown>[]) => {
     const lines = sessions.map((session) =>
-      JSON.stringify(withoutHome(stripInlineMedia(session), home)),
+      JSON.stringify(mapStrings(stripInlineMedia(session), scrubHome)),
     )
     result.entries.push({
       entry: `${HERMES_TRANSCRIPT_DIR}/${id}.jsonl`,
@@ -224,7 +202,11 @@ export async function collectSessionHermesTranscripts(
   if (hermesIds.length === 0 || !run) {
     return { hermesIds, installed: Boolean(run), entries: [], included: [], failed: [] }
   }
-  return collectHermesTranscripts(hermesIds, run, options)
+  return {
+    hermesIds,
+    installed: true,
+    ...(await collectHermesTranscripts(hermesIds, run, options)),
+  }
 }
 
 export function hermesTranscriptReadme(transcripts: HermesTranscripts): string[] {

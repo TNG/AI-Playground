@@ -17,6 +17,7 @@ import {
   type HermesTranscripts,
 } from './bugReportHermesTranscript'
 import { collectHermesLogs, type HermesHarnessSession } from './bugReportHermesLog'
+import type { TurnWindow } from './bugReportTurnWindows'
 import { createLogBudget, tailOf, type Allotment, type LogBudget } from './bugReportLogBudget'
 import {
   RECENT_LOG_NAME,
@@ -313,6 +314,7 @@ type ManifestSections = {
   startDay: string
   endDay: string
   days: LogDay[]
+  droppedSummaryDays: string[]
   comfy: ComfyLog | null
   hermes: string[]
   recent: string[]
@@ -344,6 +346,7 @@ function manifestFor(sections: ManifestSections) {
     'log days.',
     '',
     ...sections.days.map(dayLine),
+    ...sections.droppedSummaryDays,
     ...comfyLines(sections.comfy),
     ...sections.hermes,
     ...sections.recent,
@@ -351,23 +354,40 @@ function manifestFor(sections: ManifestSections) {
   return `${lines.join('\n')}\n`
 }
 
+type TurnSummaryWindows = { windows: TurnWindow[]; sourceDays: string[] }
+
 async function turnSummaryWindowsFor(
   file: SessionFile,
   appLogs: AppLogFile[],
   recentLog: RecentLogSnapshot,
   startDay: string,
   endDay: string,
-) {
-  const summaries = turnSummariesInRecentLog(recentLog.entries)
+): Promise<TurnSummaryWindows> {
+  const session = { sessionId: file.id, harnessSessionIds: new Set(harnessIds(file)) }
+  const windows = sessionTurnSummaryWindows(turnSummariesInRecentLog(recentLog.entries), session)
+  const sourceDays: string[] = []
   for (const log of appLogs) {
     if (log.day < startDay || log.day > endDay) continue
     const text = await fs.readFile(log.path, 'utf8').catch(() => '')
-    summaries.push(...turnSummariesInAppLog(text))
+    const own = sessionTurnSummaryWindows(turnSummariesInAppLog(text), session)
+    if (own.length === 0) continue
+    windows.push(...own)
+    sourceDays.push(log.day)
   }
-  return sessionTurnSummaryWindows(summaries, {
-    sessionId: file.id,
-    harnessSessionIds: new Set(harnessIds(file)),
-  })
+  return { windows, sourceDays }
+}
+
+function droppedSummaryDayLines(days: LogDay[], sourceDays: string[]): string[] {
+  const names = days.flatMap((day) =>
+    day.log && day.allotment.kind === 'dropped' && sourceDays.includes(day.day)
+      ? [day.log.name]
+      : [],
+  )
+  if (names.length === 0) return []
+  return [
+    '',
+    `Turn windows were also taken from Turn Summaries in ${names.join(', ')}, which the budget dropped.`,
+  ]
 }
 
 function recentLogEntry(
@@ -407,13 +427,14 @@ async function collectLogs(
     if (data) entries.push({ entry: `${LOGS_DIR}/${comfy.name}`, data })
   }
 
+  const summaries = await turnSummaryWindowsFor(file, appLogs, recentLog, startDay, endDay)
   const hermes = await collectHermesLogs({
     hermesHome: deps.hermes?.home,
     harnessSessions: hermesSessions,
     utcOffsetMinutes: deps.environment?.utcOffsetMinutes ?? -now.getTimezoneOffset(),
     budget,
     scrubHome,
-    turnSummaryWindows: await turnSummaryWindowsFor(file, appLogs, recentLog, startDay, endDay),
+    turnSummaryWindows: summaries.windows,
   })
   for (const log of hermes.entries) {
     entries.push({ entry: `${HERMES_LOGS_DIR}/${log.name}`, data: log.data })
@@ -435,6 +456,7 @@ async function collectLogs(
       startDay,
       endDay,
       days,
+      droppedSummaryDays: droppedSummaryDayLines(days, summaries.sourceDays),
       comfy,
       hermes: hermes.manifest,
       recent: recent.manifest,

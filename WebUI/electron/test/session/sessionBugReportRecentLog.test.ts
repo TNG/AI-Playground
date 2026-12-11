@@ -38,7 +38,8 @@ const { createSessionFolder, resetSessionFilesForTest, setSessionFileDeps } =
   await import('../../persist/sessionFiles')
 const { resetAgentSessionFilesForTest, saveAgentSession, setAgentSessionFileDeps } =
   await import('../../persist/agentSessionFiles')
-const { writeSessionBugReport } = await import('../../session/sessionBugReport')
+const { BUG_REPORT_LOG_BUDGET_BYTES, writeSessionBugReport } =
+  await import('../../session/sessionBugReport')
 type BugReportDeps = import('../../session/sessionBugReport').BugReportDeps
 
 const SESSION_ID = 'recent-session'
@@ -233,6 +234,38 @@ describe('Bug Report recent app log', () => {
     const text = zip.readAsText('logs/app-recent.log')
     expect(text).toContain(`|info|agent|opened ${path.join('~', 'work', 'game.js')}\n`)
     expect(text).not.toContain(os.homedir())
+  })
+
+  it('says when the turn windows came from an app log day the budget then dropped', async () => {
+    await createSessionFolder(sessionFile([PI]))
+    await saveHarness(PI, 'pi')
+    await writeAppLog([
+      `2026-12-11T10:01:00.000Z|turn-summary|${summaryMessage('2026-12-11T10:00:00.000Z', '2026-12-11T10:01:00.000Z')}`,
+    ])
+    const comfyLog = path.join(root, 'comfyui_5010.log')
+    await fs.writeFile(comfyLog, '')
+    await fs.truncate(comfyLog, BUG_REPORT_LOG_BUDGET_BYTES)
+    const during = new Date(Date.UTC(2026, 11, 11, 10, 5, 0))
+    await fs.utimes(comfyLog, during, during)
+
+    const zip = await report({ comfyuiLogPath: comfyLog })
+
+    expect(zip.getEntry('logs/aip-2026-12-11.log')).toBeNull()
+    expect(zip.readAsText('logs/manifest.txt')).toContain(
+      'Turn windows were also taken from Turn Summaries in aip-2026-12-11.log, which the budget dropped.',
+    )
+  })
+
+  it('does not mention dropped Turn Summary days when they were kept', async () => {
+    await createSessionFolder(sessionFile([PI]))
+    await saveHarness(PI, 'pi')
+    await writeAppLog([
+      `2026-12-11T10:01:00.000Z|turn-summary|${summaryMessage('2026-12-11T10:00:00.000Z', '2026-12-11T10:01:00.000Z')}`,
+    ])
+
+    const zip = await report()
+
+    expect(zip.readAsText('logs/manifest.txt')).not.toContain('which the budget dropped')
   })
 
   it('writes no recent log for a Session without turns in this run', async () => {

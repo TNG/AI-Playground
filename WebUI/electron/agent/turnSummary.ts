@@ -4,7 +4,6 @@ import { enabledCapabilityIds } from '@/types/agentCapabilities'
 import { hermesFileTools } from '@/lib/agentHarness'
 import type { AgentModeTurnConfig } from '@/types/agentIpc'
 import type { AgentTurnEnd } from './agentTurnOutcome.ts'
-import { parseHermesModelId } from './hermes/hermesModelId.ts'
 
 export const TURN_SUMMARY_SOURCE = 'turn-summary'
 
@@ -152,20 +151,6 @@ export type DashboardTurnSummaryInput = {
   preset?: string
   toolNames: string[]
   endedAt: Date
-  hermesModel?: string
-}
-
-function hermesModelFacts(id: string | undefined): Partial<TurnSummary> {
-  const choice = id ? parseHermesModelId(id) : null
-  if (!choice) return {}
-  return choice.backend === 'cloud'
-    ? {
-        modelSource: 'cloud',
-        backend: 'cloud',
-        cloudProvider: choice.providerId,
-        model: choice.model,
-      }
-    : { modelSource: 'local', backend: choice.backend, model: choice.model }
 }
 
 /** The mirror does not know when a dashboard turn started; Hermes' own log does. */
@@ -177,7 +162,6 @@ export function dashboardTurnSummary(input: DashboardTurnSummaryInput): TurnSumm
     harness: 'hermes',
     origin: 'dashboard',
     ...(input.preset ? { preset: input.preset } : {}),
-    ...hermesModelFacts(input.hermesModel),
     toolNames: uniqueSorted(input.toolNames),
     endedAt: input.endedAt.toISOString(),
     outcome: 'completed',

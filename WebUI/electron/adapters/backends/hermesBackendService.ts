@@ -147,11 +147,6 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.dashboardHooks = hooks
   }
 
-  /** The `model.default` in `config.yaml`, which the dashboard's own chats run. */
-  dashboardModel(): string | undefined {
-    return this.writtenModel
-  }
-
   dashboardIsRunning(): boolean {
     return this.dashboard !== null && this.dashboard.process.exitCode === null
   }

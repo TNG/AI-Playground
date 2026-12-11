@@ -232,14 +232,10 @@ const promptCount = (messages: unknown[]) =>
 const inFlight = new Map<string, Promise<void>>()
 
 /** Copies the dashboard turns of one Hermes harness session that its AIPG Session lacks. */
-export function mirrorHermesSession(
-  sessionId: string,
-  access: HermesApiAccess,
-  hermesModel?: string,
-): Promise<void> {
+export function mirrorHermesSession(sessionId: string, access: HermesApiAccess): Promise<void> {
   const previous = inFlight.get(sessionId) ?? Promise.resolve()
   const next = previous
-    .then(() => mirrorNow(sessionId, access, hermesModel))
+    .then(() => mirrorNow(sessionId, access))
     .catch((error: unknown) => {
       appLoggerInstance.warn(`mirroring Hermes session ${sessionId} failed: ${error}`, LOG_SOURCE)
     })
@@ -250,11 +246,7 @@ export function mirrorHermesSession(
   return next
 }
 
-async function mirrorNow(
-  sessionId: string,
-  access: HermesApiAccess,
-  hermesModel: string | undefined,
-): Promise<void> {
+async function mirrorNow(sessionId: string, access: HermesApiAccess): Promise<void> {
   // An AIPG turn's own rows land in the same transcript; its end moves the watermark past them.
   if (agentTurns.has(sessionId)) return
   const record = await readAgentSessionRecord(sessionId)
@@ -294,7 +286,6 @@ async function mirrorNow(
         ...(record.presetName ? { preset: record.presetName } : {}),
         toolNames: extras.toolNames,
         endedAt: new Date(),
-        ...(hermesModel ? { hermesModel } : {}),
       }),
     )
     const last = exchange.rows.at(-1) ?? exchange.ask

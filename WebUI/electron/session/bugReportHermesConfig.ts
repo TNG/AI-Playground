@@ -37,8 +37,12 @@ export type HermesReportSource = { home: string; env: EnvironmentVariables }
 export type HermesConfigEntry =
   { kind: 'included'; text: string } | { kind: 'omitted'; note: string }
 
+// Plural "tokens" counts them (max_tokens); singular "token" is a credential.
+const TOKEN_COUNT_KEY = /tokens$|token_(limit|budget|count)$/i
+
 function isSecretEntry(key: string, value: unknown): boolean {
-  if (typeof value === 'number' || typeof value === 'boolean' || value === null) return false
+  if (typeof value === 'boolean' || value === null) return false
+  if (typeof value === 'number' && TOKEN_COUNT_KEY.test(key)) return false
   return SECRET_KEY.test(key)
 }
 

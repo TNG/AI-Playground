@@ -72,9 +72,32 @@ describe('redactHermesConfig', () => {
     expect(redactHermesConfig('model: [unclosed', HOME)).toBeNull()
   })
 
-  it('keeps numeric limits whose names mention tokens', () => {
-    expect(redacted({ compression: { max_tokens: 4096, enabled: true } })).toEqual({
-      compression: { max_tokens: 4096, enabled: true },
+  it('keeps numeric token counts and limits', () => {
+    expect(
+      redacted({
+        compression: { max_tokens: 4096, keep_recent_tokens: 2000, enabled: true },
+        budget: { token_limit: 8000 },
+      }),
+    ).toEqual({
+      compression: { max_tokens: 4096, keep_recent_tokens: 2000, enabled: true },
+      budget: { token_limit: 8000 },
+    })
+  })
+
+  it('redacts a numeric value under a secret key, keeping booleans and empty values', () => {
+    expect(
+      redacted({
+        auth: { password: 123456, api_key: 987654321, token: 42, secret_enabled: true },
+        api_token: null,
+      }),
+    ).toEqual({
+      auth: {
+        password: '<redacted>',
+        api_key: '<redacted>',
+        token: '<redacted>',
+        secret_enabled: true,
+      },
+      api_token: null,
     })
   })
 })

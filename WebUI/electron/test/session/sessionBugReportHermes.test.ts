@@ -238,8 +238,23 @@ describe('Bug Report Hermes log', () => {
     expect(manifest).toContain('Hermes')
     expect(manifest).toContain('Read: agent.log, agent.log.1')
     expect(manifest).toContain('agent.log  8 of 14 lines kept')
+    expect(manifest).toContain("the reporter's time zone (Europe/Berlin)")
     expect(manifest).toContain('UTC+01:00')
     expect(manifest).toContain("The Session's first Hermes turn is within the retained log.")
+  })
+
+  it('says in the manifest when it falls back to the report-time offset', async () => {
+    await createSessionFolder(sessionFile([OWN]))
+    await saveHarness(OWN, 'hermes', Date.UTC(2026, 11, 9, 9, 11, 0))
+    await writeHermesLogs({ 'agent.log': AGENT_LOG })
+    const base = reportDeps().environment!
+
+    const manifest = (await report({ environment: { ...base, timeZone: '' } })).readAsText(
+      'logs/manifest.txt',
+    )
+
+    expect(manifest).toContain("reporter's offset at report time, UTC+01:00")
+    expect(manifest).toMatch(/daylight saving\s+change inside the Session shifts them by an hour/)
   })
 
   it('cuts gui.log to the turn windows and leaves out an empty crash log cut', async () => {
@@ -359,6 +374,7 @@ describe('Bug Report Hermes log', () => {
 
     expect(readme).toContain('logs/hermes/agent.log')
     expect(readme).toMatch(/another Session/)
-    expect(readme).toMatch(/daylight saving change inside the Session shifts/)
+    expect(readme).toMatch(/read in the reporter's time zone, each at its own\s+date's offset/)
+    expect(readme).toMatch(/daylight\s+saving change inside the Session then shifts/)
   })
 })

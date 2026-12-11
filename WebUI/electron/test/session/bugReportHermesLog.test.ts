@@ -66,7 +66,7 @@ describe('parseHermesLog', () => {
 
 const SESSION = 'aipg-agent-dc277a22'
 const OTHER = 'aipg-agent-6da6b414'
-const BERLIN_WINTER = 60
+const BERLIN_WINTER = { utcOffsetMinutes: 60 }
 
 const SESSION_LOG = [
   "2026-12-11 10:10:00,000 INFO tools.web_tools: Web search via keenable: 'before' (limit: 5)",
@@ -98,7 +98,7 @@ describe('selectHermesAgentRecords', () => {
     return selectHermesAgentRecords(records, {
       ids: idSet,
       windows,
-      utcOffsetMinutes: BERLIN_WINTER,
+      clock: BERLIN_WINTER,
     }).map((record) => record.localTime.slice(11))
   }
 
@@ -161,6 +161,21 @@ describe('cutting gui.log and tui_gateway_crash.log to the turn windows', () => 
         '',
       ].join('\n'),
     )
+  })
+
+  it("selects a summer turn's crash lines when the report is made in winter", () => {
+    const summer = [
+      "2026-07-01 12:00:00,000 INFO [aipg-agent-dc277a22] agent.turn_context: conversation turn: session=aipg-agent-dc277a22 msg='hi'",
+      '2026-07-01 12:01:00,000 INFO [aipg-agent-dc277a22] agent.conversation_loop: Turn ended: reason=text_response(finish_reason=stop)',
+    ].join('\n')
+    const summerWindows = mergeTurnWindows(
+      hermesTurnWindows(parseHermesLog(summer), new Set(['aipg-agent-dc277a22']), {
+        timeZone: 'Europe/Berlin',
+        utcOffsetMinutes: 60,
+      }),
+    )
+    const crash = '[tui-parent] 2026-07-01T10:00:30.000Z [lifecycle] transport exit code=1012'
+    expect(cutHermesUtcLog(crash, summerWindows)).toBe(`${crash}\n`)
   })
 
   it('cuts to nothing when no line falls in a window', () => {

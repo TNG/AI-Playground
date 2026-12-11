@@ -5,7 +5,9 @@ import { textLines, type TextMapper } from './bugReportText'
 import {
   insideTurnWindows,
   localTimeToEpochMs,
+  zoneKnown,
   mergeTurnWindows,
+  type LocalClock,
   type TurnWindow,
 } from './bugReportTurnWindows'
 
@@ -56,14 +58,14 @@ function isTurnEnd(record: HermesLogRecord): boolean {
 export function hermesTurnWindows(
   records: HermesLogRecord[],
   ids: ReadonlySet<string>,
-  utcOffsetMinutes: number,
+  clock: LocalClock,
 ): TurnWindow[] {
   const windows: TurnWindow[] = []
   const open = new Map<string, number>()
   for (const record of records) {
     const tag = record.sessionTag
     if (!tag || !ids.has(tag)) continue
-    const timeMs = localTimeToEpochMs(record.localTime, utcOffsetMinutes)
+    const timeMs = localTimeToEpochMs(record.localTime, clock)
     if (isTurnStart(record)) {
       const started = open.get(tag)
       if (started !== undefined) windows.push({ startMs: started, endMs: timeMs })
@@ -77,7 +79,7 @@ export function hermesTurnWindows(
   }
   const last = records.at(-1)
   if (last) {
-    const endOfLog = localTimeToEpochMs(last.localTime, utcOffsetMinutes)
+    const endOfLog = localTimeToEpochMs(last.localTime, clock)
     for (const started of open.values()) windows.push({ startMs: started, endMs: endOfLog })
   }
   return windows.sort((a, b) => a.startMs - b.startMs)
@@ -86,7 +88,7 @@ export function hermesTurnWindows(
 export type HermesSelection = {
   ids: ReadonlySet<string>
   windows: TurnWindow[]
-  utcOffsetMinutes: number
+  clock: LocalClock
 }
 
 const RESPONSE_READY_CHAT = /^response ready:.*\bchat=(\S+)/
@@ -114,7 +116,7 @@ export function selectHermesAgentRecords(
     if (isStartupNoise(record)) return false
     return insideTurnWindows(
       selection.windows,
-      localTimeToEpochMs(record.localTime, selection.utcOffsetMinutes),
+      localTimeToEpochMs(record.localTime, selection.clock),
     )
   })
 }
@@ -123,14 +125,10 @@ export function hermesLogText(records: { raw: string }[]): string {
   return records.length === 0 ? '' : `${records.map((record) => record.raw).join('\n')}\n`
 }
 
-export function cutHermesLocalLog(
-  text: string,
-  windows: TurnWindow[],
-  utcOffsetMinutes: number,
-): string {
+export function cutHermesLocalLog(text: string, windows: TurnWindow[], clock: LocalClock): string {
   return hermesLogText(
     parseHermesLog(text).filter((record) =>
-      insideTurnWindows(windows, localTimeToEpochMs(record.localTime, utcOffsetMinutes)),
+      insideTurnWindows(windows, localTimeToEpochMs(record.localTime, clock)),
     ),
   )
 }
@@ -154,6 +152,7 @@ export type HermesLogInput = {
   hermesHome: string | null | undefined
   harnessSessions: HermesHarnessSession[]
   utcOffsetMinutes: number
+  timeZone?: string
   budget: LogBudget
   scrubHome: TextMapper
   /** The Session's Turn Summary windows, unpadded; joined with the Hermes turn spans. */
@@ -187,6 +186,19 @@ function formatUtcOffset(minutes: number): string {
   return `UTC${sign}${hours}:${String(absolute % 60).padStart(2, '0')}`
 }
 
+function clockLines(clock: LocalClock): string[] {
+  const offset = formatUtcOffset(clock.utcOffsetMinutes)
+  return clock.timeZone && zoneKnown(clock.timeZone)
+    ? [
+        `They were read in the reporter's time zone (${clock.timeZone}), each at its own date's`,
+        `offset; at report time that offset was ${offset}.`,
+      ]
+    : [
+        `They were read with the reporter's offset at report time, ${offset}; a daylight saving`,
+        'change inside the Session shifts them by an hour.',
+      ]
+}
+
 async function readOptional(filePath: string): Promise<string | null> {
   try {
     return await fs.readFile(filePath, 'utf8')
@@ -217,11 +229,11 @@ function retentionLine(
   records: HermesLogRecord[],
   hasBackups: boolean,
   harnessSessions: HermesHarnessSession[],
-  utcOffsetMinutes: number,
+  clock: LocalClock,
 ): string {
   const firstTurnMs = Math.min(...harnessSessions.map((session) => session.createdAt))
   const oldest = records[0]
-  const oldestMs = oldest ? localTimeToEpochMs(oldest.localTime, utcOffsetMinutes) : Infinity
+  const oldestMs = oldest ? localTimeToEpochMs(oldest.localTime, clock) : Infinity
   if (oldestMs <= firstTurnMs) return "The Session's first Hermes turn is within the retained log."
   if (hasBackups) {
     return `The Session's first Hermes turn (${new Date(firstTurnMs).toISOString()}) is older than the oldest retained line; earlier turns rotated out.`
@@ -275,15 +287,9 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
   const agentText = agentTexts.map((text) => text.replace(/\r?\n$/, '')).join('\n')
   const records = parseHermesLog(agentText)
   const ids = new Set(input.harnessSessions.map((session) => session.id))
-  const windows = mergeTurnWindows([
-    ...summaryWindows,
-    ...hermesTurnWindows(records, ids, input.utcOffsetMinutes),
-  ])
-  const selected = selectHermesAgentRecords(records, {
-    ids,
-    windows,
-    utcOffsetMinutes: input.utcOffsetMinutes,
-  })
+  const clock: LocalClock = { timeZone: input.timeZone, utcOffsetMinutes: input.utcOffsetMinutes }
+  const windows = mergeTurnWindows([...summaryWindows, ...hermesTurnWindows(records, ids, clock)])
+  const selected = selectHermesAgentRecords(records, { ids, windows, clock })
 
   const read = [...agentNames]
   const cuts: CutLog[] = [
@@ -294,7 +300,7 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
     read.push(GUI_LOG)
     cuts.push({
       name: GUI_LOG,
-      text: cutHermesLocalLog(gui, windows, input.utcOffsetMinutes),
+      text: cutHermesLocalLog(gui, windows, clock),
       linesRead: lineCount(gui),
     })
   }
@@ -317,11 +323,12 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
       'Hermes',
       '------',
       `Harness Sessions: ${[...ids].sort().join(', ')}`,
-      `Times in ${AGENT_LOG} and ${GUI_LOG} are the reporter's local time with no offset written;`,
-      `the reporter's UTC offset is ${formatUtcOffset(input.utcOffsetMinutes)}. ${CRASH_LOG} is UTC.`,
+      `Times in ${AGENT_LOG} and ${GUI_LOG} are the reporter's local time with no offset written.`,
+      ...clockLines(clock),
+      `${CRASH_LOG} is UTC.`,
       `Read: ${read.join(', ') || 'nothing'}`,
       ...spent.lines,
-      retentionLine(records, agentNames.length > 1, input.harnessSessions, input.utcOffsetMinutes),
+      retentionLine(records, agentNames.length > 1, input.harnessSessions, clock),
     ],
   }
 }

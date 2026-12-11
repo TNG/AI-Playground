@@ -7,7 +7,8 @@ import {
   mergeTurnWindows,
 } from '../../session/bugReportTurnWindows'
 
-const BERLIN_WINTER = 60
+const BERLIN_WINTER = { utcOffsetMinutes: 60 }
+const BERLIN = { timeZone: 'Europe/Berlin', utcOffsetMinutes: 60 }
 const SESSION = 'aipg-agent-dc277a22'
 const OTHER = 'aipg-agent-6da6b414'
 
@@ -29,7 +30,27 @@ describe('localTimeToEpochMs', () => {
     expect(localTimeToEpochMs('2026-12-11 10:16:21,665', BERLIN_WINTER)).toBe(
       at('2026-12-11T09:16:21.665Z'),
     )
-    expect(localTimeToEpochMs('2026-12-11 10:16:21,665', -300)).toBe(at('2026-12-11T15:16:21.665Z'))
+    expect(localTimeToEpochMs('2026-12-11 10:16:21,665', { utcOffsetMinutes: -300 })).toBe(
+      at('2026-12-11T15:16:21.665Z'),
+    )
+  })
+
+  it("reads each timestamp with its own date's offset in the reporter's time zone", () => {
+    expect(localTimeToEpochMs('2026-07-01 12:00:00,000', BERLIN)).toBe(
+      at('2026-07-01T10:00:00.000Z'),
+    )
+    expect(localTimeToEpochMs('2026-12-11 12:00:00,000', BERLIN)).toBe(
+      at('2026-12-11T11:00:00.000Z'),
+    )
+  })
+
+  it('falls back to the report-time offset when the time zone is unknown', () => {
+    expect(
+      localTimeToEpochMs('2026-07-01 12:00:00,000', {
+        timeZone: 'Not/AZone',
+        utcOffsetMinutes: 60,
+      }),
+    ).toBe(at('2026-07-01T11:00:00.000Z'))
   })
 })
 

@@ -4,11 +4,56 @@ export const TURN_WINDOW_PADDING_MS = 5_000
 
 const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}),(\d{3})$/
 
-export function localTimeToEpochMs(localTime: string, utcOffsetMinutes: number): number {
+/** The reporter's IANA time zone, and the report-time offset used when the zone is unknown. */
+export type LocalClock = { timeZone?: string; utcOffsetMinutes: number }
+
+const zoneFormats = new Map<string, Intl.DateTimeFormat | null>()
+
+function zoneFormat(timeZone: string): Intl.DateTimeFormat | null {
+  if (!zoneFormats.has(timeZone)) {
+    try {
+      zoneFormats.set(
+        timeZone,
+        new Intl.DateTimeFormat('en-US', {
+          timeZone,
+          hourCycle: 'h23',
+          year: 'numeric',
+          month: 'numeric',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: 'numeric',
+          second: 'numeric',
+        }),
+      )
+    } catch {
+      zoneFormats.set(timeZone, null)
+    }
+  }
+  return zoneFormats.get(timeZone) ?? null
+}
+
+export function zoneKnown(timeZone: string): boolean {
+  return zoneFormat(timeZone) !== null
+}
+
+function zoneOffsetMs(format: Intl.DateTimeFormat, epochMs: number): number {
+  const wholeSecond = Math.floor(epochMs / 1000) * 1000
+  const part = Object.fromEntries(
+    format.formatToParts(new Date(wholeSecond)).map(({ type, value }) => [type, Number(value)]),
+  )
+  const wall = Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute, part.second)
+  return wall - wholeSecond
+}
+
+export function localTimeToEpochMs(localTime: string, clock: LocalClock): number {
   const match = LOCAL_TIME.exec(localTime)
   if (!match) return Number.NaN
   const [year, month, day, hour, minute, second, ms] = match.slice(1).map(Number)
-  return Date.UTC(year, month - 1, day, hour, minute, second, ms) - utcOffsetMinutes * 60 * 1000
+  const wall = Date.UTC(year, month - 1, day, hour, minute, second, ms)
+  const format = clock.timeZone ? zoneFormat(clock.timeZone) : null
+  if (!format) return wall - clock.utcOffsetMinutes * 60 * 1000
+  const guess = wall - zoneOffsetMs(format, wall)
+  return wall - zoneOffsetMs(format, guess)
 }
 
 export function mergeTurnWindows(

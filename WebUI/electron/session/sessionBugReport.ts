@@ -507,7 +507,10 @@ function hermesReadme(config: HermesConfigEntry | null): string[] {
   return [
     `${HERMES_CONFIG_ENTRY} - Hermes' config.yaml as it was when the report was made, with every`,
     '  value under a key naming a key, token, secret, authorization or password replaced by',
-    "  <redacted> and the user's home folder replaced by ~. Hermes' .env is never included.",
+    '  <redacted>, and so are URL credentials, secret query parameters, Bearer/Basic values, the',
+    "  value after a --key/--token style flag and well-known token formats; the user's home folder",
+    "  is replaced by ~. A secret in any other form stays, so look it over before sharing. Hermes'",
+    '  .env is never included.',
     `  ${ENVIRONMENT_ENTRY} "hermes" lists which web search provider and proxy variables were set;`,
     '  their values are never included.',
     ...(config.kind === 'omitted' ? [`  ${config.note}`] : []),

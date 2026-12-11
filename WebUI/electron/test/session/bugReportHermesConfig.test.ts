@@ -109,6 +109,57 @@ describe('redactHermesConfig', () => {
   })
 })
 
+describe('redactHermesConfig beyond secret-named keys', () => {
+  it('redacts the value after a secret flag in a list, and in flag=value form', () => {
+    expect(
+      redacted({
+        mcp_servers: {
+          github: { args: ['run', '--api-key', 'ghp_abc123', '--token=t0k3n', '--verbose', 'x'] },
+        },
+      }),
+    ).toEqual({
+      mcp_servers: {
+        github: {
+          args: ['run', '--api-key', '<redacted>', '--token=<redacted>', '--verbose', 'x'],
+        },
+      },
+    })
+  })
+
+  it('redacts credentials inside URLs and query strings', () => {
+    expect(
+      redacted({
+        proxy: 'https://user:pass@proxy.example/v1',
+        search: 'https://api.example/search?q=x&api_key=abc123&lang=en',
+      }),
+    ).toEqual({
+      proxy: 'https://<redacted>@proxy.example/v1',
+      search: 'https://api.example/search?q=x&api_key=<redacted>&lang=en',
+    })
+  })
+
+  it('redacts well-known token shapes and bearer credentials anywhere in a string', () => {
+    expect(
+      redacted({
+        note: 'use sk-ABCDEFGHIJKLMNOPQRSTUV and hf_abcdefghijklmnopqrstuv',
+        header: 'Bearer abcdefgh12345678',
+      }),
+    ).toEqual({ note: 'use <redacted> and <redacted>', header: 'Bearer <redacted>' })
+  })
+
+  it('leaves ordinary values alone', () => {
+    const config = {
+      model: {
+        default: 'llamaCPP/unsloth/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf',
+        base_url: 'http://127.0.0.1:54610/v1',
+      },
+      args: ['--verbose', 'run', '--port', '8080'],
+      task: 'risk-assessment',
+    }
+    expect(redacted(config)).toEqual(config)
+  })
+})
+
 describe('hermesEnvironmentNames', () => {
   const env = {
     TAVILY_API_KEY: 'tvly-secret',

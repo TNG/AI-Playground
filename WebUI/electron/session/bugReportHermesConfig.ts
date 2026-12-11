@@ -46,6 +46,41 @@ function isSecretEntry(key: string, value: unknown): boolean {
   return SECRET_KEY.test(key)
 }
 
+const SECRET_FLAG = /^--?[\w-]*(key|token|secret|password|auth)[\w-]*$/i
+const SECRET_FLAG_WITH_VALUE = /^(--?[\w-]*(?:key|token|secret|password|auth)[\w-]*=).+$/i
+const URL_CREDENTIALS = /\b([a-z][a-z\d+.-]*:\/\/)[^\s/@]+@/gi
+const SECRET_QUERY = /([?&][\w-]*(?:key|token|secret|password|auth)[\w-]*=)[^&#\s]+/gi
+const AUTH_SCHEME = /\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/g
+const TOKEN_SHAPE =
+  /\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|hf_\w{20,}|xox[abposr]-[\w-]{10,}|AKIA[\dA-Z]{16}|tvly-[\w-]{10,})/g
+
+function withoutInlineSecrets(text: string): string {
+  return text
+    .replace(SECRET_FLAG_WITH_VALUE, `$1${REDACTED}`)
+    .replace(URL_CREDENTIALS, `$1${REDACTED}@`)
+    .replace(SECRET_QUERY, `$1${REDACTED}`)
+    .replace(AUTH_SCHEME, `$1 ${REDACTED}`)
+    .replace(TOKEN_SHAPE, REDACTED)
+}
+
+// The value after `--api-key` in a command line sits in a list, where no key names it.
+function withoutFlagValues(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item, index) => {
+      const flag = value[index - 1]
+      return typeof flag === 'string' && SECRET_FLAG.test(flag) && typeof item !== 'object'
+        ? REDACTED
+        : withoutFlagValues(item)
+    })
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, withoutFlagValues(child)]),
+    )
+  }
+  return value
+}
+
 export function redactHermesConfig(text: string, home: string): string | null {
   let config: unknown
   try {
@@ -53,11 +88,13 @@ export function redactHermesConfig(text: string, home: string): string | null {
   } catch {
     return null
   }
-  return stringify(
-    mapStrings(config, homeScrubber(home), (key, child) =>
-      isSecretEntry(key, child) ? REDACTED : undefined,
-    ),
+  const scrubHome = homeScrubber(home)
+  const scrubbed = mapStrings(
+    config,
+    (value) => withoutInlineSecrets(scrubHome(value)),
+    (key, child) => (isSecretEntry(key, child) ? REDACTED : undefined),
   )
+  return stringify(withoutFlagValues(scrubbed))
 }
 
 /** Names of the set variables that steer Hermes' web backend or proxying; never their values. */

@@ -79,8 +79,15 @@ export async function readHermesConfigEntry(
   let text: string
   try {
     text = await fs.readFile(path.join(hermesHome, 'config.yaml'), 'utf8')
-  } catch {
-    return { kind: 'omitted', note: `${HERMES_CONFIG_ENTRY} was omitted: Hermes has none yet.` }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    return {
+      kind: 'omitted',
+      note:
+        code === 'ENOENT'
+          ? `${HERMES_CONFIG_ENTRY} was omitted: Hermes has none yet.`
+          : `${HERMES_CONFIG_ENTRY} was omitted: it could not be read (${code ?? 'unknown error'}).`,
+    }
   }
   const redacted = redactHermesConfig(text, userHome)
   if (redacted === null) {

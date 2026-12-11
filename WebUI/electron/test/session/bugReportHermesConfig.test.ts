@@ -1,6 +1,13 @@
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { hermesEnvironmentNames, redactHermesConfig } from '../../session/bugReportHermesConfig'
+import {
+  hermesEnvironmentNames,
+  readHermesConfigEntry,
+  redactHermesConfig,
+} from '../../session/bugReportHermesConfig'
 
 const HOME = '/home/reporter'
 
@@ -124,5 +131,26 @@ describe('hermesEnvironmentNames', () => {
   it('never returns a value', () => {
     const text = JSON.stringify(hermesEnvironmentNames(env))
     for (const value of Object.values(env).filter(Boolean)) expect(text).not.toContain(value)
+  })
+})
+
+describe('readHermesConfigEntry', () => {
+  it('says Hermes has no config only when the file is missing', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'aipg-hermes-config-'))
+    try {
+      expect(await readHermesConfigEntry(home, HOME)).toEqual({
+        kind: 'omitted',
+        note: 'hermes/config.yaml was omitted: Hermes has none yet.',
+      })
+      await fs.mkdir(path.join(home, 'config.yaml'))
+      expect(await readHermesConfigEntry(home, HOME)).toEqual({
+        kind: 'omitted',
+        note: expect.stringMatching(
+          /^hermes\/config\.yaml was omitted: it could not be read \(E[A-Z]+\)\.$/,
+        ),
+      })
+    } finally {
+      await fs.rm(home, { recursive: true, force: true })
+    }
   })
 })

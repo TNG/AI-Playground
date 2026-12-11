@@ -26,6 +26,13 @@ boundaries; everything else belongs in Vitest. All commands run from `WebUI/`.
 - **New capability or surface** → extend the spec that already launches into that state (one long
   test with `test.step`s, as `component-manager.spec.ts` and `model-management.spec.ts` do)
   rather than paying for another launch and install.
+- **Keep it cheap** — every test costs a launch, often an install and minutes of inference:
+  - extend an existing spec whenever it already reaches the state you need, rather than adding one;
+  - keep AI calls to a minimum — one turn that proves the path, not several that prove the same;
+  - use the smallest model that clears the preset's gates (the small agent model `AppDriver`
+    pins, the smallest catalog LLM in `model-management.spec.ts`), and short prompts;
+  - generate small and in few steps, and use the dummy workflows (`Dummy Image (test)`, …) when
+    the test is about plumbing rather than a real model's output.
 - **Tag by what it needs:** `@heavy` for 16 GB+ GPUs, `@openvino` for OpenVINO-only, `@llamacpp`
   for backend-free tests that should run once, `@hermes` (under `e2e/hermes/`) for the Hermes
   harness.

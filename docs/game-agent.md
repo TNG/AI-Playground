@@ -80,8 +80,8 @@ Add to / Update in Arcade (`publishGame` sets `published`) plus opening the arca
 ## Attachments and vision
 
 A game's attachments are copied to `<game>/attachments/` and referenced as `@attachments/<file>`
-(`workspaceAttachments.ts`); Pi's `read` returns an image as an image part, which is the only way
-an attached sprite reaches a vision model.
+(`workspaceAttachments.ts`). For a vision model the referenced images also ride the prompt as image
+parts (`turnAttachments`), and Pi's `read` returns an image as an image part.
 
 - The sandbox read operations supply `detectImageMimeType` (`piToolOperations.ts`) — without it
   image bytes are decoded as UTF-8 text.
@@ -154,12 +154,12 @@ pending handoff, and `startGameAgentHandoff` runs once the offering turn has end
 
 Models request a whole spritesheet at once, and both Pi and the AI SDK dispatch tool calls in
 parallel. All media work queues main-side on the orchestrator (`electron/kernel/orchestrator.ts`):
-one FIFO for artifact runs and one lane per `media` request.
+one FIFO for artifact runs and one lane that runs whole `media` requests one at a time.
 
-- Tool submissions queue, while panel submissions fail fast ("Another generation is already in
-  progress") — a parallel tool batch must all run, one at a time, in call order.
-- With Keep Models Loaded off, a run that sees more queued (`artifactRunsQueued()`) skips the GPU
-  swap — a spritesheet costs one model swap, not one per sprite.
+- Tool submissions park FIFO on the artifact queue, while panel runs wait in the Turn Queue — a
+  parallel tool batch must all run, one at a time, in call order.
+- With Keep Models Loaded off, the GPU goes back to chat only once the artifact queue drains
+  (`drainQueue`) — a spritesheet costs one model swap, not one per sprite.
 
 ## Smoke-testing by hand
 

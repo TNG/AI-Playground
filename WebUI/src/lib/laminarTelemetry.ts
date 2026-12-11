@@ -1,14 +1,10 @@
 // ── Laminar tracing: the renderer's send half ────────────────────────────────
 //
-// Chat inference runs in the main process (step 6), so the AI SDK's telemetry
-// events — and the Laminar integration they are replayed into — live there.
-// What still starts here is the renderer's own work: the spans for ComfyUI
-// phases and GPU swaps (laminarSpans.ts), which ride the same IPC channel so
-// they stay ordered against the SDK's events.
+// Chat inference and its AI SDK telemetry live in the main process. This only
+// carries spans for renderer-side work (laminarSpans.ts) over to main.
 //
 // Off unless a Laminar config sits beside the app's external resources
-// (`laminar.dev.json` / `laminar.localhost.json`) — see AGENTS.md,
-// 'Tracing agent and chat turns (Laminar)'.
+// (`laminar.dev.json` / `laminar.localhost.json`) — see docs/laminar-tracing.md.
 
 let registered = false
 

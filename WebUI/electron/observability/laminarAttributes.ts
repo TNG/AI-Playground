@@ -146,7 +146,7 @@ export function clearAgentRunIdentity(): void {
 // Traces list cannot reach into a trace's spans: its columns are expressions
 // over the trace row, and Laminar's own per-trace numbers (tokens, cost) are
 // aggregated at ingestion. So the run's own speeds are summed here and shipped
-// as trace metadata, which a custom column reads (see AGENTS.md).
+// as trace metadata, which a custom column reads (see docs/laminar-tracing.md).
 //
 // Summed, not averaged: a duration-weighted mean is total tokens over total
 // time, whereas a plain mean of the per-call numbers would let a five-token

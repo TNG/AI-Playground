@@ -25,6 +25,7 @@ export const TurnSummarySchema = z.object({
   reasoningEffort: z.string().optional(),
   capabilities: z.array(z.string()).optional(),
   toolNames: z.array(z.string()),
+  harnessToolNames: z.array(z.string()).optional(),
   fileTools: z.boolean().optional(),
   toolSearch: z.boolean().optional(),
   startedAt: z.string().optional(),
@@ -43,6 +44,8 @@ export type AgentTurnSummaryInput = {
   /** What the harness actually carried; for Hermes `aipgToolsFor`'s result, unknown before it ran. */
   capabilities?: string[]
   toolNames: string[]
+  /** The harness's own tools, active or not; those in `toolNames` are recorded apart. */
+  builtinToolNames?: string[]
   startedAt: Date
   endedAt: Date
   end: AgentTurnEnd
@@ -105,6 +108,18 @@ function endFacts(end: AgentTurnEnd): Pick<TurnSummary, 'outcome' | 'error'> {
 
 const uniqueSorted = (values: string[]) => [...new Set(values)].sort()
 
+function toolSplit(
+  offered: string[],
+  builtin: string[] = [],
+): Pick<TurnSummary, 'toolNames' | 'harnessToolNames'> {
+  const own = new Set(builtin)
+  const harnessToolNames = offered.filter((name) => own.has(name))
+  return {
+    toolNames: uniqueSorted(offered.filter((name) => !own.has(name))),
+    ...(harnessToolNames.length > 0 ? { harnessToolNames: uniqueSorted(harnessToolNames) } : {}),
+  }
+}
+
 export function agentTurnSummary(input: AgentTurnSummaryInput): TurnSummary {
   const { config, harness } = input
   const capabilities = harness === 'pi' ? enabledCapabilityIds(config) : input.capabilities
@@ -119,7 +134,7 @@ export function agentTurnSummary(input: AgentTurnSummaryInput): TurnSummary {
     contextWindow: input.contextWindow,
     ...thinkingAsSent(config),
     ...(capabilities ? { capabilities: uniqueSorted(capabilities) } : {}),
-    toolNames: uniqueSorted(input.toolNames),
+    ...toolSplit(input.toolNames, input.builtinToolNames),
     ...(harness === 'hermes'
       ? { fileTools: hermesFileTools(config), toolSearch: config.modelConfig.source === 'cloud' }
       : {}),

@@ -74,6 +74,22 @@ describe('a Pi turn summary', () => {
     expect(JSON.stringify(summary)).not.toContain('secret reply')
     expect(JSON.stringify(summary)).not.toContain('/home/someone')
   })
+
+  it("keeps Pi's own file and shell tools apart from the AI Playground tools", () => {
+    const summary = agentTurnSummary({
+      config: config(),
+      turnId: 't1',
+      harness: 'pi',
+      contextWindow: 32768,
+      toolNames: ['read', 'web_fetch', 'bash', 'media'],
+      builtinToolNames: ['read', 'write', 'edit', 'bash'],
+      startedAt: STARTED,
+      endedAt: ENDED,
+      end: { sessionId: 'aipg-agent-1', turnId: 't1', outcome: 'completed' },
+    })
+    expect(summary.toolNames).toEqual(['media', 'web_fetch'])
+    expect(summary.harnessToolNames).toEqual(['bash', 'read'])
+  })
 })
 
 describe('a Hermes turn summary', () => {

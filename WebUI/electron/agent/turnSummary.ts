@@ -24,7 +24,7 @@ export const TurnSummarySchema = z.object({
   thinking: z.boolean().optional(),
   reasoningEffort: z.string().optional(),
   capabilities: z.array(z.string()).optional(),
-  toolNames: z.array(z.string()),
+  toolNames: z.array(z.string()).optional(),
   harnessToolNames: z.array(z.string()).optional(),
   fileTools: z.boolean().optional(),
   toolSearch: z.boolean().optional(),
@@ -149,11 +149,10 @@ export type DashboardTurnSummaryInput = {
   harnessSessionId: string
   turnId: string
   preset?: string
-  toolNames: string[]
   endedAt: Date
 }
 
-/** The mirror does not know when a dashboard turn started; Hermes' own log does. */
+/** The mirror knows neither when a dashboard turn started nor its tools; Hermes' own log does. */
 export function dashboardTurnSummary(input: DashboardTurnSummaryInput): TurnSummary {
   return {
     ...(input.sessionRef ? { sessionRef: input.sessionRef } : {}),
@@ -162,7 +161,6 @@ export function dashboardTurnSummary(input: DashboardTurnSummaryInput): TurnSumm
     harness: 'hermes',
     origin: 'dashboard',
     ...(input.preset ? { preset: input.preset } : {}),
-    toolNames: uniqueSorted(input.toolNames),
     endedAt: input.endedAt.toISOString(),
     outcome: 'completed',
   }

@@ -191,13 +191,12 @@ describe('how a turn ended', () => {
 })
 
 describe('a dashboard turn the mirror copied', () => {
-  it('says it came from the dashboard, with the idle tools and no start', () => {
+  it('says it came from the dashboard, with neither a start nor the tools it was offered', () => {
     const summary = dashboardTurnSummary({
       sessionRef: 'session-1',
       harnessSessionId: 'aipg-agent-1',
       turnId: 'hermes-aipg-agent-1-3',
       preset: 'Assistant',
-      toolNames: ['web_fetch', 'media'],
       endedAt: ENDED,
     })
     expect(summary).toEqual({
@@ -207,10 +206,12 @@ describe('a dashboard turn the mirror copied', () => {
       harness: 'hermes',
       origin: 'dashboard',
       preset: 'Assistant',
-      toolNames: ['media', 'web_fetch'],
       endedAt: '2026-12-11T09:01:30.500Z',
       outcome: 'completed',
     })
+    expect(
+      parseTurnSummaryLine(`2026-12-11T09:01:30.500Z|turn-summary|${JSON.stringify(summary)}`),
+    ).toEqual(summary)
   })
 })
 
@@ -218,7 +219,6 @@ describe('the Turn Summary line', () => {
   const summary = dashboardTurnSummary({
     harnessSessionId: 'aipg-agent-1',
     turnId: 't6',
-    toolNames: [],
     endedAt: ENDED,
   })
 

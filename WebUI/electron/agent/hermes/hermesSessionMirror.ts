@@ -284,7 +284,6 @@ async function mirrorNow(sessionId: string, access: HermesApiAccess): Promise<vo
         harnessSessionId: sessionId,
         turnId,
         ...(record.presetName ? { preset: record.presetName } : {}),
-        toolNames: extras.toolNames,
         endedAt: new Date(),
       }),
     )

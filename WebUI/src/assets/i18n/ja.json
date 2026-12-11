@@ -1635,6 +1635,7 @@
   "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "セッションのレコード",
   "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "セッション履歴の台帳",
   "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "セッションが参照するハーネスセッションの記録",
+  "SESSIONS_BUG_REPORT_CONTENTS_HERMES": "セッションの Hermes 会話について Hermes 自身が保存したトランスクリプト（取得したページの内容を含む会話全体）",
   "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "環境の概要（アプリとマシンの詳細）",
   "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "セッションと重複するアプリログ",
   "SESSIONS_BUG_REPORT_CONTENTS_README": "アーカイブを説明する README",

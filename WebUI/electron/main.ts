@@ -2227,6 +2227,7 @@ function initEventHandle() {
           services: serviceRegistry?.getServiceInformation() ?? [],
           hermesHome:
             hermes instanceof HermesBackendService && hermes.isSetUp ? hermes.hermesHome : null,
+          hermesCli: hermes instanceof HermesBackendService && hermes.isSetUp ? hermes.cli() : null,
         })
       },
       revealBugReport: revealSessionBugReport,

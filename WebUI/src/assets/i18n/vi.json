@@ -1635,6 +1635,7 @@
   "SESSIONS_BUG_REPORT_CONTENTS_SESSION": "Bản ghi phiên",
   "SESSIONS_BUG_REPORT_CONTENTS_HISTORY": "Sổ lịch sử phiên",
   "SESSIONS_BUG_REPORT_CONTENTS_HARNESS": "Các bản ghi Phiên Harness mà Phiên tham chiếu",
+  "SESSIONS_BUG_REPORT_CONTENTS_HERMES": "Bản ghi riêng của Hermes về các cuộc hội thoại Hermes của Phiên: toàn bộ cuộc hội thoại, bao gồm nội dung trang đã tải",
   "SESSIONS_BUG_REPORT_CONTENTS_ENVIRONMENT": "Tóm tắt môi trường (chi tiết ứng dụng và máy)",
   "SESSIONS_BUG_REPORT_CONTENTS_LOGS": "Nhật ký ứng dụng trùng với phiên",
   "SESSIONS_BUG_REPORT_CONTENTS_README": "README mô tả kho lưu trữ",

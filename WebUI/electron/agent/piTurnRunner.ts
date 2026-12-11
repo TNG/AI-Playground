@@ -55,6 +55,8 @@ import {
 import { holdDirectMediaTurn, releaseDirectMediaTurn } from './capabilities/directMediaTurn.ts'
 import { agentWorkspaceOverride } from './turnFolders.ts'
 import { reportAgentTurnEnd, type AgentTurnEnd } from './agentTurnOutcome.ts'
+import { agentTurnSummary, writeTurnSummary } from './turnSummary.ts'
+import { modelContextWindow } from './piModelRuntime.ts'
 import { agentTurnTitle, trackAgentTurnInSession } from '../session/sessionAgentTurns.ts'
 import {
   assertAgentWorkspacePresent,
@@ -460,6 +462,7 @@ export async function startAgentTurn(
   ) {
     return { success: false, error: SESSION_BUSY_MESSAGE }
   }
+  const turnStartedAt = new Date()
   const abortController = new AbortController()
   const turn: AgentTurn = { sessionId, turnId, abort: abortController, live: null }
   agentTurns.set(sessionId, turn)
@@ -826,6 +829,19 @@ export async function startAgentTurn(
               ...(createdFiles.length > 0 ? { createdFiles } : {}),
             }
     reportAgentTurnEnd(end)
+    writeTurnSummary(
+      agentTurnSummary({
+        config,
+        turnId,
+        harness: 'pi',
+        contextWindow: modelContextWindow(config.modelConfig),
+        toolNames: turn.live?.session.getActiveToolNames() ?? [],
+        builtinToolNames: turn.live?.access.definitions.map((tool) => tool.name) ?? [],
+        startedAt: turnStartedAt,
+        endedAt: new Date(),
+        end,
+      }),
+    )
     if (inSession) await inSession.settle(end)
     // The answers of the turn a regenerate replaced leave the Session's timeline
     // here too — success or failure, before the renderer's settle writes the file,

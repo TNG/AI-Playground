@@ -10,6 +10,7 @@ import type { SessionTurn, SessionTurns } from '@/types/sessionIpc'
 export const SESSION_BUSY_MESSAGE = 'This Session already has a turn in flight.'
 
 let turns: SessionTurns = {}
+const claimedAt = new Map<string, number>()
 
 function publish(next: SessionTurns): void {
   turns = next
@@ -19,6 +20,7 @@ function publish(next: SessionTurns): void {
 /** False when the Session already has a turn; the caller refuses its turn. */
 export function claimSessionTurn(sessionId: string, turn: SessionTurn): boolean {
   if (turns[sessionId]) return false
+  claimedAt.set(sessionId, Date.now())
   publish({ ...turns, [sessionId]: { ...turn } })
   return true
 }
@@ -27,6 +29,7 @@ const releasedListeners = new Set<(sessionId: string) => void>()
 
 export function releaseSessionTurn(sessionId: string, turnId: string): void {
   if (turns[sessionId]?.turnId !== turnId) return
+  claimedAt.delete(sessionId)
   const { [sessionId]: _released, ...rest } = turns
   publish(rest)
   for (const listener of releasedListeners) listener(sessionId)
@@ -40,6 +43,11 @@ export function onSessionTurnReleased(listener: (sessionId: string) => void): ()
 
 export function sessionTurnOf(sessionId: string): SessionTurn | undefined {
   return turns[sessionId]
+}
+
+/** When the Session's turn in flight was claimed, or undefined when it has none. */
+export function sessionTurnStartedAt(sessionId: string): number | undefined {
+  return claimedAt.get(sessionId)
 }
 
 /** Runs `run` as the Session's turn, or returns `refused` when another holds it. */
@@ -60,4 +68,5 @@ export async function inSessionTurn<T>(
 
 export function resetSessionTurnsForTest(): void {
   turns = {}
+  claimedAt.clear()
 }

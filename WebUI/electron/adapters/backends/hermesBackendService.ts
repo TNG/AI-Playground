@@ -67,6 +67,8 @@ export function hermesDashboardProblemOf(error: unknown): HermesDashboardProblem
 /** Where AIPG's own endpoints are, for Hermes to call back into. Set by the integration wiring. */
 export type HermesIntegrationEndpoints = { llm: HermesEndpoint; mcp?: HermesEndpoint }
 
+export type HermesCli = { bin: string; env: NodeJS.ProcessEnv; cwd: string }
+
 export type HermesApiAccess = { baseUrl: string; headers: Record<string, string> }
 
 /** What the integration layer hears about the dashboard, which AIPG does not drive. */
@@ -348,6 +350,11 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.writtenModel = picked
     this.runSettings = { ...this.runSettings, model: picked }
     this.dashboardHooks.onModelPicked?.(picked)
+  }
+
+  /** The `hermes` CLI as the gateway runs it, for offline commands such as a session export. */
+  cli(): HermesCli {
+    return { bin: this.hermesBin, env: this.childEnv(), cwd: this.hermesHome }
   }
 
   private childEnv(): NodeJS.ProcessEnv {

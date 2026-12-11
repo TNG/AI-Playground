@@ -97,6 +97,28 @@ describe('Hermes run events as Agent Mode chunks', () => {
     expect(JSON.stringify(output)).toContain('Done in 0.4s.')
   })
 
+  it("records the name Hermes ran, which tells AIPG's tool from Hermes' own of the same name", () => {
+    const { chunks } = run(
+      [
+        { event: 'tool.started', tool: 'mcp__aipg__web_search', tool_call_id: 'a1' },
+        { event: 'tool.completed', tool: 'mcp__aipg__web_search', tool_call_id: 'a1' },
+        { event: 'tool.started', tool: 'web_search', preview: '{"q":"news"}', tool_call_id: 'n1' },
+        { event: 'tool.completed', tool: 'web_search', tool_call_id: 'n1' },
+        { event: 'run.completed' },
+      ],
+      { aipgToolNames: ['web_search'] },
+    )
+    const inputs = chunks.filter((chunk) => chunk.type === 'tool-input-available') as {
+      toolName?: string
+      input?: { hermesTool?: string; preview?: string }
+    }[]
+    expect(inputs.map((input) => [input.toolName, input.input?.hermesTool])).toEqual([
+      ['web_search', 'mcp__aipg__web_search'],
+      ['web_search', 'web_search'],
+    ])
+    expect(inputs[1].input?.preview).toBe('{"q":"news"}')
+  })
+
   it('hands approval requests to the caller', () => {
     const { approvals } = run([
       { event: 'approval.request', command: 'rm -rf /', request_id: 'r1' },

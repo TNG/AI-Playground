@@ -10,6 +10,7 @@ import { trackAgentTurnInSession } from '../../session/sessionAgentTurns.ts'
 import { agentTurns } from '../piAgentState.ts'
 import { createHermesStreamTranslator, type HermesRunEvent } from './hermesStreamTranslate.ts'
 import { dashboardTurnExtras, type DashboardTurnExtras } from './hermesDashboardResults.ts'
+import { dashboardTurnSummary, writeTurnSummary } from '../turnSummary.ts'
 
 // Hermes keeps the turns typed in its dashboard in the same session AIPG runs, so the model
 // already remembers them; this copies them into the AIPG Session that owns that session.
@@ -277,6 +278,15 @@ async function mirrorNow(sessionId: string, access: HermesApiAccess): Promise<vo
         ...(mediaFiles.length > 0 ? { mediaFiles } : {}),
       }).settle({ sessionId, turnId, outcome: 'completed', reply })
     }
+    writeTurnSummary(
+      dashboardTurnSummary({
+        ...(record.sessionRef ? { sessionRef: record.sessionRef } : {}),
+        harnessSessionId: sessionId,
+        turnId,
+        ...(record.presetName ? { preset: record.presetName } : {}),
+        endedAt: new Date(),
+      }),
+    )
     const last = exchange.rows.at(-1) ?? exchange.ask
     await writeHermesWatermark(sessionId, last.id)
   }

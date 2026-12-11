@@ -2443,7 +2443,7 @@ export const useTextInference = defineStore(
     watch(
       [runningOnOpenvinoNpu, () => selectedModels.value.openVINO, llmModels],
       ([onNpu, selected]) => {
-        if (!onNpu || !selected) return
+        if (!onNpu || !selected || sessionSettingsPinned.value) return
         const models = llmModels.value
         if (models.some((m) => m.name === selected && m.type === 'openVINO' && m.npuSupport)) {
           return

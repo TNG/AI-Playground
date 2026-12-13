@@ -1456,6 +1456,17 @@ export const CHANNELS = {
     args: [] as unknown as readonly [DemoConfigUpdate],
     result: null as unknown as DemoConfigSaveResult,
   },
+  /**
+   * On an all-users install, save this account's product mode, disabled components, default
+   * device and llama.cpp build as the machine's setup (HKLM, behind UAC). A no-op elsewhere or
+   * when nothing differs; `demoMode:save` includes the same write.
+   */
+  'demoMode:publishMachineSettings': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as const,
+    result: null as unknown as IpcMutationResult,
+  },
   /** Every installed preset, unfiltered by the Shared Use policy, for the setup page's list. */
   'demoMode:listPresets': {
     kind: 'invoke',

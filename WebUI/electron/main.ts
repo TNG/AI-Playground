@@ -267,6 +267,7 @@ import { buildRagDocumentsRegistry } from './kernel/registries/ragDocuments'
 import { buildSafeStorageRegistry } from './kernel/registries/safeStorage'
 import { buildDemoModeRegistry } from './kernel/registries/demoMode'
 import { createDemoModeConfig } from './kernel/demoModeConfig'
+import { createMachineSettingsPolicy, readPolicyProbe } from './kernel/machineSettingsPolicy'
 import {
   buildScreenshotRegistry,
   buildScreenshotSendRegistry,
@@ -661,8 +662,11 @@ function persistLocalSettingsToDisk(): void {
   }
 }
 
+const machineSettingsPolicy = createMachineSettingsPolicy({ settings: () => settings })
+
 const demoModeConfig = createDemoModeConfig({
   settings: () => settings,
+  machineSettings: machineSettingsPolicy,
   writeUserSettings: (toWrite) => writeLocalSettingsFile(getWritableSettingsPath(), toWrite),
   onDemoModeChanged: (enabled) => {
     invalidatePresetCatalog()
@@ -755,7 +759,12 @@ async function loadSettings() {
     }
   }
 
-  demoModeConfig.applyEffectiveDemoConfig()
+  const policyProbe = readPolicyProbe()
+  const machinePolicy = machineSettingsPolicy.apply(policyProbe)
+  if (Object.keys(machinePolicy).length > 0) {
+    appLogger.info(`machine setup from HKLM: ${JSON.stringify(machinePolicy)}`, 'electron-backend')
+  }
+  demoModeConfig.applyEffectiveDemoConfig(policyProbe)
   appLogger.info(`settings loaded: ${JSON.stringify({ settings })}`, 'electron-backend')
 
   if (settings.isDemoModeEnabled) {
@@ -1740,6 +1749,7 @@ function initEventHandle() {
   registerInvokeHandlers(
     buildDemoModeRegistry({
       demoModeConfig,
+      machineSettings: machineSettingsPolicy,
       listPresets: async () =>
         listSharedUsePresets(
           await getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()),

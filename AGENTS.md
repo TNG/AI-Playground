@@ -937,6 +937,18 @@ preferences, backend launch flags + version pins, `huggingfaceEndpoint` — plus
 **`showDebugSettingsInUI`**, which is the only gate on the debug controls below. A build that
 does not set it looks exactly as it always did.
 
+**On an all-users install, settings.json is per account** (`writableConfigRoot()` is under each
+user's `%LOCALAPPDATA%`), so "machine-level" there means HKLM. The Administrative Control policy
+already lived there; `productMode`, `disabledBackends`, `preferredDevice` and
+`llamaCppBuildVariant` now do too (`electron/kernel/machineSettingsPolicy.ts`). `loadSettings`
+overlays them on top of the account's own file, so an admin's later change reaches every
+account. The Setup Wizard writes them when it closes (Continue or Close; behind UAC, and only
+the keys that differ), folded into the `demoMode:save` prompt when Administrative Control
+changed too. A standard account that cannot approve UAC gets a toast and keeps the machine's
+setup on its next launch. Without that write a second account started with no product mode,
+which reads as Studio. A locked Administrative Control also skips the first-run wizard
+(`setupWizard.initialize`), not only the title-bar entry to it.
+
 **Renderer persistence (Pinia)** is per-user and needs no file: Cloud Mode enablement and the
 stores not yet on `preferences.json` (step 8 moved theme, `developerSettings`, model favorites,
 the TTS voice stores, the per-preset settings knobs — chat settings, ComfyUI inputs, variant

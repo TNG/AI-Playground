@@ -538,6 +538,7 @@
   "DEMO_MODE_PROMPT_LOCKED": "请选择上方的示例进行体验。",
   "DEMO_MODE_SETUP_DONE": "完成",
   "DEMO_MODE_SAVE_FAILED": "无法保存管理控制设置。",
+  "MACHINE_SETUP_SAVE_FAILED": "无法为此计算机上的其他帐户保存此设置。",
   "DEMO_MODE_SETUP_PASSCODE_UNHASHED": "当前的管理员密码是手动设置的，未被安全存储。请设置新密码后再保存。",
   "DEMO_MODE_ENTER_FAILED": "无法进入共享使用模式。",
   "DEMO_MODE_LEAVE_FAILED": "无法退出共享使用模式。",

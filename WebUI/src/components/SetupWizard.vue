@@ -424,7 +424,7 @@
           <div class="flex gap-3">
             <button
               v-if="wizard.canClose"
-              @click="wizard.dismiss()"
+              @click="wizard.leaveWizard()"
               class="py-2 px-6 rounded text-sm font-medium border border-border hover:bg-muted transition-colors"
             >
               {{ languages.COM_CLOSE || 'Close' }}

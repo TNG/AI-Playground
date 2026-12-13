@@ -904,6 +904,16 @@ export const useSetupWizard = defineStore('setupWizard', () => {
       await globalSetup.initSetup()
       await restoreDisabledBackends()
       const modeStatus = await productModeStore.ensureReady()
+      await demoMode.refreshFromMainConfig()
+
+      // Locked settings close the wizard to this account too, first run included.
+      if (demoMode.lockSettings) {
+        pendingProductMode.value = productModeStore.productMode
+        await backendServices.refreshPhisonSsdDetection()
+        seedInstallSelection()
+        await dismiss()
+        return
+      }
 
       if (modeStatus === 'ready') {
         const allRequiredSetUp = backendServices.info
@@ -1043,7 +1053,10 @@ export const useSetupWizard = defineStore('setupWizard', () => {
    */
   async function closeWizard() {
     const draft = demoModeDraft.value
-    if (draft) {
+    if (!draft) {
+      // Reported but not blocking: a standard account cannot approve the UAC prompt.
+      await demoMode.publishMachineSettings()
+    } else {
       const saved = await demoMode.saveConfig({
         isDemoModeEnabled: draft.enabled,
         demoModePasscode: draft.passcodeHash,
@@ -1063,6 +1076,12 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     // on the next open. The outer wizard uses v-show, so it would stay mounted.
     wizardPage.value = 'main'
     await syncPresetsForCurrentProductMode()
+  }
+
+  /** The Close button drops the Demo Mode draft but keeps component toggles, which save at once. */
+  async function leaveWizard() {
+    await demoMode.publishMachineSettings()
+    await dismiss()
   }
 
   async function installBackend(name: BackendServiceName) {
@@ -1246,6 +1265,7 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     phisonAidaptivRow,
     commitAndInstall,
     dismiss,
+    leaveWizard,
     finishHomeAgentSetup: closeWizard,
     openCloudModeSetup,
     finishCloudModeSetup: closeWizard,

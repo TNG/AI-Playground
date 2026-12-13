@@ -538,6 +538,7 @@
   "DEMO_MODE_PROMPT_LOCKED": "Elige el ejemplo de arriba para probarlo.",
   "DEMO_MODE_SETUP_DONE": "Listo",
   "DEMO_MODE_SAVE_FAILED": "No se pudo guardar la configuración del control administrativo.",
+  "MACHINE_SETUP_SAVE_FAILED": "No se pudo guardar esta configuración para las demás cuentas de este equipo.",
   "DEMO_MODE_SETUP_PASSCODE_UNHASHED": "El código de administrador actual se escribió a mano y no está guardado de forma segura. Establece uno nuevo para guardar.",
   "DEMO_MODE_ENTER_FAILED": "No se pudo entrar en el modo de uso compartido.",
   "DEMO_MODE_LEAVE_FAILED": "No se pudo salir del modo de uso compartido.",

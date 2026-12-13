@@ -538,6 +538,7 @@
   "DEMO_MODE_PROMPT_LOCKED": "Pilih contoh di atas untuk mencobanya.",
   "DEMO_MODE_SETUP_DONE": "Selesai",
   "DEMO_MODE_SAVE_FAILED": "Tidak dapat menyimpan pengaturan Kontrol Administratif.",
+  "MACHINE_SETUP_SAVE_FAILED": "Tidak dapat menyimpan penyiapan ini untuk akun lain di komputer ini.",
   "DEMO_MODE_SETUP_PASSCODE_UNHASHED": "Kode Sandi Admin saat ini ditulis secara manual dan tidak disimpan dengan aman. Tetapkan yang baru untuk menyimpan.",
   "DEMO_MODE_ENTER_FAILED": "Tidak dapat masuk ke Mode Penggunaan Bersama.",
   "DEMO_MODE_LEAVE_FAILED": "Tidak dapat keluar dari Mode Penggunaan Bersama.",

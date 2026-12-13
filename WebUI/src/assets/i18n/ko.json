@@ -538,6 +538,7 @@
   "DEMO_MODE_PROMPT_LOCKED": "위의 예시를 선택해 사용해 보세요.",
   "DEMO_MODE_SETUP_DONE": "완료",
   "DEMO_MODE_SAVE_FAILED": "관리자 제어 설정을 저장하지 못했습니다.",
+  "MACHINE_SETUP_SAVE_FAILED": "이 컴퓨터의 다른 계정에 이 설정을 저장하지 못했습니다.",
   "DEMO_MODE_SETUP_PASSCODE_UNHASHED": "현재 관리자 암호는 수동으로 설정되어 안전하게 저장되지 않았습니다. 저장하려면 새 암호를 설정하세요.",
   "DEMO_MODE_ENTER_FAILED": "공유 사용 모드로 전환하지 못했습니다.",
   "DEMO_MODE_LEAVE_FAILED": "공유 사용 모드를 종료하지 못했습니다.",

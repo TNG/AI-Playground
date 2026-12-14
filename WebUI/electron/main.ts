@@ -109,7 +109,6 @@ import {
 import {
   cancelAgentTurn,
   deleteAgentSession,
-  deleteAgentTurns,
   listAgentCapabilities,
   openAgentTurnSessionIds,
   reconcileStrandedRegenerates,
@@ -118,7 +117,7 @@ import {
   shutdownAgentMode,
   submitAgentToolResult,
 } from './agent/piAgentManager'
-import { startAgentTurnOnHarness } from './agent/agentHarness'
+import { deleteAgentTurnsOnHarness, startAgentTurnOnHarness } from './agent/agentHarness'
 import {
   openHermesDashboard,
   hermesService,
@@ -2274,7 +2273,7 @@ function initEventHandle() {
       cancelAgentTurn,
       resetAgentSession,
       deleteAgentSession,
-      deleteAgentTurns,
+      deleteAgentTurns: deleteAgentTurnsOnHarness,
       submitAgentToolResult,
       listAgentCapabilities,
       importAttachment,

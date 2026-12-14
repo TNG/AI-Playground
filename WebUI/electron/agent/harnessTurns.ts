@@ -16,7 +16,6 @@ import {
 import { emitSessionChanged } from '../kernel/kernelBus.ts'
 import { deleteTurnJournal, restoreTurnJournal, turnJournalHostShell } from './workspaceJournal.ts'
 import { appLoggerInstance } from '../observability/logger.ts'
-import { rewindHermesTurn } from './hermes/hermesTurnRewind.ts'
 import { HARNESS_TURN_REFUSALS, type DeleteAgentTurnsRequest } from '@/types/agentIpc'
 
 const logger = appLoggerInstance
@@ -327,10 +326,8 @@ export async function deleteAgentTurns(
   // Turns still on the branch after the deleted ones go: their workspaces are
   // restored too, newest first, so each restore undoes the turn on top of it.
   let trailing: string[] = []
-  // Hermes has no workspace journal: only its conversation goes back.
-  if (request.harness === 'hermes' && request.turnIds.length > 0) {
-    await rewindHermesTurn(harnessSessionId, request.turnIds[0])
-  } else if (turnIds.size > 0) {
+  // A Hermes session has no Pi branch or workspace journal; `deleteAgentTurnsOnHarness` rewinds it.
+  if (request.harness !== 'hermes' && turnIds.size > 0) {
     const liveSession = active?.sessionId === harnessSessionId ? active.session : undefined
     let manager: SessionManager | undefined
     if (liveSession) {

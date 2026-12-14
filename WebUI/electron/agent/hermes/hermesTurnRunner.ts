@@ -51,6 +51,7 @@ import {
   type HermesIntegration,
 } from './hermesIntegration.ts'
 import { hermesRunInput } from './hermesRunInput.ts'
+import { takeHermesGateway } from './hermesGatewayLock.ts'
 import { hermesInstructions } from './hermesInstructions.ts'
 import { aipgToolsFor } from './hermesAipgTools.ts'
 import type { CompletionUsage } from './hermesLlmProxy.ts'
@@ -199,9 +200,11 @@ export async function startHermesTurn(
   // Set once a regenerate took the replaced turn out of the Hermes session.
   let rewoundTurn: string | undefined
   let integration: HermesIntegration | undefined
+  let releaseGateway: (() => void) | undefined
   try {
     integration = await hermesIntegration()
     const { proxy, mcp } = integration
+    releaseGateway = await takeHermesGateway(abortController.signal)
     await submitTextRequest(
       {
         runId: turnId,
@@ -277,15 +280,20 @@ export async function startHermesTurn(
       scope: { kind: 'chat' as const, conversationKey: sessionId },
       state: 'active' as const,
     }
-    let startedGateway = false
+    let shown = false
+    const show = (label: string) => {
+      emitActivity(shown ? 'update' : 'begin', { ...starting, label })
+      shown = true
+    }
     try {
-      const status = await service.startForRun(turnTools.catalog, () => {
-        startedGateway = true
-        emitActivity('begin', starting)
+      const status = await service.startForRun(turnTools.catalog, {
+        signal: abortController.signal,
+        onWaiting: () => show('Waiting for Hermes to finish its work…'),
+        onStarting: () => show(starting.label),
       })
       if (status !== 'running') throw new Error('Hermes Agent failed to start.')
     } finally {
-      if (startedGateway) emitActivity('end', { ...starting, state: 'done' })
+      if (shown) emitActivity('end', { ...starting, state: 'done' })
     }
     gateway = { baseUrl: service.baseUrl, key: service.getApiKey() }
 
@@ -377,6 +385,7 @@ export async function startHermesTurn(
         input !== undefined ? { turnId, input } : undefined,
       )
     }
+    releaseGateway?.()
     if (agentTurns.get(sessionId) === turn) agentTurns.delete(sessionId)
     releaseMediaSpecialist(sessionId, turnId)
     releaseDirectMediaTurn(sessionId, turnId)

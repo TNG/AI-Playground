@@ -247,7 +247,7 @@ export async function startHermesTurn(
     const hermesId = target.id
     proxy.setTarget(target)
     const attachments = await storedAttachmentsFolder(config, workspaceDir)
-    holdMediaSpecialist(sessionId, turnId, mediaSpecialistSetup(config))
+    holdMediaSpecialist(sessionId, turnId, mediaSpecialistSetup(config), prompt)
     holdDirectMediaTurn(sessionId, turnId, config.toolSpecs, prompt)
     const turnTools = await aipgToolsFor(
       config,

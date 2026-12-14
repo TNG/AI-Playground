@@ -7,8 +7,12 @@ import {
   emitActivity,
   emitAgentChunk,
   emitAgentTurnDone,
+  emitAgentTurnRewound,
   emitAgentTurnState,
 } from '../../kernel/kernelBus.ts'
+import { removeHistoryEntries } from '../../session/sessionHistory.ts'
+import { removeTimelineMessagesOfTurn } from '../../session/sessionTimeline.ts'
+import { removeAgentSessionMessagesOfTurn } from '../../persist/agentSessionFiles.ts'
 import {
   finishTextRequest,
   submitTextRequest,
@@ -52,6 +56,7 @@ import { aipgToolsFor } from './hermesAipgTools.ts'
 import type { CompletionUsage } from './hermesLlmProxy.ts'
 import { hermesContextWindow, hermesProxyTarget } from './hermesProxyTarget.ts'
 import { markHermesSessionMirrored } from './hermesSessionMirror.ts'
+import { rewindHermesTurn } from './hermesTurnRewind.ts'
 import { agentTurnSummary, writeTurnSummary } from '../turnSummary.ts'
 import {
   createHermesStreamTranslator,
@@ -189,6 +194,10 @@ export async function startHermesTurn(
   let failedWith: string | undefined
   let reply: string | undefined
   let started = false
+  // What Hermes was sent, which tells this turn's prompt row apart once it is stored.
+  let input: string | undefined
+  // Set once a regenerate took the replaced turn out of the Hermes session.
+  let rewoundTurn: string | undefined
   let integration: HermesIntegration | undefined
   try {
     integration = await hermesIntegration()
@@ -280,6 +289,14 @@ export async function startHermesTurn(
     }
     gateway = { baseUrl: service.baseUrl, key: service.getApiKey() }
 
+    const rewindId = config.rewindTurnId
+    if (rewindId) {
+      await rewindHermesTurn(sessionId, rewindId)
+      rewoundTurn = rewindId
+      emitAgentTurnRewound(sessionId, turnId, rewindId)
+      if (sessionRef) await removeHistoryEntries(sessionRef, sessionId, new Set([rewindId]))
+    }
+
     const instructions = hermesInstructions({
       presetInstructions: config.instructions,
       hasAipgTools: aipgTools.length > 0,
@@ -287,7 +304,7 @@ export async function startHermesTurn(
       now: new Date(),
       contextWindow,
     })
-    const input = hermesRunInput(prompt, attachments, turnTools.documentSearch)
+    input = hermesRunInput(prompt, attachments, turnTools.documentSearch)
     const created = await hermesFetch(gateway.baseUrl, gateway.key, '/v1/runs', {
       method: 'POST',
       headers: { 'Idempotency-Key': turnId },
@@ -353,7 +370,13 @@ export async function startHermesTurn(
     finishTextRequest(turnId)
     // Ahead of releasing the session, or the dashboard mirror would copy this turn back in.
     const gatewayAccess = started ? service.gatewayAccess() : undefined
-    if (gatewayAccess) await markHermesSessionMirrored(sessionId, gatewayAccess)
+    if (gatewayAccess) {
+      await markHermesSessionMirrored(
+        sessionId,
+        gatewayAccess,
+        input !== undefined ? { turnId, input } : undefined,
+      )
+    }
     if (agentTurns.get(sessionId) === turn) agentTurns.delete(sessionId)
     releaseMediaSpecialist(sessionId, turnId)
     releaseDirectMediaTurn(sessionId, turnId)
@@ -378,6 +401,23 @@ export async function startHermesTurn(
       }),
     )
     if (inSession) await inSession.settle(end)
+    // As on Pi: the replaced turn's answers leave the timeline and the record, success or not.
+    if (rewoundTurn) {
+      if (sessionRef) {
+        await removeTimelineMessagesOfTurn(sessionRef, sessionId, rewoundTurn).catch((error) =>
+          logger.error(
+            `answers of the rewound turn ${rewoundTurn} stayed in the timeline: ${error}`,
+            LOG_SOURCE,
+          ),
+        )
+      }
+      await removeAgentSessionMessagesOfTurn(sessionId, rewoundTurn).catch((error) =>
+        logger.error(
+          `answers of the rewound turn ${rewoundTurn} stayed in the agent record: ${error}`,
+          LOG_SOURCE,
+        ),
+      )
+    }
     if (sessionRef) releaseSessionTurn(sessionRef, turnId)
     emitAgentTurnDone(sessionId, turnId)
   }

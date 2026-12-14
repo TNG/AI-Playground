@@ -357,6 +357,11 @@ export class HermesBackendService extends LongLivedPythonApiService {
     return { bin: this.hermesBin, env: this.childEnv(), cwd: this.hermesHome }
   }
 
+  /** The venv's Python as the gateway runs, for scripts that speak to it through Hermes' client. */
+  python(): HermesCli {
+    return { bin: this.venvPythonPath, env: this.childEnv(), cwd: this.hermesHome }
+  }
+
   private childEnv(): NodeJS.ProcessEnv {
     const pathSep = process.platform === 'win32' ? ';' : ':'
     return {

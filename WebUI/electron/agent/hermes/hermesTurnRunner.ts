@@ -14,6 +14,11 @@ import { removeHistoryEntries } from '../../session/sessionHistory.ts'
 import { removeTimelineMessagesOfTurn } from '../../session/sessionTimeline.ts'
 import { removeAgentSessionMessagesOfTurn } from '../../persist/agentSessionFiles.ts'
 import {
+  forgetHermesTurnRows,
+  HERMES_PROMPT_NOT_SENT,
+  writeHermesTurnRow,
+} from '../../persist/hermesMirrorFile.ts'
+import {
   finishTextRequest,
   submitTextRequest,
   turnQueueHolder,
@@ -202,6 +207,8 @@ export async function startHermesTurn(
   let integration: HermesIntegration | undefined
   let releaseGateway: (() => void) | undefined
   try {
+    // Until Hermes accepts the prompt, a Delete or Regenerate of this turn has nothing to rewind there.
+    await writeHermesTurnRow(sessionId, turnId, HERMES_PROMPT_NOT_SENT)
     integration = await hermesIntegration()
     const { proxy, mcp } = integration
     releaseGateway = await takeHermesGateway(abortController.signal)
@@ -325,6 +332,8 @@ export async function startHermesTurn(
     })
     if (!created.ok) throw new Error(`Hermes refused the run: ${await created.text()}`)
     runId = ((await created.json()) as { run_id: string }).run_id
+    // Accepted: until its row is read back, the newest prompt is this turn's.
+    await forgetHermesTurnRows(sessionId, [turnId])
 
     const stop = () => {
       if (!gateway || !runId) return
@@ -363,13 +372,14 @@ export async function startHermesTurn(
     return { success: true }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (abortController.signal.aborted && !started) {
-      logger.info(`hermes turn cancelled before it ran: ${message}`, LOG_SOURCE)
+    // A stop is never a failure, wherever it caught the turn: waiting for the gateway included.
+    if (abortController.signal.aborted) {
+      logger.info(`hermes turn stopped: ${message}`, LOG_SOURCE)
       return { success: false, error: message }
     }
     logger.error(`hermes turn failed: ${message}`, LOG_SOURCE)
     translator.fail(message)
-    if (!abortController.signal.aborted) failedWith = message
+    failedWith = message
     return { success: false, error: message }
   } finally {
     integration?.mcp.setTurn(null)
@@ -382,7 +392,7 @@ export async function startHermesTurn(
       await markHermesSessionMirrored(
         sessionId,
         gatewayAccess,
-        input !== undefined ? { turnId, input } : undefined,
+        runId !== undefined && input !== undefined ? { turnId, input } : undefined,
       )
     }
     releaseGateway?.()

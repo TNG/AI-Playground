@@ -53,7 +53,13 @@ export function writeHermesWatermark(sessionId: string, rowId: number): Promise<
   })
 }
 
-/** The transcript row an AIPG turn's prompt was stored as, when it was recorded. */
+/** Recorded for a turn until Hermes accepted its prompt: it has nothing in Hermes to rewind. */
+export const HERMES_PROMPT_NOT_SENT = 0
+
+/**
+ * The transcript row an AIPG turn's prompt was stored as, when it was recorded, or
+ * {@link HERMES_PROMPT_NOT_SENT}.
+ */
 export async function readHermesTurnRow(
   sessionId: string,
   turnId: string,

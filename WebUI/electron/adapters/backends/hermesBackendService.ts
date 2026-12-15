@@ -7,7 +7,13 @@ import { app, BrowserWindow } from 'electron'
 import getPort, { portNumbers } from 'get-port'
 import type { LocalSettings } from '../../kernel/localSettings.ts'
 import { GitService, LongLivedPythonApiService, createEnhancedErrorDetails } from './service.ts'
-import { aipgBaseDir, syncUpstreamProject, venvIsUsable } from '../install/uvBasedBackends/uv.ts'
+import {
+  aipgBaseDir,
+  ensureManagedPython,
+  syncUpstreamProject,
+  venvIsUsable,
+  venvManagedPythonVersion,
+} from '../install/uvBasedBackends/uv.ts'
 import {
   spawnBackend,
   terminateProcessTree,
@@ -94,6 +100,12 @@ export type HermesRunSettings = {
   toolSearch?: boolean
 }
 
+function isOlderPython(running: string, pinned: string): boolean {
+  const [a, b] = [running, pinned].map((version) => version.split('.').map(Number))
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i]
+  return false
+}
+
 export class HermesBackendService extends LongLivedPythonApiService {
   readonly serviceFolder = 'hermes-agent'
   readonly serviceDir = path.resolve(path.join(aipgBaseDir, this.serviceFolder))
@@ -120,6 +132,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private gatewayToolSearch: boolean | undefined = undefined
   private runSettings: HermesRunSettings = {}
   private writtenModel: string | undefined = undefined
+  private pythonUpgradeTried = false
   private configWatcher: fs.FSWatcher | null = null
   private configWatchTimer: ReturnType<typeof setTimeout> | null = null
   private dashboardHooks: HermesDashboardHooks = {}
@@ -296,6 +309,23 @@ export class HermesBackendService extends LongLivedPythonApiService {
     await this.git.run(['-C', this.serviceDir, 'checkout', '--force', this.revision])
   }
 
+  /**
+   * A venv set up before the patch pin runs uv's `cpython-3.14` link, which installing the pin
+   * repoints, so it moves to the pinned Python without a reinstall. Tried once per app run.
+   */
+  private async upgradeOutdatedPython(): Promise<void> {
+    if (this.pythonUpgradeTried) return
+    this.pythonUpgradeTried = true
+    const running = venvManagedPythonVersion(this.pythonEnvDir)
+    if (!running || !isOlderPython(running, HERMES_PYTHON)) return
+    this.appLogger.info(`Hermes runs Python ${running}; installing ${HERMES_PYTHON}`, this.name)
+    try {
+      await ensureManagedPython(HERMES_PYTHON)
+    } catch (error) {
+      this.appLogger.warn(`cannot install Python ${HERMES_PYTHON}: ${error}`, this.name)
+    }
+  }
+
   /** Writes the next run's `config.yaml`, also used when the gateway has to start for it. */
   async prepareRun(run: HermesRunSettings): Promise<void> {
     this.runSettings = { ...run, model: run.model ?? this.runSettings.model }
@@ -396,6 +426,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.gatewayToolCatalog = this.pendingToolCatalog
     this.gatewayWorkspaceDir = this.runSettings.workspaceDir
     this.gatewayToolSearch = this.runSettings.toolSearch
+    await this.upgradeOutdatedPython()
     await this.resolveEndpoints()
     fs.mkdirSync(this.hermesHome, { recursive: true })
     fs.writeFileSync(path.join(this.hermesHome, '.env'), buildHermesEnv(this.port, this.apiKey))

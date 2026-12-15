@@ -169,6 +169,18 @@ export function inferencingTitle(inferencing: GuideInferencing): string {
 }
 
 /**
+ * Select a Hybrid Cloud provider in the open Session's Inferencing tab, which selects it for the
+ * whole app. An Agent's own Provider pick does not reach its model picker, which lists the
+ * selected provider's models, so this comes before the Agent's Inferencing tab.
+ */
+export async function selectHybridProvider(app: AppDriver, provider: string): Promise<void> {
+  await app.settings.open('Inferencing')
+  await app.settings.selectBackend(HYBRID_CLOUD_NAME)
+  await app.settings.selectProvider(provider)
+  await app.settings.close()
+}
+
+/**
  * The guide's Inferencing tab: Llama.cpp, the model, the Arc GPU, its context and token output.
  * In the open Session's tab by default, or in `panel` (an Agent's, in the Agent Library). Returns
  * the context size the tab settled on, or undefined on Hybrid Cloud, whose provider sets it.

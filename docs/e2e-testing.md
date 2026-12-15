@@ -67,7 +67,8 @@ boundaries; everything else belongs in Vitest. All commands run from `WebUI/`.
   turns on Hybrid Cloud, so a run takes minutes and Exercise 2 is not skipped on a small GPU.
   `e2e:hybrid:setup` launches the app untraced for the key to be pasted by hand: it never passes
   through a Playwright action, so no trace, log or agent sees it. safeStorage keeps it, with
-  `Local State`, in `ai-playground-e2e`; a backup beside it is restored when that folder is deleted.
+  `Local State`, in `ai-playground-e2e`. Only `e2e:guide:loop` restores it from the backup beside
+  that folder when it was deleted; before a plain `e2e:guide`, run the setup again.
 - `e2e:guide:loop` (how-to: `WebUI/e2e/guide/README.md`) writes each run straight into `in-progress/run-NNN` (`--output`, JSON report,
   console log) and only then moves it to `passed/` or `failed/`, so a crash or rerun loses nothing;
   orphans are sorted on the next start. `failures/run-NNN--<test>/` holds `error.md` (error, failing
@@ -132,8 +133,10 @@ boundaries; everything else belongs in Vitest. All commands run from `WebUI/`.
   an icon button) — a real a11y fix, not a test hook; see `SetupWizardRow.vue`, `BackendOptions.vue`.
 - **Parametric over per-element**: one row component per backend, located by name (`Enable <name>`,
   `<name> options`). Type backend params as `BackendDisplayName`, never `string`.
-- **Import app code as `import type` only** — erased at runtime, so the suite pulls in no app deps
-  (`backends.ts` imports one zero-dependency policy module on purpose).
+- **Import app code as `import type` only** — erased at runtime, so the suite pulls in no app deps.
+  The exceptions are zero-dependency modules whose values a spec must match exactly: the policy
+  module in `backends.ts`, and `harnessChatPreset`, `cloudModeName` and `modelNames` (`e2e/guide/`,
+  `SpecificSettingsPage.ts`).
 - **Label sections with `test.step(...)`**, and use the page objects' timeouts
   (`SetupWizardPage.INSTALL_TIMEOUT`, `MainPage.TEXT/IMAGE/VIDEO_TIMEOUT`,
   `DownloadDialogPage.DOWNLOAD_TIMEOUT`) — the default chat model reasons for minutes.

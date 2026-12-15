@@ -6,6 +6,7 @@ import {
   guideProfile,
   hybridInferencing,
   inferencingTitle,
+  selectHybridProvider,
   setGuideInferencing,
   guideStep,
   startGuideSession,
@@ -63,6 +64,13 @@ test.describe('Getting Started — Exercise 2: remote news podcast agent', { tag
         await app.shell.ensureSettingsClosed()
       },
     )
+
+    const provider = profile.agent.kind === 'hybrid' ? profile.agent.provider : undefined
+    if (provider) {
+      await guideStep(window, `Session's Inferencing tab: ${provider} for the Agent`, () =>
+        selectHybridProvider(app, provider),
+      )
+    }
 
     await guideStep(
       window,

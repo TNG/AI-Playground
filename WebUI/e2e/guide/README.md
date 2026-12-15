@@ -36,8 +36,9 @@ models, and fails if no provider has a key or none serves `E2E_HYBRID_MODEL`.
 - The key is typed by you into the app, which runs untraced: it never reaches a Playwright
   action, trace, log or env var. safeStorage keeps it encrypted in `$env:APPDATA\ai-playground-e2e`.
 - A backup (encrypted key files, `Local State`, provider config) goes to
-  `$env:APPDATA\ai-playground-e2e-hybrid-backup`. Deleting the e2e userData is fine: the loop
-  restores the provider before its next run.
+  `$env:APPDATA\ai-playground-e2e-hybrid-backup`. Deleting the e2e userData is fine for the loop,
+  which restores the provider before its next run; before a plain `npm run e2e:guide`, rerun the
+  setup.
 - Rerun the setup to change the provider or key.
 
 ### 2. Loop

@@ -53,8 +53,8 @@
             role="radio"
             :aria-label="res.aspectRatio"
             :aria-checked="resolutionIndex === i"
-            :aria-disabled="props.disabled || undefined"
-            :tabindex="props.disabled ? -1 : 0"
+            :aria-disabled="props.disabled || demoMode.lockSettings || undefined"
+            :tabindex="props.disabled || demoMode.lockSettings ? -1 : 0"
             @click="
               () => {
                 if (!props.disabled && !demoMode.lockSettings) resolutionIndex = i

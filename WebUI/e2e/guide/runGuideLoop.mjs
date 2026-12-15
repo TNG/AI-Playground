@@ -110,7 +110,10 @@ async function waitForNoElectron() {
   }
 }
 
-/** Puts the Hybrid Cloud provider back when the e2e userData was deleted. Never reads the key. */
+/**
+ * Puts back whatever part of the Hybrid Cloud provider the e2e userData lost: the key files (with
+ * the Local State that decrypts them) and the provider config. Never reads the key.
+ */
 function restoreHybridProvider() {
   if (!fs.existsSync(HYBRID_BACKUP_DIR)) {
     if (process.env.E2E_HYBRID_MODEL) log('no Hybrid Cloud backup; run npm run e2e:hybrid:setup')
@@ -119,25 +122,28 @@ function restoreHybridProvider() {
   const keyFiles = fs
     .readdirSync(HYBRID_BACKUP_DIR)
     .filter((file) => /^cloud-provider-.+\.json$/.test(file))
-  if (keyFiles.every((file) => fs.existsSync(path.join(USER_DATA_DIR, file)))) return
-  fs.mkdirSync(USER_DATA_DIR, { recursive: true })
-  for (const file of ['Local State', ...keyFiles]) {
-    fs.copyFileSync(path.join(HYBRID_BACKUP_DIR, file), path.join(USER_DATA_DIR, file))
+  if (keyFiles.some((file) => !fs.existsSync(path.join(USER_DATA_DIR, file)))) {
+    fs.mkdirSync(USER_DATA_DIR, { recursive: true })
+    for (const file of ['Local State', ...keyFiles]) {
+      fs.copyFileSync(path.join(HYBRID_BACKUP_DIR, file), path.join(USER_DATA_DIR, file))
+    }
+    log('restored the Hybrid Cloud key into the e2e userData')
   }
   const prefsFile = path.join(USER_DATA_DIR, 'AI-Playground', 'preferences.json')
-  let prefs = { schemaVersion: 1, sections: {} }
+  let prefs
   try {
     prefs = JSON.parse(fs.readFileSync(prefsFile, 'utf8'))
   } catch {
-    // absent: the app reads the sections written here
+    // absent or unreadable: the app would start from defaults anyway
   }
-  prefs.sections = prefs.sections ?? {}
+  if (prefs?.sections?.cloudMode) return
+  prefs = { schemaVersion: 1, ...prefs, sections: { ...prefs?.sections } }
   prefs.sections.cloudMode = JSON.parse(
     fs.readFileSync(path.join(HYBRID_BACKUP_DIR, 'cloudMode.json'), 'utf8'),
   )
   fs.mkdirSync(path.dirname(prefsFile), { recursive: true })
   fs.writeFileSync(prefsFile, JSON.stringify(prefs, null, 2))
-  log('restored the Hybrid Cloud provider into the e2e userData')
+  log('restored the Hybrid Cloud provider config into the e2e userData')
 }
 
 // ── A run ────────────────────────────────────────────────────────────────────
@@ -268,27 +274,66 @@ function prune(dir) {
   }
 }
 
-function appendSummary(batchDir, rows) {
+function readReport(runDir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(runDir, 'results.json'), 'utf8'))
+  } catch {
+    return undefined
+  }
+}
+
+function runResult(report) {
+  const tests = report ? (report.suites ?? []).flatMap((suite) => testsOf(suite)) : []
+  const ran = tests.filter((t) => t.result && t.result.status !== 'skipped')
+  const failed = tests.filter((t) => FAILED_STATUSES.has(t.result?.status))
+  const reportErrors = (report?.errors ?? []).map((e) => stripAnsi(e.message ?? ''))
+  const incomplete = !report || ran.length === 0 || reportErrors.length > 0
+  return { tests, failed, reportErrors, incomplete }
+}
+
+function summaryRows(runName, report) {
+  const { tests, reportErrors, incomplete } = runResult(report)
+  const rows = tests.map((t) => [
+    runName,
+    t.title,
+    t.result?.status ?? 'no result',
+    Math.round((t.result?.duration ?? 0) / 1000),
+    FAILED_STATUSES.has(t.result?.status) ? (failingStep(t.result.steps) ?? '') : '',
+    stripAnsi(t.result?.errors?.[0]?.message ?? '').split('\n')[0],
+  ])
+  if (incomplete) rows.push([runName, '(run)', 'incomplete', '', '', reportErrors[0] ?? ''])
+  return rows
+}
+
+/**
+ * Rewrites summary.csv from the reports of every sorted run. A report moves with its run in one
+ * rename, so the next rebuild makes good a crash at any point, and rows are never doubled.
+ */
+function rebuildSummary(batchDir) {
+  const runs = ['passed', 'failed']
+    .flatMap((bucket) => {
+      const dir = path.join(batchDir, bucket)
+      if (!fs.existsSync(dir)) return []
+      return fs
+        .readdirSync(dir)
+        .filter((name) => /^run-\d+$/.test(name))
+        .map((name) => ({ name, dir: path.join(dir, name) }))
+    })
+    .sort((a, b) => Number(a.name.slice(4)) - Number(b.name.slice(4)))
+  const rows = runs.flatMap((run) => summaryRows(run.name, readReport(run.dir)))
   const file = path.join(batchDir, 'summary.csv')
-  const header = fs.existsSync(file) ? '' : 'run,test,status,duration_s,failing_step,error\n'
-  fs.appendFileSync(file, header + rows.map((row) => row.map(csvCell).join(',')).join('\n') + '\n')
+  const header = 'run,test,status,duration_s,failing_step,error\n'
+  const body = rows.map((row) => row.map(csvCell).join(',') + '\n').join('')
+  fs.writeFileSync(`${file}.tmp`, header + body)
+  fs.renameSync(`${file}.tmp`, file)
 }
 
 /** Sorts a finished (or orphaned) run into passed/ or failed/; returns which. */
 function finalize(batchDir, runName, prunePassed) {
   const runDir = path.join(batchDir, 'in-progress', runName)
   const failuresDir = path.join(batchDir, 'failures')
-  let report
-  try {
-    report = JSON.parse(fs.readFileSync(path.join(runDir, 'results.json'), 'utf8'))
-  } catch {
-    report = undefined
-  }
-  const tests = report ? (report.suites ?? []).flatMap((suite) => testsOf(suite)) : []
-  const ran = tests.filter((t) => t.result && t.result.status !== 'skipped')
-  const failed = tests.filter((t) => FAILED_STATUSES.has(t.result?.status))
-  const reportErrors = (report?.errors ?? []).map((e) => stripAnsi(e.message ?? ''))
-  const incomplete = !report || ran.length === 0 || reportErrors.length > 0
+  const report = readReport(runDir)
+  const { failed, reportErrors, incomplete } = runResult(report)
   const outcome = failed.length > 0 || incomplete ? 'failed' : 'passed'
   const finalRunDir = path.join(batchDir, outcome, runName)
 
@@ -312,30 +357,26 @@ function finalize(batchDir, runName, prunePassed) {
   fs.mkdirSync(path.dirname(finalRunDir), { recursive: true })
   fs.renameSync(runDir, finalRunDir)
   if (outcome === 'passed' && prunePassed) prune(finalRunDir)
-
-  const rows = tests.map((t) => [
-    runName,
-    t.title,
-    t.result?.status ?? 'no result',
-    Math.round((t.result?.duration ?? 0) / 1000),
-    FAILED_STATUSES.has(t.result?.status) ? (failingStep(t.result.steps) ?? '') : '',
-    stripAnsi(t.result?.errors?.[0]?.message ?? '').split('\n')[0],
-  ])
-  if (incomplete) rows.push([runName, '(run)', 'incomplete', '', '', reportErrors[0] ?? ''])
-  appendSummary(batchDir, rows)
+  rebuildSummary(batchDir)
   log(`${runName}: ${outcome} → ${path.relative(WEBUI_DIR, finalRunDir)}`)
   return outcome
 }
 
-/** Runs left in in-progress/ by a crash or kill, in any batch, are sorted before anything new starts. */
+/**
+ * Runs left in in-progress/ by a crash or kill, in any batch, are sorted before anything new
+ * starts, and each batch's summary is rebuilt, in case a crash came between a sort and its rebuild.
+ */
 function recoverOrphans(prunePassed) {
   if (!fs.existsSync(RUNS_ROOT)) return
   for (const batch of fs.readdirSync(RUNS_ROOT)) {
-    const inProgress = path.join(RUNS_ROOT, batch, 'in-progress')
-    if (!fs.existsSync(inProgress)) continue
-    for (const runName of fs.readdirSync(inProgress)) {
+    const batchDir = path.join(RUNS_ROOT, batch)
+    const inProgress = path.join(batchDir, 'in-progress')
+    for (const runName of fs.existsSync(inProgress) ? fs.readdirSync(inProgress) : []) {
       log(`sorting the orphaned ${batch}/${runName}`)
-      finalize(path.join(RUNS_ROOT, batch), runName, prunePassed)
+      finalize(batchDir, runName, prunePassed)
+    }
+    if (['passed', 'failed'].some((bucket) => fs.existsSync(path.join(batchDir, bucket)))) {
+      rebuildSummary(batchDir)
     }
   }
 }

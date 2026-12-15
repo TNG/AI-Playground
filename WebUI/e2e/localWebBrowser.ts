@@ -152,7 +152,9 @@ export function lanVideos(page: Page) {
 
 /** Audio clips the agent sent, rendered inline in the log (bot `audio` events). */
 export function lanAudio(page: Page) {
-  return page.locator('#log audio.inline')
+  return page
+    .getByRole('log', { name: 'Conversation', exact: true })
+    .getByLabel('Audio message', { exact: true })
 }
 
 /**

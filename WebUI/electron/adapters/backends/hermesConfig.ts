@@ -8,6 +8,13 @@ export { HERMES_MIN_CONTEXT }
 export const HERMES_PROXY_MODEL = 'aipg-local'
 
 /**
+ * Hermes' config schema version at the pinned revision (`hermes_cli/config_defaults.py`); bump it
+ * with the pin. Hermes reads an unstamped config as version 0 and warns on every start that it
+ * is too old to migrate.
+ */
+export const HERMES_CONFIG_VERSION = 53
+
+/**
  * The `providers:` key the LLM proxy is declared under. Hermes' model picker refuses to switch on
  * a bare `provider: custom`; a named entry is what it resolves. `aipg` is a built-in Hermes provider.
  */
@@ -53,6 +60,7 @@ const HERMES_TOOLSETS_WITHOUT_FILES = [
 export function buildHermesConfig(input: HermesConfigInput): Record<string, unknown> {
   const baseUrl = `${input.llm.url}/v1`
   const config: Record<string, unknown> = {
+    _config_version: HERMES_CONFIG_VERSION,
     model: {
       default: input.model ?? HERMES_PROXY_MODEL,
       provider: `custom:${HERMES_PROXY_PROVIDER}`,

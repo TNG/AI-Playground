@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { UIMessage } from 'ai'
 import type { StreamChunk } from '../../agent/piStreamTranslate'
 import { createHermesStreamTranslator } from '../../agent/hermes/hermesStreamTranslate'
-import { buildHermesConfig } from '../../adapters/backends/hermesConfig'
+import { buildHermesConfig, HERMES_CONFIG_VERSION } from '../../adapters/backends/hermesConfig'
 import {
   gateCatalogForHarness,
   hermesContextSize,
@@ -98,6 +98,10 @@ describe('Hermes config toolsets', () => {
     })
     expect(buildHermesConfig({ ...base, toolSearch: true }).tools).toBeUndefined()
     expect(buildHermesConfig(base).tools).toBeUndefined()
+  })
+
+  it("stamps Hermes' schema version, or Hermes warns on every start that it is too old", () => {
+    expect(buildHermesConfig(base)._config_version).toBe(HERMES_CONFIG_VERSION)
   })
 })
 

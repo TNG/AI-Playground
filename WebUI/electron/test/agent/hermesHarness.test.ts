@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { UIMessage } from 'ai'
 import type { StreamChunk } from '../../agent/piStreamTranslate'
 import { createHermesStreamTranslator } from '../../agent/hermes/hermesStreamTranslate'
-import { buildHermesConfig, HERMES_CONFIG_VERSION } from '../../adapters/backends/hermesConfig'
+import { buildHermesConfig, hermesConfigVersion } from '../../adapters/backends/hermesConfig'
 import {
   gateCatalogForHarness,
   hermesContextSize,
@@ -100,8 +100,20 @@ describe('Hermes config toolsets', () => {
     expect(buildHermesConfig(base).tools).toBeUndefined()
   })
 
-  it("stamps Hermes' schema version, or Hermes warns on every start that it is too old", () => {
-    expect(buildHermesConfig(base)._config_version).toBe(HERMES_CONFIG_VERSION)
+  it("stamps the checkout's schema version, or Hermes warns on every start that it is too old", () => {
+    expect(buildHermesConfig({ ...base, configVersion: 53 })._config_version).toBe(53)
+    expect(buildHermesConfig(base)).not.toHaveProperty('_config_version')
+  })
+
+  it("reads the schema version from Hermes' config defaults", () => {
+    const source = [
+      '        "detect_ports": [],',
+      '    },',
+      '    "_config_version": 53,  # Config schema version - bump this when adding new required fields',
+      '}',
+    ].join('\n')
+    expect(hermesConfigVersion(source)).toBe(53)
+    expect(hermesConfigVersion('DEFAULT_CONFIG = {}')).toBeUndefined()
   })
 })
 

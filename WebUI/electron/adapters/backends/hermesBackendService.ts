@@ -27,6 +27,7 @@ import {
   configModelDefault,
   HERMES_MIN_CONTEXT,
   HERMES_PROXY_MODEL,
+  hermesConfigVersion,
   hermesGatewayBusy,
   hermesShellEnv,
   staleGatewayReason,
@@ -132,6 +133,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private gatewayToolSearch: boolean | undefined = undefined
   private runSettings: HermesRunSettings = {}
   private writtenModel: string | undefined = undefined
+  private checkoutConfigVersion: number | null | undefined = undefined
   private pythonUpgradeTried = false
   private configWatcher: fs.FSWatcher | null = null
   private configWatchTimer: ReturnType<typeof setTimeout> | null = null
@@ -307,6 +309,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
       await this.git.run(['-C', this.serviceDir, 'fetch', 'origin'])
     }
     await this.git.run(['-C', this.serviceDir, 'checkout', '--force', this.revision])
+    this.checkoutConfigVersion = undefined
   }
 
   /**
@@ -324,6 +327,24 @@ export class HermesBackendService extends LongLivedPythonApiService {
     } catch (error) {
       this.appLogger.warn(`cannot install Python ${HERMES_PYTHON}: ${error}`, this.name)
     }
+  }
+
+  /** Read from the checkout rather than pinned here, so it moves with the Hermes pin. */
+  private configVersion(): number | undefined {
+    if (this.checkoutConfigVersion === undefined) {
+      const source = path.join(this.serviceDir, 'hermes_cli', 'config_defaults.py')
+      const version = fs.existsSync(source)
+        ? hermesConfigVersion(fs.readFileSync(source, 'utf-8'))
+        : undefined
+      if (version === undefined) {
+        this.appLogger.warn(
+          'no _config_version in the Hermes checkout; config.yaml unstamped',
+          this.name,
+        )
+      }
+      this.checkoutConfigVersion = version ?? null
+    }
+    return this.checkoutConfigVersion ?? undefined
   }
 
   /** Writes the next run's `config.yaml`, also used when the gateway has to start for it. */
@@ -345,6 +366,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
       workspaceDir: run.workspaceDir,
       fileTools: run.fileTools,
       toolSearch: run.toolSearch,
+      configVersion: this.configVersion(),
     })
     this.writtenModel = run.model ?? HERMES_PROXY_MODEL
     fs.writeFileSync(path.join(this.hermesHome, 'config.yaml'), JSON.stringify(config, null, 2))

@@ -109,6 +109,11 @@ the Laminar CLI's `esbuild`, unused `sql.js` builds) are dropped by the `files` 
 `build/build-config.json`, and `build/scripts/after-pack.cjs` fails the build if `app.asar`
 holds anything besides `dist/`, `node_modules/` and `package.json`. Never give a platform `files`
 list only `!` patterns: electron-builder then adds `**/*` and packs the whole `WebUI/` folder.
+Preset images stay full size in git; the installer ships `build/modes/`, which
+`build/scripts/prepare-modes.mts` stages from `run-electron-builder.mts` with every preset image as
+a 384 px WebP (`sharp`, dev-only). Presets the build never sees (the preset updater's checkout, user
+presets, the dev tree) are shrunk at load by `electron/artifact/presetThumbnail.ts`, since every
+preset reload ships its image to the renderer as base64.
 
 ## Test Conventions
 

@@ -538,6 +538,7 @@
   "DEMO_MODE_PROMPT_LOCKED": "Wählen Sie das Beispiel oben aus, um es auszuprobieren.",
   "DEMO_MODE_SETUP_DONE": "Fertig",
   "DEMO_MODE_SAVE_FAILED": "Die Einstellungen der Administratorsteuerung konnten nicht gespeichert werden.",
+  "MACHINE_SETUP_SAVE_FAILED": "Diese Einrichtung konnte nicht für die anderen Konten auf diesem Computer gespeichert werden.",
   "DEMO_MODE_SETUP_PASSCODE_UNHASHED": "Der aktuelle Admin-Passcode wurde von Hand eingetragen und ist nicht sicher gespeichert. Legen Sie zum Speichern einen neuen fest.",
   "DEMO_MODE_ENTER_FAILED": "Der Modus für gemeinsame Nutzung konnte nicht aktiviert werden.",
   "DEMO_MODE_LEAVE_FAILED": "Der Modus für gemeinsame Nutzung konnte nicht beendet werden.",

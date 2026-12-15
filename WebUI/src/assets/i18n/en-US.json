@@ -538,6 +538,7 @@
   "DEMO_MODE_PROMPT_LOCKED": "Choose the example above to try it.",
   "DEMO_MODE_SETUP_DONE": "Done",
   "DEMO_MODE_SAVE_FAILED": "Could not save the Administrative Control settings.",
+  "MACHINE_SETUP_SAVE_FAILED": "Could not save this setup for the other accounts on this computer.",
   "DEMO_MODE_SETUP_PASSCODE_UNHASHED": "The current Admin Passcode was set by hand and is not stored safely. Set a new one to save.",
   "DEMO_MODE_ENTER_FAILED": "Could not enter Shared Use Mode.",
   "DEMO_MODE_LEAVE_FAILED": "Could not leave Shared Use Mode.",

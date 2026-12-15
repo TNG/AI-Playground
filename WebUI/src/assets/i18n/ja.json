@@ -538,6 +538,7 @@
   "DEMO_MODE_PROMPT_LOCKED": "上のサンプルを選んで試してください。",
   "DEMO_MODE_SETUP_DONE": "完了",
   "DEMO_MODE_SAVE_FAILED": "管理者コントロールの設定を保存できませんでした。",
+  "MACHINE_SETUP_SAVE_FAILED": "このセットアップをこのコンピューターの他のアカウント用に保存できませんでした。",
   "DEMO_MODE_SETUP_PASSCODE_UNHASHED": "現在の管理者パスコードは手動で設定されており、安全に保存されていません。保存するには新しいパスコードを設定してください。",
   "DEMO_MODE_ENTER_FAILED": "共有利用モードに入れませんでした。",
   "DEMO_MODE_LEAVE_FAILED": "共有利用モードを終了できませんでした。",

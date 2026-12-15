@@ -538,6 +538,7 @@
   "DEMO_MODE_PROMPT_LOCKED": "Wybierz przykład powyżej, aby go wypróbować.",
   "DEMO_MODE_SETUP_DONE": "Gotowe",
   "DEMO_MODE_SAVE_FAILED": "Nie udało się zapisać ustawień kontroli administracyjnej.",
+  "MACHINE_SETUP_SAVE_FAILED": "Nie udało się zapisać tej konfiguracji dla pozostałych kont na tym komputerze.",
   "DEMO_MODE_SETUP_PASSCODE_UNHASHED": "Obecny kod administratora został wpisany ręcznie i nie jest bezpiecznie przechowywany. Ustaw nowy, aby zapisać.",
   "DEMO_MODE_ENTER_FAILED": "Nie udało się włączyć trybu współdzielonego użytku.",
   "DEMO_MODE_LEAVE_FAILED": "Nie udało się opuścić trybu współdzielonego użytku.",

@@ -20,6 +20,7 @@ import {
 import { INSTALL_CONFIG_KEY, parseRegistryValues, readInstallRegistryStdout } from './installConfig'
 import { ipcFail } from './typedIpc'
 import type { LocalSettings } from './localSettings'
+import type { MachineSettingsPolicy } from './machineSettingsPolicy'
 
 export type DemoModeValues = Pick<
   LocalSettings,
@@ -72,6 +73,8 @@ export type DemoModeConfigDeps = {
   onDemoModeChanged: (enabled: boolean) => void
   runElevated?: ElevatedRegistryRunner
   readProbe?: () => DemoConfigProbe
+  /** Rides along on a policy write, so one prompt approves the machine's setup too. */
+  machineSettings?: Pick<MachineSettingsPolicy, 'pendingWrite'>
 }
 
 const productionProbe = (): DemoConfigProbe => ({
@@ -265,7 +268,11 @@ export function createDemoModeConfig(deps: DemoModeConfigDeps) {
       return ipcFail('The Demo Policy passcode is not stored as a hash; set a new Admin Passcode')
     }
     if (resolved.sharedInstall) {
-      const result = await runElevated(demoPolicyChanges(next), rollbackTo(policy))
+      const machine = deps.machineSettings?.pendingWrite() ?? { changes: [], rollback: [] }
+      const result = await runElevated(
+        [...machine.changes, ...demoPolicyChanges(next)],
+        [...machine.rollback, ...rollbackTo(policy)],
+      )
       if (!result.ok) {
         return ipcFail(
           result.cancelled

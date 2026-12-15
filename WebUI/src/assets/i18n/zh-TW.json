@@ -538,6 +538,7 @@
   "DEMO_MODE_PROMPT_LOCKED": "請選擇上方的範例進行體驗。",
   "DEMO_MODE_SETUP_DONE": "完成",
   "DEMO_MODE_SAVE_FAILED": "無法儲存管理控制設定。",
+  "MACHINE_SETUP_SAVE_FAILED": "無法為這台電腦上的其他帳戶儲存此設定。",
   "DEMO_MODE_SETUP_PASSCODE_UNHASHED": "目前的管理員密碼是手動設定的，未經安全儲存。請設定新密碼後再儲存。",
   "DEMO_MODE_ENTER_FAILED": "無法進入共用模式。",
   "DEMO_MODE_LEAVE_FAILED": "無法退出共用模式。",

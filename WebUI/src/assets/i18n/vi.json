@@ -538,6 +538,7 @@
   "DEMO_MODE_PROMPT_LOCKED": "Chọn ví dụ ở trên để thử.",
   "DEMO_MODE_SETUP_DONE": "Xong",
   "DEMO_MODE_SAVE_FAILED": "Không thể lưu cài đặt kiểm soát quản trị.",
+  "MACHINE_SETUP_SAVE_FAILED": "Không thể lưu thiết lập này cho các tài khoản khác trên máy tính này.",
   "DEMO_MODE_SETUP_PASSCODE_UNHASHED": "Mã quản trị hiện tại được đặt thủ công và không được lưu an toàn. Hãy đặt mã mới để lưu.",
   "DEMO_MODE_ENTER_FAILED": "Không thể vào chế độ dùng chung.",
   "DEMO_MODE_LEAVE_FAILED": "Không thể thoát chế độ dùng chung.",

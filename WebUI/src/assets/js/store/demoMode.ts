@@ -333,6 +333,16 @@ export const useDemoMode = defineStore('demoMode', () => {
     return result
   }
 
+  /** False when the save failed (already reported). */
+  async function publishMachineSettings(): Promise<boolean> {
+    const result = await callDemoModeRow(
+      window.electronAPI.demoMode.publishMachineSettings,
+      'demo-mode/machine-settings-failed',
+      'MACHINE_SETUP_SAVE_FAILED',
+    )
+    return result !== null
+  }
+
   function restartIntoDemoMode() {
     return window.electronAPI.demoMode.restart()
   }
@@ -353,6 +363,7 @@ export const useDemoMode = defineStore('demoMode', () => {
     verifyPasscode,
     setEnabled,
     saveConfig,
+    publishMachineSettings,
     restartIntoDemoMode,
     hasPasscode,
     source,

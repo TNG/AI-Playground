@@ -42,7 +42,7 @@
       "filter": ["*.py", "pyproject.toml", "uv.lock"]
     },
     {
-      "from": "../modes",
+      "from": "../build/modes",
       "to": "modes"
     },
     {

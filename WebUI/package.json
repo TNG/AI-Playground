@@ -104,6 +104,7 @@
     "radix-vue": "^1.9.17",
     "reka-ui": "^2.11.0",
     "remove": "^0.1.5",
+    "sharp": "^0.34.5",
     "tailwind-merge": "^3.7.0",
     "tailwindcss": "^4.3.5",
     "three": "^0.183.2",

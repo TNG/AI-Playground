@@ -127,7 +127,15 @@
         "package.json",
         "!**/node_modules/just-bash/vendor/cpython-emscripten/**",
         "!**/node_modules/lmnr-cli/**",
-        "!**/node_modules/giget/**"
+        "!**/node_modules/giget/**",
+        "!**/node_modules/**/*.map",
+        "!**/node_modules/**/*.d.{ts,mts,cts}",
+        "!**/node_modules/{openai,zod,@anthropic-ai/sdk,ai,@grpc/grpc-js}/src/**",
+        "!**/node_modules/typescript/**",
+        "!**/node_modules/{esbuild,@esbuild}/**",
+        "!**/node_modules/@lmnr-ai/claude-code-proxy-*/**",
+        "!**/node_modules/sql.js/dist/{*.zip,*-debug.*,sql-asm*,*-inline*,*-browser*,worker.*}",
+        "!**/node_modules/js-tiktoken/dist/{index.*,ranks/**}"
       ]
     }
   ],

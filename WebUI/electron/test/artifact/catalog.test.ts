@@ -7,6 +7,11 @@ vi.mock('../../observability/logger.ts', () => ({
   appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
+vi.mock('electron', () => ({
+  app: { getPath: () => '/tmp' },
+  nativeImage: { createFromBuffer: () => ({ isEmpty: () => true }) },
+}))
+
 import {
   buildPresetCatalog,
   loadPresetFiles,
@@ -160,5 +165,21 @@ describe('loadPresetFiles', () => {
     ).toMatchObject({ description: 'mode override' })
     const multi = JSON.parse(files.find((f) => JSON.parse(f.content).name === 'Multi')!.content)
     expect(multi.variants.map((v: { name: string }) => v.name)).toEqual(['Native'])
+  })
+
+  it('serves the staged .webp thumbnail ahead of a same-named .png', async () => {
+    const baseDir = makeDir('base')
+    writeFileSync(path.join(baseDir, 'pic.json'), JSON.stringify(comfyTemplate({ name: 'Pic' })))
+    writeFileSync(path.join(baseDir, 'pic.png'), 'png-bytes')
+    writeFileSync(path.join(baseDir, 'pic.webp'), 'webp-bytes')
+
+    const [file] = await loadPresetFiles({
+      baseDir,
+      modeDir: makeDir('mode'),
+      imageFallbackDirs: [],
+    })
+    expect(file.image).toBe(
+      `data:image/webp;base64,${Buffer.from('webp-bytes').toString('base64')}`,
+    )
   })
 })

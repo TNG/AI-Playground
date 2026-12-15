@@ -1841,6 +1841,22 @@ export class LlamaCppBackendService implements ApiService {
     }
   }
 
+  /** Frees what the model servers hold on the aiDAPTIV cache volume; they restart on next use. */
+  async releaseModelServers(): Promise<void> {
+    await this.stopLlamaLlmServer()
+    await this.stopLlamaEmbeddingServer()
+  }
+
+  /** The installed aiDAPTIV build, for its `llama-server capacity` cache tool (NXWXB309 on). */
+  ssdOffloadCapacityTool(): { engine: 'llm'; exe: string; debugLogPath: string } | null {
+    if (!llamaCppPhison.computePhisonArtifactsReady(this.serviceDir)) return null
+    return {
+      engine: 'llm',
+      exe: path.join(this.llamaCppDirForVariant('ssd-offload'), binary('llama-server')),
+      debugLogPath: path.resolve(this.serviceDir),
+    }
+  }
+
   private async stopLlamaLlmServer(): Promise<void> {
     if (this.llamaLlmProcess) {
       this.appLogger.info(`Stopping LLM server for model: ${this.currentLlmModel}`, this.name)

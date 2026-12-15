@@ -58,7 +58,10 @@ import { HomeAgentBackendService } from './adapters/backends/homeAgentBackendSer
 import { setCloudProviderKeyReader } from './adapters/cloudUpstream'
 import { Qwen3TtsBackendService } from './adapters/backends/qwen3TtsBackendService'
 import { WhisperBackendService } from './adapters/backends/whisperBackendService'
-import { LLAMACPP_DEFAULT_PARAMETERS } from './adapters/backends/llamaCppBackendService'
+import {
+  LLAMACPP_DEFAULT_PARAMETERS,
+  LlamaCppBackendService,
+} from './adapters/backends/llamaCppBackendService'
 import { filterPartnerPresets, updateIntelPresets } from './adapters/updateIntelPresets.ts'
 import {
   invalidatePresetCatalog,
@@ -264,6 +267,9 @@ import { buildLifecycleSendRegistry } from './kernel/registries/lifecycle'
 import { buildMediaItemsRegistry } from './kernel/registries/mediaItems'
 import { buildPreferencesRegistry } from './kernel/registries/preferences'
 import { buildRagDocumentsRegistry } from './kernel/registries/ragDocuments'
+import { buildAiCacheRegistry } from './kernel/registries/aiCache'
+import { findAiCacheVolume } from './adapters/hardware/aiCacheVolume'
+import type { SdCppBackendService } from './adapters/backends/sdcppBackendService'
 import { buildSafeStorageRegistry } from './kernel/registries/safeStorage'
 import { buildDemoModeRegistry } from './kernel/registries/demoMode'
 import { createDemoModeConfig } from './kernel/demoModeConfig'
@@ -1892,6 +1898,29 @@ function initEventHandle() {
       readRagDocumentSection,
       migrateRagDocumentSection,
       writeRagDocumentSection,
+    }),
+  )
+
+  registerInvokeHandlers(
+    buildAiCacheRegistry({
+      findVolume: findAiCacheVolume,
+      capacityTools: () => {
+        const llamaCpp = serviceRegistry?.getService('llamacpp-backend')
+        const sdcpp = serviceRegistry?.getService('sdcpp-backend') as
+          SdCppBackendService | undefined
+        const llm = llamaCpp instanceof LlamaCppBackendService && llamaCpp.ssdOffloadCapacityTool()
+        return [...(llm ? [llm] : []), ...(sdcpp?.capacityTools() ?? [])]
+      },
+      hasInFlightWork: async () => (await inFlightWork.list()).length > 0,
+      stopLlmServers: async () => {
+        const llamaCpp = serviceRegistry?.getService('llamacpp-backend')
+        if (llamaCpp instanceof LlamaCppBackendService) await llamaCpp.releaseModelServers()
+      },
+      stopImageServer: async () => {
+        const sdcpp = serviceRegistry?.getService('sdcpp-backend') as
+          SdCppBackendService | undefined
+        await sdcpp?.stopImageServer()
+      },
     }),
   )
 

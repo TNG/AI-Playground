@@ -19,7 +19,7 @@ import type { ConversationBootstrap, ConversationLegacyState } from '@/types/con
  */
 export const HOME_AGENT_CONVERSATION_KEY = '__aipg_home_agent__'
 
-export const HOME_AGENT_CONVERSATION_TITLE = 'Home Agent'
+export { HOME_AGENT_CONVERSATION_TITLE } from '@/lib/homeAgentConversation'
 
 /**
  * Logical chat preset id for Home Agent inference. Lives in

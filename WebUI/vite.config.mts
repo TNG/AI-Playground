@@ -119,6 +119,9 @@ export default defineConfig(({ command, mode }) => {
                       external: Object.keys('dependencies' in pkg ? pkg.dependencies : {}).filter(
                         (d) => !dependenciesToBeTranspiled.includes(d),
                       ),
+                      // Shared renderer modules would otherwise leave bare `require()`s of
+                      // packages main never uses, and every one of them has to ship.
+                      treeshake: { moduleSideEffects: 'no-external' },
                     },
                   },
                 },

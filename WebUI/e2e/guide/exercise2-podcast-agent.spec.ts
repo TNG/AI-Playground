@@ -3,7 +3,8 @@ import { bringUpLanChat, lanAudio, openLocalWebChat } from '../localWebBrowser'
 import { SessionSchedulesPage } from '../pages/SessionSchedulesPage'
 import { skipIfTooHeavy } from '../hardware'
 import {
-  GUIDE_MODEL,
+  guideProfile,
+  hybridInferencing,
   inferencingTitle,
   setGuideInferencing,
   guideStep,
@@ -36,7 +37,8 @@ const RUN_TIMEOUT = 60 * 60_000
 const DELIVERY_TIMEOUT = 5 * 60_000
 
 test.describe('Getting Started — Exercise 2: remote news podcast agent', { tag: '@guide' }, () => {
-  skipIfTooHeavy('The podcast Agent')
+  // On Hybrid Cloud the LLM takes no GPU memory, so the Agent runs on any GPU.
+  if (!hybridInferencing()) skipIfTooHeavy('The podcast Agent')
 
   test('the Daily Tech News Agent sends its podcast to a Channel, then runs on a Schedule', async ({
     app,
@@ -44,6 +46,7 @@ test.describe('Getting Started — Exercise 2: remote news podcast agent', { tag
     electronApp,
   }) => {
     test.setTimeout(120 * 60_000)
+    const profile = guideProfile()
 
     // "Generate an audio file" needs a speech engine, which installAllBackends leaves out. Its
     // wizard visit switches Channels off, so it comes before the Channel is brought up.
@@ -72,10 +75,10 @@ test.describe('Getting Started — Exercise 2: remote news podcast agent', { tag
 
     await guideStep(
       window,
-      `2b-i. Agent's Inferencing tab: ${inferencingTitle(GUIDE_MODEL)}`,
+      `2b-i. Agent's Inferencing tab: ${inferencingTitle(profile.agent)}`,
       async () => {
         await app.library.showTab('Inferencing')
-        await setGuideInferencing(app, GUIDE_MODEL, app.library.tabPanel('Inferencing'))
+        await setGuideInferencing(app, profile.agent, app.library.tabPanel('Inferencing'))
       },
     )
 

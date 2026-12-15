@@ -1,5 +1,6 @@
 import { type Locator, type Page, expect } from '@playwright/test'
 import { sessionTabPanel, showSessionTab, type SettingsTab } from './uiControls'
+import { modelName } from '@/lib/modelNames'
 
 /**
  * Page object for the active preset's settings: the Inferencing and Attributes tabs of
@@ -255,6 +256,40 @@ export class SpecificSettingsPage {
     await trigger.click()
     const menu = this.page.getByRole('menu')
     await menu.getByRole('menuitem', { name: label, exact: true }).click()
+    await menu.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
+    await expect(trigger).toContainText(label, { timeout: 15_000 })
+  }
+
+  /** Select a Hybrid Cloud provider by name. `panel` as in {@link selectModel}. */
+  async selectProvider(name: string, panel: Locator = this.panel()): Promise<void> {
+    const trigger = panel.getByRole('group', { name: 'Provider', exact: true }).getByRole('button')
+    await trigger.click()
+    const menu = this.page.getByRole('menu')
+    await menu.getByRole('menuitem', { name, exact: true }).click()
+    await menu.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
+    await expect(trigger).toContainText(name, { timeout: 15_000 })
+  }
+
+  /**
+   * Select a Hybrid Cloud model by its id (e.g. `Qwen/Qwen4-35B-A3B-FP8`). The picker shows and
+   * searches it as `modelName()` labels it, without the `owner/` part: a quant-less id is a row,
+   * one ending in a quant a chip, as in {@link selectModel}. The provider's list is fetched when
+   * the backend is picked, so the choice is given time to appear.
+   */
+  async selectCloudModel(id: string, panel: Locator = this.panel()): Promise<void> {
+    const { label, quant } = modelName(id)
+    const trigger = this.modelTrigger(panel)
+    await trigger.click()
+    const menu = this.page.getByRole('menu')
+    await menu.waitFor({ state: 'visible', timeout: 5_000 })
+    await menu.getByPlaceholder('Search models').fill(label)
+    const choice = quant
+      ? this.modelChoice(menu, label)
+      : menu.getByRole('menuitem').filter({ has: this.page.getByText(label, { exact: true }) })
+    await expect(choice, `"${id}" should be offered by the Hybrid Cloud provider`).toBeVisible({
+      timeout: 30_000,
+    })
+    await choice.click()
     await menu.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
     await expect(trigger).toContainText(label, { timeout: 15_000 })
   }

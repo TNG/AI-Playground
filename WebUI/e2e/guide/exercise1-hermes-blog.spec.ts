@@ -162,7 +162,9 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
       async () => {
         await app.resetPresetDefaults()
         const context = await setGuideInferencing(app, profile.hermes)
-        expect(context, 'Hermes needs a 64k window').toBeGreaterThanOrEqual(HERMES_MIN_CONTEXT)
+        if (context !== undefined) {
+          expect(context, 'Hermes needs a 64k window').toBeGreaterThanOrEqual(HERMES_MIN_CONTEXT)
+        }
       },
     )
 

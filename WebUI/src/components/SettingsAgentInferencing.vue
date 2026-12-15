@@ -29,6 +29,8 @@
     </SettingsRow>
     <SettingsRow
       v-if="binding.backend === 'cloud'"
+      role="group"
+      :aria-label="languages.AGENT_SETTING_PROVIDER"
       :class="problemClass('cloudProvider')"
       :label="languages.AGENT_SETTING_PROVIDER"
     >

@@ -109,6 +109,7 @@ result. Don't ask the user to run it, and don't substitute `npm test` or `--list
 | `e2e:llama:heavy` / `e2e:openvino:heavy`       | `@heavy` only on that backend                                        |
 | `e2e:hermes:{llama,openvino}[:heavy]`, `:full` | the Hermes suite (`e2e/hermes/`), split the same way                 |
 | `e2e:guide`                                    | the Getting Started guide's exercises (`e2e/guide/`, `@guide`)       |
+| `e2e:guide:loop`                               | `@guide` repeatedly into `e2e-runs/`; `E2E_HYBRID_MODEL` = cloud LLM |
 
 Tags: `@heavy` skips below 16 GB GPU memory (`skipIfTooHeavy()` in `e2e/hardware.ts`, call at
 describe scope; set `E2E_GPU_MEMORY_GB` on Intel shared memory). `@openvino` needs OpenVINO (gated by

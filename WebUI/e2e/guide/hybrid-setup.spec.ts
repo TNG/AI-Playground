@@ -23,7 +23,10 @@ test('set up the Hybrid Cloud provider the guide runs on', async () => {
   const page = await getMainWindow(electronApp)
   await prepareWindow(page)
   const app = new AppDriver(page)
-  let cloudMode: unknown
+  let state: {
+    section: unknown
+    providers: { name: string; hasKey: boolean; models: string[]; error?: string }[]
+  }
   try {
     await app.installAllBackends()
     await app.components.open()
@@ -36,39 +39,40 @@ test('set up the Hybrid Cloud provider the guide runs on', async () => {
     )
     await expect(app.components.cloudView).toBeHidden({ timeout: SETUP_TIMEOUT })
 
-    const state = await page.evaluate(async () => {
+    // The live list, as the app fetches it on a backend switch: the stored one can be stale.
+    state = await page.evaluate(async () => {
       const read = await window.electronAPI.preferences.read()
       const section = (read.success ? read.sections.cloudMode : undefined) as
-        { providers?: { id: string; name: string; models: string[] }[] } | undefined
+        | { providers?: { id: string; name: string; baseUrl: string; authStyle?: string }[] }
+        | undefined
       const providers = await Promise.all(
-        (section?.providers ?? []).map(async (p) => ({
-          name: p.name,
-          models: p.models,
-          hasKey: !!(await window.electronAPI.cloudProvider.getKey(p.id)),
-        })),
+        (section?.providers ?? []).map(async (p) => {
+          const hasKey = !!(await window.electronAPI.cloudProvider.getKey(p.id))
+          if (!hasKey || !p.baseUrl.trim()) return { name: p.name, hasKey, models: [] }
+          const listed = await window.electronAPI.cloudProvider.listModels(
+            p.id,
+            p.baseUrl,
+            p.authStyle ?? 'bearer',
+          )
+          return listed.success
+            ? { name: p.name, hasKey, models: listed.data.map((m) => String(m.id)) }
+            : { name: p.name, hasKey, models: [], error: listed.error }
+        }),
       )
       return { section, providers }
     })
-    cloudMode = state.section
-    for (const p of state.providers) {
-      console.log(
-        `[hybrid-setup] ${p.name}: key ${p.hasKey ? 'stored' : 'MISSING'}, models ${p.models.join(', ')}`,
-      )
-    }
-    expect(
-      state.providers.some((p) => p.hasKey),
-      'a provider with a stored key',
-    ).toBe(true)
-    const model = process.env.E2E_HYBRID_MODEL?.trim()
-    if (model) {
-      expect(
-        state.providers.some((p) => p.hasKey && p.models.includes(model)),
-        `a keyed provider serving E2E_HYBRID_MODEL "${model}"`,
-      ).toBe(true)
-    }
   } finally {
     await closeApp(electronApp)
   }
+
+  for (const p of state.providers) {
+    const models = p.error ? `model list failed: ${p.error}` : `models ${p.models.join(', ')}`
+    console.log(`[hybrid-setup] ${p.name}: key ${p.hasKey ? 'stored' : 'MISSING'}, ${models}`)
+  }
+  expect(
+    state.providers.some((p) => p.hasKey),
+    'a provider with a stored key',
+  ).toBe(true)
 
   // safeStorage's key lives in Local State, so the key files are useless without it.
   fs.rmSync(BACKUP_DIR, { recursive: true, force: true })
@@ -79,6 +83,14 @@ test('set up the Hybrid Cloud provider the guide runs on', async () => {
   for (const file of ['Local State', ...keyFiles]) {
     fs.copyFileSync(path.join(E2E_USER_DATA_DIR, file), path.join(BACKUP_DIR, file))
   }
-  fs.writeFileSync(path.join(BACKUP_DIR, 'cloudMode.json'), JSON.stringify(cloudMode, null, 2))
+  fs.writeFileSync(path.join(BACKUP_DIR, 'cloudMode.json'), JSON.stringify(state.section, null, 2))
   console.log(`[hybrid-setup] Backed up to ${BACKUP_DIR}`)
+
+  const model = process.env.E2E_HYBRID_MODEL?.trim()
+  if (model) {
+    expect(
+      state.providers.some((p) => p.hasKey && p.models.includes(model)),
+      `a keyed provider serving E2E_HYBRID_MODEL "${model}"`,
+    ).toBe(true)
+  }
 })

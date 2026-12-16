@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures'
 import { AgentLibraryPage } from './pages/AgentLibraryPage'
+import { SessionSchedulesPage } from './pages/SessionSchedulesPage'
 
 test.describe('App shell', () => {
   test('app chrome is compact', async ({ app, window }) => {
@@ -277,6 +278,18 @@ test.describe('App shell', () => {
     await test.step('An imported Agent file becomes a saved Agent in the Library', async () => {
       await app.ensureAgentBoxMode()
       await new AgentLibraryPage(window).importAgentFile('Shell Import')
+    })
+
+    await test.step('An import clears a Session-filtered Library', async () => {
+      // A schedule of the imported Agent makes the open Session's row grow the
+      // Library's Session-filtered way in.
+      await app.sessions.startNewSession()
+      await new SessionSchedulesPage(window).add('Shell Import', 1, 'days')
+      await app.shell.sessionsPanel
+        .getByRole('button', { name: "Manage this Session's schedules" })
+        .click()
+      await expect(window.getByRole('dialog', { name: 'Agent Library' })).toBeVisible()
+      await new AgentLibraryPage(window).importAgentFileThroughSessionFilter('Shell Import')
     })
   })
 })

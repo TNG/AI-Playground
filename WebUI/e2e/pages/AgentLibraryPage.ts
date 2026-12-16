@@ -114,6 +114,19 @@ export class AgentLibraryPage {
     })
   }
 
+  /** Pick the shared Agent file from the Import button and confirm the dialog. */
+  private async pickAndConfirmImport(name: string): Promise<void> {
+    // The file chooser opens from the Import button; the input itself stays aria-hidden.
+    const chooserP = this.window.waitForEvent('filechooser')
+    await this.library.getByRole('button', { name: 'Import', exact: true }).click()
+    const chooser = await chooserP
+    await chooser.setFiles(path.join(__dirname, '..', 'fixtures', 'importable-agent.json'))
+    const confirm = this.window.getByRole('alertdialog', { name: `Import “${name}”?` })
+    await expect(confirm).toBeVisible()
+    await confirm.getByRole('button', { name: 'Import', exact: true }).click()
+    await expect(confirm).toBeHidden()
+  }
+
   /** Import an Agent file: pick it from the Import button, confirm, and see it listed. */
   async importAgentFile(name: string): Promise<void> {
     await test.step(`Import the Agent file "${name}"`, async () => {
@@ -122,18 +135,30 @@ export class AgentLibraryPage {
         .getByRole('navigation', { name: 'Agents' })
         .getByRole('button', { name: new RegExp(`^${escapeRegExp(name)}`) })
       const before = await agents.count()
-      // The file chooser opens from the Import button; the input itself stays aria-hidden.
-      const chooserP = this.window.waitForEvent('filechooser')
-      await this.library.getByRole('button', { name: 'Import', exact: true }).click()
-      const chooser = await chooserP
-      await chooser.setFiles(path.join(__dirname, '..', 'fixtures', 'importable-agent.json'))
-      const confirm = this.window.getByRole('alertdialog', { name: `Import “${name}”?` })
-      await expect(confirm).toBeVisible()
-      await confirm.getByRole('button', { name: 'Import', exact: true }).click()
-      await expect(confirm).toBeHidden()
+      await this.pickAndConfirmImport(name)
       // A re-run already holds an Agent with this name, so the import can land as
       // "{name} (import)". Count the rows instead of expecting one match.
       await expect(agents).toHaveCount(before + 1)
+      await this.close()
+    })
+  }
+
+  /**
+   * Import an Agent file into a Library opened through a Session's schedules entry,
+   * which lists only that Session's Agents: the import must clear the filter, so
+   * the fresh Agent is listed and selected instead of hidden by it.
+   */
+  async importAgentFileThroughSessionFilter(name: string): Promise<void> {
+    await test.step(`Import the Agent file "${name}" through the Session filter`, async () => {
+      const banner = this.library.getByText(/Agents scheduled in/)
+      await expect(banner).toBeVisible()
+      await this.pickAndConfirmImport(name)
+      await expect(banner).toBeHidden()
+      // The fresh Agent is selected under its deduped name, which the already
+      // scheduled Agent of the same file never carries.
+      await expect(this.library.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
+        new RegExp(`^${escapeRegExp(name)} \\(import`),
+      )
       await this.close()
     })
   }

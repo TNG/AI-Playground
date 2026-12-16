@@ -54,7 +54,9 @@ async function importPending(): Promise<void> {
   importing.value = true
   try {
     const result = await agentTasks.importAgentShare(share)
-    if (result.ok) ui.selectLibraryAgent(result.task.id)
+    // Like New Agent: openAgentLibrary clears any Session filter, so the imported
+    // Agent is selected where a selectLibraryAgent would have kept it hidden.
+    if (result.ok) ui.openAgentLibrary({ agentId: result.task.id })
   } finally {
     importing.value = false
     pendingImport.value = null

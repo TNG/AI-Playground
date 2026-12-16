@@ -118,6 +118,10 @@ export class AgentLibraryPage {
   async importAgentFile(name: string): Promise<void> {
     await test.step(`Import the Agent file "${name}"`, async () => {
       await this.open()
+      const agents = this.library
+        .getByRole('navigation', { name: 'Agents' })
+        .getByRole('button', { name: new RegExp(`^${escapeRegExp(name)}`) })
+      const before = await agents.count()
       // The file chooser opens from the Import button; the input itself stays aria-hidden.
       const chooserP = this.window.waitForEvent('filechooser')
       await this.library.getByRole('button', { name: 'Import', exact: true }).click()
@@ -127,13 +131,9 @@ export class AgentLibraryPage {
       await expect(confirm).toBeVisible()
       await confirm.getByRole('button', { name: 'Import', exact: true }).click()
       await expect(confirm).toBeHidden()
-      // A re-run of the suite already holds the Agent, so a duplicate import lands as
-      // "{name} (import)"; both must satisfy the check.
-      await expect(
-        this.library
-          .getByRole('navigation', { name: 'Agents' })
-          .getByRole('button', { name: new RegExp(`^${escapeRegExp(name)}`) }),
-      ).toBeVisible()
+      // A re-run already holds an Agent with this name, so the import can land as
+      // "{name} (import)". Count the rows instead of expecting one match.
+      await expect(agents).toHaveCount(before + 1)
       await this.close()
     })
   }

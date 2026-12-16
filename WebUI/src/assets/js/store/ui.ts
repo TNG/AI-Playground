@@ -27,6 +27,9 @@ export const useUIStore = defineStore('ui', () => {
   const agentLibraryView = ref<AgentLibraryView | null>(null)
   const appSettingsOpen = ref(false)
   const appSettingsTab = ref<AppSettingsTab>('app')
+  // A fresh dialog open starts the App tab's group list expanded; an open dialog
+  // keeps it across tab switches.
+  const appSettingsGroupsExpanded = ref(true)
   const componentManagerSubView = ref<ComponentManagerSubView | null>(null)
   // The theme panel docks beside everything above rather than covering it.
   const themePanelOpen = ref(false)
@@ -46,9 +49,15 @@ export const useUIStore = defineStore('ui', () => {
   const sessionsPanelCollapsed = useLocalStorage('aipg.sessionsPanelCollapsed', false)
 
   function openAppSettings(tab: AppSettingsTab = 'app') {
+    const fresh = !appSettingsOpen.value
     appSettingsTab.value = tab
     if (tab !== 'components') componentManagerSubView.value = null
+    if (fresh) appSettingsGroupsExpanded.value = true
     appSettingsOpen.value = true
+  }
+
+  function toggleAppSettingsGroups() {
+    appSettingsGroupsExpanded.value = !appSettingsGroupsExpanded.value
   }
 
   function setAppSettingsTab(tab: AppSettingsTab) {
@@ -89,6 +98,8 @@ export const useUIStore = defineStore('ui', () => {
   }
 
   function openComponentManager(subView: ComponentManagerSubView | null = null) {
+    const fresh = !appSettingsOpen.value
+    if (fresh) appSettingsGroupsExpanded.value = true
     appSettingsOpen.value = true
     appSettingsTab.value = 'components'
     componentManagerSubView.value = subView
@@ -180,7 +191,9 @@ export const useUIStore = defineStore('ui', () => {
     sessionsPanelCollapsed,
     appSettingsOpen,
     appSettingsTab,
+    appSettingsGroupsExpanded,
     openAppSettings,
+    toggleAppSettingsGroups,
     setAppSettingsTab,
     toggleAppSettings,
     closeAppSettings,

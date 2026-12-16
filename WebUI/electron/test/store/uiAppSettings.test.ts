@@ -152,6 +152,65 @@ describe('The Model Library tab', () => {
   })
 })
 
+describe('The App tab group jump list', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('starts expanded and toggles', () => {
+    const ui = useUIStore()
+
+    expect(ui.appSettingsGroupsExpanded).toBe(true)
+
+    ui.toggleAppSettingsGroups()
+    expect(ui.appSettingsGroupsExpanded).toBe(false)
+
+    ui.toggleAppSettingsGroups()
+    expect(ui.appSettingsGroupsExpanded).toBe(true)
+  })
+
+  it('keeps its state across top-tab switches while the dialog stays open', () => {
+    const ui = useUIStore()
+    ui.openAppSettings()
+    ui.toggleAppSettingsGroups()
+
+    ui.setAppSettingsTab('components')
+    ui.setAppSettingsTab('app')
+
+    expect(ui.appSettingsGroupsExpanded).toBe(false)
+  })
+
+  it('starts expanded again on a fresh dialog open', () => {
+    const ui = useUIStore()
+    ui.openAppSettings()
+    ui.toggleAppSettingsGroups()
+    ui.closeAppSettings()
+
+    ui.openAppSettings()
+
+    expect(ui.appSettingsGroupsExpanded).toBe(true)
+  })
+
+  it('starts expanded on a fresh open through the Component Manager button', () => {
+    const ui = useUIStore()
+    ui.openAppSettings()
+    ui.toggleAppSettingsGroups()
+    ui.closeAppSettings()
+
+    ui.toggleComponentManager()
+
+    expect(ui.appSettingsGroupsExpanded).toBe(true)
+  })
+
+  it('keeps its state when the Component Manager opens while the dialog is showing', () => {
+    const ui = useUIStore()
+    ui.openAppSettings()
+    ui.toggleAppSettingsGroups()
+
+    ui.openComponentManagerChannels()
+
+    expect(ui.appSettingsGroupsExpanded).toBe(false)
+  })
+})
+
 describe('The theme panel', () => {
   beforeEach(() => setActivePinia(createPinia()))
 

@@ -42,3 +42,8 @@ while it is on disk, and only once it is gone too by a fresh one. Taking any oth
 Session keeps it as a detached folder, so the Artifacts made there still resolve, and adding it
 again brings back the same entry. Deleting a Session moves only its
 app-created Workspace to the Trash, and a folder the user chose is never deleted or renamed.
+
+The app-created folder's name keeps only letters, digits and ` _-.~+@=,`, and a clash takes a
+` 2` suffix rather than ` (2)`: Hermes refuses a terminal working directory holding anything else.
+A rename whose new path cannot be saved in `session.json` is moved back, so the record never
+points at a folder that has gone.

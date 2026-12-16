@@ -3,22 +3,24 @@
 export const UNTITLED_WORKSPACE = 'New session'
 
 const WINDOWS_PATH_LIMIT = 259
-const CLASH_SUFFIX_ROOM = ' (99)'.length
+const CLASH_SUFFIX_ROOM = ' 99'.length
 const ARTIFACT_NAME_ROOM = 60
 const TITLE_MAX = 80
 const TITLE_MIN = 8
 
 const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i
 
-const ILLEGAL = /[<>:"/\\|?*\u0000-\u001f\u007f]/g
+// Hermes refuses a terminal working directory holding any other character (terminal_tool_guards.py).
+const NOT_WORKDIR_SAFE = /[^\p{L}\p{N} _\-.~+@=,]/gu
 
 function trimEnds(name: string): string {
   return name.replace(/^[\s.]+|[\s.]+$/g, '')
 }
 
-/** `name` with what Windows, macOS or Linux refuse in a folder name removed or escaped. */
+/** `name` as a folder name every OS takes and Hermes can work in: letters, digits, ` _-.~+@=,`. */
 export function safeFolderName(name: string): string {
-  const cleaned = trimEnds(name.replace(ILLEGAL, ' ').replace(/\s+/g, ' '))
+  const kept = name.normalize('NFC').replace(/['’]/g, '').replace(NOT_WORKDIR_SAFE, ' ')
+  const cleaned = trimEnds(kept.replace(/\s+/g, ' '))
   const dot = cleaned.indexOf('.')
   const stem = dot === -1 ? cleaned : cleaned.slice(0, dot)
   return RESERVED.test(stem) ? `${stem}_${cleaned.slice(stem.length)}` : cleaned

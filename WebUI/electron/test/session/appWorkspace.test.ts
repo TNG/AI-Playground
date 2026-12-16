@@ -20,6 +20,22 @@ vi.mock('../../observability/logger', () => ({
   appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
+// How many more session.json writes succeed before one fails as Windows fails a held-open file.
+const sessionWrites = vi.hoisted(() => ({ left: Infinity }))
+
+vi.mock('../../persist/fsJsonStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../persist/fsJsonStore')>()
+  return {
+    ...actual,
+    atomicWriteJson: async (file: string, data: unknown) => {
+      if (file.endsWith('session.json') && sessionWrites.left-- <= 0) {
+        throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+      }
+      return actual.atomicWriteJson(file, data)
+    },
+  }
+})
+
 const { createSession, renameSession, resetSessionsForTest, setSessionDeps } =
   await import('../../session/sessions')
 const { readSessionFolders, addSessionFolder, starSessionFolder } =
@@ -43,6 +59,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 10, 19, 9, 0))
   setSessionDeps({ isDemoMode: () => false })
+  sessionWrites.left = Infinity
 })
 
 afterEach(async () => {
@@ -129,12 +146,12 @@ describe("a new Session's app-created Workspace", () => {
   it('gets a suffix when the name is taken', async () => {
     const first = await createSession()
     const second = await createSession()
-    await fs.mkdir(path.join(readable(), '2026-11-19 New session (2)'), { recursive: true })
+    await fs.mkdir(path.join(readable(), '2026-11-19 New session 2'), { recursive: true })
 
     await ensureSessionWorkspace(first.id)
     const dir = await ensureSessionWorkspace(second.id)
 
-    expect(path.basename(dir)).toBe('2026-11-19 New session (3)')
+    expect(path.basename(dir)).toBe('2026-11-19 New session 3')
     expect((await workspaceOf(second.id)).hostPath).toBe(dir)
   })
 
@@ -170,6 +187,28 @@ describe('renaming the app-created Workspace with the Session', () => {
     expect(await onDisk()).toEqual(['2026-11-19 Cat poster'])
     expect(after.slug).toBe(before.slug)
     expect(after.id).toBe(before.id)
+    const [entry] = await readHistoryEntries(id)
+    const file = artifactHostPath(id, entry.artifacts[0], await readSessionFolders(id))
+    expect(await fs.readFile(file!, 'utf8')).toBe('bytes of fox.png')
+  })
+
+  it('moves the folder back when its new path cannot be saved', async () => {
+    const { id } = await createSession()
+    await imageTurn(id, 'fox.png')
+    const before = await workspaceOf(id)
+    const moved: Array<[string, string]> = []
+    const stop = onWorkspaceRenamed((from, to) => moved.push([from, to]))
+    try {
+      // The title is saved; the Workspace's new path is not.
+      sessionWrites.left = 1
+      await renameSession(id, 'Cat poster')
+    } finally {
+      stop()
+    }
+
+    expect(await onDisk()).toEqual([path.basename(before.hostPath)])
+    expect((await workspaceOf(id)).hostPath).toBe(before.hostPath)
+    expect(moved).toEqual([])
     const [entry] = await readHistoryEntries(id)
     const file = artifactHostPath(id, entry.artifacts[0], await readSessionFolders(id))
     expect(await fs.readFile(file!, 'utf8')).toBe('bytes of fox.png')
@@ -223,7 +262,7 @@ describe('renaming the app-created Workspace with the Session', () => {
       stop()
     }
 
-    const hostPath = path.join(readable(), '2026-11-19 Cat poster (2)')
+    const hostPath = path.join(readable(), '2026-11-19 Cat poster 2')
     expect((await workspaceOf(id)).hostPath).toBe(hostPath)
     expect(moved[0]?.[1]).toBe(hostPath)
   })

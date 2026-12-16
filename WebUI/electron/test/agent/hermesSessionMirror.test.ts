@@ -119,6 +119,31 @@ describe('grouping a transcript into turns', () => {
     ).toEqual([expect.objectContaining({ ask: expect.objectContaining({ id: 3 }) })])
   })
 
+  it('keeps a turn open across a reply that only announced its work, and drops the nudge', () => {
+    const ask = { id: 3, role: 'user', content: 'add a title image' }
+    const announced = {
+      id: 4,
+      role: 'assistant',
+      content: 'Generating it now with Pro 2 Image at 16:9:',
+      finish_reason: 'incomplete',
+    }
+    const nudge = { id: 5, role: 'user', content: 'Continue: do the work you described.' }
+    const call = {
+      id: 6,
+      role: 'assistant',
+      content: '',
+      tool_calls: [{ id: 'c1', function: { name: 'mcp__aipg__media', arguments: '{}' } }],
+    }
+    const result = { id: 7, role: 'tool', tool_call_id: 'c1', content: 'title.png' }
+    const done = { id: 8, role: 'assistant', content: 'Added the title image.' }
+
+    expect(completeExchanges([ask, announced])).toEqual([])
+    expect(completeExchanges([ask, announced, nudge, call, result])).toEqual([])
+    expect(completeExchanges([ask, announced, nudge, call, result, done])).toEqual([
+      { ask, rows: [announced, call, result, done] },
+    ])
+  })
+
   it("skips Hermes' hidden scaffolding", () => {
     const hidden = { id: 7, role: 'user', content: 'nudge', display_kind: 'hidden' }
     expect(completeExchanges([...DASHBOARD_TURN, hidden])).toHaveLength(1)

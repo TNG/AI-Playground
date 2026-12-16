@@ -280,7 +280,7 @@ describe('migrating older Sessions to the new layout', () => {
     expect(await tree(readable())).toEqual(
       [
         path.join('2026-11-19 New session', 'dog.png'),
-        path.join('2026-11-19 New session (2)', 'bird.png'),
+        path.join('2026-11-19 New session 2', 'bird.png'),
       ].sort(),
     )
   })

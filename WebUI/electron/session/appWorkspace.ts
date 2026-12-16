@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { emitSessionChanged } from '../kernel/kernelBus'
 import { appLoggerInstance } from '../observability/logger'
-import { createFreeFolder, ensureFolder, renameToFree } from '../persist/fileOps'
+import { createFreeFolder, ensureFolder, moveEntry, renameToFree } from '../persist/fileOps'
 import { appWorkspacesRoot } from '../persist/sessionFiles'
 import { appWorkspaceName } from './appWorkspaceName'
 import { newFolderId, sessionFolderListOf, withSessionFolderList } from './sessionFolderList'
@@ -46,8 +46,8 @@ function followsTitle(entry: SessionFolderEntry): boolean {
 
 function isSuffixed(base: string, name: string): boolean {
   if (base === name) return true
-  const suffix = base.startsWith(`${name} (`) ? base.slice(name.length) : ''
-  return /^ \(\d+\)$/.test(suffix)
+  const suffix = base.startsWith(`${name} `) ? base.slice(name.length) : ''
+  return /^ \d+$/.test(suffix)
 }
 
 async function created(entry: SessionFolderEntry): Promise<SessionFolderEntry> {
@@ -124,8 +124,7 @@ async function followed(entry: SessionFolderEntry, name: string): Promise<Sessio
  */
 export async function followSessionTitle(sessionId: string): Promise<void> {
   if (sessionTurnOf(sessionId)) return
-  const moved: { from: string; to: string }[] = []
-  await changeEntries(sessionId, async (current) => {
+  await moveWorkspace(sessionId, async (current, moved) => {
     if (sessionTurnOf(sessionId)) return null
     const list = sessionFolderListOf(current)
     const workspace = workspaceEntryOf(list)
@@ -135,8 +134,6 @@ export async function followSessionTitle(sessionId: string): Promise<void> {
     if (!workspace.planned) moved.push({ from: workspace.hostPath, to: renamed.hostPath })
     return list.folders.map((folder) => (folder === workspace ? renamed : folder))
   })
-  const [rename] = moved
-  if (rename) emitWorkspaceRenamed(rename.from, rename.to)
 }
 
 /**
@@ -145,8 +142,7 @@ export async function followSessionTitle(sessionId: string): Promise<void> {
  * holds its absolute paths, and the next turn would write into a folder that no longer exists.
  */
 export async function nameWorkspaceForTurn(sessionId: string, title: string): Promise<void> {
-  const moved: { from: string; to: string }[] = []
-  await changeEntries(sessionId, async (current) => {
+  await moveWorkspace(sessionId, async (current, moved) => {
     if (current.renamed || current.title || !title) return null
     const list = sessionFolderListOf(current)
     const workspace = workspaceEntryOf(list)
@@ -159,6 +155,29 @@ export async function nameWorkspaceForTurn(sessionId: string, title: string): Pr
     if (!workspace.planned) moved.push({ from: workspace.hostPath, to: renamed.hostPath })
     return list.folders.map((folder) => (folder === workspace ? renamed : folder))
   })
+}
+
+type Move = { from: string; to: string }
+
+/**
+ * Changes the Session's folder entries, which may move its Workspace on disk. A move whose entry
+ * could not be saved is undone, or session.json would point every Artifact at a folder now gone.
+ */
+async function moveWorkspace(
+  sessionId: string,
+  change: (file: SessionFile, moved: Move[]) => Promise<SessionFolderEntry[] | null>,
+): Promise<void> {
+  const moved: Move[] = []
+  try {
+    await changeEntries(sessionId, (current) => change(current, moved))
+  } catch (error) {
+    for (const { from, to } of moved.reverse()) {
+      await moveEntry(to, from).catch((undo) =>
+        appLoggerInstance.error(`could not move ${to} back to ${from}: ${String(undo)}`, LOG_SCOPE),
+      )
+    }
+    throw error
+  }
   const [rename] = moved
   if (rename) emitWorkspaceRenamed(rename.from, rename.to)
 }

@@ -20,10 +20,22 @@ describe("an app-created Workspace's name", () => {
     expect(appWorkspaceName(NOV_19, 'Wait for it... ', ROOT)).toBe('2026-11-19 Wait for it')
   })
 
+  it('keeps only what Hermes accepts in a working directory', () => {
+    expect(appWorkspaceName(NOV_19, 'Build a tech blog that summa…', ROOT)).toBe(
+      '2026-11-19 Build a tech blog that summa',
+    )
+    expect(appWorkspaceName(NOV_19, "Dario's (TIME) pick! #1 & more", ROOT)).toBe(
+      '2026-11-19 Darios TIME pick 1 more',
+    )
+    expect(appWorkspaceName(NOV_19, 'Café 東京 v2.1, A+B=C', ROOT)).toBe(
+      '2026-11-19 Café 東京 v2.1, A+B=C',
+    )
+  })
+
   it('caps the title so the deepest Artifact path stays under the Windows limit', () => {
     const long = 'word '.repeat(100)
     const name = appWorkspaceName(NOV_19, long, ROOT)
-    const deepest = `${ROOT}\\${name} (99)\\${'x'.repeat(60)}`
+    const deepest = `${ROOT}\\${name} 99\\${'x'.repeat(60)}`
     expect(deepest.length).toBeLessThan(260)
     expect(name.startsWith('2026-11-19 word word')).toBe(true)
     expect(name).not.toMatch(/[ .]$/)

@@ -9,6 +9,11 @@ export type AppLogFile = { name: string; day: string; path: string; size: number
 
 /** The `aip-YYYY-MM-DD.log` files in a directory; null when the directory cannot be read. */
 export function listAppLogFiles(directory: string): AppLogFile[] | null {
+  return listDailyLogFiles(directory, APP_LOG_FILE_PATTERN)
+}
+
+/** Files whose name matches `pattern`, its first group being the UTC day; null when unreadable. */
+export function listDailyLogFiles(directory: string, pattern: RegExp): AppLogFile[] | null {
   let names: string[]
   try {
     names = fs.readdirSync(directory)
@@ -17,7 +22,7 @@ export function listAppLogFiles(directory: string): AppLogFile[] | null {
   }
   const files: AppLogFile[] = []
   for (const name of names) {
-    const match = APP_LOG_FILE_PATTERN.exec(name)
+    const match = pattern.exec(name)
     if (!match) continue
     const filePath = path.join(directory, name)
     try {

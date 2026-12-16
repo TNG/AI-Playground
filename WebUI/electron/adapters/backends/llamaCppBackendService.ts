@@ -6,7 +6,8 @@ import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import * as filesystem from 'fs-extra'
 import { app, type BrowserWindow } from 'electron'
-import { appLoggerInstance } from '../../observability/logger.ts'
+import { appLoggerInstance, fallbackLogDirectory } from '../../observability/logger.ts'
+import { createLlamaServerLog } from '../../observability/llamaServerLog.ts'
 import { packagedResourcesRoot } from '../../kernel/aipgRoot.ts'
 import { createEnhancedErrorDetails, type ApiService, type ErrorDetails } from './service.ts'
 import { emitServiceUpdate } from '../../kernel/kernelBus.ts'
@@ -142,6 +143,11 @@ const SERVER_OUTPUT_TAIL_LINES = 12
 // those lines still have to be recognised as ordinary output rather than
 // dropped.
 export const SERVER_LOG_LEVEL_PATTERN = /^(?:[\d.:]+\s+)?([IWED])\s/
+
+const llamaServerLog = createLlamaServerLog({
+  directory: () => appLoggerInstance.pathToLogFiles,
+  fallbackDirectory: fallbackLogDirectory,
+})
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 
@@ -1873,6 +1879,8 @@ export class LlamaCppBackendService implements ApiService {
    * neither. The trailing partial line is held back until it completes or
    * `flush()` is called at exit — a process that aborts mid-line still gets its
    * last words read.
+   *
+   * Non-debug lines also go to `llama-server-YYYY-MM-DD.log` for the Bug Report.
    */
   private captureServerOutput(
     label: string,
@@ -1892,6 +1900,7 @@ export class LlamaCppBackendService implements ApiService {
       if (tail.length > SERVER_OUTPUT_TAIL_LINES) tail.shift()
 
       const level = SERVER_LOG_LEVEL_PATTERN.exec(line)?.[1]
+      if (level !== 'D') llamaServerLog.append(label, line)
       if (level === 'E') {
         this.appLogger.error(`${label} ${line}`, this.name)
       } else if (level === 'W') {

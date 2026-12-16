@@ -376,9 +376,9 @@ _Avoid_: developer mode, debug mode, dev mode, dev-only, debug build
 
 **Bug Report**:
 A developer-only, per-Session bundle the user saves and attaches to a bug report. It carries the
-Session's record, its history ledger, the app logs that overlap the Session, the harness records
-it references, and the machine's environment. Conversation text is included; attachments and
-Workspace media never are.
+Session's record, its history ledger, the app and llama-server logs that overlap the Session, the
+harness records it references, and the machine's environment. Conversation text is included;
+attachments and Workspace media never are.
 _Avoid_: support bundle, diagnostics bundle, log dump, export
 
 ## Components

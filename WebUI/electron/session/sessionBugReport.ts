@@ -11,6 +11,12 @@ import { sessionTurnOf, sessionTurnStartedAt } from './sessionTurns'
 import { readHistoryFile, readSessionFile, readSessionFileText } from '../persist/sessionFiles'
 import { fallbackLogDirectory, listAppLogFiles, type AppLogFile } from '../observability/logger'
 import type { RecentLogSnapshot } from '../observability/recentLogBuffer'
+import { listLlamaServerLogFiles } from '../observability/llamaServerLog'
+import {
+  LLAMA_SERVER_LOG_CAP_BYTES,
+  LLAMA_SERVER_REPORT_NAME,
+  collectLlamaServerLog,
+} from './bugReportLlamaServerLog'
 import { stripInlineMedia } from './bugReportInlineMedia'
 import { homeScrubber, type TextMapper } from './bugReportText'
 import {
@@ -273,6 +279,16 @@ function chooseAppLogs(deps: BugReportDeps): AppLogFile[] {
   return primary ?? []
 }
 
+function chooseLlamaServerLogs(deps: BugReportDeps): AppLogFile[] {
+  const primary = listLlamaServerLogFiles(deps.logDirectory)
+  if (primary && primary.length > 0) return primary
+  const fallbackDirectory = deps.fallbackLogDirectory ?? fallbackLogDirectory()
+  if (fallbackDirectory && fallbackDirectory !== deps.logDirectory) {
+    return listLlamaServerLogFiles(fallbackDirectory) ?? []
+  }
+  return []
+}
+
 function selectLogDays(
   files: AppLogFile[],
   createdAtMs: number,
@@ -355,6 +371,7 @@ type ManifestSections = {
   droppedSummaryDays: string[]
   comfy: ComfyLog | null
   hermes: string[]
+  llamaServer: string[]
   recent: string[]
 }
 
@@ -380,13 +397,14 @@ function manifestFor(sections: ManifestSections) {
     `Window: UTC days ${sections.startDay} .. ${sections.endDay} (Session creation day through report day).`,
     'Each aip-YYYY-MM-DD.log holds one UTC day.',
     `Budget: ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes, spent newest day first.`,
-    `The ComfyUI log is counted first, then the Hermes logs, then ${RECENT_LOG_NAME}, then the app`,
-    'log days.',
+    `The ComfyUI log is counted first, then the Hermes logs, then ${LLAMA_SERVER_REPORT_NAME}, then`,
+    `${RECENT_LOG_NAME}, then the app log days.`,
     '',
     ...sections.days.map(dayLine),
     ...sections.droppedSummaryDays,
     ...comfyLines(sections.comfy),
     ...sections.hermes,
+    ...sections.llamaServer,
     ...sections.recent,
   ]
   return `${lines.join('\n')}\n`
@@ -506,6 +524,17 @@ async function collectLogs(
     entries.push({ entry: `${HERMES_LOGS_DIR}/${log.name}`, data: log.data })
   }
 
+  const llamaServer = await collectLlamaServerLog({
+    files: chooseLlamaServerLogs(deps),
+    startMs: createdAtMs,
+    endMs: now.getTime(),
+    budget,
+    scrubHome,
+  })
+  if (llamaServer.data) {
+    entries.push({ entry: `${LOGS_DIR}/${LLAMA_SERVER_REPORT_NAME}`, data: llamaServer.data })
+  }
+
   const recent = recentAppLog(recentLog, hermes.windows)
   const recentData = recentLogEntry(recent, budget, scrubHome)
   if (recentData) entries.push({ entry: `${LOGS_DIR}/${RECENT_LOG_NAME}`, data: recentData })
@@ -525,6 +554,7 @@ async function collectLogs(
       droppedSummaryDays: droppedSummaryDayLines(days, summaries.sourceDays),
       comfy,
       hermes: hermes.manifest,
+      llamaServer: llamaServer.manifest,
       recent: recent.manifest,
     }),
   }
@@ -620,6 +650,10 @@ function readmeFor({
       '  few seconds); one line per entry as <utc-iso>|<level>|<source>|<message>, with the',
       "  user's home folder replaced by ~. Earlier runs are not covered.",
       `${LOGS_DIR}/comfyui_<port>.log - the running ComfyUI backend's current log, when it overlaps.`,
+      `${LOGS_DIR}/${LLAMA_SERVER_REPORT_NAME} - every llama-server (LLM and embedding) line written during the`,
+      "  Session's lifetime, debug lines excepted, as <utc-iso>|<[LLM] or [Embedding]>|<line>: model",
+      '  load, slot selection, prompt-cache reuse and timings. Lines of other Sessions running in the',
+      "  same time span appear too. The user's home folder is replaced by ~.",
       `${HERMES_LOGS_DIR}/agent.log - Hermes' own log cut to this Session: lines tagged with one of its`,
       '  Hermes Harness Session ids, plus untagged lines inside its Hermes turns (padded a few',
       "  seconds), minus Hermes' startup noise. Lines are verbatim, in the reporter's local time,",
@@ -641,12 +675,14 @@ function readmeFor({
       "aiDAPTIV's own debug log is not included; only logs that reach the app log are.",
       'Once the app window is open, main-process warn and error lines reach the app log file only',
       'through the renderer console, at most 10 lines a second, relabelled "renderer". Info lines',
-      `reach it not at all; they are only in ${RECENT_LOG_NAME}, for the run the report was made in.`,
+      `reach it not at all; they are only in ${RECENT_LOG_NAME}, for the run the report was made in`,
+      `(llama-server's own are in ${LLAMA_SERVER_REPORT_NAME}).`,
       'So a sparse app log does not mean the app was quiet.',
       "This archive includes the Session's conversation text, so treat it as sensitive.",
       'Attachments, the Session Workspace, generated media and Mounted Folders are never included.',
       `App logs are limited to ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes in total,`,
-      `ComfyUI and Hermes included; Hermes' files take at most ${formatBytes(HERMES_LOG_CAP_BYTES)} of it.`,
+      `ComfyUI, Hermes and llama-server included; Hermes' files take at most ${formatBytes(HERMES_LOG_CAP_BYTES)}`,
+      `of it, ${LLAMA_SERVER_REPORT_NAME} at most ${formatBytes(LLAMA_SERVER_LOG_CAP_BYTES)}.`,
       'Newest entries are kept; an oversized newest entry is truncated to its tail and older days',
       'are dropped.',
       'Untagged Hermes lines are selected by time only, so lines of a turn that ran in another Session',

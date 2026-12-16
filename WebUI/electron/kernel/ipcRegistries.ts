@@ -75,6 +75,8 @@ export type CameraCaptureInvokeName = Extract<MainInvokeChannelName, `cameraCapt
 export type CameraCaptureSendName = Extract<MainSendChannelName, `cameraCapture:${string}`>
 export type DemoModeInvokeName = Extract<MainInvokeChannelName, `demoMode:${string}`>
 export type DemoModeSendName = Extract<MainSendChannelName, `demoMode:${string}`>
+export type AiCacheInvokeName = Extract<MainInvokeChannelName, `aiCache:${string}`>
+export type AiCacheSendName = Extract<MainSendChannelName, `aiCache:${string}`>
 
 /** The core registry's names (batch D): every main channel no prefix domain claims. */
 export type CoreInvokeName = Exclude<
@@ -99,6 +101,7 @@ export type CoreInvokeName = Exclude<
   | KernelInvokeName
   | CameraCaptureInvokeName
   | DemoModeInvokeName
+  | AiCacheInvokeName
 >
 
 export type CoreSendName = Exclude<
@@ -123,6 +126,7 @@ export type CoreSendName = Exclude<
   | KernelSendName
   | CameraCaptureSendName
   | DemoModeSendName
+  | AiCacheSendName
 >
 
 export function registerInvokeHandlers<Names extends InvokeChannelName>(

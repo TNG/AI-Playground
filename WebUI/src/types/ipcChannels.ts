@@ -51,6 +51,13 @@ import type { ModelLibraryScan } from '@/assets/js/models/types'
 import type { ModelLists, ModelPaths } from '@/assets/js/store/models'
 import type { EmbedInquiry, IndexedDocument } from '@/types/rag'
 import type { PhisonKmIngestConfig, WarmupRequest } from './phisonKmRag'
+import type {
+  AiCacheDeleteRequest,
+  AiCacheDeleteResult,
+  AiCacheEngine,
+  AiCacheListing,
+  AiCacheScan,
+} from './aiCacheIpc'
 
 export type IpcOwner = 'main' | 'homeAgent'
 export type IpcKind = 'invoke' | 'send' | 'push'
@@ -744,6 +751,27 @@ export const CHANNELS = {
     owner: 'main',
     args: [] as const,
     result: null as unknown as HardwareRecommendationResult,
+  },
+  /** The aiDAPTIV cache volume's size and what no engine's cache tool covers; quick. */
+  'aiCache:scan': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as const,
+    result: null as unknown as IpcDataResult<AiCacheScan>,
+  },
+  /** One engine's caches by model, from its own cache tool; takes seconds. */
+  'aiCache:list': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [AiCacheEngine],
+    result: null as unknown as IpcDataResult<AiCacheListing>,
+  },
+  /** Deletes entries of the last listing; stops the app's own servers of their engines first. */
+  'aiCache:delete': {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [AiCacheDeleteRequest],
+    result: null as unknown as IpcDataResult<AiCacheDeleteResult>,
   },
   /** Whether a Phison SSD is installed (Windows probe; a settings flag can force it). */
   detectPhisonSsd: {

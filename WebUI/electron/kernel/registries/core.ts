@@ -58,6 +58,7 @@ import {
 } from '../../adapters/hardware/computeMetrics'
 import { readLlamaCppVramInputs } from '../../adapters/vram/llamaCppVramInputs'
 import { cancelKmDocumentWarmup, warmupKmDocument } from '../../chat/phisonKmWarmup'
+import { isPhisonAiCacheFirmware } from '../../adapters/hardware/aiCacheVolume'
 import { readRemoteLlamaCppVramInputs } from '../../adapters/vram/remoteGgufMeta'
 import type { setVerboseLogging } from '../../agent/piAgentLog.ts'
 import type {
@@ -842,10 +843,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
         const parsed = JSON.parse(trimmed) as
           { FirmwareVersion?: string } | Array<{ FirmwareVersion?: string }>
         const disks = Array.isArray(parsed) ? parsed : [parsed]
-        const detected = disks.some((d) => {
-          const fw = d.FirmwareVersion
-          return typeof fw === 'string' && fw.toUpperCase().startsWith('EVFZ')
-        })
+        const detected = disks.some((d) => isPhisonAiCacheFirmware(d.FirmwareVersion))
         return { detected }
       } catch (e) {
         deps.appLogger.warn(`detectPhisonSsd failed: ${e}`, 'electron-backend')

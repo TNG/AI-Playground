@@ -37,6 +37,7 @@ import { mapServiceNameToDisplayName, compareVersions } from '@/lib/utils'
 import { isOnDemandBackend } from '@/lib/onDemandBackends'
 import { z } from 'zod'
 import SettingsMenu from '@/components/SettingsMenu.vue'
+import AiCacheDialog from '@/components/AiCacheDialog.vue'
 
 const props = defineProps<{
   backend: BackendServiceName
@@ -55,6 +56,8 @@ const isSetUp = computed(
 const menuOpen = ref(false)
 const settingsDialogOpen = ref(false)
 const reinstallDialogOpen = ref(false)
+const aiCacheDialogOpen = ref(false)
+const showAiCache = computed(() => props.backend === 'sdcpp-backend' && isSetUp.value)
 
 // Backend-specific validation schemas
 const getFormSchema = (backend: BackendServiceName) => {
@@ -373,7 +376,8 @@ const showMenuButton = computed(
     showReinstall.value ||
     showSettings.value ||
     showVersionAction.value ||
-    showHomeAgentSetup.value,
+    showHomeAgentSetup.value ||
+    showAiCache.value,
 )
 </script>
 
@@ -404,7 +408,13 @@ const showMenuButton = computed(
     <DropdownMenuItem v-if="showSettings" @select="settingsDialogOpen = true">{{
       i18nState.COM_SETTINGS
     }}</DropdownMenuItem>
+
+    <DropdownMenuItem v-if="showAiCache" @select="aiCacheDialogOpen = true">{{
+      i18nState.AI_CACHE_MENU
+    }}</DropdownMenuItem>
   </SettingsMenu>
+
+  <AiCacheDialog v-if="showAiCache" v-model:open="aiCacheDialogOpen" />
 
   <AlertDialog v-if="showReinstall" v-model:open="reinstallDialogOpen">
     <AlertDialogContent>

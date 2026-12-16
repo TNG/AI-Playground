@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import SettingsMenu from '@/components/SettingsMenu.vue'
+import AiCacheDialog from '@/components/AiCacheDialog.vue'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,6 +42,7 @@ const i18nState = useI18N().state
 const menuOpen = ref(false)
 const settingsDialogOpen = ref(false)
 const reinstallDialogOpen = ref(false)
+const aiCacheDialogOpen = ref(false)
 
 const llamaInfo = computed(() =>
   backendServices.info.find((s) => s.serviceName === 'llamacpp-backend'),
@@ -178,7 +180,12 @@ async function handlePhisonReinstall() {
     <DropdownMenuItem @select="settingsDialogOpen = true">{{
       i18nState.COM_SETTINGS || 'Settings'
     }}</DropdownMenuItem>
+    <DropdownMenuItem @select="aiCacheDialogOpen = true">{{
+      i18nState.AI_CACHE_MENU
+    }}</DropdownMenuItem>
   </SettingsMenu>
+
+  <AiCacheDialog v-model:open="aiCacheDialogOpen" />
 
   <AlertDialog v-if="showReinstall" v-model:open="reinstallDialogOpen">
     <AlertDialogContent>

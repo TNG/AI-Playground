@@ -23,7 +23,9 @@ export const AgentShareSchema = z.object({
   /** `/agents` on a Channel lists and starts it; false when absent. */
   startableFromChannel: z.boolean().optional(),
   settingsTemplate: AgentShareSettingsSchema,
-  steps: z.array(z.object({ prompt: z.string() })),
+  // The editor's save rules (saveBlocker): at least one Step, and none blank — so an
+  // imported Agent can never run with no instructions.
+  steps: z.array(z.object({ prompt: z.string().refine((prompt) => prompt.trim() !== '') })).min(1),
 })
 export type AgentShare = z.infer<typeof AgentShareSchema>
 

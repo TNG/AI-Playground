@@ -548,13 +548,13 @@ describe('importing an Agent file', () => {
     steps: [{ prompt: 'go' }, { prompt: 'again' }],
   })
 
-  const agentFile = (name: string) =>
+  const agentFile = (name: string, steps = share(name).steps) =>
     new File(
       [
         JSON.stringify({
           kind: 'aipg-agent',
           schemaVersion: AGENT_SHARE_SCHEMA_VERSION,
-          agent: share(name),
+          agent: { ...share(name), steps },
         }),
       ],
       `${name}.json`,
@@ -572,6 +572,28 @@ describe('importing an Agent file', () => {
         userMessage: expect.stringContaining('preset.json'),
       }),
     )
+  })
+
+  it('reports a file whose Steps give an Agent nothing to do', async () => {
+    const { tasks } = await readyStores()
+
+    expect(await tasks.importAgentFile(agentFile('Empty', []))).toBeNull()
+    expect(await tasks.importAgentFile(agentFile('Blank', [{ prompt: ' ' }]))).toBeNull()
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'agent-library/import-invalid',
+        surface: 'toast',
+      }),
+    )
+  })
+
+  it('keeps a valid prompt text unchanged, spaces included', async () => {
+    const { tasks } = await readyStores()
+
+    const parsed = await tasks.importAgentFile(agentFile('Padded', [{ prompt: ' padded ' }]))
+    const result = await tasks.importAgentShare(parsed!)
+    if (!result.ok) return
+    expect(result.task.steps.map((step) => step.prompt)).toEqual([' padded '])
   })
 
   it('adds a new Agent with fresh ids and no runtime fields', async () => {

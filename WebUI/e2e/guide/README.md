@@ -69,17 +69,20 @@ e2e-runs\<batch>\
   passed\run-001\               test-results\ (traces, screenshots), results.json, console.log
   failed\run-004\
   failures\run-004--<test>\     error.md + screenshots of the last 3 steps
-  summary.csv                   one row per test per run: status, duration, failing step, error
+  summary.csv                   one row per test per run: status, duration, failing step, cause, error
 ```
 
 - A run writes straight into its own folder and moves only once Playwright exits, so a crash,
   kill or rerun never overwrites or loses one. Run numbers continue from the highest existing.
 - A run left in `in-progress\` is sorted on the next start (as `incomplete` if it has no results).
+- A failure on the Hybrid Cloud provider's error (model not available, invalid token, timeout) has
+  `provider` as its cause, in `summary.csv` and its `error.md`: it says nothing about the app.
 
 ## Investigating a failure
 
 Start with `failures\run-NNN--<test>\error.md`: the error, the failing guide step, annotations
-(profile, context size, …), the output tail and the trace path. The screenshots beside it show the
+(profile, context size, …), the output tail and the trace path; a failed Exercise 1 review also
+copies the Workspace into the test's results. The screenshots beside it show the
 app's windows at the end of the last steps. Open the trace only if that is not enough:
 
 ```powershell

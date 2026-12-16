@@ -117,7 +117,7 @@ function displayedImageFiles(page: string): string[] {
  */
 async function keepWorkspaceEvidence(
   workspace: string,
-  imagesBefore: Set<string>,
+  imagesBefore?: Set<string>,
 ): Promise<string> {
   const kept = test.info().outputPath('workspace')
   fs.cpSync(workspace, kept, { recursive: true })
@@ -126,12 +126,14 @@ async function keepWorkspaceEvidence(
   const references = [
     ...html.matchAll(/<img\b[^>]*>|url\(\s*["']?[^"')]+["']?\s*\)|\.(png|jpe?g|webp)\b[^"'\s)]*/gi),
   ].map((match) => match[0].slice(0, 200))
-  const newImages = filesIn(workspace, IMAGES).filter((file) => !imagesBefore.has(canonical(file)!))
+  const newImages = imagesBefore
+    ? filesIn(workspace, IMAGES).filter((file) => !imagesBefore.has(canonical(file)!))
+    : undefined
   return [
     `Workspace copied to ${kept}`,
     `Newest page: ${page ?? '(none)'}`,
     `Image references in it:\n  ${references.join('\n  ') || '(none)'}`,
-    `New images in the Workspace:\n  ${newImages.join('\n  ') || '(none)'}`,
+    ...(newImages ? [`New images in the Workspace:\n  ${newImages.join('\n  ') || '(none)'}`] : []),
   ].join('\n')
 }
 
@@ -201,20 +203,33 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
       window,
       '1f. Review: the Workspace folder from the Prompt Toolbar holds a local webpage',
       async () => {
-        await app.main.openWorkspaceFolder()
-        await expect.poll(async () => (await openedPaths(electronApp)).length).toBeGreaterThan(0)
-        const opened = (await openedPaths(electronApp)).at(-1)!
-        expect(fs.realpathSync(opened), 'the toolbar should open the Workspace').toBe(workspace)
+        const errorsBefore = test.info().errors.length
+        const keepEvidence = async () =>
+          test.info().annotations.push({
+            type: 'workspace',
+            description: await keepWorkspaceEvidence(workspace),
+          })
+        try {
+          await app.main.openWorkspaceFolder()
+          await expect.poll(async () => (await openedPaths(electronApp)).length).toBeGreaterThan(0)
+          const opened = (await openedPaths(electronApp)).at(-1)!
+          expect(fs.realpathSync(opened), 'the toolbar should open the Workspace').toBe(workspace)
 
-        const page = newestPage(workspace) ?? ''
-        expect(page, `Hermes should have written a webpage into ${workspace}`).not.toBe('')
-        const html = fs.readFileSync(page, 'utf8')
-        expect
-          .soft(html, 'the page should cite its sources')
-          .toMatch(/<a\b[^>]*\bhref\s*=\s*["']https?:/i)
-        for (const src of imageSources(html).filter((s) => !s.startsWith('data:'))) {
-          expect.soft(src, 'the page should be entirely local').not.toMatch(/^(https?:)?\/\//i)
+          const page = newestPage(workspace) ?? ''
+          expect(page, `Hermes should have written a webpage into ${workspace}`).not.toBe('')
+          const html = fs.readFileSync(page, 'utf8')
+          expect
+            .soft(html, 'the page should cite its sources')
+            .toMatch(/<a\b[^>]*\bhref\s*=\s*["']https?:/i)
+          for (const src of imageSources(html).filter((s) => !s.startsWith('data:'))) {
+            expect.soft(src, 'the page should be entirely local').not.toMatch(/^(https?:)?\/\//i)
+          }
+        } catch (error) {
+          await keepEvidence()
+          throw error
         }
+        // A soft failure does not throw, but the Workspace it found wanting is evidence too.
+        if (test.info().errors.length > errorsBefore) await keepEvidence()
       },
     )
 

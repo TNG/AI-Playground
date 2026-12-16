@@ -32,6 +32,13 @@ const HYBRID_BACKUP_DIR = `${USER_DATA_DIR}-hybrid-backup`
 const LAST_SCREENSHOTS = 3
 const OUTPUT_TAIL_LINES = 80
 const FAILED_STATUSES = new Set(['failed', 'timedOut', 'interrupted'])
+// Failures that are the Hybrid Cloud provider's, not AI Playground's: tagged so they don't hide real ones.
+const PROVIDER_ERRORS = [
+  /is currently not available/i,
+  /\b401\b.*Invalid token/i,
+  /Connect Timeout Error|Request timed out/i,
+  /should be offered by the Hybrid Cloud provider/,
+]
 
 function parseArgs(argv) {
   const options = {
@@ -209,6 +216,12 @@ function outputTail(result) {
   return stripAnsi(text).split('\n').slice(-OUTPUT_TAIL_LINES).join('\n')
 }
 
+/** 'provider' when the test failed on an error of the Hybrid Cloud provider. */
+function causeOf(result) {
+  const text = (result?.errors ?? []).map((e) => stripAnsi(e.message ?? '')).join('\n')
+  return PROVIDER_ERRORS.some((pattern) => pattern.test(text)) ? 'provider' : ''
+}
+
 function writeFailure(failureDir, test, finalRunDir, runDir) {
   fs.mkdirSync(failureDir, { recursive: true })
   const { result } = test
@@ -228,6 +241,7 @@ function writeFailure(failureDir, test, finalRunDir, runDir) {
     `- File: ${test.file}`,
     `- Status: ${result?.status ?? 'no result'} after ${Math.round((result?.duration ?? 0) / 1000)} s`,
     `- Failing step: ${failingStep(result?.steps) ?? 'unknown'}`,
+    ...(causeOf(result) ? ['- Cause: the Hybrid Cloud provider, not AI Playground'] : []),
     ...test.annotations.map((a) => `- ${a.type}: ${a.description ?? ''}`),
     `- Run folder: ${finalRunDir}`,
     ...(trace ? [`- Trace: ${trace.replace(runDir, finalRunDir)}`] : []),
@@ -299,9 +313,10 @@ function summaryRows(runName, report) {
     t.result?.status ?? 'no result',
     Math.round((t.result?.duration ?? 0) / 1000),
     FAILED_STATUSES.has(t.result?.status) ? (failingStep(t.result.steps) ?? '') : '',
+    FAILED_STATUSES.has(t.result?.status) ? causeOf(t.result) : '',
     stripAnsi(t.result?.errors?.[0]?.message ?? '').split('\n')[0],
   ])
-  if (incomplete) rows.push([runName, '(run)', 'incomplete', '', '', reportErrors[0] ?? ''])
+  if (incomplete) rows.push([runName, '(run)', 'incomplete', '', '', '', reportErrors[0] ?? ''])
   return rows
 }
 
@@ -322,7 +337,7 @@ function rebuildSummary(batchDir) {
     .sort((a, b) => Number(a.name.slice(4)) - Number(b.name.slice(4)))
   const rows = runs.flatMap((run) => summaryRows(run.name, readReport(run.dir)))
   const file = path.join(batchDir, 'summary.csv')
-  const header = 'run,test,status,duration_s,failing_step,error\n'
+  const header = 'run,test,status,duration_s,failing_step,cause,error\n'
   const body = rows.map((row) => row.map(csvCell).join(',') + '\n').join('')
   fs.writeFileSync(`${file}.tmp`, header + body)
   fs.renameSync(`${file}.tmp`, file)
@@ -358,7 +373,10 @@ function finalize(batchDir, runName, prunePassed) {
   fs.renameSync(runDir, finalRunDir)
   if (outcome === 'passed' && prunePassed) prune(finalRunDir)
   rebuildSummary(batchDir)
-  log(`${runName}: ${outcome} → ${path.relative(WEBUI_DIR, finalRunDir)}`)
+  const providerOnly =
+    !incomplete && failed.length > 0 && failed.every((t) => causeOf(t.result) === 'provider')
+  const note = providerOnly ? ' (provider errors only)' : ''
+  log(`${runName}: ${outcome}${note} → ${path.relative(WEBUI_DIR, finalRunDir)}`)
   return outcome
 }
 

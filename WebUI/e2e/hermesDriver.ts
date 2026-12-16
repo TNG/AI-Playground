@@ -4,13 +4,8 @@ import { BACKEND_DISPLAY_NAMES } from './backends'
 import { MainPage } from './pages/MainPage'
 import { HarnessSettingsPage } from './pages/HarnessSettingsPage'
 import { type AssistantCapability } from './pages/AssistantSettingsPage'
-import { onLargeGpu, onLargeIntelMachine, onSmallGpu } from './hardware'
-import {
-  chooseChatBackend,
-  type ChatBackend,
-  LARGE_INTEL_CHAT_MODEL,
-  OPENVINO,
-} from './chatBackend'
+import { onLargeGpu, onSmallGpu } from './hardware'
+import { chooseChatBackend, type ChatBackend } from './chatBackend'
 import { hermesStreamDrops } from './mainProcessLog'
 import type { SessionSummary } from '@/types/sessionIpc'
 
@@ -63,16 +58,14 @@ export class HermesDriver {
 
   /** The default 9B loops on Hermes' long multi-step runs (int4 on OVMS above all); 3B active keeps this fast. */
   private static readonly LARGE_GPU_MODEL: Record<ChatBackend['label'], string> = {
-    'llamaCPP - GGUF': 'Qwen3.6-35B-A3B · UD-Q3_K_XL',
-    OpenVINO: LARGE_INTEL_CHAT_MODEL,
+    'llamaCPP - GGUF': 'Qwen4-35B-A3B · UD-Q3_K_XL',
+    OpenVINO: 'Qwen4-35B-A3B · int4',
   }
 
   /** The model the suite pins on this GPU, or null to keep the preset's default. */
   private static pinnedModel(backend: ChatBackend['label']): string | null {
     if (onSmallGpu()) return HermesDriver.SMALL_GPU_MODEL[backend]
-    if (onLargeGpu() || (onLargeIntelMachine() && backend === OPENVINO.label)) {
-      return HermesDriver.LARGE_GPU_MODEL[backend]
-    }
+    if (onLargeGpu()) return HermesDriver.LARGE_GPU_MODEL[backend]
     return null
   }
 

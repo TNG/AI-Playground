@@ -1,14 +1,7 @@
 import { type Page, test, expect } from '@playwright/test'
 import path from 'path'
-import { onLargeIntelMachine } from './hardware'
 import { SetupWizardPage } from './pages/SetupWizardPage'
-import {
-  chooseChatBackend,
-  LARGE_INTEL_CHAT_MODEL,
-  LLAMACPP,
-  OPENVINO,
-  type ChatBackend,
-} from './chatBackend'
+import { chooseChatBackend, LLAMACPP, type ChatBackend } from './chatBackend'
 import { AppShellPage } from './pages/AppShellPage'
 import { SessionsPanelPage } from './pages/SessionsPanelPage'
 import { MainPage, type PromptBarMode } from './pages/MainPage'
@@ -577,10 +570,6 @@ export class AppDriver {
         if (offered.length > 0) await this.settings.selectBackend(chosen.label)
       } else {
         chosen = await this.pickChatBackend()
-      }
-      if (chosen.label === OPENVINO.label && onLargeIntelMachine()) {
-        await test.step(`Pin ${LARGE_INTEL_CHAT_MODEL}, the default on a 16 GB+ Intel machine`, () =>
-          this.settings.selectModel(LARGE_INTEL_CHAT_MODEL))
       }
       // A no-op on OpenVINO GPU, which has no such setting to get wrong.
       await test.step(`Lower the context size to ${contextSize}`, () =>

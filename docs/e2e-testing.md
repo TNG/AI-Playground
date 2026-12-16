@@ -69,13 +69,20 @@ boundaries; everything else belongs in Vitest. All commands run from `WebUI/`.
   through a Playwright action, so no trace, log or agent sees it. safeStorage keeps it, with
   `Local State`, in `ai-playground-e2e`. Only `e2e:guide:loop` restores it from the backup beside
   that folder when it was deleted; before a plain `e2e:guide`, run the setup again.
-- `e2e:guide:loop` (how-to: `WebUI/e2e/guide/README.md`) writes each run straight into `in-progress/run-NNN` (`--output`, JSON report,
-  console log) and only then moves it to `passed/` or `failed/`, so a crash or rerun loses nothing;
-  orphans are sorted on the next start. `failures/run-NNN--<test>/` holds `error.md` (error, failing
-  step, output tail) and the last step screenshots — read those before the trace. `--prune-passed`
-  drops passing runs' traces; `-- <args>` replaces the default `--grep @guide`.
+- `e2e:guide:loop` (how-to: `WebUI/e2e/guide/README.md`) writes each run straight into
+  `in-progress/run-NNN` (`--output`, digest, console log) and only then moves it to `passed/` or
+  `failed/`, so a crash or rerun loses nothing; orphans are sorted on the next start. It copies each
+  failed test's digest folder to `failures/run-NNN--<test>/` and builds `summary.csv` from the
+  digests. `--prune-passed` drops passing runs' traces and videos; `-- <args>` replaces the
+  default `--grep @guide`.
 - Every test keeps a trace and a screenshot, pass or fail — rendering oddities in passing runs are
   worth inspecting (`npx playwright show-trace`).
+- **Every run also writes a digest** (`e2e/failureDigestReporter.ts`): `test-results/failures/`
+  holds `summary.md`/`summary.json` and, per failed test, `error.md` (error, failing step,
+  annotations, output tail, trace path) with its last three screenshots; `test-results/failures.zip`
+  packs it. It is what to copy off another machine — read it before the traces. A failure on the
+  Hybrid Cloud provider's error is tagged `provider`. Each failure is written as its test ends, so
+  a run killed later keeps it.
 
 ## Environment & isolation
 

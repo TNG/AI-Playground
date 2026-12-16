@@ -192,6 +192,10 @@ objects, not inlined in specs.
 - **LAN chat page**: `/new` and `/load` repaint it, so wait for reply text (`sendAndAwaitText`),
   not a bubble count. Bubble names are in `localWebBrowser.ts`.
 
+**Investigating a failed run:** start with `WebUI/test-results/failures/` (or a `failures.zip`
+from another machine): `summary.md`, then each failed test's `error.md` and last screenshots. Open
+a trace only when those are not enough.
+
 **Before claiming e2e changes work:** `npm run typecheck` (covers `e2e/`) and
 `npx playwright test --config playwright-e2e.config.ts --list`.
 

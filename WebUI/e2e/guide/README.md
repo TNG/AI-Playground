@@ -80,6 +80,11 @@ e2e-runs\<batch>\
 
 ## Investigating a failure
 
+Every e2e run, looped or not, writes a digest: `test-results\failures\` (`summary.md`, and per
+failed test `error.md` with its last screenshots) and `test-results\failures.zip`, the file to
+copy off another machine. In the loop each run keeps its own, under its run folder, and the
+failed tests' folders are also copied to the batch's `failures\`.
+
 Start with `failures\run-NNN--<test>\error.md`: the error, the failing guide step, annotations
 (profile, context size, …), the output tail and the trace path; a failed Exercise 1 review also
 copies the Workspace into the test's results. The screenshots beside it show the

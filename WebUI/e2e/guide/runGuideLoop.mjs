@@ -3,9 +3,9 @@
 // crash, a Ctrl+C or a rerun never overwrites or loses a finished run:
 //
 //   e2e-runs/<batch>/in-progress/run-007/   the run under way (sorted on the next start if orphaned)
-//                    passed/run-001/         test-results (traces, screenshots), results.json, console.log
+//                    passed/run-001/         test-results (traces, screenshots, failures/ digest), console.log
 //                    failed/run-004/
-//                    failures/run-004--<test>/   error.md + the last step screenshots, small enough to read
+//                    failures/run-004--<test>/   the digest's error.md + last step screenshots
 //                    summary.csv
 //
 // See README.md beside this file. Usage (from WebUI/): npm run e2e:guide:loop -- [--runs 50] [--prune-passed] [--batch <name>]
@@ -29,16 +29,10 @@ const USER_DATA_DIR = path.join(
   'ai-playground-e2e',
 )
 const HYBRID_BACKUP_DIR = `${USER_DATA_DIR}-hybrid-backup`
-const LAST_SCREENSHOTS = 3
-const OUTPUT_TAIL_LINES = 80
+const DIGEST = 'failures'
+const DIGEST_REPORTER = path.join(WEBUI_DIR, 'e2e', 'failureDigestReporter.ts')
+const INCOMPLETE_TAIL_LINES = 160
 const FAILED_STATUSES = new Set(['failed', 'timedOut', 'interrupted'])
-// Failures that are the Hybrid Cloud provider's, not AI Playground's: tagged so they don't hide real ones.
-const PROVIDER_ERRORS = [
-  /is currently not available/i,
-  /\b401\b.*Invalid token/i,
-  /Connect Timeout Error|Request timed out/i,
-  /should be offered by the Hybrid Cloud provider/,
-]
 
 function parseArgs(argv) {
   const options = {
@@ -63,12 +57,6 @@ function parseArgs(argv) {
 
 const log = (message) => console.log(`[guide-loop] ${message}`)
 const stripAnsi = (text) => text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '')
-const slug = (text) =>
-  text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 60)
 const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
 
 function timestamp() {
@@ -164,12 +152,11 @@ function runPlaywright(runDir, playwrightArgs) {
     'playwright-e2e.config.ts',
     '--output',
     path.join(runDir, 'test-results'),
-    '--reporter=list,json',
+    `--reporter=list,${DIGEST_REPORTER}`,
     ...playwrightArgs,
   ]
   const child = spawn(process.execPath, args, {
     cwd: WEBUI_DIR,
-    env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_FILE: path.join(runDir, 'results.json') },
     stdio: ['inherit', 'pipe', 'pipe'],
   })
   for (const [stream, sink] of [
@@ -188,79 +175,24 @@ function runPlaywright(runDir, playwrightArgs) {
 
 // ── After a run ──────────────────────────────────────────────────────────────
 
-function testsOf(suite, file = suite.file) {
-  const own = (suite.specs ?? []).flatMap((spec) =>
-    spec.tests.map((t) => ({
-      title: spec.title,
-      file: spec.file ?? file,
-      annotations: t.annotations ?? [],
-      result: t.results.at(-1),
-    })),
-  )
-  return [...own, ...(suite.suites ?? []).flatMap((child) => testsOf(child, file))]
-}
-
-/** The title path of the deepest step that failed, e.g. "1c/1e. Viewport: … › expect.toBeVisible". */
-function failingStep(steps, trail = []) {
-  for (const step of steps ?? []) {
-    if (!step.error) continue
-    return failingStep(step.steps, [...trail, step.title]) ?? [...trail, step.title].join(' › ')
+/** The run's digest from failureDigestReporter.ts, or undefined when Playwright never wrote one. */
+function readDigest(runDir) {
+  try {
+    const file = path.join(runDir, 'test-results', DIGEST, 'summary.json')
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return undefined
   }
-  return undefined
 }
 
-function outputTail(result) {
-  const text = [...(result.stdout ?? []), ...(result.stderr ?? [])]
-    .map((entry) => entry.text ?? Buffer.from(entry.buffer ?? '', 'base64').toString())
-    .join('')
-  return stripAnsi(text).split('\n').slice(-OUTPUT_TAIL_LINES).join('\n')
-}
-
-/** 'provider' when the test failed on an error of the Hybrid Cloud provider. */
-function causeOf(result) {
-  const text = (result?.errors ?? []).map((e) => stripAnsi(e.message ?? '')).join('\n')
-  return PROVIDER_ERRORS.some((pattern) => pattern.test(text)) ? 'provider' : ''
-}
-
-function writeFailure(failureDir, test, finalRunDir, runDir) {
-  fs.mkdirSync(failureDir, { recursive: true })
-  const { result } = test
-  const attachments = result?.attachments ?? []
-  const screenshots = attachments
-    .filter((a) => a.contentType === 'image/png' && a.path && fs.existsSync(a.path))
-    .slice(-LAST_SCREENSHOTS)
-  screenshots.forEach((shot, index) => {
-    const name = `${index + 1}-${slug(shot.name) || 'screenshot'}.png`
-    fs.copyFileSync(shot.path, path.join(failureDir, name))
-  })
-  const trace = attachments.find((a) => a.name === 'trace' && a.path)?.path
-  const errors = (result?.errors ?? []).map((e) => stripAnsi(e.stack ?? e.message ?? ''))
-  const lines = [
-    `# ${test.title}`,
-    '',
-    `- File: ${test.file}`,
-    `- Status: ${result?.status ?? 'no result'} after ${Math.round((result?.duration ?? 0) / 1000)} s`,
-    `- Failing step: ${failingStep(result?.steps) ?? 'unknown'}`,
-    ...(causeOf(result) ? ['- Cause: the Hybrid Cloud provider, not AI Playground'] : []),
-    ...test.annotations.map((a) => `- ${a.type}: ${a.description ?? ''}`),
-    `- Run folder: ${finalRunDir}`,
-    ...(trace ? [`- Trace: ${trace.replace(runDir, finalRunDir)}`] : []),
-    `- Screenshots here: ${screenshots.map((s) => s.name).join(' | ') || 'none'}`,
-    '',
-    '## Error',
-    '',
-    '```',
-    errors.join('\n\n') || 'no error recorded',
-    '```',
-    '',
-    `## Last ${OUTPUT_TAIL_LINES} lines of output`,
-    '',
-    '```',
-    result ? outputTail(result) : '',
-    '```',
-    '',
-  ]
-  fs.writeFileSync(path.join(failureDir, 'error.md'), lines.join('\n'))
+function runResult(digest) {
+  const tests = digest?.tests ?? []
+  const failed = tests.filter((t) => FAILED_STATUSES.has(t.status))
+  const errors = digest?.errors ?? []
+  const ran = tests.filter((t) => t.status !== 'skipped')
+  const ended = digest !== undefined && digest.status !== 'running'
+  const incomplete = !ended || ran.length === 0 || errors.length > 0
+  return { tests, failed, errors, incomplete }
 }
 
 function writeIncomplete(failureDir, runDir, why) {
@@ -269,7 +201,7 @@ function writeIncomplete(failureDir, runDir, why) {
   try {
     tail = stripAnsi(fs.readFileSync(path.join(runDir, 'console.log'), 'utf8'))
       .split('\n')
-      .slice(-OUTPUT_TAIL_LINES * 2)
+      .slice(-INCOMPLETE_TAIL_LINES)
       .join('\n')
   } catch {
     // no console log either
@@ -280,52 +212,33 @@ function writeIncomplete(failureDir, runDir, why) {
   )
 }
 
+/** Traces and videos only: the digest and its zip are what a pruned run is kept for. */
 function prune(dir) {
   for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
-    if (entry.isFile() && /\.(zip|webm)$/i.test(entry.name)) {
+    const digestZip = entry.name === `${DIGEST}.zip`
+    if (entry.isFile() && !digestZip && /\.(zip|webm)$/i.test(entry.name)) {
       fs.rmSync(path.join(entry.parentPath, entry.name))
     }
   }
 }
 
-function readReport(runDir) {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(runDir, 'results.json'), 'utf8'))
-  } catch {
-    return undefined
-  }
-}
-
-function runResult(report) {
-  const tests = report ? (report.suites ?? []).flatMap((suite) => testsOf(suite)) : []
-  const ran = tests.filter((t) => t.result && t.result.status !== 'skipped')
-  const failed = tests.filter((t) => FAILED_STATUSES.has(t.result?.status))
-  const reportErrors = (report?.errors ?? []).map((e) => stripAnsi(e.message ?? ''))
-  const incomplete = !report || ran.length === 0 || reportErrors.length > 0
-  return { tests, failed, reportErrors, incomplete }
-}
-
-function summaryRows(runName, report) {
-  const { tests, reportErrors, incomplete } = runResult(report)
+function summaryRows(runName, digest) {
+  const { tests, errors, incomplete } = runResult(digest)
   const rows = tests.map((t) => [
     runName,
     t.title,
-    t.result?.status ?? 'no result',
-    Math.round((t.result?.duration ?? 0) / 1000),
-    FAILED_STATUSES.has(t.result?.status) ? (failingStep(t.result.steps) ?? '') : '',
-    FAILED_STATUSES.has(t.result?.status) ? causeOf(t.result) : '',
-    stripAnsi(t.result?.errors?.[0]?.message ?? '').split('\n')[0],
+    t.status,
+    Math.round(t.durationMs / 1000),
+    t.failingStep ?? '',
+    t.cause ?? '',
+    t.error ?? '',
   ])
-  if (incomplete) rows.push([runName, '(run)', 'incomplete', '', '', '', reportErrors[0] ?? ''])
+  if (incomplete) rows.push([runName, '(run)', 'incomplete', '', '', '', errors[0] ?? ''])
   return rows
 }
 
-/**
- * Rewrites summary.csv from the reports of every sorted run. A report moves with its run in one
- * rename, so the next rebuild makes good a crash at any point, and rows are never doubled.
- */
-function rebuildSummary(batchDir) {
-  const runs = ['passed', 'failed']
+function sortedRuns(batchDir) {
+  return ['passed', 'failed']
     .flatMap((bucket) => {
       const dir = path.join(batchDir, bucket)
       if (!fs.existsSync(dir)) return []
@@ -335,7 +248,14 @@ function rebuildSummary(batchDir) {
         .map((name) => ({ name, dir: path.join(dir, name) }))
     })
     .sort((a, b) => Number(a.name.slice(4)) - Number(b.name.slice(4)))
-  const rows = runs.flatMap((run) => summaryRows(run.name, readReport(run.dir)))
+}
+
+/**
+ * Rewrites summary.csv from the digests of every sorted run. A digest moves with its run in one
+ * rename, so the next rebuild makes good a crash at any point, and rows are never doubled.
+ */
+function rebuildSummary(batchDir) {
+  const rows = sortedRuns(batchDir).flatMap((run) => summaryRows(run.name, readDigest(run.dir)))
   const file = path.join(batchDir, 'summary.csv')
   const header = 'run,test,status,duration_s,failing_step,cause,error\n'
   const body = rows.map((row) => row.map(csvCell).join(',') + '\n').join('')
@@ -347,25 +267,26 @@ function rebuildSummary(batchDir) {
 function finalize(batchDir, runName, prunePassed) {
   const runDir = path.join(batchDir, 'in-progress', runName)
   const failuresDir = path.join(batchDir, 'failures')
-  const report = readReport(runDir)
-  const { failed, reportErrors, incomplete } = runResult(report)
+  const digest = readDigest(runDir)
+  const { failed, errors, incomplete } = runResult(digest)
   const outcome = failed.length > 0 || incomplete ? 'failed' : 'passed'
   const finalRunDir = path.join(batchDir, outcome, runName)
 
-  for (const test of failed) {
-    writeFailure(
-      path.join(failuresDir, `${runName}--${slug(test.title)}`),
-      test,
-      finalRunDir,
-      runDir,
+  for (const test of failed.filter((t) => t.folder)) {
+    fs.cpSync(
+      path.join(runDir, 'test-results', DIGEST, test.folder),
+      path.join(failuresDir, `${runName}--${test.folder}`),
+      { recursive: true },
     )
   }
   if (incomplete) {
-    const why = !report
-      ? 'No results.json: Playwright did not finish (crash, kill, or interrupted before reporting).'
-      : reportErrors.length > 0
-        ? `Playwright reported errors outside any test:\n\n${reportErrors.join('\n\n')}`
-        : 'No test ran (all skipped, or none matched).'
+    const why = !digest
+      ? 'No digest: Playwright did not start reporting (crash or kill before the first test).'
+      : digest.status === 'running'
+        ? 'The run ended before Playwright finished it (crash, kill or Ctrl+C).'
+        : errors.length > 0
+          ? `Playwright reported errors outside any test:\n\n${errors.join('\n\n')}`
+          : 'No test ran (all skipped, or none matched).'
     writeIncomplete(path.join(failuresDir, `${runName}--incomplete`), runDir, why)
   }
 
@@ -374,7 +295,7 @@ function finalize(batchDir, runName, prunePassed) {
   if (outcome === 'passed' && prunePassed) prune(finalRunDir)
   rebuildSummary(batchDir)
   const providerOnly =
-    !incomplete && failed.length > 0 && failed.every((t) => causeOf(t.result) === 'provider')
+    !incomplete && failed.length > 0 && failed.every((t) => t.cause === 'provider')
   const note = providerOnly ? ' (provider errors only)' : ''
   log(`${runName}: ${outcome}${note} → ${path.relative(WEBUI_DIR, finalRunDir)}`)
   return outcome
@@ -382,7 +303,8 @@ function finalize(batchDir, runName, prunePassed) {
 
 /**
  * Runs left in in-progress/ by a crash or kill, in any batch, are sorted before anything new
- * starts, and each batch's summary is rebuilt, in case a crash came between a sort and its rebuild.
+ * starts, and a batch's summary is rebuilt in case a crash came between a sort and its rebuild.
+ * A batch from before the digest has nothing to rebuild from, so its summary is left as it is.
  */
 function recoverOrphans(prunePassed) {
   if (!fs.existsSync(RUNS_ROOT)) return
@@ -393,9 +315,7 @@ function recoverOrphans(prunePassed) {
       log(`sorting the orphaned ${batch}/${runName}`)
       finalize(batchDir, runName, prunePassed)
     }
-    if (['passed', 'failed'].some((bucket) => fs.existsSync(path.join(batchDir, bucket)))) {
-      rebuildSummary(batchDir)
-    }
+    if (sortedRuns(batchDir).some((run) => readDigest(run.dir))) rebuildSummary(batchDir)
   }
 }
 

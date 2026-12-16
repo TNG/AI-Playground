@@ -15,7 +15,12 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
-  reporter: [['list'], ['html', { outputFolder: 'playwright-report-e2e', open: 'never' }]],
+  reporter: [
+    ['list'],
+    ['html', { outputFolder: 'playwright-report-e2e', open: 'never' }],
+    // test-results/failures/ and failures.zip: what to copy off a machine, not the traces.
+    ['./e2e/failureDigestReporter.ts'],
+  ],
   timeout: 15 * 60_000,
   expect: {
     timeout: 30_000,

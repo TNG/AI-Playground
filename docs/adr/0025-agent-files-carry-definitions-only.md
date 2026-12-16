@@ -1,0 +1,30 @@
+---
+status: accepted
+---
+
+# An Agent file carries a definition, not machine state
+
+Sharing an Agent between installs exports one JSON file: an envelope (`kind: 'aipg-agent'`,
+`schemaVersion`) around the definition Duplicate keeps, plus `startableFromChannel`. Everything
+else is stripped on purpose — runs, Schedules, outcomes and Session links are this machine's
+state, and the Settings Template's machine-local fields (device ids, Mounted Folder overrides,
+cloud providers) name hardware, folders and accounts that are not ours to point at.
+
+## Considered Options
+
+- **Export the record as-is**: rejected because `folderOverrides` carry absolute `hostPath`s — a
+  crafted Agent file could mount any folder on the reader's machine read-write, so importing would
+  need a trust model the app has nowhere to put.
+- **Export the folders and re-confirm them on import**: rejected as a weaker version of the same
+  hole; a path that happens to exist on the reader's machine still mounts without them ever having
+  picked it.
+- **A bare definition without the envelope**: rejected because the file could not be told apart
+  from other shared JSON (user presets are plain JSON in the same shape family), and a format
+  published to other installs needs a version stamp to stay migratable.
+
+## Consequences
+
+Import (a later slice) creates a fresh Agent with fresh ids. Nothing in an Agent file can name a
+path, a device or an account, so importing needs no consent verb beyond a confirmation that its
+Steps are instructions that will run on this machine. Adding a field to the format means bumping
+`AGENT_SHARE_SCHEMA_VERSION` and teaching import both versions.

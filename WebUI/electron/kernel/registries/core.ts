@@ -19,7 +19,13 @@ import { ipcErrorText, ipcFail, typedSend } from '../typedIpc'
 import { remoteCallerOf } from '../remoteKernel/dispatch'
 import { refusedRemoteSettingKeys, withoutRemoteSecrets } from '../remoteKernel/remoteSettings'
 import { hintFromError } from '../../adapters/backends/applicationControl.ts'
-import { revealFileInFolder, saveFileCopy, startFileDrag } from '../../adapters/osFileActions.ts'
+import {
+  downloadsDirectory,
+  revealFileInFolder,
+  saveBytesFile,
+  saveFileCopy,
+  startFileDrag,
+} from '../../adapters/osFileActions.ts'
 import { isFolder } from '../../agent/hostPathContainment.ts'
 import type {
   CoreInvokeName,
@@ -1696,6 +1702,23 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
       } catch (error) {
         return ipcFail(error)
       }
+    },
+
+    saveBytesToPickedFile: async (event, bytes, suggestedName) => {
+      try {
+        const saved = await saveBytesFile(
+          event.sender,
+          bytes,
+          path.join(downloadsDirectory(), suggestedName),
+        )
+        return { success: true, data: saved }
+      } catch (error) {
+        return ipcFail(error)
+      }
+    },
+
+    revealPath: (_event, filePath) => {
+      revealFileInFolder(filePath)
     },
 
     showSaveDialog: async (_event, options) => {

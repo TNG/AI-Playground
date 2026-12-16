@@ -1865,6 +1865,20 @@ export const CHANNELS = {
     args: [] as unknown as readonly [string],
     result: null as unknown as IpcMutationResult,
   },
+  /** Save bytes where the user picks in a save dialog; the answer is the path, null when cancelled. */
+  saveBytesToPickedFile: {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [Uint8Array, string],
+    result: null as unknown as IpcDataResult<string | null>,
+  },
+  /** Reveal a file on this device in its file manager. */
+  revealPath: {
+    kind: 'invoke',
+    owner: 'main',
+    args: [] as unknown as readonly [string],
+    result: null as unknown as void,
+  },
   /** The OS message box over the caller's window; `response` is the button index. */
   showMessageBox: {
     kind: 'invoke',

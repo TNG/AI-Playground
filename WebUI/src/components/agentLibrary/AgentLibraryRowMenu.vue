@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { fillTemplate } from '@/lib/fillTemplate'
 import { counted } from '@/lib/turnText'
+import * as toast from '@/assets/js/toast'
 
 const props = defineProps<{ agent: LibraryAgent; selected: boolean }>()
 
@@ -69,6 +70,20 @@ async function duplicate(): Promise<void> {
   }
 }
 
+async function exportCurrent(): Promise<void> {
+  busy.value = true
+  try {
+    const result = await agentTasks.exportAgent(props.agent.id)
+    if (!result.ok) return
+    toast.success(fillTemplate(i18n.AGENT_LIBRARY_EXPORTED, name.value), undefined, {
+      label: i18n.AGENT_LIBRARY_SHOW_IN_FOLDER,
+      run: () => void window.electronAPI.revealPath(result.path),
+    })
+  } finally {
+    busy.value = false
+  }
+}
+
 async function remove(): Promise<void> {
   menuOpen.value = false
   busy.value = true
@@ -101,6 +116,9 @@ async function remove(): Promise<void> {
     >
       <DropdownMenuItem v-if="agent.saved" :disabled="busy" @select="duplicate">
         {{ i18n.AGENT_LIBRARY_DUPLICATE }}
+      </DropdownMenuItem>
+      <DropdownMenuItem v-if="agent.saved" :disabled="busy" @select="exportCurrent">
+        {{ i18n.AGENT_LIBRARY_EXPORT }}
       </DropdownMenuItem>
       <AlertDialog @update:open="(open) => !open && (menuOpen = false)">
         <AlertDialogTrigger as-child>

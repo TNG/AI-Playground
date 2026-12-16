@@ -224,6 +224,8 @@ export const INVOKE_ROUTES = {
   showOpenDialog: 'local',
   showSaveDialog: 'local',
   saveMediaCopy: 'local',
+  saveBytesToPickedFile: 'local',
+  revealPath: 'local',
   showMessageBox: 'local',
   'lifecycle:restart': 'local',
   'lifecycle:openSettingsFile': 'local',

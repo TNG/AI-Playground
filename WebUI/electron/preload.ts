@@ -151,6 +151,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setWinSize: (width: number, height: number) => invoke('setWinSize', width, height),
   showSaveDialog: (options: SaveDialogOptions) => invoke('showSaveDialog', options),
   saveMediaCopy: (url: string) => invoke('saveMediaCopy', url),
+  saveBytesToPickedFile: (bytes: Uint8Array, suggestedName: string) =>
+    invoke('saveBytesToPickedFile', bytes, suggestedName),
+  revealPath: (filePath: string) => invoke('revealPath', filePath),
   showMessageBox: (options: MessageBoxOptions) => invoke('showMessageBox', options),
   miniWindow: () => send('miniWindow'),
   getInitialPage: () => invoke('getInitialPage'),

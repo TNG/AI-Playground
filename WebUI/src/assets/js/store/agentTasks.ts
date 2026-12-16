@@ -20,6 +20,7 @@ import type {
   AgentTaskStep,
 } from '@/types/agentTaskIpc'
 import { NEW_SESSION_SCHEDULE_PREFIX } from '@/types/agentTaskIpc'
+import { agentShareFromTask, serializeAgentShare } from '@/types/agentShare'
 import { AGENT_TEMPLATE_CAPABILITY_IDS, MCP_CAPABILITY_PREFIX } from '@/types/agentCapabilities'
 import {
   useAgentMode,
@@ -88,6 +89,13 @@ export type ChannelStartResult =
 export type AgentDraftEdit = Partial<
   Pick<AgentDraft, 'name' | 'description' | 'image' | 'steps' | 'settingsTemplate'>
 >
+
+/** What exporting a saved Agent did; `canceled` is the user closing the save dialog. */
+export type ExportAgentResult =
+  | { ok: true; path: string }
+  | { ok: false; reason: 'no-task' }
+  | { ok: false; reason: 'canceled' }
+  | { ok: false; reason: 'save-failed' }
 
 /** An Agent as the Agent Library lists it: its Draft over the saved Agent. */
 export type LibraryAgent = {
@@ -1121,6 +1129,31 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       if (!carried) forgetDraft(task.id)
     }
     return { ok: true, task }
+  }
+
+  /** Write the Agent's definition to a file the user picks; cancelling is quiet. */
+  async function exportAgent(id: string): Promise<ExportAgentResult> {
+    const task = savedAgent(id)
+    if (!task) return { ok: false, reason: 'no-task' }
+    const share = agentShareFromTask(task)
+    const fileName = `${share.agent.name.replace(/[^a-z0-9]/gi, '_')}.json`
+    const bytes = new TextEncoder().encode(serializeAgentShare(share))
+    const result = await window.electronAPI
+      .saveBytesToPickedFile(bytes, fileName)
+      .catch((error: unknown) => ({ success: false as const, error: String(error) }))
+    if (!result.success) {
+      errors.report(
+        createAppError({
+          category: 'backend',
+          code: 'agent-library/export-failed',
+          surface: 'toast',
+          userMessage: i18n.state.AGENT_LIBRARY_EXPORT_FAILED ?? 'Could not export the agent.',
+          technicalMessage: result.error,
+        }),
+      )
+      return { ok: false, reason: 'save-failed' }
+    }
+    return result.data ? { ok: true, path: result.data } : { ok: false, reason: 'canceled' }
   }
 
   /** Drop the Agent's Draft; the saved Agent shows again, and an unsaved one is gone. */
@@ -2209,6 +2242,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     draftSettingsProblems,
     saveAgentDraft,
     duplicateAgent,
+    exportAgent,
     discardAgentDraft,
     chatModelRefusal,
     contributeInFlightWork,

@@ -63,3 +63,19 @@ export async function saveFileCopy(sender: WebContents, filePath: string): Promi
   if (result.canceled || !result.filePath) return
   await fs.promises.copyFile(filePath, result.filePath)
 }
+
+/** Write caller-supplied bytes where the user picks in a save dialog; cancelling is not a failure. */
+export async function saveBytesFile(
+  sender: WebContents,
+  bytes: Uint8Array,
+  defaultFilePath: string,
+): Promise<string | null> {
+  const win = BrowserWindow.fromWebContents(sender)
+  const options = { defaultPath: defaultFilePath }
+  const result = win
+    ? await dialog.showSaveDialog(win, options)
+    : await dialog.showSaveDialog(options)
+  if (result.canceled || !result.filePath) return null
+  await fs.promises.writeFile(result.filePath, bytes)
+  return result.filePath
+}

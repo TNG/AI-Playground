@@ -4,7 +4,12 @@ import { openAiApiBase } from '@/lib/inferenceApiBase'
 import { appLoggerInstance } from '../../observability/logger.ts'
 import { LLM_REQUEST_DUMP_DIR, llmDiagnosticsEnabled } from '../../observability/llmDiagnostics.ts'
 import { llamaServerLog } from '../../observability/llamaServerLogFile.ts'
-import { createExchangeRecorder, type ExchangeDump, type Token } from './llmExchangeRecorder.ts'
+import {
+  createExchangeRecorder,
+  type ExchangeDump,
+  type SlotGeneration,
+  type Token,
+} from './llmExchangeRecorder.ts'
 
 const MAX_DUMP_BYTES = 200 * 1024 * 1024
 
@@ -65,6 +70,23 @@ async function tokenize(serverRoot: string, content: string): Promise<Token[] | 
   }))
 }
 
+async function slotGenerations(serverRoot: string): Promise<SlotGeneration[] | undefined> {
+  const response = await fetch(`${serverRootOf(serverRoot)}/slots`, {
+    signal: AbortSignal.timeout(5_000),
+  })
+  if (!response.ok) return undefined
+  const slots = (await response.json()) as Record<string, unknown>[]
+  if (!Array.isArray(slots)) return undefined
+  return slots.map((slot) => {
+    const next = (Array.isArray(slot.next_token) ? slot.next_token[0] : slot.next_token) as
+      Record<string, unknown> | undefined
+    return {
+      generated: typeof slot.generated === 'string' ? slot.generated : '',
+      ...(typeof next?.n_decoded === 'number' ? { decoded: next.n_decoded } : {}),
+    }
+  })
+}
+
 function requestDump(): ExchangeDump {
   const directory = path.join(appLoggerInstance.pathToLogFiles, LLM_REQUEST_DUMP_DIR)
   pruneDumps(directory)
@@ -79,6 +101,7 @@ function requestDump(): ExchangeDump {
     },
     renderPrompt,
     tokenize,
+    slotGenerations,
   }
 }
 

@@ -4,8 +4,11 @@ type Json = Record<string, unknown>
 
 export type AssembledToolCall = { id?: string; name: string; arguments: string }
 
-/** One token as llama-server reports it: its id, when given, and its text. */
+/** One token as llama-server's `/tokenize` reports it. */
 export type Token = { id?: number; piece: string }
+
+/** What `/slots` says one slot last generated, as raw model text. */
+export type SlotGeneration = { generated: string; decoded?: number }
 
 export type AssembledResponse = {
   content: string
@@ -14,20 +17,18 @@ export type AssembledResponse = {
   finishReason?: string
   timings?: Json
   usage?: Json
-  /** The generated tokens, when the request asked for `logprobs`. */
-  tokens?: Token[]
 }
 
 export type ExchangeRecord = {
   write(chunk: Uint8Array): void
+  /** Runs before the reply's last bytes go out, while the server's slot still holds this reply. */
+  beforeClose?(): Promise<void>
   end(status: number): Promise<void>
 }
 
 export type ExchangeRecorder = {
   /** One completion request as sent upstream; `serverRoot` is the live llama-server root. */
   begin(body: Json, serverRoot: string, streaming: boolean): ExchangeRecord
-  /** The completion body to send instead, e.g. one asking for the generated tokens. */
-  prepare?(body: Json): Json
 }
 
 export type ExchangeDump = {
@@ -35,8 +36,10 @@ export type ExchangeDump = {
   write: (name: string, document: Json) => void
   /** The prompt llama-server renders for a body, or undefined when it cannot say. */
   renderPrompt: (serverRoot: string, body: Json) => Promise<string | undefined>
-  /** How llama-server tokenizes a rendered prompt; enables the token comparison. */
+  /** How llama-server tokenizes a rendered prompt. */
   tokenize?: (serverRoot: string, text: string) => Promise<Token[] | undefined>
+  /** Each slot's last raw generation, from `/slots`. */
+  slotGenerations?: (serverRoot: string) => Promise<SlotGeneration[] | undefined>
 }
 
 export type ExchangeRecorderDeps = {
@@ -50,16 +53,16 @@ type Finished = {
   hashes: string[]
   response: AssembledResponse
   prompt?: string
-  promptTokens?: Token[]
+  promptTokenCount?: number
+  /** The raw text the model generated, tool-call markup included. */
+  generatedText?: string
 }
 
 const COMPARE_WINDOW = 8
 const PROMPT_CONTEXT_CHARS = 400
 const PROMPT_EXCERPT_CHARS = 6_000
-const TOKEN_CONTEXT = 8
-// Token lists of a long conversation run to hundreds of thousands of objects; only the latest
-// requests are ever compared against.
-const KEEP_TOKENS_FOR = 2
+const TEXT_CONTEXT_CHARS = 80
+const RESENT_TOKENS_MAX = 20_000
 
 /** JSON text with object keys sorted at every level, so key order never tells two values apart. */
 export function canonicalJson(value: unknown): string {
@@ -127,15 +130,6 @@ export function responseAssembler(streaming: boolean) {
       if (typeof fn.arguments === 'string') slot.arguments += fn.arguments
     }
     if (typeof choice.finish_reason === 'string') response.finishReason = choice.finish_reason
-    const logprobs = (choice.logprobs as Json | undefined)?.content
-    if (Array.isArray(logprobs)) {
-      for (const entry of logprobs as Json[]) {
-        ;(response.tokens ??= []).push({
-          ...(typeof entry.id === 'number' ? { id: entry.id } : {}),
-          piece: typeof entry.token === 'string' ? entry.token : '',
-        })
-      }
-    }
   }
 
   const applyEvent = (text: string) => {
@@ -224,52 +218,48 @@ function promptComparison(prompt: string, prev: Finished | undefined): Json {
   }
 }
 
-const sameToken = (a: Token, b: Token) =>
-  a.id !== undefined && b.id !== undefined ? a.id === b.id : a.piece === b.piece
-
-const pieces = (tokens: Token[], from: number, to: number) =>
-  tokens.slice(Math.max(0, from), to).map((token) => token.piece)
-
-export type TokenDivergence = {
-  /** First position where the new prompt's tokens leave the previous prompt plus its generation. */
-  index: number
-  /** That position counted from the start of the generation; negative inside the old prompt. */
-  inGeneration: number
-  generatedTokens: number
-  /** Pieces around `index`: what the server holds, and how the resent text tokenizes. */
-  generated: string[]
-  retokenized: string[]
+/** The slot that produced a reply: the one that decoded as many tokens, else the only one. */
+export function pickGeneration(slots: SlotGeneration[], decoded: unknown): string | undefined {
+  const withText = slots.filter((slot) => slot.generated !== '')
+  const exact = withText.filter((slot) => slot.decoded === decoded)
+  if (exact.length === 1) return exact[0].generated
+  return withText.length === 1 ? withText[0].generated : undefined
 }
 
-/** Where the resent prompt's tokens first differ from the tokens the server already holds. */
-export function tokenDivergence(
-  held: Token[],
-  resent: Token[],
-  generationStart: number,
-): TokenDivergence {
-  let index = 0
-  while (index < held.length && index < resent.length && sameToken(held[index], resent[index])) {
-    index++
+export type GenerationCheck = {
+  generatedChars: number
+  /** How far the resent prompt repeats the raw generation, counted from the previous prompt's end. */
+  sharedChars: number
+  identical: boolean
+  generatedAround?: string
+  resentAround?: string
+}
+
+/** Whether the resent prompt repeats, character for character, what the model generated. */
+export function generationCheck(generated: string, resentAfterPrompt: string): GenerationCheck {
+  const shared = sharedCharLength(generated, resentAfterPrompt)
+  if (shared >= generated.length) {
+    return { generatedChars: generated.length, sharedChars: shared, identical: true }
   }
+  const from = Math.max(0, shared - TEXT_CONTEXT_CHARS)
   return {
-    index,
-    inGeneration: index - generationStart,
-    generatedTokens: held.length - generationStart,
-    generated: pieces(held, index - TOKEN_CONTEXT, index + TOKEN_CONTEXT),
-    retokenized: pieces(resent, index - TOKEN_CONTEXT, index + TOKEN_CONTEXT),
+    generatedChars: generated.length,
+    sharedChars: shared,
+    identical: false,
+    generatedAround: generated.slice(from, shared + TEXT_CONTEXT_CHARS),
+    resentAround: resentAfterPrompt.slice(from, shared + TEXT_CONTEXT_CHARS),
   }
 }
 
-function divergenceSummary(d: TokenDivergence): string {
-  if (d.inGeneration >= d.generatedTokens) {
-    return `all ${d.generatedTokens} generated tokens match (diverge at ${d.index})`
+function checkSummary(check: GenerationCheck): string {
+  if (check.identical) {
+    return `resent text repeats all ${check.generatedChars} generated chars; a re-read here is tokenization`
   }
-  const where =
-    d.inGeneration < 0
-      ? `${-d.inGeneration} tokens before the generation`
-      : `generated token ${d.inGeneration} of ${d.generatedTokens}`
-  const show = (list: string[]) => list.map((piece) => JSON.stringify(piece)).join(' ')
-  return `diverge at ${d.index} (${where}): held ${show(d.generated)} | resent ${show(d.retokenized)}`
+  return [
+    `resent text leaves the generation at char ${check.sharedChars} of ${check.generatedChars}:`,
+    `generated ${JSON.stringify(check.generatedAround)}`,
+    `| resent ${JSON.stringify(check.resentAround)}`,
+  ].join(' ')
 }
 
 function timingSummary(response: AssembledResponse): string {
@@ -293,7 +283,6 @@ export function createExchangeRecorder(deps: ExchangeRecorderDeps): ExchangeReco
   let seq = 0
 
   return {
-    prepare: (body) => (deps.dump?.tokenize ? { ...body, logprobs: true } : body),
     begin(body, serverRoot, streaming) {
       const id = ++seq
       const startedAt = now()
@@ -323,41 +312,66 @@ export function createExchangeRecorder(deps: ExchangeRecorderDeps): ExchangeReco
           .join(' '),
       )
       const rendered = deps.dump?.renderPrompt(serverRoot, body).catch(() => undefined)
-      const tokenize = deps.dump?.tokenize
+      const dump = deps.dump
       const assembler = responseAssembler(streaming)
+      let assembled: AssembledResponse | undefined
+      const finish = () => (assembled ??= assembler.end())
+      let generatedText: string | undefined
+      const readSlots = dump?.slotGenerations
 
       return {
         write: (chunk) => assembler.write(chunk),
+        ...(readSlots && {
+          async beforeClose() {
+            const slots = await readSlots(serverRoot).catch(() => undefined)
+            generatedText = slots && pickGeneration(slots, finish().timings?.predicted_n)
+          },
+        }),
         async end(status) {
-          const response = assembler.end()
+          const response = finish()
           const seconds = ((now().getTime() - startedAt.getTime()) / 1000).toFixed(1)
           deps.log(`#${id} done status=${status} ${timingSummary(response)} ${seconds}s`)
           const prompt = await rendered
-          const promptTokens =
-            prompt && tokenize
-              ? await tokenize(serverRoot, prompt).catch(() => undefined)
+          const tokens =
+            prompt && dump?.tokenize
+              ? await dump.tokenize(serverRoot, prompt).catch(() => undefined)
               : undefined
           const held = match?.prev
-          let divergence: TokenDivergence | undefined
-          if (extendsPrev && promptTokens && held?.promptTokens && held.response.tokens?.length) {
-            divergence = tokenDivergence(
-              [...held.promptTokens, ...held.response.tokens],
-              promptTokens,
-              held.promptTokens.length,
-            )
-            const predicted = held.response.timings?.predicted_n
-            const partial =
-              typeof predicted === 'number' && predicted !== held.response.tokens.length
-                ? ` (logprobs gave ${held.response.tokens.length} of ${predicted} generated tokens)`
-                : ''
-            deps.log(`#${id} tokens vs #${held.seq}: ${divergenceSummary(divergence)}${partial}`)
+          let check: GenerationCheck | undefined
+          let resentTokens: Json | undefined
+          if (
+            extendsPrev &&
+            prompt &&
+            held?.prompt &&
+            held.generatedText &&
+            prompt.startsWith(held.prompt)
+          ) {
+            check = generationCheck(held.generatedText, prompt.slice(held.prompt.length))
+            deps.log(`#${id} text vs #${held.seq}: ${checkSummary(check)}`)
+            if (check.identical && tokens && held.promptTokenCount !== undefined) {
+              const from = held.promptTokenCount
+              const decoded = held.response.timings?.predicted_n
+              const count = Math.min(
+                RESENT_TOKENS_MAX,
+                (typeof decoded === 'number' ? decoded : RESENT_TOKENS_MAX) + 64,
+              )
+              const region = tokens.slice(from, from + count)
+              resentTokens = {
+                from,
+                ids: region.map((token) => token.id ?? null),
+                pieces: region.map((token) => token.piece),
+              }
+            }
           }
-          history.push({ seq: id, hashes, response, prompt, promptTokens })
+          history.push({
+            seq: id,
+            hashes,
+            response,
+            prompt,
+            promptTokenCount: tokens?.length,
+            generatedText,
+          })
           if (history.length > COMPARE_WINDOW) history.shift()
-          for (const old of history.slice(0, -KEEP_TOKENS_FOR)) {
-            old.promptTokens = undefined
-            old.response.tokens = undefined
-          }
           if (!deps.dump) return
           const shared = match?.shared ?? 0
           const { messages: _messages, ...settings } = body
@@ -377,8 +391,11 @@ export function createExchangeRecorder(deps: ExchangeRecorderDeps): ExchangeReco
               messageCount: messages.length,
               newMessages: messages.slice(shared),
             },
-            response: { ...response, tokens: response.tokens?.length },
-            tokenDivergence: divergence ?? null,
+            response,
+            generatedText: generatedText ?? null,
+            generationCheck: check ?? null,
+            // From the previous prompt's end, to look up the position llama-server logs as its LCP.
+            resentTokens: resentTokens ?? null,
             renderedPrompt: prompt ? promptComparison(prompt, match?.prev) : null,
           })
         },

@@ -275,9 +275,6 @@ export async function startHermesLlmProxy(
         const parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>
         if (typeof parsed === 'object' && parsed !== null && 'model' in parsed) {
           rewritten = rewriteCompletionBody(toolCallArguments.restore(parsed), target)
-          if (options.recorder?.prepare && url.pathname.endsWith('/chat/completions')) {
-            rewritten = options.recorder.prepare(rewritten)
-          }
           payload = Buffer.from(JSON.stringify(rewritten))
         }
       }
@@ -315,13 +312,21 @@ export async function startHermesLlmProxy(
             toolCallArguments.watch(streaming),
           ]
         : []
+      // A recorder that reads the slot after the reply holds back the last chunk (`[DONE]`), or
+      // Hermes' next request could take the slot first.
+      const holdLast = record?.beforeClose !== undefined
+      let held: Uint8Array | undefined
       for await (const chunk of upstream.body) {
-        res.write(chunk)
+        if (held) res.write(held)
+        held = undefined
+        if (holdLast) held = chunk
+        else res.write(chunk)
         for (const watcher of watchers) watcher.write(chunk)
         if (record) guarded(record.write)(chunk)
       }
       for (const watcher of watchers) watcher.end()
-      res.end()
+      if (record?.beforeClose) await record.beforeClose().catch(() => {})
+      res.end(held)
       void record?.end(upstream.status).catch(() => {})
       record = undefined
     } catch (error) {

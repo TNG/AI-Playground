@@ -4,7 +4,8 @@ import {
   createExchangeRecorder,
   echoCheck,
   responseAssembler,
-  tokenDivergence,
+  generationCheck,
+  pickGeneration,
   type AssembledResponse,
 } from '../../agent/hermes/llmExchangeRecorder'
 
@@ -165,77 +166,72 @@ describe('canonicalJson', () => {
   })
 })
 
-const tok = (...pieces: string[]) => pieces.map((piece, id) => ({ id: id + 100, piece }))
+describe('pickGeneration', () => {
+  it('takes the slot that decoded as many tokens as the reply, else the only one with text', () => {
+    const slots = [
+      { generated: 'a', decoded: 5 },
+      { generated: 'b', decoded: 9 },
+      { generated: '' },
+    ]
+    expect(pickGeneration(slots, 9)).toBe('b')
+    expect(pickGeneration(slots, 7)).toBeUndefined()
+    expect(pickGeneration([{ generated: 'c' }, { generated: '' }], 7)).toBe('c')
+  })
+})
 
-describe('tokenDivergence', () => {
-  it('finds the first token where the resent prompt leaves what the server holds', () => {
-    const held = [
-      { id: 1, piece: 'a' },
-      { id: 2, piece: '.' },
-      { id: 3, piece: '\n\n' },
-    ]
-    const resent = [
-      { id: 1, piece: 'a' },
-      { id: 4, piece: '.\n\n' },
-    ]
-    expect(tokenDivergence(held, resent, 1)).toMatchObject({
-      index: 1,
-      inGeneration: 0,
-      generatedTokens: 2,
-      generated: ['a', '.', '\n\n'],
-      retokenized: ['a', '.\n\n'],
+describe('generationCheck', () => {
+  it('shows where the resent text leaves the raw generation', () => {
+    expect(generationCheck('ab<x>', 'ab<x><|im_end|>')).toMatchObject({ identical: true })
+    expect(generationCheck('a.\n\n<tool_call>', 'a.\n<tool_call>')).toMatchObject({
+      identical: false,
+      sharedChars: 3,
+      generatedAround: 'a.\n\n<tool_call>',
+      resentAround: 'a.\n<tool_call>',
     })
   })
 })
 
-describe('token comparison', () => {
-  it('asks for logprobs and logs where the resent generation tokenizes differently', async () => {
+describe('raw generation check', () => {
+  it("reads the slot's generation before the reply closes and compares the next prompt with it", async () => {
     const lines: string[] = []
+    const documents: Record<string, unknown>[] = []
     const recorder = createExchangeRecorder({
       log: (line) => lines.push(line),
       dump: {
-        write: () => {},
+        write: (_name, document) => documents.push(document),
         renderPrompt: async (_root, body) =>
-          (body.messages as { content?: string }[]).map((m) => m.content ?? '').join('|'),
-        tokenize: async (_root, text) =>
-          text.includes('written') ? tok('S', 'U', 'x', 'y', 'w') : tok('S', 'U'),
+          (body.messages as { content?: string }[]).map((m) => `${m.content ?? ''}|`).join(''),
+        tokenize: async (_root, text) => [...text].map((piece, id) => ({ id, piece })),
+        slotGenerations: async () => [{ generated: 'Done!', decoded: 3 }],
       },
     })
-    expect(recorder.prepare?.({ messages: [] })).toEqual({ messages: [], logprobs: true })
 
     const first = recorder.begin({ messages: [SYSTEM, USER] }, 'http://llm', true)
     first.write(
       encode(
         sse(
-          {
-            choices: [
-              {
-                delta: { content: 'xz' },
-                logprobs: {
-                  content: [
-                    { id: 102, token: 'x' },
-                    { id: 999, token: 'z' },
-                  ],
-                },
-                finish_reason: 'stop',
-              },
-            ],
-          },
-          { choices: [], timings: { predicted_n: 2 } },
+          { choices: [{ delta: { content: 'Done!' }, finish_reason: 'stop' }] },
+          { choices: [], timings: { predicted_n: 3 } },
         ),
       ),
     )
+    await first.beforeClose?.()
     await first.end(200)
-    const echo = { role: 'assistant', content: 'xz' }
     const second = recorder.begin(
-      { messages: [SYSTEM, USER, echo, { role: 'user', content: 'written' }] },
+      { messages: [SYSTEM, USER, { role: 'assistant', content: 'Done' }] },
       'http://llm',
       true,
     )
     await second.end(200)
 
-    expect(lines).toContain(
-      '#2 tokens vs #1: diverge at 3 (generated token 1 of 2): held "S" "U" "x" "z" | resent "S" "U" "x" "y" "w"',
+    expect(documents[0]).toMatchObject({ generatedText: 'Done!' })
+    expect(lines.at(-1)).toBe(
+      '#2 text vs #1: resent text leaves the generation at char 4 of 5: generated "Done!" | resent "Done|"',
     )
+  })
+
+  it('reads no slots and holds nothing back without a dump', () => {
+    const recorder = createExchangeRecorder({ log: () => {} })
+    expect(recorder.begin({ messages: [] }, 'http://llm', true).beforeClose).toBeUndefined()
   })
 })

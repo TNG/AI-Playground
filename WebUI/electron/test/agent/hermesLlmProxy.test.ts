@@ -202,6 +202,32 @@ describe('Hermes LLM proxy', () => {
     ])
   })
 
+  it("holds a reply's last chunk until the recorder has read the slot", async () => {
+    const upstream = await fakeServer('ok')
+    cleanup.push(upstream.close)
+    let release: () => void = () => {}
+    const slotRead = new Promise<void>((resolve) => (release = resolve))
+    const p = await proxy({
+      recorder: {
+        begin: () => ({ write: () => {}, beforeClose: () => slotRead, end: async () => {} }),
+      },
+    })
+    p.setTarget({ baseUrl: () => upstream.url, model: 'm.gguf' })
+
+    const reply = fetch(`${p.url}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'aipg-local', stream: true, messages: [] }),
+    }).then((r) => r.text())
+    let done = false
+    void reply.then(() => (done = true))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(done).toBe(false)
+
+    release()
+    expect(await reply).toContain('[DONE]')
+  })
+
   it('hands every completion and its streamed reply to the recorder', async () => {
     const upstream = await fakeServer('ok')
     cleanup.push(upstream.close)

@@ -130,9 +130,12 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
   with its new messages, the assembled reply and where `/apply-template`'s rendered prompt first
   differs from the closest earlier one. `AIPG_HERMES_BACKGROUND_REVIEW=off` turns Hermes'
   post-turn background review off, to A/B its effect on the cache.
-- In that mode Hermes completions also ask for `logprobs`, and the proxy logs a `tokens vs #N`
-  line: the first token where `/tokenize` of the resent prompt leaves the previous prompt plus its
-  generated tokens. Long `write_file` outputs diverged mid-file under both Pi and Hermes even with
+- In that mode the proxy also reads the slot's raw generation from `/slots` before passing on a
+  reply's last chunk, and logs a `text vs #N` line: whether the next prompt repeats it character
+  for character, else where it leaves it. The request file then carries the resent region's
+  tokens, to look up the LCP position llama-server logs. Not `logprobs`: llama-server refuses them
+  with tools + stream, and its streamed chunks drop the probabilities of buffered tool-call
+  tokens. Long `write_file` outputs diverged mid-file under both Pi and Hermes even with
   byte-identical arguments, and llama-server checkpoints only during prefill, so the step after
   one re-reads from the start of that tool call.
 

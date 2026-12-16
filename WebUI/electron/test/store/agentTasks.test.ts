@@ -695,3 +695,30 @@ describe('importing an Agent file', () => {
     )
   })
 })
+
+describe('refreshing the saved Agents for a Channel decision', () => {
+  it('sees a task saved after this window loaded, without a reload', async () => {
+    storedTasks = [savedTask('mine')]
+    const { tasks } = await readyStores()
+
+    // A thin client's import lands on the workstation's file, unknown to this window.
+    storedTasks = [...storedTasks, savedTask('imported', { startableFromChannel: true })]
+    expect(tasks.startableAgents).toEqual([])
+    await tasks.refreshTasks()
+    expect(tasks.startableAgents).toEqual([{ agentId: 'imported', name: 'Task imported' }])
+  })
+
+  it('keeps the current list when the re-read fails, silently', async () => {
+    storedTasks = [savedTask('mine')]
+    const { tasks } = await readyStores()
+
+    readTasks.mockImplementationOnce(
+      async () => ({ success: false, error: 'agent tasks file unreadable' }) as never,
+    )
+    await tasks.refreshTasks()
+    expect(tasks.tasks.map((task) => task.id)).toEqual(['mine'])
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'agent-tasks/read-failed', surface: 'silent' }),
+    )
+  })
+})

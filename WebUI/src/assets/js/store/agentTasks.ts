@@ -427,6 +427,31 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     return true
   }
 
+  /**
+   * Re-read the saved Agents, so a decision made for Channel traffic sees writes this window
+   * did not make — a thin client's import, saved on the workstation. A failure keeps the
+   * current list; nobody acted, so it stays silent.
+   */
+  async function refreshTasks(): Promise<void> {
+    try {
+      const result = await window.electronAPI.agentMode.readTasks()
+      if (!result.success) throw new Error(result.error)
+      tasks.value = result.tasks
+    } catch (error) {
+      errors.report(
+        createAppError({
+          category: 'backend',
+          code: 'agent-tasks/read-failed',
+          severity: 'warning',
+          surface: 'silent',
+          userMessage: i18n.state.AGENT_TASK_READ_FAILED ?? 'Could not read the saved agents.',
+          technicalMessage: extractMessage(error),
+          cause: error,
+        }),
+      )
+    }
+  }
+
   /** No catch-up at launch: slots that fell while the app was closed are skipped. */
   function skipMissedSlots(): void {
     const now = Date.now()
@@ -2348,6 +2373,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     taskProblems,
     runTask,
     startableAgents,
+    refreshTasks,
     setStartableFromChannel,
     startFromChannel,
     followUpOf,

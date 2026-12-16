@@ -37,4 +37,6 @@ portable settings are an allowlist of v1's fields, not the Session schema minus 
 machine-local ones: a new Session-settings field joins the file format only by being added to
 that list. Adding
 a field to the format means bumping `AGENT_SHARE_SCHEMA_VERSION` and teaching import both
-versions.
+versions. A thin-client import reaches the workstation's Channel decisions at once: the
+Channel seam re-reads the saved Agents before listing or starting one, rather than trusting
+one window's copy.

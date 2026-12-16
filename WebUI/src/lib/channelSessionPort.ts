@@ -310,10 +310,17 @@ export function registerChannelSessionPort(
       return assistant ? target.sessionRef : target.harnessSessionId
     },
     send,
-    listStartableAgents: async () => agentTasks.startableAgents,
+    // Channel eligibility decides from the saved file, not this window's copy: a thin
+    // client's import reaches it without this window ever learning on its own.
+    listStartableAgents: async () => {
+      await agentTasks.refreshTasks()
+      return agentTasks.startableAgents
+    },
     agentName: (agentId) => agentTasks.tasks.find((task) => task.id === agentId)?.name ?? null,
-    startAgent: (sessionRef, agentId, origin, prompt) =>
-      agentTasks.startFromChannel(agentId, sessionRef, origin, prompt),
+    startAgent: async (sessionRef, agentId, origin, prompt) => {
+      await agentTasks.refreshTasks()
+      return agentTasks.startFromChannel(agentId, sessionRef, origin, prompt)
+    },
     bringIntoView: (sessionRef, view) => lifecycle.openFromChannel(sessionRef, view),
     unpickAgent: async (sessionRef) => {
       await sessions.pickAgent(sessionRef, null)

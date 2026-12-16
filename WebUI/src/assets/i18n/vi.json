@@ -381,6 +381,7 @@
   "COM_UPDATE_COMPONENT": "Cập nhật {name}",
   "COM_CONTINUE": "Tiếp tục",
   "COM_GO_TO_SETUP": "Đến phần cài đặt",
+  "SETTINGS_PROMPT_BAR": "Thanh nhập lệnh",
   "SETTINGS_PROMPT_BAR_STYLE": "Kiểu thanh nhập lệnh",
   "SETTINGS_PROMPT_BAR_STYLE_MODERN": "Hiện đại",
   "SETTINGS_PROMPT_BAR_STYLE_CLASSIC": "Cổ điển",

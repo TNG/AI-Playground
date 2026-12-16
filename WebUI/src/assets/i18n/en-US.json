@@ -381,6 +381,7 @@
   "COM_UPDATE_COMPONENT": "Update {name}",
   "COM_CONTINUE": "Continue",
   "COM_GO_TO_SETUP": "Go to Setup",
+  "SETTINGS_PROMPT_BAR": "Prompt Bar",
   "SETTINGS_PROMPT_BAR_STYLE": "Prompt bar style",
   "SETTINGS_PROMPT_BAR_STYLE_MODERN": "Modern",
   "SETTINGS_PROMPT_BAR_STYLE_CLASSIC": "Classic",

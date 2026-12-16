@@ -381,6 +381,7 @@
   "COM_UPDATE_COMPONENT": "อัปเดต {name}",
   "COM_CONTINUE": "ดำเนินการต่อ",
   "COM_GO_TO_SETUP": "ไปที่การติดตั้ง",
+  "SETTINGS_PROMPT_BAR": "แถบพรอมต์",
   "SETTINGS_PROMPT_BAR_STYLE": "รูปแบบแถบพรอมต์",
   "SETTINGS_PROMPT_BAR_STYLE_MODERN": "โมเดิร์น",
   "SETTINGS_PROMPT_BAR_STYLE_CLASSIC": "คลาสสิก",

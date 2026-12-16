@@ -1,14 +1,24 @@
 <script setup lang="ts">
-// The two heading levels a settings panel has: a section that groups rows, and a
-// sub-heading inside one. Both are `text-sm`, and only the weight separates them
-// from a row label — a panel this dense can't afford a third type size, but it
-// does need headings that don't read as just another label. They were a mix of
-// bare `<p>` (16px/400), `<h3>` and `<h4>` before, which is why this exists.
-withDefaults(defineProps<{ sub?: boolean }>(), { sub: false })
+// The heading levels a settings panel has: a group band, a section that groups
+// rows, and a sub-heading inside one. All are `text-sm` — a panel this dense
+// can't afford a third type size — but they must not read as just another
+// label: weight separates a section from a row, and case, tracking and colour
+// separate a group from its sections (the Component Manager's band style).
+withDefaults(defineProps<{ group?: boolean; sub?: boolean }>(), { group: false, sub: false })
 </script>
 
 <template>
-  <component :is="sub ? 'h4' : 'h3'" class="text-sm" :class="sub ? 'font-medium' : 'font-semibold'">
+  <component
+    :is="sub ? 'h4' : 'h3'"
+    class="text-sm"
+    :class="
+      group
+        ? 'font-semibold uppercase tracking-wider text-muted-foreground'
+        : sub
+          ? 'font-medium'
+          : 'font-semibold'
+    "
+  >
     <slot />
   </component>
 </template>

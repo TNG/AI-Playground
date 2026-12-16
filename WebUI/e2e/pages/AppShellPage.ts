@@ -51,7 +51,7 @@ export class AppShellPage {
 
   get mediaModesSwitch(): Locator {
     return this.settingsPanel('App Settings')
-      .getByRole('region', { name: 'Media Modes', exact: true })
+      .getByRole('region', { name: 'Prompt Bar', exact: true })
       .getByRole('switch', { name: 'Media Modes', exact: true })
   }
 

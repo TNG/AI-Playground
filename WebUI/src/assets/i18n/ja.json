@@ -381,6 +381,7 @@
   "COM_UPDATE_COMPONENT": "{name} を更新",
   "COM_CONTINUE": "続行",
   "COM_GO_TO_SETUP": "セットアップへ移動",
+  "SETTINGS_PROMPT_BAR": "プロンプトバー",
   "SETTINGS_PROMPT_BAR_STYLE": "プロンプトバーのスタイル",
   "SETTINGS_PROMPT_BAR_STYLE_MODERN": "モダン",
   "SETTINGS_PROMPT_BAR_STYLE_CLASSIC": "クラシック",

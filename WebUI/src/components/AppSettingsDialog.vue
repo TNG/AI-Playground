@@ -95,9 +95,10 @@
                   v-for="(group, index) in groups"
                   :key="group.id"
                   :ref="(el) => setGroupEl(group.id, el)"
-                  class="flex flex-col divide-y divide-border"
-                  :class="index > 0 ? 'mt-4 border-t border-border' : ''"
+                  class="flex flex-col divide-y divide-border pt-6 [&>section:first-of-type]:pt-0"
+                  :class="index > 0 ? 'mt-6 border-t border-border' : ''"
                 >
+                  <SettingsHeading group>{{ groupLabels[group.id] }}</SettingsHeading>
                   <section
                     v-for="section in group.sections"
                     :key="section.id"
@@ -235,10 +236,9 @@ const groupLabels = computed<Record<AppSettingsGroupId, string>>(() => ({
 const sectionLabels = computed<Record<AppSettingsSectionId, string>>(() => ({
   language: languages.SETTINGS_BASIC_LANGUAGE,
   theme: languages.COM_THEME,
-  promptBarStyle: languages.SETTINGS_PROMPT_BAR_STYLE,
+  promptBar: languages.SETTINGS_PROMPT_BAR,
   huggingFace: languages.SETTINGS_MODEL_HUGGINGFACE_SETTINGS,
   speech: languages.SETTINGS_SPEECH,
-  mediaModes: languages.SETTINGS_MEDIA_MODES,
   mcp: languages.SETTINGS_MCP_SERVERS,
   permissions: languages.SETTINGS_PERMISSIONS,
   hide: languages.SETTINGS_HIDE_MESSAGES,

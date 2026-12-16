@@ -1,6 +1,5 @@
 <template>
   <div class="flex flex-col gap-3">
-    <SettingsHeading>{{ languages.SETTINGS_MODEL_HUGGINGFACE_SETTINGS }}</SettingsHeading>
     <AppSettingsRow v-slot="{ id }" :label="languages.SETTINGS_MODEL_HUGGINGFACE_API_TOKEN" wide>
       <Input
         :id="id"
@@ -63,7 +62,6 @@ import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useDialogStore } from '@/assets/js/store/dialogs'
 import { useI18N } from '@/assets/js/store/i18n'
 import AppSettingsRow from '@/components/AppSettingsRow.vue'
-import SettingsHeading from '@/components/SettingsHeading.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import * as toast from '@/assets/js/toast'

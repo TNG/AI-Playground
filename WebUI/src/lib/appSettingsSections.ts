@@ -5,10 +5,9 @@ export type AppSettingsGroupId =
 export type AppSettingsSectionId =
   | 'language'
   | 'theme'
-  | 'promptBarStyle'
+  | 'promptBar'
   | 'huggingFace'
   | 'speech'
-  | 'mediaModes'
   | 'mcp'
   | 'permissions'
   | 'hide'
@@ -56,16 +55,13 @@ const SECTIONS: SectionSpec[] = [
   { id: 'language', group: 'general', heading: false, parts: [{ id: 'language', demo: 'block' }] },
   { id: 'theme', group: 'general', heading: false, parts: [{ id: 'theme', demo: 'hide' }] },
   {
-    id: 'promptBarStyle',
+    id: 'promptBar',
     group: 'general',
-    heading: false,
-    parts: [{ id: 'promptBarStyle', demo: 'allow' }],
-  },
-  {
-    id: 'mediaModes',
-    group: 'general',
-    heading: false,
-    parts: [{ id: 'mediaModes', demo: 'block' }],
+    heading: true,
+    parts: [
+      { id: 'promptBarStyle', demo: 'allow' },
+      { id: 'mediaModes', demo: 'block' },
+    ],
   },
   // The Hide group stays open in demo mode: with the feature enabled there,
   // both hiding and bringing messages back must work.
@@ -93,7 +89,7 @@ const SECTIONS: SectionSpec[] = [
   {
     id: 'advanced',
     group: 'advanced',
-    heading: true,
+    heading: false,
     parts: [
       { id: 'developer', demo: 'block' },
       { id: 'demoMode', demo: 'allow', needsPasscode: true },

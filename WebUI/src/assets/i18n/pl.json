@@ -381,6 +381,7 @@
   "COM_UPDATE_COMPONENT": "Zaktualizuj {name}",
   "COM_CONTINUE": "Kontynuuj",
   "COM_GO_TO_SETUP": "Przejdź do konfiguracji",
+  "SETTINGS_PROMPT_BAR": "Pasek poleceń",
   "SETTINGS_PROMPT_BAR_STYLE": "Styl paska poleceń",
   "SETTINGS_PROMPT_BAR_STYLE_MODERN": "Nowoczesny",
   "SETTINGS_PROMPT_BAR_STYLE_CLASSIC": "Klasyczny",

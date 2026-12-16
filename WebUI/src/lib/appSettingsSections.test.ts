@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { appSettingsGroups, appSettingsSections } from './appSettingsSections'
 
 describe('appSettingsSections', () => {
-  it('lists the eleven sections in order outside demo mode, nothing blocked', () => {
+  it('lists the ten sections in order outside demo mode, nothing blocked', () => {
     const sections = appSettingsSections({
       demoMode: false,
       hasDemoPasscode: false,
@@ -11,8 +11,7 @@ describe('appSettingsSections', () => {
     expect(sections.map((section) => section.id)).toEqual([
       'language',
       'theme',
-      'promptBarStyle',
-      'mediaModes',
+      'promptBar',
       'hide',
       'huggingFace',
       'speech',
@@ -22,7 +21,6 @@ describe('appSettingsSections', () => {
       'advanced',
     ])
     expect(sections.map((section) => section.group)).toEqual([
-      'general',
       'general',
       'general',
       'general',
@@ -110,7 +108,7 @@ describe('appSettingsGroups', () => {
       'advanced',
     ])
     expect(groups.map((group) => group.sections.map((section) => section.id))).toEqual([
-      ['language', 'theme', 'promptBarStyle', 'mediaModes', 'hide'],
+      ['language', 'theme', 'promptBar', 'hide'],
       ['huggingFace'],
       ['speech', 'mcp'],
       ['permissions'],
@@ -132,8 +130,7 @@ describe('appSettingsGroups', () => {
     ])
     expect(groups[0].sections.map((section) => section.id)).toEqual([
       'language',
-      'promptBarStyle',
-      'mediaModes',
+      'promptBar',
       'hide',
     ])
   })

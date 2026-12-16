@@ -1,6 +1,5 @@
 <template>
   <div class="flex flex-col gap-2">
-    <SettingsHeading>{{ languages.SETTINGS_PERMISSIONS }}</SettingsHeading>
     <div class="flex flex-col gap-2">
       <AppSettingsRow
         :label="languages.SETTINGS_PERMISSIONS_REMOTE_DOWNLOADS"

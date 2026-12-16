@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import type { ChatPreset } from '@/assets/js/store/presets'
+import { AGENT_SHARE_SCHEMA_VERSION } from '@/types/agentShare'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 import type { AgentTask } from '@/types/agentTaskIpc'
 import type { KernelEvent, KernelSnapshot } from '@/types/kernelEvents'
@@ -534,5 +535,91 @@ describe('the picked Agent in the prompt bar', () => {
     await nextTick()
     expect(tasks.pickedAgent?.id).toBe('task-1')
     expect(window.electronAPI.sessions.pickAgent).not.toHaveBeenCalled()
+  })
+})
+
+describe('importing an Agent file', () => {
+  const share = (name: string) => ({
+    name,
+    description: 'From a friend',
+    image: 'data:image/png;base64,abc',
+    startableFromChannel: true,
+    settingsTemplate: { model: 'Qwen3.5-4B' },
+    steps: [{ prompt: 'go' }, { prompt: 'again' }],
+  })
+
+  const agentFile = (name: string) =>
+    new File(
+      [
+        JSON.stringify({
+          kind: 'aipg-agent',
+          schemaVersion: AGENT_SHARE_SCHEMA_VERSION,
+          agent: share(name),
+        }),
+      ],
+      `${name}.json`,
+      { type: 'application/json' },
+    )
+
+  it('reports a file that is not an Agent file', async () => {
+    const { tasks } = await readyStores()
+
+    expect(await tasks.importAgentFile(new File(['{"type":"chat"}'], 'preset.json'))).toBeNull()
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'agent-library/import-invalid',
+        surface: 'toast',
+        userMessage: expect.stringContaining('preset.json'),
+      }),
+    )
+  })
+
+  it('adds a new Agent with fresh ids and no runtime fields', async () => {
+    const { tasks } = await readyStores()
+
+    const parsed = await tasks.importAgentFile(agentFile('Weekly'))
+    expect(parsed?.name).toBe('Weekly')
+    const result = await tasks.importAgentShare(parsed!)
+    expect(result).toMatchObject({ ok: true, task: { name: 'Weekly' } })
+    if (!result.ok) return
+    const saved = result.task
+    expect(saved.steps.map((step) => step.prompt)).toEqual(['go', 'again'])
+    expect(new Set(saved.steps.map((step) => step.id)).size).toBe(2)
+    expect(saved).not.toHaveProperty('schedules')
+    expect(saved).not.toHaveProperty('sessionRef')
+    expect(saved).not.toHaveProperty('lastOutcome')
+    expect(tasks.tasks).toEqual([saved])
+  })
+
+  it('keeps a free name and dedupes a taken one', async () => {
+    storedTasks = [savedTask('mine', { name: 'Weekly' })]
+    const { tasks } = await readyStores()
+
+    expect(await tasks.importAgentShare(share('Fresh'))).toMatchObject({
+      ok: true,
+      task: { name: 'Fresh' },
+    })
+    expect(await tasks.importAgentShare(share('Weekly'))).toMatchObject({
+      ok: true,
+      task: { name: 'Weekly (import)' },
+    })
+    expect(await tasks.importAgentShare(share('Weekly'))).toMatchObject({
+      ok: true,
+      task: { name: 'Weekly (import 2)' },
+    })
+  })
+
+  it('reports when the imported Agent cannot be saved', async () => {
+    const { tasks } = await readyStores()
+    saveTask.mockResolvedValueOnce({ success: false, error: 'disk full' })
+
+    expect(await tasks.importAgentShare(share('Weekly'))).toEqual({
+      ok: false,
+      reason: 'persist-failed',
+    })
+    expect(tasks.tasks).toEqual([])
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'agent-library/import-failed', surface: 'toast' }),
+    )
   })
 })

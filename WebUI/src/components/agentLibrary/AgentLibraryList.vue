@@ -1,11 +1,24 @@
 <script setup lang="ts">
-import { PlusIcon } from '@heroicons/vue/24/outline'
+import { ref } from 'vue'
+import { ArrowDownTrayIcon, PlusIcon } from '@heroicons/vue/24/outline'
 import { useAgentTasks, type LibraryAgent } from '@/assets/js/store/agentTasks'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useUIStore } from '@/assets/js/store/ui'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import AgentLibraryRowMenu from '@/components/agentLibrary/AgentLibraryRowMenu.vue'
+import { fillTemplate } from '@/lib/fillTemplate'
 import { useAgentLibraryEntry } from '@/lib/useAgentLibraryEntry'
+import type { AgentShare } from '@/types/agentShare'
 
 defineProps<{ selectedId?: string; agents?: LibraryAgent[] }>()
 
@@ -13,6 +26,37 @@ const agentTasks = useAgentTasks()
 const i18n = useI18N().state
 const ui = useUIStore()
 const { newAgent } = useAgentLibraryEntry()
+
+const importInput = ref<HTMLInputElement>()
+const pendingImport = ref<AgentShare | null>(null)
+const importing = ref(false)
+
+function pickImport(): void {
+  importInput.value?.click()
+}
+
+async function onImportPicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  pendingImport.value = await agentTasks.importAgentFile(file)
+}
+
+async function importPending(): Promise<void> {
+  const share = pendingImport.value
+  if (!share || importing.value) return
+  importing.value = true
+  try {
+    const result = await agentTasks.importAgentShare(share)
+    if (result.ok) {
+      pendingImport.value = null
+      ui.selectLibraryAgent(result.task.id)
+    }
+  } finally {
+    importing.value = false
+  }
+}
 </script>
 
 <template>
@@ -20,10 +64,50 @@ const { newAgent } = useAgentLibraryEntry()
     class="flex w-64 shrink-0 flex-col gap-3 border-r border-border p-3"
     :aria-label="i18n.AGENT_LIBRARY_LIST"
   >
-    <Button variant="secondary" size="sm" class="self-start" @click="newAgent">
-      <PlusIcon class="size-4" />
-      {{ i18n.AGENT_LIBRARY_NEW_AGENT }}
-    </Button>
+    <div class="flex gap-2">
+      <Button variant="secondary" size="sm" @click="newAgent">
+        <PlusIcon class="size-4" />
+        {{ i18n.AGENT_LIBRARY_NEW_AGENT }}
+      </Button>
+      <Button variant="secondary" size="sm" :disabled="importing" @click="pickImport">
+        <ArrowDownTrayIcon class="size-4" />
+        {{ i18n.AGENT_LIBRARY_IMPORT }}
+      </Button>
+      <input
+        ref="importInput"
+        type="file"
+        accept="application/json,.json"
+        class="hidden"
+        tabindex="-1"
+        aria-hidden="true"
+        @change="onImportPicked"
+      />
+    </div>
+    <AlertDialog
+      :open="pendingImport !== null"
+      @update:open="(open) => !open && (pendingImport = null)"
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{
+            fillTemplate(i18n.AGENT_LIBRARY_IMPORT_CONFIRM_TITLE, {
+              name: pendingImport?.name ?? '',
+            })
+          }}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {{ i18n.AGENT_LIBRARY_IMPORT_CONFIRM_BODY }}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel :disabled="importing">
+            {{ i18n.AGENT_AGENTS_CANCEL }}
+          </AlertDialogCancel>
+          <AlertDialogAction :disabled="importing" @click="importPending">
+            {{ i18n.AGENT_LIBRARY_IMPORT_CONFIRM_OK }}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     <ul class="flex min-h-0 flex-col gap-1 overflow-y-auto">
       <li
         v-for="agent in agents ?? agentTasks.libraryAgents"

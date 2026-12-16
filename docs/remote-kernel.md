@@ -143,7 +143,8 @@ workstation's; the screen, mouse, local disk and look-and-feel are the device's.
   on every use, since the file may change).
 - An Agent file saves and reveals on the device the user is on: the renderer serializes the
   definition, and `saveBytesToPickedFile` and `revealPath` are `local`, so the save dialog, the
-  file and the reveal all land on this machine — a thin client exports unchanged.
+  file and the reveal all land on this machine — and the picked import file travels as bytes
+  through the remote `agentMode:saveTask`, so a thin client exports and imports unchanged.
 - Games and the arcade open in a sandboxed window whose session serves only `aipg-media://games`.
 - What cannot work (opening a workstation folder, picking one via `pickWorkstationFolder`) is
   refused, and the UI disables the control with a tooltip (`WorkstationOnly.vue`) or leaves it out.

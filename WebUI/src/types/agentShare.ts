@@ -75,3 +75,21 @@ export function parseAgentShare(text: string): AgentShare | null {
   const parsed = AgentShareEnvelopeSchema.safeParse(raw)
   return parsed.success ? parsed.data.agent : null
 }
+
+/** A new Agent from an Agent file: fresh ids, no runs — the name is the caller's to dedupe. */
+export function taskFromAgentShare(share: AgentShare, name: string): AgentTask {
+  const now = Date.now()
+  return {
+    id: crypto.randomUUID(),
+    name,
+    ...(share.description ? { description: share.description } : {}),
+    ...(share.image ? { image: share.image } : {}),
+    ...(share.startableFromChannel !== undefined
+      ? { startableFromChannel: share.startableFromChannel }
+      : {}),
+    settingsTemplate: share.settingsTemplate,
+    steps: share.steps.map(({ prompt }) => ({ id: crypto.randomUUID(), prompt })),
+    createdAt: now,
+    updatedAt: now,
+  }
+}

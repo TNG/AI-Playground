@@ -24,7 +24,8 @@ cloud providers) name hardware, folders and accounts that are not ours to point 
 
 ## Consequences
 
-Import (a later slice) creates a fresh Agent with fresh ids. Nothing in an Agent file can name a
-path, a device or an account, so importing needs no consent verb beyond a confirmation that its
-Steps are instructions that will run on this machine. Adding a field to the format means bumping
-`AGENT_SHARE_SCHEMA_VERSION` and teaching import both versions.
+Import creates a fresh Agent with fresh ids, after a confirmation that the file's Steps are
+instructions that will run on this machine. Nothing in an Agent file can name a
+path, a device or an account, so importing needs no consent verb beyond that confirmation. Adding
+a field to the format means bumping `AGENT_SHARE_SCHEMA_VERSION` and teaching import both
+versions.

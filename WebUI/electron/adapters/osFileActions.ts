@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { app, BrowserWindow, dialog, nativeImage, shell, type WebContents } from 'electron'
+import { atomicReplace } from '../persist/fsJsonStore'
 
 /** Open a file with the OS default application. */
 export function openFileWithSystem(filePath: string): Promise<string> {
@@ -61,7 +62,7 @@ export async function saveFileCopy(sender: WebContents, filePath: string): Promi
     ? await dialog.showSaveDialog(win, options)
     : await dialog.showSaveDialog(options)
   if (result.canceled || !result.filePath) return
-  await fs.promises.copyFile(filePath, result.filePath)
+  await atomicReplace(result.filePath, (tmp) => fs.promises.copyFile(filePath, tmp))
 }
 
 /** Write caller-supplied bytes where the user picks in a save dialog; cancelling is not a failure. */
@@ -76,6 +77,6 @@ export async function saveBytesFile(
     ? await dialog.showSaveDialog(win, options)
     : await dialog.showSaveDialog(options)
   if (result.canceled || !result.filePath) return null
-  await fs.promises.writeFile(result.filePath, bytes)
+  await atomicReplace(result.filePath, (tmp) => fs.promises.writeFile(tmp, bytes))
   return result.filePath
 }

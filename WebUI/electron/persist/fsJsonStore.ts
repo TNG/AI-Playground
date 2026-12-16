@@ -33,17 +33,30 @@ async function renameWithRetry(from: string, to: string, wait: Wait): Promise<vo
   }
 }
 
-/** Torn-write-safe text write: a crash mid-write leaves the old file intact. */
-export async function atomicWriteText(file: string, text: string, wait = sleep): Promise<void> {
+/**
+ * Torn-write-safe replacement of one file: `write` fills a unique temporary file
+ * beside the destination, which is renamed over it only once the write succeeded.
+ * The destination keeps its old contents whenever `write` or the rename fails.
+ */
+export async function atomicReplace(
+  file: string,
+  write: (tmp: string) => Promise<void>,
+  wait = sleep,
+): Promise<void> {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
-  await fs.mkdir(path.dirname(file), { recursive: true })
-  await fs.writeFile(tmp, text, 'utf8')
   try {
+    await write(tmp)
     await renameWithRetry(tmp, file, wait)
   } catch (error) {
     await fs.rm(tmp, { force: true }).catch(() => undefined)
     throw error
   }
+}
+
+/** Torn-write-safe text write: a crash mid-write leaves the old file intact. */
+export async function atomicWriteText(file: string, text: string, wait = sleep): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await atomicReplace(file, (tmp) => fs.writeFile(tmp, text, 'utf8'), wait)
 }
 
 export async function atomicWriteJson(file: string, data: unknown): Promise<void> {

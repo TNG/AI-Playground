@@ -1458,6 +1458,8 @@
   "AGENT_LIBRARY_IMPORT": "Impor",
   "AGENT_LIBRARY_IMPORT_CONFIRM_TITLE": "Impor “{name}”?",
   "AGENT_LIBRARY_IMPORT_CONFIRM_BODY": "Langkah-langkahnya adalah instruksi yang akan dijalankan dengan alat dan berkas di komputer ini.",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CHANNEL": "Berkas ini menandainya sebagai dapat dimulai dari Channels Anda — siapa pun di Channel yang diaktifkan dapat memulainya dan menjalankan langkah-langkahnya.",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CLOUD": "Berkas ini mengaturnya untuk berjalan di cloud, dengan penyedia cloud yang dikonfigurasi di komputer ini.",
   "AGENT_LIBRARY_IMPORT_CONFIRM_OK": "Impor",
   "AGENT_LIBRARY_IMPORT_NAME": "{name} (impor)",
   "AGENT_LIBRARY_IMPORT_NAME_N": "{name} (impor {n})",

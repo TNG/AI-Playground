@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import type { ChatPreset } from '@/assets/js/store/presets'
-import { AGENT_SHARE_SCHEMA_VERSION } from '@/types/agentShare'
+import { AGENT_SHARE_SCHEMA_VERSION, AgentShareSettingsSchema } from '@/types/agentShare'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 import type { AgentTask } from '@/types/agentTaskIpc'
 import type { KernelEvent, KernelSnapshot } from '@/types/kernelEvents'
@@ -642,6 +642,37 @@ describe('importing an Agent file', () => {
     expect(tasks.tasks).toEqual([])
     expect(report).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'agent-library/import-failed', surface: 'toast' }),
+    )
+  })
+
+  // Version 1's file format is frozen: a new Session-settings field reaches a file only by
+  // joining this list together with a version bump (ADR 0025).
+  it('keeps the portable settings a version-specific allowlist', () => {
+    expect(Object.keys(AgentShareSettingsSchema.shape).sort()).toEqual(
+      [
+        'backend',
+        'builtinToolDefaultPresets',
+        'builtinToolEnablement',
+        'builtinToolPresetEnablement',
+        'capabilities',
+        'contextSize',
+        'contextSizeEdited',
+        'embeddingModel',
+        'harness',
+        'maxTokens',
+        'metricsEnabled',
+        'model',
+        'numAssistantTokens',
+        'planningThinkingOnly',
+        'reasoningEffort',
+        'reasoningEffortFromModel',
+        'speakReplies',
+        'systemPrompt',
+        'temperature',
+        'temperatureFromModel',
+        'thinkingEnabled',
+        'toolDelegationEnabled',
+      ].sort(),
     )
   })
 })

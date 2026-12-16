@@ -1458,6 +1458,8 @@
   "AGENT_LIBRARY_IMPORT": "匯入",
   "AGENT_LIBRARY_IMPORT_CONFIRM_TITLE": "匯入「{name}」嗎？",
   "AGENT_LIBRARY_IMPORT_CONFIRM_BODY": "其步驟是將在此電腦的工具和檔案上執行的指示。",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CHANNEL": "該檔案將其標記為可從您的 Channels 啟動——已啟用 Channel 的任何使用者都可以啟動它並執行其步驟。",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CLOUD": "它被設定為在雲端執行，使用此電腦上設定的雲端供應商。",
   "AGENT_LIBRARY_IMPORT_CONFIRM_OK": "匯入",
   "AGENT_LIBRARY_IMPORT_NAME": "{name}（匯入）",
   "AGENT_LIBRARY_IMPORT_NAME_N": "{name}（匯入 {n}）",

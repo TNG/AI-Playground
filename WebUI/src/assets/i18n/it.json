@@ -1458,6 +1458,8 @@
   "AGENT_LIBRARY_IMPORT": "Importa",
   "AGENT_LIBRARY_IMPORT_CONFIRM_TITLE": "Importare “{name}”?",
   "AGENT_LIBRARY_IMPORT_CONFIRM_BODY": "I suoi passaggi sono istruzioni che verranno eseguite con gli strumenti e i file di questo computer.",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CHANNEL": "Il file lo contrassegna come avviabile dai tuoi canali: chiunque si trovi su un canale attivato può avviarlo ed eseguirne i passaggi.",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CLOUD": "È impostato per essere eseguito nel cloud, con il provider cloud configurato su questo computer.",
   "AGENT_LIBRARY_IMPORT_CONFIRM_OK": "Importa",
   "AGENT_LIBRARY_IMPORT_NAME": "{name} (importato)",
   "AGENT_LIBRARY_IMPORT_NAME_N": "{name} (importato {n})",

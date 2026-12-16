@@ -7,11 +7,31 @@ export const AGENT_SHARE_SCHEMA_VERSION = 1
 
 // Machine-local settings never travel: a shared folder path would mount a folder on the
 // reader's machine that they never picked, and device ids and cloud accounts are not ours to name.
-export const AgentShareSettingsSchema = AgentSessionSettingsSchema.omit({
-  cloudProviderId: true,
-  device: true,
-  devices: true,
-  folderOverrides: true,
+// An allowlist, not an omit of the machine-local ones: a new Session-settings field stays out of
+// the file format until it is added here together with a version bump (ADR 0025).
+export const AgentShareSettingsSchema = AgentSessionSettingsSchema.pick({
+  backend: true,
+  model: true,
+  contextSize: true,
+  contextSizeEdited: true,
+  thinkingEnabled: true,
+  planningThinkingOnly: true,
+  capabilities: true,
+  harness: true,
+  embeddingModel: true,
+  toolDelegationEnabled: true,
+  builtinToolEnablement: true,
+  builtinToolPresetEnablement: true,
+  builtinToolDefaultPresets: true,
+  maxTokens: true,
+  temperature: true,
+  temperatureFromModel: true,
+  reasoningEffort: true,
+  reasoningEffortFromModel: true,
+  systemPrompt: true,
+  metricsEnabled: true,
+  numAssistantTokens: true,
+  speakReplies: true,
 })
 export type AgentShareSettings = z.infer<typeof AgentShareSettingsSchema>
 

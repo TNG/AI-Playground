@@ -1458,6 +1458,8 @@
   "AGENT_LIBRARY_IMPORT": "导入",
   "AGENT_LIBRARY_IMPORT_CONFIRM_TITLE": "导入“{name}”吗？",
   "AGENT_LIBRARY_IMPORT_CONFIRM_BODY": "其步骤是将在此计算机的工具和文件上运行的指令。",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CHANNEL": "该文件将其标记为可从您的 Channels 启动——已启用 Channel 的任何用户都可以启动它并运行其步骤。",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CLOUD": "它被设置为在云端运行，使用此计算机上配置的云提供商。",
   "AGENT_LIBRARY_IMPORT_CONFIRM_OK": "导入",
   "AGENT_LIBRARY_IMPORT_NAME": "{name}（导入）",
   "AGENT_LIBRARY_IMPORT_NAME_N": "{name}（导入 {n}）",

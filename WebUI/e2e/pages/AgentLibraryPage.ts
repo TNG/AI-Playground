@@ -123,6 +123,8 @@ export class AgentLibraryPage {
     await chooser.setFiles(path.join(__dirname, '..', 'fixtures', 'importable-agent.json'))
     const confirm = this.window.getByRole('alertdialog', { name: `Import “${name}”?` })
     await expect(confirm).toBeVisible()
+    // The fixture carries Channel eligibility, which the dialog must disclose.
+    await expect(confirm).toContainText('startable from your Channels')
     await confirm.getByRole('button', { name: 'Import', exact: true }).click()
     await expect(confirm).toBeHidden()
   }

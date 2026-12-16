@@ -25,9 +25,14 @@ cloud providers) name hardware, folders and accounts that are not ours to point 
 ## Consequences
 
 Import creates a fresh Agent with fresh ids, after a confirmation that the file's Steps are
-instructions that will run on this machine. The format requires at least one non-blank Step —
+instructions that will run on this machine — and that says when the file marks the Agent
+startable from Channels or set to run on the cloud, so the recipient consents knowing what
+the definition will do. The format requires at least one non-blank Step —
 the editor's own save rules, enforced where the file is parsed — so an import can never
 persist an Agent that would run with no instructions. Nothing in an Agent file can name a
-path, a device or an account, so importing needs no consent verb beyond that confirmation. Adding
+path, a device or an account, so importing needs no consent verb beyond that confirmation. The
+portable settings are an allowlist of v1's fields, not the Session schema minus known
+machine-local ones: a new Session-settings field joins the file format only by being added to
+that list. Adding
 a field to the format means bumping `AGENT_SHARE_SCHEMA_VERSION` and teaching import both
 versions.

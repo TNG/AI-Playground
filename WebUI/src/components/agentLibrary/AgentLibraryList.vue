@@ -100,6 +100,12 @@ async function importPending(): Promise<void> {
           }}</AlertDialogTitle>
           <AlertDialogDescription>
             {{ i18n.AGENT_LIBRARY_IMPORT_CONFIRM_BODY }}
+            <span v-if="pendingImport.startableFromChannel">
+              {{ i18n.AGENT_LIBRARY_IMPORT_CONFIRM_CHANNEL }}
+            </span>
+            <span v-if="pendingImport.settingsTemplate.backend === 'cloud'">
+              {{ i18n.AGENT_LIBRARY_IMPORT_CONFIRM_CLOUD }}
+            </span>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

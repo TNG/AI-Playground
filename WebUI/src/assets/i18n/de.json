@@ -1458,6 +1458,8 @@
   "AGENT_LIBRARY_IMPORT": "Importieren",
   "AGENT_LIBRARY_IMPORT_CONFIRM_TITLE": "„{name}“ importieren?",
   "AGENT_LIBRARY_IMPORT_CONFIRM_BODY": "Seine Schritte sind Anweisungen, die mit den Tools und Dateien dieses Rechners ausgeführt werden.",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CHANNEL": "Die Datei markiert ihn als über Channels startbar — jeder in einem aktivierten Channel kann ihn starten und seine Schritte ausführen.",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CLOUD": "Er ist darauf eingestellt, in der Cloud zu laufen — mit dem auf diesem Rechner eingerichteten Cloud-Anbieter.",
   "AGENT_LIBRARY_IMPORT_CONFIRM_OK": "Importieren",
   "AGENT_LIBRARY_IMPORT_NAME": "{name} (Import)",
   "AGENT_LIBRARY_IMPORT_NAME_N": "{name} (Import {n})",

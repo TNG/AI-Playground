@@ -1458,6 +1458,8 @@
   "AGENT_LIBRARY_IMPORT": "インポート",
   "AGENT_LIBRARY_IMPORT_CONFIRM_TITLE": "「{name}」をインポートしますか？",
   "AGENT_LIBRARY_IMPORT_CONFIRM_BODY": "そのステップは、このコンピューターのツールとファイルを使用して実行される指示です。",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CHANNEL": "このファイルは、Channels から開始できるものとしてマークしています。有効になっている Channel を使う誰でもが、このエージェントを開始してステップを実行できます。",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CLOUD": "このエージェントは、このコンピューターで設定されたクラウドプロバイダーを使ってクラウドで実行されるように設定されています。",
   "AGENT_LIBRARY_IMPORT_CONFIRM_OK": "インポート",
   "AGENT_LIBRARY_IMPORT_NAME": "{name}（インポート）",
   "AGENT_LIBRARY_IMPORT_NAME_N": "{name}（インポート {n}）",

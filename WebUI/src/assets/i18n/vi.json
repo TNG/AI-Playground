@@ -1458,6 +1458,8 @@
   "AGENT_LIBRARY_IMPORT": "Nhập",
   "AGENT_LIBRARY_IMPORT_CONFIRM_TITLE": "Nhập “{name}”?",
   "AGENT_LIBRARY_IMPORT_CONFIRM_BODY": "Các bước của nó là chỉ thị sẽ chạy với công cụ và tệp của máy này.",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CHANNEL": "Tệp đánh dấu nó là có thể bắt đầu từ Channels của bạn — bất kỳ ai dùng Channel đã bật đều có thể bắt đầu và chạy các bước của nó.",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CLOUD": "Nó được đặt để chạy trên cloud, với nhà cung cấp cloud đã cấu hình trên máy này.",
   "AGENT_LIBRARY_IMPORT_CONFIRM_OK": "Nhập",
   "AGENT_LIBRARY_IMPORT_NAME": "{name} (nhập)",
   "AGENT_LIBRARY_IMPORT_NAME_N": "{name} (nhập {n})",

@@ -1458,6 +1458,8 @@
   "AGENT_LIBRARY_IMPORT": "นำเข้า",
   "AGENT_LIBRARY_IMPORT_CONFIRM_TITLE": "นำเข้า “{name}” หรือไม่",
   "AGENT_LIBRARY_IMPORT_CONFIRM_BODY": "ขั้นตอนของเอเจนต์คือคำสั่งที่จะทำงานด้วยเครื่องมือและไฟล์ของเครื่องนี้",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CHANNEL": "ไฟล์นี้ระบุว่าสามารถเริ่มจาก Channels ของคุณได้ — ทุกคนใน Channel ที่เปิดใช้งานสามารถเริ่มและเรียกใช้ขั้นตอนของมันได้",
+  "AGENT_LIBRARY_IMPORT_CONFIRM_CLOUD": "ตั้งไว้ให้ทำงานบนคลาวด์ โดยใช้ผู้ให้บริการคลาวด์ที่ตั้งค่าไว้ในเครื่องนี้",
   "AGENT_LIBRARY_IMPORT_CONFIRM_OK": "นำเข้า",
   "AGENT_LIBRARY_IMPORT_NAME": "{name} (นำเข้า)",
   "AGENT_LIBRARY_IMPORT_NAME_N": "{name} (นำเข้า {n})",

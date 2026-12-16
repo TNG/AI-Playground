@@ -38,8 +38,12 @@ export type AgentShareSettings = z.infer<typeof AgentShareSettingsSchema>
 export const AgentShareSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
-  /** A data URI, shown beside the Agent's name. */
-  image: z.string().optional(),
+  /** An inline PNG, as the editor writes it; a file must not point the importing renderer
+   *  at a URL whose loading would disclose this machine to the file's author. */
+  image: z
+    .string()
+    .regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/)
+    .optional(),
   /** `/agents` on a Channel lists and starts it; false when absent. */
   startableFromChannel: z.boolean().optional(),
   settingsTemplate: AgentShareSettingsSchema,

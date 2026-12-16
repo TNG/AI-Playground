@@ -548,13 +548,13 @@ describe('importing an Agent file', () => {
     steps: [{ prompt: 'go' }, { prompt: 'again' }],
   })
 
-  const agentFile = (name: string, steps = share(name).steps) =>
+  const agentFile = (name: string, steps = share(name).steps, image = share(name).image) =>
     new File(
       [
         JSON.stringify({
           kind: 'aipg-agent',
           schemaVersion: AGENT_SHARE_SCHEMA_VERSION,
-          agent: { ...share(name), steps },
+          agent: { ...share(name), steps, image },
         }),
       ],
       `${name}.json`,
@@ -579,6 +579,25 @@ describe('importing an Agent file', () => {
 
     expect(await tasks.importAgentFile(agentFile('Empty', []))).toBeNull()
     expect(await tasks.importAgentFile(agentFile('Blank', [{ prompt: ' ' }]))).toBeNull()
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'agent-library/import-invalid',
+        surface: 'toast',
+      }),
+    )
+  })
+
+  it('reports a file whose icon is not an inline PNG', async () => {
+    const { tasks } = await readyStores()
+
+    expect(
+      await tasks.importAgentFile(agentFile('Tracked', undefined, 'https://tracker.example/a.png')),
+    ).toBeNull()
+    expect(
+      await tasks.importAgentFile(
+        agentFile('Sketched', undefined, 'data:image/svg+xml;base64,PHN2Zw=='),
+      ),
+    ).toBeNull()
     expect(report).toHaveBeenCalledWith(
       expect.objectContaining({
         code: 'agent-library/import-invalid',

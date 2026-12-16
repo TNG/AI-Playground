@@ -29,7 +29,9 @@ instructions that will run on this machine — and that says when the file marks
 startable from Channels or set to run on the cloud, so the recipient consents knowing what
 the definition will do. The format requires at least one non-blank Step —
 the editor's own save rules, enforced where the file is parsed — so an import can never
-persist an Agent that would run with no instructions. Nothing in an Agent file can name a
+persist an Agent that would run with no instructions. Its icon is an inline PNG data URI,
+as the editor writes it, so a file can never point the importing renderer at a URL.
+Nothing in an Agent file can name a
 path, a device or an account, so importing needs no consent verb beyond that confirmation. The
 portable settings are an allowlist of v1's fields, not the Session schema minus known
 machine-local ones: a new Session-settings field joins the file format only by being added to

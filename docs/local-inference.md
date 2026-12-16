@@ -133,7 +133,9 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
 - In that mode the proxy also reads the slot's raw generation from `/slots` before passing on a
   reply's last chunk, and logs a `text vs #N` line: whether the next prompt repeats it character
   for character, else where it leaves it. The request file then carries the resent region's
-  tokens, to look up the LCP position llama-server logs. Not `logprobs`: llama-server refuses them
+  tokens, to look up the LCP position llama-server logs. llama-server runs with
+  `LLAMA_SERVER_SLOTS_DEBUG=1` (else `/slots` has no text) and `LLAMA_SERVER_SLOTS_N_DIFF=32`,
+  so it also logs the 32 tokens on each side of a cache mismatch itself. Not `logprobs`: llama-server refuses them
   with tools + stream, and its streamed chunks drop the probabilities of buffered tool-call
   tokens. Long `write_file` outputs diverged mid-file under both Pi and Hermes even with
   byte-identical arguments, and llama-server checkpoints only during prefill, so the step after

@@ -9,7 +9,10 @@ import { app, type BrowserWindow } from 'electron'
 import { appLoggerInstance } from '../../observability/logger.ts'
 import { llamaServerLog } from '../../observability/llamaServerLogFile.ts'
 import { collapsedDebugLines } from '../../observability/llamaServerLog.ts'
-import { llmDiagnosticsEnabled } from '../../observability/llmDiagnostics.ts'
+import {
+  llamaServerDiagnosticsEnv,
+  llmDiagnosticsEnabled,
+} from '../../observability/llmDiagnostics.ts'
 import { packagedResourcesRoot } from '../../kernel/aipgRoot.ts'
 import { createEnhancedErrorDetails, type ApiService, type ErrorDetails } from './service.ts'
 import { emitServiceUpdate } from '../../kernel/kernelBus.ts'
@@ -1437,6 +1440,7 @@ export class LlamaCppBackendService implements ApiService {
         ? {}
         : vulkanDeviceSelectorEnv(this.selectedDeviceId())),
       ...llamaCppPhison.getModelServerEnvAdditions(this.llamaCppBuildVariant),
+      ...llamaServerDiagnosticsEnv(),
     }
   }
 

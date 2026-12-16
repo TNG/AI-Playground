@@ -29,6 +29,7 @@ const { newAgent } = useAgentLibraryEntry()
 
 const importInput = ref<HTMLInputElement>()
 const pendingImport = ref<AgentShare | null>(null)
+const importDialogOpen = ref(false)
 const importing = ref(false)
 
 function pickImport(): void {
@@ -40,7 +41,11 @@ async function onImportPicked(event: Event): Promise<void> {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  pendingImport.value = await agentTasks.importAgentFile(file)
+  const share = await agentTasks.importAgentFile(file)
+  if (share) {
+    pendingImport.value = share
+    importDialogOpen.value = true
+  }
 }
 
 async function importPending(): Promise<void> {
@@ -49,12 +54,10 @@ async function importPending(): Promise<void> {
   importing.value = true
   try {
     const result = await agentTasks.importAgentShare(share)
-    if (result.ok) {
-      pendingImport.value = null
-      ui.selectLibraryAgent(result.task.id)
-    }
+    if (result.ok) ui.selectLibraryAgent(result.task.id)
   } finally {
     importing.value = false
+    pendingImport.value = null
   }
 }
 </script>
@@ -83,15 +86,14 @@ async function importPending(): Promise<void> {
         @change="onImportPicked"
       />
     </div>
-    <AlertDialog
-      :open="pendingImport !== null"
-      @update:open="(open) => !open && (pendingImport = null)"
-    >
+    <!-- AlertDialogAction closes the dialog before its @click runs; only the open
+         flag, never the pending share, may absorb that close. -->
+    <AlertDialog v-if="pendingImport" v-model:open="importDialogOpen">
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{{
             fillTemplate(i18n.AGENT_LIBRARY_IMPORT_CONFIRM_TITLE, {
-              name: pendingImport?.name ?? '',
+              name: pendingImport.name,
             })
           }}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -99,7 +101,7 @@ async function importPending(): Promise<void> {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel :disabled="importing">
+          <AlertDialogCancel :disabled="importing" @click="pendingImport = null">
             {{ i18n.AGENT_AGENTS_CANCEL }}
           </AlertDialogCancel>
           <AlertDialogAction :disabled="importing" @click="importPending">

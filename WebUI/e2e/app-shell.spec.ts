@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures'
+import { AgentLibraryPage } from './pages/AgentLibraryPage'
 
 test.describe('App shell', () => {
   test('app chrome is compact', async ({ app, window }) => {
@@ -271,6 +272,11 @@ test.describe('App shell', () => {
       await expect(shell.themePanel).toBeVisible()
       await shell.themePanelCloseButton.click()
       await expect(shell.themePanel).toBeHidden()
+    })
+
+    await test.step('An imported Agent file becomes a saved Agent in the Library', async () => {
+      await app.ensureAgentBoxMode()
+      await new AgentLibraryPage(window).importAgentFile('Shell Import')
     })
   })
 })

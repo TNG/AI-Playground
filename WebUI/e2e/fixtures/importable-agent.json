@@ -1,0 +1,10 @@
+{
+  "kind": "aipg-agent",
+  "schemaVersion": 1,
+  "agent": {
+    "name": "Shell Import",
+    "description": "An imported Agent, for the e2e wiring of the library's Import button.",
+    "settingsTemplate": {},
+    "steps": [{ "prompt": "Introduce yourself in one line." }]
+  }
+}

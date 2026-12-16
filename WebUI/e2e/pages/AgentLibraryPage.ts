@@ -1,3 +1,4 @@
+import path from 'path'
 import { type Page, type Locator, test, expect } from '@playwright/test'
 import { HarnessSettingsPage } from './HarnessSettingsPage'
 
@@ -109,6 +110,30 @@ export class AgentLibraryPage {
       await expect(startable).toBeEnabled({ timeout: 15_000 })
       await startable.click()
       await expect(startable).toBeChecked()
+      await this.close()
+    })
+  }
+
+  /** Import an Agent file: pick it from the Import button, confirm, and see it listed. */
+  async importAgentFile(name: string): Promise<void> {
+    await test.step(`Import the Agent file "${name}"`, async () => {
+      await this.open()
+      // The file chooser opens from the Import button; the input itself stays aria-hidden.
+      const chooserP = this.window.waitForEvent('filechooser')
+      await this.library.getByRole('button', { name: 'Import', exact: true }).click()
+      const chooser = await chooserP
+      await chooser.setFiles(path.join(__dirname, '..', 'fixtures', 'importable-agent.json'))
+      const confirm = this.window.getByRole('alertdialog', { name: `Import “${name}”?` })
+      await expect(confirm).toBeVisible()
+      await confirm.getByRole('button', { name: 'Import', exact: true }).click()
+      await expect(confirm).toBeHidden()
+      // A re-run of the suite already holds the Agent, so a duplicate import lands as
+      // "{name} (import)"; both must satisfy the check.
+      await expect(
+        this.library
+          .getByRole('navigation', { name: 'Agents' })
+          .getByRole('button', { name: new RegExp(`^${escapeRegExp(name)}`) }),
+      ).toBeVisible()
       await this.close()
     })
   }

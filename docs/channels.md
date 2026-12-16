@@ -11,8 +11,7 @@ works. The Python service is still named `home-agent-backend` and lives in `home
 ## Who routes what: kernel vs window
 
 Main owns the Channels (`electron/channels/`, wired by `channelsKernel.ts`). `channelState.ts`
-decides which Channels are active (title-bar switch in `preferences.json` section `channels`, each
-Channel's verified/enabled/identity, credential injection into the backend) and every window
+decides which Channels are active (each Channel's verified/enabled/identity, credential injection into the backend) and every window
 projects it from the `channels-state` kernel event. `channelHost.ts` polls each active Channel every
 2 s and runs the router from `src/assets/js/store/channels/` (`answerRouter.ts`, the command table,
 the per-Session queue) in main; Channel Session pointers live in section `channelSessions`.
@@ -130,12 +129,14 @@ one Server-Sent Event on `GET /api/events`.
 ## Verifying by hand
 
 Use LAN chat: no Telegram/Slack credentials, just a password and a browser tab on loopback, through
-the same poll → `channelHost` → router path every Channel takes. Set it up from the gear next to the
-title-bar Channels toggle, open the printed URL and log in.
+the same poll → `channelHost` → router path every Channel takes. Set it up in App Settings → Channels,
+open the printed URL and log in.
 
 - `/help`, `/sessions`, `/load` and `/new` need no model; a plain message or an Answer runs a turn
   in its Session and needs that Session's model (and ComfyUI for media).
 - Mark a Session Reachable first — only Reachable Sessions reach a Channel.
+- Each Channel has only its own switch (App Settings → Channels) — no all-Channels switch: it was
+  one more on/off state that hid why an enabled Channel stayed silent.
 
 ## Tests
 

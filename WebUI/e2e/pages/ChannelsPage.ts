@@ -2,8 +2,7 @@ import { type Page, type Locator, test, expect } from '@playwright/test'
 import { AppShellPage } from './AppShellPage'
 
 /**
- * Page object for the Channel setup page (ChannelsSetupPage.vue) and the
- * title-bar master toggle (ChannelsToggle.vue). Scoped to the "Local web chat"
+ * Page object for the Channel setup page (ChannelsSetupPage.vue). Scoped to the "Local web chat"
  * channel — the browser-served, LAN-reachable third option alongside Telegram
  * and Slack.
  */
@@ -19,10 +18,6 @@ export class ChannelsPage {
     return this.window
       .getByRole('heading', { name: 'Channel Setup' })
       .or(this.settingsDialog.getByRole('tabpanel', { name: 'Channels', exact: true }))
-  }
-
-  private get masterToggle(): Locator {
-    return this.window.getByRole('switch', { name: /^Channels: (on|off)$/ })
   }
 
   /** Reach the Channel setup page — either it's already showing (we were
@@ -102,17 +97,6 @@ export class ChannelsPage {
       // Verification (re)starts the Python HTTP server and, on success, emits
       // `verified` → the panel collapses to the connected summary.
       await expect(this.window.getByText('Connected & verified')).toBeVisible({ timeout: 60_000 })
-    })
-  }
-
-  /** Ensure the title-bar master switch is on so verified channels actually run. */
-  async ensureMasterOn(): Promise<void> {
-    await test.step('Turn the Channels master switch on', async () => {
-      await expect(this.masterToggle).toBeEnabled({ timeout: 60_000 })
-      if ((await this.masterToggle.getAttribute('aria-checked')) !== 'true') {
-        await this.masterToggle.click()
-      }
-      await expect(this.masterToggle).toHaveAttribute('aria-checked', 'true')
     })
   }
 }

@@ -18,7 +18,6 @@ export function buildChannelHostRegistry(deps: ChannelHostRegistryDeps) {
   const { state, host } = deps
   return {
     'channelHost:getState': () => state.state(),
-    'channelHost:setMaster': (_event, on) => state.setMaster(on),
     'channelHost:setEnabled': (_event, kind, on) => state.setEnabled(kind, on),
     'channelHost:setVerified': (_event, kind) => state.setVerified(kind),
     'channelHost:saveConfig': (_event, kind, config) => state.saveConfig(kind, config),

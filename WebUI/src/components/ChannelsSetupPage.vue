@@ -10,14 +10,6 @@
       </p>
     </template>
 
-    <p
-      v-if="!channelStore.masterEnabled && anyEnabled"
-      :class="embedded ? 'text-xs text-warning' : 'text-center text-xs text-warning pt-2'"
-    >
-      The Channels master switch is off — enabled channels won't run until you turn it on from the
-      title bar.
-    </p>
-
     <div :class="embedded ? 'flex flex-col gap-4 md:flex-row' : 'flex gap-6 pt-6'">
       <div :class="embedded ? 'w-full md:w-48 md:shrink-0' : 'w-56 shrink-0'">
         <SettingsHeading v-if="embedded" class="pb-2">Chat Software</SettingsHeading>
@@ -242,8 +234,6 @@ const answerableNotices = computed(() =>
 function channelName(kind: ChannelKind): string {
   return getDescriptor(kind)?.displayName ?? kind
 }
-
-const anyEnabled = computed(() => CHANNELS.some((c) => channelStore.channelPrefs[c.kind].enabled))
 
 /**
  * Pick the first unverified channel as the default tab — that's the one the

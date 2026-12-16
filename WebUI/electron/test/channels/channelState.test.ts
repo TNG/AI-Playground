@@ -27,21 +27,13 @@ function memoryStore(initial: Partial<Record<ChannelKind, Record<string, string>
   return { store, prefs, inject }
 }
 
-function setup(store: ChannelStore, master: boolean | null = null) {
-  let stored = master
-  const host = createChannelState({
-    store,
-    readMaster: async () => stored,
-    writeMaster: async (on) => {
-      stored = on
-    },
-    log: () => {},
-  })
-  return { host, master: () => stored }
+function setup(store: ChannelStore) {
+  const host = createChannelState({ store, log: () => {} })
+  return { host }
 }
 
 describe('channelState', () => {
-  it('runs a Channel only when the backend is up, the switch on, and it is enabled and verified', async () => {
+  it('runs a Channel only when the backend is up and it is enabled and verified', async () => {
     const { store, prefs } = memoryStore({ telegram: { token: 't', chatId: '42' } })
     prefs.set('telegram', { verified: true, enabled: true })
     const { host } = setup(store)
@@ -52,7 +44,7 @@ describe('channelState', () => {
     expect(host.activeKinds()).toEqual(['telegram'])
     expect(host.state().prefs.telegram.identity).toBe('42')
 
-    await host.setMaster(false)
+    host.setEnabled('telegram', false)
     expect(host.activeKinds()).toEqual([])
   })
 
@@ -87,12 +79,7 @@ describe('channelState', () => {
     const { store, inject } = memoryStore()
     inject.mockRejectedValue(new Error('backend unreachable'))
     const log = vi.fn()
-    const host = createChannelState({
-      store,
-      readMaster: async () => true,
-      writeMaster: async () => {},
-      log,
-    })
+    const host = createChannelState({ store, log })
     await host.init()
     host.setAvailable(true)
 
@@ -111,36 +98,32 @@ describe('channelState', () => {
     expect(host.state().prefs.slack).toMatchObject({ verified: true, enabled: true })
   })
 
-  it("takes the window's legacy switch and prefs only where the kernel has none", async () => {
+  it("takes the window's legacy prefs only where the kernel has none", async () => {
     const { store, prefs } = memoryStore()
     prefs.set('slack', { verified: false, enabled: false })
-    const { host, master } = setup(store)
+    const { host } = setup(store)
     await host.init()
 
     await host.migrate({
-      masterEnabled: false,
       prefs: {
         telegram: { verified: true, enabled: true, identity: '42' },
         slack: { verified: true, enabled: true, identity: 'U1' },
       },
     })
 
-    expect(master()).toBe(false)
     expect(host.state().prefs.telegram).toEqual({ verified: true, enabled: true, identity: '42' })
     expect(host.state().prefs.slack.verified).toBe(false)
-
-    await host.migrate({ masterEnabled: true, prefs: {} })
-    expect(master()).toBe(false)
   })
 
   it('tells every listener the new state on each change', async () => {
-    const { store } = memoryStore()
-    const { host } = setup(store, true)
+    const { store, prefs } = memoryStore()
+    prefs.set('slack', { verified: true, enabled: true })
+    const { host } = setup(store)
     const states: boolean[] = []
-    host.onChange((state) => states.push(state.masterEnabled))
+    host.onChange((state) => states.push(state.prefs.slack.enabled))
     await host.init()
 
-    await host.setMaster(false)
+    host.setEnabled('slack', false)
 
     expect(states).toEqual([true, false])
   })

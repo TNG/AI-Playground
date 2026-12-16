@@ -2487,13 +2487,6 @@ export const CHANNELS = {
     args: [] as const,
     result: null as unknown as ChannelsState,
   },
-  /** The title-bar switch. */
-  'channelHost:setMaster': {
-    kind: 'invoke',
-    owner: 'main',
-    args: [] as unknown as readonly [boolean],
-    result: null as unknown as IpcMutationResult,
-  },
   /** Turns one verified Channel on or off. */
   'channelHost:setEnabled': {
     kind: 'invoke',

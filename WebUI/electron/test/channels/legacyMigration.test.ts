@@ -3,7 +3,6 @@ import { migrateLegacyChannels } from '@/assets/js/store/channels/legacyMigratio
 import type { ChannelsLegacyState } from '@/types/channelHostIpc'
 
 const legacy: ChannelsLegacyState = {
-  masterEnabled: true,
   prefs: { telegram: { enabled: true, verified: true, identity: '@bot' } },
 }
 

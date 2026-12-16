@@ -33,10 +33,6 @@
       <DemoModeIndicator />
     </div>
     <div class="flex justify-between items-center gap-5 self-stretch">
-      <ChannelsToggle
-        v-if="globalSetup.loadingState === 'running' && showChannelsToggle"
-        class="self-center"
-      />
       <TrialRunIndicator v-if="globalSetup.loadingState === 'running'" />
       <TooltipProvider :delay-duration="200">
         <Tooltip
@@ -321,14 +317,11 @@ import * as toast from '@/assets/js/toast'
 import DemoModeOverlayDriverJsRef from './components/DemoModeOverlayDriverJs.vue'
 import DemoModeNotificationDots from '@/components/DemoModeNotificationDots.vue'
 import DemoModeAutoresetDialog from '@/components/DemoModeAutoresetDialog.vue'
-import ChannelsToggle from '@/components/ChannelsToggle.vue'
 import ContextualHelpLayer from '@/components/ContextualHelpLayer.vue'
 import { useContextualHelp } from '@/assets/js/store/contextualHelp'
 import { usePresetSwitching } from '@/assets/js/store/presetSwitching'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
-import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useHermesModelSync } from '@/assets/js/store/hermesModelSync'
-import { usesSessionSettings } from '@/lib/agentSessionSettings'
 import { useModePromptHandlers } from '@/lib/useModePromptHandlers'
 import { useSessions } from '@/assets/js/store/sessions'
 import { useSessionTabs } from '@/assets/js/store/sessionTabs'
@@ -359,7 +352,6 @@ const uiStore = useUIStore()
 const setupWizardStore = useSetupWizard()
 const presetSwitching = usePresetSwitching()
 const oemBranding = useOemBranding()
-const agentMode = useAgentMode()
 useHermesModelSync()
 const sessions = useSessions()
 const sessionTabs = useSessionTabs()
@@ -388,13 +380,6 @@ watch(
     uiStore.closeThemePanel()
   },
 )
-
-// Assistant sessions can notify over Channels; the games presets cannot.
-const showChannelsToggle = computed(() => {
-  const mode = promptStore.getCurrentMode()
-  if (mode === 'chat' || mode === 'imageGen') return true
-  return mode === 'agent' && usesSessionSettings(agentMode.activeAgentPreset)
-})
 
 const demoModeOverlayDriverJs = ref<InstanceType<typeof DemoModeOverlayDriverJsRef>>()
 const threadView = ref<InstanceType<typeof Chat> | null>(null)

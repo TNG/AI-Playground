@@ -157,7 +157,7 @@ export function lanAudio(page: Page) {
 
 /**
  * Stand up the LAN chat Channel: install the backends and Channels (skipping when this product
- * mode has no Channels), configure and start the served page, and turn the master switch on.
+ * mode has no Channels), and configure and start the served page.
  */
 export async function bringUpLanChat(
   app: AppDriver,
@@ -170,11 +170,10 @@ export async function bringUpLanChat(
   test.skip(!channelsAvailable, 'The Channels backend is not available in this product mode')
 
   const channelSetup = new ChannelsPage(window)
-  await test.step('Set up the local web chat channel and turn the agent on', async () => {
+  await test.step('Set up the local web chat channel', async () => {
     await channelSetup.open()
     await channelSetup.configureLocalWeb(opts)
     await channelSetup.finishSetup()
-    await channelSetup.ensureMasterOn()
   })
 }
 

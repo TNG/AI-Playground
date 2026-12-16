@@ -65,8 +65,6 @@ async function setup(
   })
   const state = createChannelState({
     store,
-    readMaster: async () => true,
-    writeMaster: async () => {},
     log: () => {},
   })
   await state.init()

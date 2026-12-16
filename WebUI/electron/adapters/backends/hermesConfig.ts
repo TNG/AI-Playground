@@ -38,6 +38,8 @@ export type HermesConfigInput = {
    * one stamped below its own re-runs migrations, and one above it as written by a newer Hermes.
    */
   configVersion?: number
+  /** False turns off Hermes' post-turn background review (an A/B switch for cache diagnostics). */
+  backgroundReview?: boolean
 }
 
 /** `hermes-acp` minus everything that reads or writes the disk or runs code. */
@@ -83,6 +85,7 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
   }
   if (input.workspaceDir) config.terminal = { cwd: input.workspaceDir }
   if (input.toolSearch === false) config.tools = { tool_search: { enabled: 'off' } }
+  if (input.backgroundReview === false) config.auxiliary = { background_review: { enabled: false } }
   if (input.mcp) {
     config.mcp_servers = {
       [HERMES_AIPG_MCP_SERVER]: {

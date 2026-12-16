@@ -6,6 +6,7 @@ import { HERMES_PROXY_MODEL } from '../../adapters/backends/hermesConfig.ts'
 import { outputBudgetFor } from '../piOutputBudget.ts'
 import { callTimer } from '../callTiming.ts'
 import type { LlamaCppTimings } from '../../chat/turnEngine.ts'
+import type { ExchangeRecord, ExchangeRecorder } from './llmExchangeRecorder.ts'
 
 // Hermes reads its `base_url` once, when the gateway starts, but AIPG's LLM server moves port on
 // every GPU swap. The proxy is the fixed address it is given; each request is re-rooted on the
@@ -48,6 +49,8 @@ export type HermesIdleTarget = HermesProxyTarget & {
 export type HermesLlmProxyOptions = {
   /** Every model the dashboard's picker may offer, as Hermes ids. */
   listModels?: () => Promise<string[]>
+  /** Describes each forwarded completion, for diagnosing prompt-cache reuse. */
+  recorder?: ExchangeRecorder
 }
 
 export type HermesLlmProxy = {
@@ -190,6 +193,18 @@ function guarded<T>(report: (value: T) => void): (value: T) => void {
   }
 }
 
+function beginRecord(
+  recorder: ExchangeRecorder,
+  body: Record<string, unknown>,
+  serverRoot: string,
+): ExchangeRecord | undefined {
+  try {
+    return recorder.begin(body, serverRoot, body.stream === true)
+  } catch {
+    return undefined
+  }
+}
+
 /** The dashboard keeps using a finished turn's model, but must not report into that turn. */
 function withoutTurnCallbacks(target: HermesProxyTarget): HermesProxyTarget {
   const { onUsage: _onUsage, onCallTimings: _onCallTimings, ...rest } = target
@@ -225,6 +240,7 @@ export async function startHermesLlmProxy(
 
   const server = http.createServer(async (req, res) => {
     let release: (() => void) | undefined
+    let record: ExchangeRecord | undefined
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
       if (!url.pathname.startsWith('/v1/')) return sendJson(res, 404, { error: 'not found' })
@@ -251,11 +267,13 @@ export async function startHermesLlmProxy(
       }
 
       let payload: Buffer = body
+      let rewritten: Record<string, unknown> | undefined
       const contentType = req.headers['content-type'] ?? ''
       if (body.length > 0 && contentType.includes('json')) {
         const parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>
         if (typeof parsed === 'object' && parsed !== null && 'model' in parsed) {
-          payload = Buffer.from(JSON.stringify(rewriteCompletionBody(parsed, target)))
+          rewritten = rewriteCompletionBody(parsed, target)
+          payload = Buffer.from(JSON.stringify(rewritten))
         }
       }
 
@@ -265,6 +283,9 @@ export async function startHermesLlmProxy(
       }
       Object.assign(headers, target.headers)
       const upstreamPath = url.pathname.replace(/^\/v1/, '') + url.search
+      if (rewritten && options.recorder && upstreamPath.startsWith('/chat/completions')) {
+        record = beginRecord(options.recorder, rewritten, live)
+      }
       const requestedAt = Date.now()
       const upstream = await fetch(`${openAiApiBase(live)}${upstreamPath}`, {
         method: req.method,
@@ -291,10 +312,14 @@ export async function startHermesLlmProxy(
       for await (const chunk of upstream.body) {
         res.write(chunk)
         for (const watcher of watchers) watcher.write(chunk)
+        if (record) guarded(record.write)(chunk)
       }
       for (const watcher of watchers) watcher.end()
       res.end()
+      void record?.end(upstream.status).catch(() => {})
+      record = undefined
     } catch (error) {
+      void record?.end(499).catch(() => {})
       if (res.headersSent) return res.destroy()
       sendJson(res, 502, { error: { message: `AI Playground proxy: ${String(error)}` } })
     } finally {

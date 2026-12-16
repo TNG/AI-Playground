@@ -202,6 +202,40 @@ describe('Hermes LLM proxy', () => {
     ])
   })
 
+  it('hands every completion and its streamed reply to the recorder', async () => {
+    const upstream = await fakeServer('ok')
+    cleanup.push(upstream.close)
+    const begun: { body: Record<string, unknown>; root: string; streaming: boolean }[] = []
+    const ended: { status: number; bytes: number }[] = []
+    const p = await proxy({
+      recorder: {
+        begin(body, root, streaming) {
+          begun.push({ body, root, streaming })
+          let bytes = 0
+          return {
+            write: (chunk) => void (bytes += chunk.length),
+            end: async (status) => void ended.push({ status, bytes }),
+          }
+        },
+      },
+    })
+    p.setTarget({ baseUrl: () => upstream.url, model: 'm.gguf' })
+
+    const streamed = await fetch(`${p.url}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'aipg-local', stream: true, messages: [] }),
+    })
+    await streamed.text()
+
+    expect(begun).toEqual([
+      { body: expect.objectContaining({ model: 'm.gguf' }), root: upstream.url, streaming: true },
+    ])
+    await vi.waitFor(() => expect(ended).toHaveLength(1))
+    expect(ended[0].status).toBe(200)
+    expect(ended[0].bytes).toBeGreaterThan(0)
+  })
+
   it("reports llama.cpp's timings of a JSON and a streamed completion", async () => {
     const upstream = await fakeServer('ok')
     cleanup.push(upstream.close)

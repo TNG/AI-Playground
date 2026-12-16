@@ -100,6 +100,14 @@ describe('Hermes config toolsets', () => {
     expect(buildHermesConfig(base).tools).toBeUndefined()
   })
 
+  it("turns Hermes' background review off only when asked", () => {
+    expect(buildHermesConfig({ ...base, backgroundReview: false }).auxiliary).toEqual({
+      background_review: { enabled: false },
+    })
+    expect(buildHermesConfig({ ...base, backgroundReview: true }).auxiliary).toBeUndefined()
+    expect(buildHermesConfig(base).auxiliary).toBeUndefined()
+  })
+
   it("stamps the checkout's schema version, or Hermes warns on every start that it is too old", () => {
     expect(buildHermesConfig({ ...base, configVersion: 53 })._config_version).toBe(53)
     expect(buildHermesConfig(base)).not.toHaveProperty('_config_version')

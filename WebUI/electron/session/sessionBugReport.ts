@@ -15,6 +15,9 @@ import { listLlamaServerLogFiles } from '../observability/llamaServerLog'
 import {
   LLAMA_SERVER_LOG_CAP_BYTES,
   LLAMA_SERVER_REPORT_NAME,
+  LLM_REQUEST_DUMP_CAP_BYTES,
+  LLM_REQUEST_DUMP_DIR,
+  collectLlmRequestDumps,
   collectLlamaServerLog,
 } from './bugReportLlamaServerLog'
 import { stripInlineMedia } from './bugReportInlineMedia'
@@ -372,6 +375,7 @@ type ManifestSections = {
   comfy: ComfyLog | null
   hermes: string[]
   llamaServer: string[]
+  requestDumps: string[]
   recent: string[]
 }
 
@@ -398,13 +402,14 @@ function manifestFor(sections: ManifestSections) {
     'Each aip-YYYY-MM-DD.log holds one UTC day.',
     `Budget: ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes, spent newest day first.`,
     `The ComfyUI log is counted first, then the Hermes logs, then ${LLAMA_SERVER_REPORT_NAME}, then`,
-    `${RECENT_LOG_NAME}, then the app log days.`,
+    `the LLM request dumps, then ${RECENT_LOG_NAME}, then the app log days.`,
     '',
     ...sections.days.map(dayLine),
     ...sections.droppedSummaryDays,
     ...comfyLines(sections.comfy),
     ...sections.hermes,
     ...sections.llamaServer,
+    ...sections.requestDumps,
     ...sections.recent,
   ]
   return `${lines.join('\n')}\n`
@@ -535,6 +540,17 @@ async function collectLogs(
     entries.push({ entry: `${LOGS_DIR}/${LLAMA_SERVER_REPORT_NAME}`, data: llamaServer.data })
   }
 
+  const requestDumps = await collectLlmRequestDumps({
+    directory: path.join(deps.logDirectory, LLM_REQUEST_DUMP_DIR),
+    startMs: createdAtMs,
+    endMs: now.getTime(),
+    budget,
+    scrubHome,
+  })
+  for (const dump of requestDumps.entries) {
+    entries.push({ entry: `${LOGS_DIR}/${LLM_REQUEST_DUMP_DIR}/${dump.name}`, data: dump.data })
+  }
+
   const recent = recentAppLog(recentLog, hermes.windows)
   const recentData = recentLogEntry(recent, budget, scrubHome)
   if (recentData) entries.push({ entry: `${LOGS_DIR}/${RECENT_LOG_NAME}`, data: recentData })
@@ -555,6 +571,7 @@ async function collectLogs(
       comfy,
       hermes: hermes.manifest,
       llamaServer: llamaServer.manifest,
+      requestDumps: requestDumps.manifest,
       recent: recent.manifest,
     }),
   }
@@ -653,7 +670,12 @@ function readmeFor({
       `${LOGS_DIR}/${LLAMA_SERVER_REPORT_NAME} - every llama-server (LLM and embedding) line written during the`,
       "  Session's lifetime, debug lines excepted, as <utc-iso>|<[LLM] or [Embedding]>|<line>: model",
       '  load, slot selection, prompt-cache reuse and timings. Lines of other Sessions running in the',
-      "  same time span appear too. The user's home folder is replaced by ~.",
+      "  same time span appear too. The user's home folder is replaced by ~. [Hermes proxy] lines",
+      '  describe each completion Hermes sent: what it shares with the closest earlier request,',
+      '  whether the assistant message it sends back matches that reply, and its cache_n.',
+      `${LOGS_DIR}/${LLM_REQUEST_DUMP_DIR}/*.json - only from a run with AIPG_LLM_DIAGNOSTICS=1: each Hermes`,
+      '  completion with the messages new since the closest earlier request, the assembled reply and',
+      "  where llama-server's rendered prompt first differs from that request's.",
       `${HERMES_LOGS_DIR}/agent.log - Hermes' own log cut to this Session: lines tagged with one of its`,
       '  Hermes Harness Session ids, plus untagged lines inside its Hermes turns (padded a few',
       "  seconds), minus Hermes' startup noise. Lines are verbatim, in the reporter's local time,",
@@ -682,7 +704,8 @@ function readmeFor({
       'Attachments, the Session Workspace, generated media and Mounted Folders are never included.',
       `App logs are limited to ${formatBytes(BUG_REPORT_LOG_BUDGET_BYTES)} of source bytes in total,`,
       `ComfyUI, Hermes and llama-server included; Hermes' files take at most ${formatBytes(HERMES_LOG_CAP_BYTES)}`,
-      `of it, ${LLAMA_SERVER_REPORT_NAME} at most ${formatBytes(LLAMA_SERVER_LOG_CAP_BYTES)}.`,
+      `of it, ${LLAMA_SERVER_REPORT_NAME} at most ${formatBytes(LLAMA_SERVER_LOG_CAP_BYTES)}, the request dumps at most`,
+      `${formatBytes(LLM_REQUEST_DUMP_CAP_BYTES)}.`,
       'Newest entries are kept; an oversized newest entry is truncated to its tail and older days',
       'are dropped.',
       'Untagged Hermes lines are selected by time only, so lines of a turn that ran in another Session',

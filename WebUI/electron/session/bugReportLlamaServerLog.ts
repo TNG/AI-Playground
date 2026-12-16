@@ -1,4 +1,6 @@
 import { createReadStream } from 'node:fs'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { AppLogFile } from '../observability/appLogFiles'
 import { cappedLogBudget, tailOf, type LogBudget } from './bugReportLogBudget'
@@ -78,5 +80,60 @@ export async function collectLlamaServerLog(
   return {
     data: tailOf(data, allotment),
     manifest: [...header, read, `${LLAMA_SERVER_REPORT_NAME}  ${status}`],
+  }
+}
+
+export { LLM_REQUEST_DUMP_DIR } from '../observability/llmDiagnostics'
+export const LLM_REQUEST_DUMP_CAP_BYTES = 10 * 1024 * 1024
+const DUMP_NAME = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-\d+\.json$/
+
+export type LlmRequestDumps = { entries: { name: string; data: Buffer }[]; manifest: string[] }
+
+function dumpTimeMs(name: string): number {
+  const match = DUMP_NAME.exec(name)
+  return match ? Date.parse(`${match[1]}T${match[2]}:${match[3]}:${match[4]}.${match[5]}Z`) : NaN
+}
+
+/** The diagnostics run's request dumps written during the Session, newest kept first. */
+export async function collectLlmRequestDumps(input: {
+  directory: string
+  startMs: number
+  endMs: number
+  budget: LogBudget
+  scrubHome: TextMapper
+}): Promise<LlmRequestDumps> {
+  const header = ['', 'LLM request dumps', '-----------------']
+  let names: string[]
+  try {
+    names = await fs.readdir(input.directory)
+  } catch {
+    return { entries: [], manifest: [] }
+  }
+  const inSession = names
+    .filter((name) => {
+      const timeMs = dumpTimeMs(name)
+      return timeMs >= input.startMs && timeMs <= input.endMs
+    })
+    .sort()
+  if (inSession.length === 0) return { entries: [], manifest: [] }
+
+  const budget = cappedLogBudget(input.budget, LLM_REQUEST_DUMP_CAP_BYTES)
+  const kept: { name: string; data: Buffer }[] = []
+  for (const name of [...inSession].reverse()) {
+    const text = await fs.readFile(path.join(input.directory, name), 'utf8').catch(() => null)
+    if (text === null) continue
+    const data = Buffer.from(input.scrubHome(text), 'utf8')
+    if (budget.take(data.length, { truncate: false }).kind !== 'included') break
+    kept.push({ name, data })
+  }
+  kept.reverse()
+  return {
+    entries: kept,
+    manifest: [
+      ...header,
+      `${kept.length} of ${inSession.length} dumps kept${
+        kept.length < inSession.length ? ' (newest first, the rest did not fit the budget)' : ''
+      }`,
+    ],
   }
 }

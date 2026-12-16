@@ -6,8 +6,10 @@ import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import * as filesystem from 'fs-extra'
 import { app, type BrowserWindow } from 'electron'
-import { appLoggerInstance, fallbackLogDirectory } from '../../observability/logger.ts'
-import { createLlamaServerLog } from '../../observability/llamaServerLog.ts'
+import { appLoggerInstance } from '../../observability/logger.ts'
+import { llamaServerLog } from '../../observability/llamaServerLogFile.ts'
+import { collapsedDebugLines } from '../../observability/llamaServerLog.ts'
+import { llmDiagnosticsEnabled } from '../../observability/llmDiagnostics.ts'
 import { packagedResourcesRoot } from '../../kernel/aipgRoot.ts'
 import { createEnhancedErrorDetails, type ApiService, type ErrorDetails } from './service.ts'
 import { emitServiceUpdate } from '../../kernel/kernelBus.ts'
@@ -144,10 +146,10 @@ const SERVER_OUTPUT_TAIL_LINES = 12
 // dropped.
 export const SERVER_LOG_LEVEL_PATTERN = /^(?:[\d.:]+\s+)?([IWED])\s/
 
-const llamaServerLog = createLlamaServerLog({
-  directory: () => appLoggerInstance.pathToLogFiles,
-  fallbackDirectory: fallbackLogDirectory,
-})
+function commandLine(args: string[]): string {
+  const shown = args.map((arg, i) => (/^--api-key/.test(args[i - 1] ?? '') ? '<redacted>' : arg))
+  return `command: llama-server ${shown.join(' ')}`
+}
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 
@@ -1554,6 +1556,8 @@ export class LlamaCppBackendService implements ApiService {
         )
       }
 
+      if (llmDiagnosticsEnabled()) args.push('-lv', '4')
+      llamaServerLog.append('[LLM]', commandLine(args))
       const childProcess = spawnBackend(this.getActiveLlamaCppExePath(), args, {
         cwd: this.getActiveLlamaCppDir(),
         env: this.llamaModelServerEnv(),
@@ -1736,6 +1740,7 @@ export class LlamaCppBackendService implements ApiService {
         '127.0.0.1',
       ]
 
+      llamaServerLog.append('[Embedding]', commandLine(args))
       const childProcess = spawnBackend(this.getActiveLlamaCppExePath(), args, {
         cwd: this.getActiveLlamaCppDir(),
         env: this.llamaModelServerEnv(),
@@ -1880,7 +1885,8 @@ export class LlamaCppBackendService implements ApiService {
    * `flush()` is called at exit — a process that aborts mid-line still gets its
    * last words read.
    *
-   * Non-debug lines also go to `llama-server-YYYY-MM-DD.log` for the Bug Report.
+   * Non-debug lines also go to `llama-server-YYYY-MM-DD.log` for the Bug Report; debug lines too
+   * after the load when AIPG_LLM_DIAGNOSTICS=1, which also starts the server at `-lv 4`.
    */
   private captureServerOutput(
     label: string,
@@ -1892,6 +1898,11 @@ export class LlamaCppBackendService implements ApiService {
   } {
     const tail: string[] = []
     let pending = ''
+    // Debug lines only after the load, whose per-tensor lines would fill the file.
+    let loaded = false
+    const debugLines = llmDiagnosticsEnabled()
+      ? collapsedDebugLines((line) => llamaServerLog.append(label, line))
+      : null
 
     const consume = (line: string) => {
       if (line.trim().length === 0) return
@@ -1900,7 +1911,13 @@ export class LlamaCppBackendService implements ApiService {
       if (tail.length > SERVER_OUTPUT_TAIL_LINES) tail.shift()
 
       const level = SERVER_LOG_LEVEL_PATTERN.exec(line)?.[1]
-      if (level !== 'D') llamaServerLog.append(label, line)
+      if (level === 'D') {
+        if (loaded) debugLines?.line(line)
+      } else {
+        debugLines?.flush()
+        llamaServerLog.append(label, line)
+        if (line.includes('model loaded')) loaded = true
+      }
       if (level === 'E') {
         this.appLogger.error(`${label} ${line}`, this.name)
       } else if (level === 'W') {
@@ -1930,6 +1947,7 @@ export class LlamaCppBackendService implements ApiService {
         const remainder = pending
         pending = ''
         consume(remainder)
+        debugLines?.flush()
       },
       tail: () => tail.join('\n'),
     }

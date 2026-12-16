@@ -110,7 +110,15 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
   smaller rewritten prompt took longer than the full one that reused its cache.
 - Every non-debug llama-server line also goes to `llama-server-YYYY-MM-DD.log` beside the app log
   (UTC-stamped, 50 MiB total), and the Bug Report includes the Session's span of it: slot choice
-  and prompt-cache reuse are info lines, which never reach the app log file.
+  and prompt-cache reuse are info lines, which never reach the app log file. The server's command
+  line opens each start, and the Hermes proxy adds a `[Hermes proxy]` line per completion: what
+  it shares with the closest earlier request, whether its echoed assistant message matches that
+  reply, and `cache_n`.
+- `AIPG_LLM_DIAGNOSTICS=1` (one investigation run): llama-server at `-lv 4` with debug lines after
+  the load (same-shaped runs collapsed), and one JSON per Hermes completion in `llm-requests/`
+  with its new messages, the assembled reply and where `/apply-template`'s rendered prompt first
+  differs from the closest earlier one. `AIPG_HERMES_BACKGROUND_REVIEW=off` turns Hermes'
+  post-turn background review off, to A/B its effect on the cache.
 
 ## Pi agent requests
 

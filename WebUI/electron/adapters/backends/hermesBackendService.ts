@@ -20,6 +20,7 @@ import {
   type ProcessSignature,
 } from '../install/processLifecycle.ts'
 import { getBundledBackendVersionSync } from '../remoteUpdates.ts'
+import { hermesBackgroundReviewDisabled } from '../../observability/llmDiagnostics.ts'
 import type { HermesDashboardPhase, HermesDashboardProblem } from '@/types/agentIpc'
 import {
   buildHermesConfig,
@@ -367,6 +368,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
       fileTools: run.fileTools,
       toolSearch: run.toolSearch,
       configVersion: this.configVersion(),
+      backgroundReview: !hermesBackgroundReviewDisabled(),
     })
     this.writtenModel = run.model ?? HERMES_PROXY_MODEL
     fs.writeFileSync(path.join(this.hermesHome, 'config.yaml'), JSON.stringify(config, null, 2))

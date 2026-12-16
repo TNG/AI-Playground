@@ -65,3 +65,33 @@ export function createLlamaServerLog(deps: LlamaServerLogDeps): LlamaServerLog {
     },
   }
 }
+
+export type DebugLineSink = { line: (line: string) => void; flush: () => void }
+
+const lineShape = (line: string) => line.replace(/^[\d.:]+\s+D\s/, '').replace(/\d+/g, 'N')
+
+/** Debug lines for the file, with runs of same-shaped lines (per-token chatter) collapsed. */
+export function collapsedDebugLines(append: (line: string) => void): DebugLineSink {
+  let shape: string | null = null
+  let repeats = 0
+  let last = ''
+  const flush = () => {
+    if (repeats > 0) append(`(${repeats} more similar lines; last: ${last})`)
+    shape = null
+    repeats = 0
+  }
+  return {
+    line(line) {
+      const next = lineShape(line)
+      if (next === shape) {
+        repeats++
+        last = line
+        return
+      }
+      flush()
+      shape = next
+      append(line)
+    },
+    flush,
+  }
+}

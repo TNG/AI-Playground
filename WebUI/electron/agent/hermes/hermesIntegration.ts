@@ -15,6 +15,7 @@ import { readPreferenceSection } from '../../persist/preferencesFile.ts'
 import { appLoggerInstance } from '../../observability/logger.ts'
 import type { HermesDashboardPhase, HermesIdleTargetRequest } from '@/types/agentIpc'
 import { startHermesLlmProxy, type HermesLlmProxy } from './hermesLlmProxy.ts'
+import { hermesExchangeRecorder } from './hermesExchangeDiagnostics.ts'
 import { startAipgMcpServer, type AipgMcpServer } from './aipgMcpServer.ts'
 import { storedAttachmentsFolder } from '../piSessionLifecycle.ts'
 import { aipgToolsFor, withoutSwitchedOffMedia } from './hermesAipgTools.ts'
@@ -90,7 +91,10 @@ async function emitPick(id: string): Promise<void> {
 export function hermesIntegration(): Promise<HermesIntegration> {
   integration ??= (async () => {
     const [proxy, mcp] = await Promise.all([
-      startHermesLlmProxy(newKey(), { listModels: listHermesModels }),
+      startHermesLlmProxy(newKey(), {
+        listModels: listHermesModels,
+        recorder: hermesExchangeRecorder(),
+      }),
       startAipgMcpServer(newKey()),
     ])
     appShutdown.register({

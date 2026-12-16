@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createLlamaServerLog } from '../../observability/llamaServerLog'
+import { collapsedDebugLines, createLlamaServerLog } from '../../observability/llamaServerLog'
 
 let root = ''
 
@@ -54,5 +54,24 @@ describe('createLlamaServerLog', () => {
     })
 
     expect(() => log.append('[LLM]', 'I line')).not.toThrow()
+  })
+})
+
+describe('collapsedDebugLines', () => {
+  it('collapses runs of same-shaped lines into a count and the last of them', () => {
+    const written: string[] = []
+    const sink = collapsedDebugLines((line) => written.push(line))
+
+    sink.line('1.00.000.001 D slot update_slots: id  3 | task 7 | n_decoded = 1')
+    sink.line('1.00.000.002 D slot update_slots: id  3 | task 7 | n_decoded = 2')
+    sink.line('1.00.000.003 D slot update_slots: id  3 | task 7 | n_decoded = 3')
+    sink.line('1.00.000.004 D srv  prompt_save: saving prompt')
+    sink.flush()
+
+    expect(written).toEqual([
+      '1.00.000.001 D slot update_slots: id  3 | task 7 | n_decoded = 1',
+      '(2 more similar lines; last: 1.00.000.003 D slot update_slots: id  3 | task 7 | n_decoded = 3)',
+      '1.00.000.004 D srv  prompt_save: saving prompt',
+    ])
   })
 })

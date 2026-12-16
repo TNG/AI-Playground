@@ -102,12 +102,23 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
 - Don't add `--reasoning-preserve` — Pi already resends every stored thinking block as
   `reasoning_content`, and Qwen3.8's template keeps them when `preserve_thinking` is unset, which
   is exactly what the flag's default leaves it.
+- Qwen3.6's template drops every earlier turn's thinking unless `preserve_thinking` is true, so
+  each new user message re-read the conversation from the first answer (26k tokens, ~4 min for
+  "say hi" on Arc). Its entries set `--chat-template-kwargs '{"preserve_thinking":true}'` (Qwen
+  trained 3.6 on kept thinking and recommends it for agents); the server flag covers Pi, Hermes
+  and chat at once. Qwen3.5 and gpt-oss drop it with no switch, and their models aren't trained to
+  keep it, so we leave them.
 
 ### Prompt-prefix stability
 
 - Never rewrite history mid-prompt (dropping reasoning, re-summarizing, renumbering tool ids) — it
   moves the KV-cache divergence point to the front; at ~130 tok/s prefill (27B on Arc B390) a
   smaller rewritten prompt took longer than the full one that reused its cache.
+- Hermes re-sorts tool-call argument keys before resending history, so the template renders
+  `write_file`'s `content` before the `path` the model wrote first and llama-server re-reads the
+  whole generated file. The Hermes proxy remembers each call's arguments by id from the reply and
+  swaps them back when the resent string parses to the same JSON (`toolCallArguments.ts`); a
+  changed string, such as a Hermes repair, passes as sent.
 - Every non-debug llama-server line also goes to `llama-server-YYYY-MM-DD.log` beside the app log
   (UTC-stamped, 50 MiB total), and the Bug Report includes the Session's span of it: slot choice
   and prompt-cache reuse are info lines, which never reach the app log file. The server's command

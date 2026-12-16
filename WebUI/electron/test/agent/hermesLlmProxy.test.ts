@@ -236,6 +236,51 @@ describe('Hermes LLM proxy', () => {
     expect(ended[0].bytes).toBeGreaterThan(0)
   })
 
+  it('resends tool-call arguments as the model generated them, not as Hermes re-sorted them', async () => {
+    const generated = '{"path":"a.html","content":"<p>hi</p>"}'
+    const bodies: Record<string, unknown>[] = []
+    const server = http.createServer(async (req, res) => {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      bodies.push(JSON.parse(raw) as Record<string, unknown>)
+      const call = {
+        id: 'call_1',
+        type: 'function',
+        function: { name: 'write_file', arguments: generated },
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', tool_calls: [call] } }] }))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    cleanup.push(() => new Promise((resolve) => server.close(() => resolve())))
+    const p = await proxy()
+    const { port } = server.address() as AddressInfo
+    p.setTarget({ baseUrl: () => `http://127.0.0.1:${port}`, model: 'm.gguf' })
+    const send = (messages: unknown[]) =>
+      fetch(`${p.url}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'aipg-local', messages }),
+      }).then((r) => r.text())
+
+    await send([{ role: 'user', content: 'Build a webpage' }])
+    const sorted = '{"content":"<p>hi</p>","path":"a.html"}'
+    await send([
+      { role: 'user', content: 'Build a webpage' },
+      {
+        role: 'assistant',
+        tool_calls: [
+          { id: 'call_1', type: 'function', function: { name: 'write_file', arguments: sorted } },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_1', content: 'written' },
+    ])
+
+    expect(bodies[1]).toMatchObject({
+      messages: [{}, { tool_calls: [{ function: { arguments: generated } }] }, {}],
+    })
+  })
+
   it("reports llama.cpp's timings of a JSON and a streamed completion", async () => {
     const upstream = await fakeServer('ok')
     cleanup.push(upstream.close)

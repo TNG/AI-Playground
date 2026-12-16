@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canonicalJson,
   createExchangeRecorder,
   echoCheck,
   responseAssembler,
@@ -142,5 +143,23 @@ describe('createExchangeRecorder', () => {
       request: { messageCount: 4, newMessages: [ECHO, TOOL] },
       renderedPrompt: { sharedChars: 34, divergesBeforePreviousEnd: false },
     })
+  })
+
+  it('treats a resent message whose keys were reordered as the same message', async () => {
+    const lines: string[] = []
+    const recorder = createExchangeRecorder({ log: (line) => lines.push(line) })
+    const first = recorder.begin({ messages: [SYSTEM, USER] }, 'http://llm', true)
+    first.write(encode(TOOL_REPLY))
+    await first.end(200)
+    const reordered = { content: USER.content, role: USER.role }
+    recorder.begin({ messages: [SYSTEM, reordered, ECHO] }, 'http://llm', true)
+
+    expect(lines[2]).toMatch(/vs #1: shares 2\/2 msgs; echo /)
+  })
+})
+
+describe('canonicalJson', () => {
+  it('sorts object keys at every level and keeps array order', () => {
+    expect(canonicalJson({ b: 1, a: [{ d: 2, c: 3 }, 0] })).toBe('{"a":[{"c":3,"d":2},0],"b":1}')
   })
 })

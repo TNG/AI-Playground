@@ -275,6 +275,9 @@ export async function startHermesLlmProxy(
         const parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>
         if (typeof parsed === 'object' && parsed !== null && 'model' in parsed) {
           rewritten = rewriteCompletionBody(toolCallArguments.restore(parsed), target)
+          if (options.recorder?.prepare && url.pathname.endsWith('/chat/completions')) {
+            rewritten = options.recorder.prepare(rewritten)
+          }
           payload = Buffer.from(JSON.stringify(rewritten))
         }
       }

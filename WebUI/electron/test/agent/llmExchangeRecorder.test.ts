@@ -4,6 +4,7 @@ import {
   createExchangeRecorder,
   echoCheck,
   responseAssembler,
+  tokenDivergence,
   type AssembledResponse,
 } from '../../agent/hermes/llmExchangeRecorder'
 
@@ -161,5 +162,80 @@ describe('createExchangeRecorder', () => {
 describe('canonicalJson', () => {
   it('sorts object keys at every level and keeps array order', () => {
     expect(canonicalJson({ b: 1, a: [{ d: 2, c: 3 }, 0] })).toBe('{"a":[{"c":3,"d":2},0],"b":1}')
+  })
+})
+
+const tok = (...pieces: string[]) => pieces.map((piece, id) => ({ id: id + 100, piece }))
+
+describe('tokenDivergence', () => {
+  it('finds the first token where the resent prompt leaves what the server holds', () => {
+    const held = [
+      { id: 1, piece: 'a' },
+      { id: 2, piece: '.' },
+      { id: 3, piece: '\n\n' },
+    ]
+    const resent = [
+      { id: 1, piece: 'a' },
+      { id: 4, piece: '.\n\n' },
+    ]
+    expect(tokenDivergence(held, resent, 1)).toMatchObject({
+      index: 1,
+      inGeneration: 0,
+      generatedTokens: 2,
+      generated: ['a', '.', '\n\n'],
+      retokenized: ['a', '.\n\n'],
+    })
+  })
+})
+
+describe('token comparison', () => {
+  it('asks for logprobs and logs where the resent generation tokenizes differently', async () => {
+    const lines: string[] = []
+    const recorder = createExchangeRecorder({
+      log: (line) => lines.push(line),
+      dump: {
+        write: () => {},
+        renderPrompt: async (_root, body) =>
+          (body.messages as { content?: string }[]).map((m) => m.content ?? '').join('|'),
+        tokenize: async (_root, text) =>
+          text.includes('written') ? tok('S', 'U', 'x', 'y', 'w') : tok('S', 'U'),
+      },
+    })
+    expect(recorder.prepare?.({ messages: [] })).toEqual({ messages: [], logprobs: true })
+
+    const first = recorder.begin({ messages: [SYSTEM, USER] }, 'http://llm', true)
+    first.write(
+      encode(
+        sse(
+          {
+            choices: [
+              {
+                delta: { content: 'xz' },
+                logprobs: {
+                  content: [
+                    { id: 102, token: 'x' },
+                    { id: 999, token: 'z' },
+                  ],
+                },
+                finish_reason: 'stop',
+              },
+            ],
+          },
+          { choices: [], timings: { predicted_n: 2 } },
+        ),
+      ),
+    )
+    await first.end(200)
+    const echo = { role: 'assistant', content: 'xz' }
+    const second = recorder.begin(
+      { messages: [SYSTEM, USER, echo, { role: 'user', content: 'written' }] },
+      'http://llm',
+      true,
+    )
+    await second.end(200)
+
+    expect(lines).toContain(
+      '#2 tokens vs #1: diverge at 3 (generated token 1 of 2): held "S" "U" "x" "z" | resent "S" "U" "x" "y" "w"',
+    )
   })
 })

@@ -130,6 +130,11 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
   with its new messages, the assembled reply and where `/apply-template`'s rendered prompt first
   differs from the closest earlier one. `AIPG_HERMES_BACKGROUND_REVIEW=off` turns Hermes'
   post-turn background review off, to A/B its effect on the cache.
+- In that mode Hermes completions also ask for `logprobs`, and the proxy logs a `tokens vs #N`
+  line: the first token where `/tokenize` of the resent prompt leaves the previous prompt plus its
+  generated tokens. Long `write_file` outputs diverged mid-file under both Pi and Hermes even with
+  byte-identical arguments, and llama-server checkpoints only during prefill, so the step after
+  one re-reads from the start of that tool call.
 
 ## Pi agent requests
 

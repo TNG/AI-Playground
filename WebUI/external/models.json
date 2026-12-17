@@ -710,7 +710,7 @@
       "thinking": {
         "temperature": 1,
         "topP": 0.95,
-        "presencePenalty": 1.5
+        "presencePenalty": 0
       },
       "instruct": {
         "temperature": 0.7,

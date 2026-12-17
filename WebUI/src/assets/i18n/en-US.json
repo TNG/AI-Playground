@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "Tools",
   "SETTINGS_ADVANCED": "Advanced",
+  "SETTINGS_APP_JUMP_TO_GROUP": "Jump to group",
   "SETTINGS_HIDE_MESSAGES": "Hide messages",
   "SETTINGS_ENABLE_HIDING": "Enable message hiding",
   "SETTINGS_ENABLE_HIDING_INFO": "Adds Hide to each turn. Hidden messages stay in the Session, in what the model sees, and in this Session's Overview Summary; only the timeline leaves them out. Turning this off keeps them hidden.",

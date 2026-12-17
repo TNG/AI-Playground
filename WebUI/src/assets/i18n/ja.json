@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "ツール",
   "SETTINGS_ADVANCED": "詳細設定",
+  "SETTINGS_APP_JUMP_TO_GROUP": "グループへ移動",
   "SETTINGS_HIDE_MESSAGES": "メッセージの非表示",
   "SETTINGS_ENABLE_HIDING": "メッセージの非表示を有効にする",
   "SETTINGS_ENABLE_HIDING_INFO": "各ターンに「非表示」を追加します。非表示のメッセージはセッション、モデルが参照する内容、およびこのセッションの Overview Summary に残り、タイムラインにだけ表示されません。オフにしても非表示のままです。",

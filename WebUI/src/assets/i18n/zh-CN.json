@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "工具",
   "SETTINGS_ADVANCED": "高级",
+  "SETTINGS_APP_JUMP_TO_GROUP": "跳到分组",
   "SETTINGS_HIDE_MESSAGES": "隐藏消息",
   "SETTINGS_ENABLE_HIDING": "启用消息隐藏",
   "SETTINGS_ENABLE_HIDING_INFO": "为每个轮次添加“隐藏”。隐藏的消息仍保留在会话中、模型可见的内容中，以及此会话的 Overview 摘要中；只是时间线不显示它们。关闭此项后它们仍保持隐藏。",

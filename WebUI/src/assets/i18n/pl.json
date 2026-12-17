@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "Narzędzia",
   "SETTINGS_ADVANCED": "Zaawansowane",
+  "SETTINGS_APP_JUMP_TO_GROUP": "Przejdź do grupy",
   "SETTINGS_HIDE_MESSAGES": "Ukrywanie wiadomości",
   "SETTINGS_ENABLE_HIDING": "Włącz ukrywanie wiadomości",
   "SETTINGS_ENABLE_HIDING_INFO": "Dodaje opcję Ukryj do każdej tury. Ukryte wiadomości pozostają w sesji, w tym, co widzi model, oraz w Podsumowaniu Overview tej sesji; pomija je tylko oś czasu. Po wyłączeniu nadal są ukryte.",

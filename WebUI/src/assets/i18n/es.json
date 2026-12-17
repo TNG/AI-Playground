@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "Herramientas",
   "SETTINGS_ADVANCED": "Avanzado",
+  "SETTINGS_APP_JUMP_TO_GROUP": "Ir a un grupo",
   "SETTINGS_HIDE_MESSAGES": "Ocultar mensajes",
   "SETTINGS_ENABLE_HIDING": "Activar ocultación de mensajes",
   "SETTINGS_ENABLE_HIDING_INFO": "Añade Ocultar a cada turno. Los mensajes ocultos permanecen en la sesión, en lo que ve el modelo y en el Resumen de Overview de esta sesión; solo la cronología los omite. Al desactivarlo siguen ocultos.",

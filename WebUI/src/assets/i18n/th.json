@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "เครื่องมือ",
   "SETTINGS_ADVANCED": "ขั้นสูง",
+  "SETTINGS_APP_JUMP_TO_GROUP": "ไปยังกลุ่ม",
   "SETTINGS_HIDE_MESSAGES": "ซ่อนข้อความ",
   "SETTINGS_ENABLE_HIDING": "เปิดใช้งานการซ่อนข้อความ",
   "SETTINGS_ENABLE_HIDING_INFO": "เพิ่มปุ่มซ่อนให้กับแต่ละเทิร์น ข้อความที่ซ่อนยังคงอยู่ในเซสชัน ในสิ่งที่โมเดลเห็น และใน Overview Summary ของเซสชันนี้ มีเพียงไทม์ไลน์ที่ไม่แสดง การปิดตัวเลือกนี้จะยังคงซ่อนข้อความไว้",

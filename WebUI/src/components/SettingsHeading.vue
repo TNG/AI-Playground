@@ -1,9 +1,5 @@
 <script setup lang="ts">
-// The heading levels a settings panel has: a group band, a section that groups
-// rows, and a sub-heading inside one. All are `text-sm` — a panel this dense
-// can't afford a third type size — but they must not read as just another
-// label: weight separates a section from a row, and case, tracking and colour
-// separate a group from its sections (the Component Manager's band style).
+// All levels are text-sm: weight separates a section from a row, case and colour a group from its sections.
 withDefaults(defineProps<{ group?: boolean; sub?: boolean }>(), { group: false, sub: false })
 </script>
 

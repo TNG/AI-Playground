@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "Araçlar",
   "SETTINGS_ADVANCED": "Gelişmiş",
+  "SETTINGS_APP_JUMP_TO_GROUP": "Gruba atla",
   "SETTINGS_HIDE_MESSAGES": "Mesajları gizle",
   "SETTINGS_ENABLE_HIDING": "Mesaj gizlemeyi etkinleştir",
   "SETTINGS_ENABLE_HIDING_INFO": "Her tura Gizle ekler. Gizlenen mesajlar oturumda, modelin gördüklerinde ve bu oturumun Overview Özeti'nde kalır; yalnızca zaman çizelgesi onları göstermez. Bunu kapatmak mesajları gizli bırakır.",

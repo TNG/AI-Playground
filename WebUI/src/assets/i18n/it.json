@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "Strumenti",
   "SETTINGS_ADVANCED": "Avanzate",
+  "SETTINGS_APP_JUMP_TO_GROUP": "Vai al gruppo",
   "SETTINGS_HIDE_MESSAGES": "Nascondi messaggi",
   "SETTINGS_ENABLE_HIDING": "Attiva nascondere i messaggi",
   "SETTINGS_ENABLE_HIDING_INFO": "Aggiunge Nascondi a ogni turno. I messaggi nascosti restano nella sessione, in ciò che vede il modello e nel Riepilogo Overview di questa sessione; solo la cronologia li omette. Disattivandolo restano nascosti.",

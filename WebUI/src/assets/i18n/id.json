@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "Alat",
   "SETTINGS_ADVANCED": "Lanjutan",
+  "SETTINGS_APP_JUMP_TO_GROUP": "Lompat ke grup",
   "SETTINGS_HIDE_MESSAGES": "Sembunyikan pesan",
   "SETTINGS_ENABLE_HIDING": "Aktifkan penyembunyian pesan",
   "SETTINGS_ENABLE_HIDING_INFO": "Menambahkan Sembunyikan ke setiap giliran. Pesan tersembunyi tetap ada di sesi, dalam apa yang dilihat model, dan di Ringkasan Overview sesi ini; hanya linimasa yang tidak menampilkannya. Menonaktifkan ini tetap membiarkannya tersembunyi.",

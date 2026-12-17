@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "工具",
   "SETTINGS_ADVANCED": "進階",
+  "SETTINGS_APP_JUMP_TO_GROUP": "跳到群組",
   "SETTINGS_HIDE_MESSAGES": "隱藏訊息",
   "SETTINGS_ENABLE_HIDING": "啟用訊息隱藏",
   "SETTINGS_ENABLE_HIDING_INFO": "為每個回合加入「隱藏」。隱藏的訊息仍保留在工作階段中、模型可見的內容中，以及此工作階段的 Overview 摘要中；只有時間軸不顯示它們。關閉此項後它們仍保持隱藏。",

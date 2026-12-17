@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "Extras",
   "SETTINGS_ADVANCED": "Erweitert",
+  "SETTINGS_APP_JUMP_TO_GROUP": "Zur Gruppe springen",
   "SETTINGS_HIDE_MESSAGES": "Nachrichten ausblenden",
   "SETTINGS_ENABLE_HIDING": "Ausblenden von Nachrichten aktivieren",
   "SETTINGS_ENABLE_HIDING_INFO": "Fügt jeder Runde „Ausblenden“ hinzu. Ausgeblendete Nachrichten bleiben in der Sitzung, in dem, was das Modell sieht, und in der Overview Summary dieser Sitzung; nur der Verlauf zeigt sie nicht an. Beim Ausschalten bleiben sie ausgeblendet.",

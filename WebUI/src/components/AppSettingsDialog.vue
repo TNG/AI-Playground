@@ -21,12 +21,15 @@
           class="flex flex-1 min-w-0"
           @update:model-value="onTabUpdate"
         >
-          <TabsList
-            class="flex w-56 shrink-0 flex-col gap-1 border-r border-border bg-muted/30 p-3"
-          >
-            <div v-for="tab in tabs" :key="tab.id" class="flex flex-col">
+          <div class="flex w-56 shrink-0 flex-col gap-1 border-r border-border bg-muted/30 p-3">
+            <!-- display:contents lays the triggers out in the column so the jump nav can sit between them. -->
+            <TabsList class="contents">
               <TabsTrigger
+                v-for="tab in tabs"
+                :key="tab.id"
                 :value="tab.id"
+                :class="tabOrders[tab.id]"
+                :aria-expanded="tab.id === 'app' ? ui.appSettingsGroupsExpanded : undefined"
                 class="flex items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground data-[state=active]:bg-primary/15 data-[state=active]:text-foreground data-[state=active]:font-medium"
               >
                 <component :is="tab.icon" class="size-4 shrink-0" />
@@ -37,28 +40,27 @@
                   :class="ui.appSettingsGroupsExpanded ? '' : '-rotate-90'"
                 />
               </TabsTrigger>
-              <div
-                v-if="
-                  tab.id === 'app' && ui.appSettingsTab === 'app' && ui.appSettingsGroupsExpanded
+            </TabsList>
+            <nav
+              v-if="ui.appSettingsTab === 'app' && ui.appSettingsGroupsExpanded"
+              :aria-label="languages.SETTINGS_APP_JUMP_TO_GROUP"
+              class="order-2 flex flex-col"
+            >
+              <button
+                v-for="group in groups"
+                :key="group.id"
+                type="button"
+                class="rounded-md px-3 py-1.5 pl-8 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                :class="
+                  activeGroupId === group.id ? 'bg-primary/15 font-medium text-foreground' : ''
                 "
-                class="flex flex-col"
+                :aria-current="activeGroupId === group.id ? 'true' : undefined"
+                @click="jumpToGroup(group.id)"
               >
-                <button
-                  v-for="group in groups"
-                  :key="group.id"
-                  type="button"
-                  class="rounded-md px-3 py-1.5 pl-8 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-                  :class="
-                    activeGroupId === group.id ? 'bg-primary/15 font-medium text-foreground' : ''
-                  "
-                  :aria-current="activeGroupId === group.id ? 'true' : undefined"
-                  @click="jumpToGroup(group.id)"
-                >
-                  {{ groupLabels[group.id] }}
-                </button>
-              </div>
-            </div>
-          </TabsList>
+                {{ groupLabels[group.id] }}
+              </button>
+            </nav>
+          </div>
 
           <div class="flex flex-1 min-w-0 flex-col">
             <div class="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
@@ -80,16 +82,11 @@
               </Button>
             </div>
 
-            <TabsContent
-              value="app"
-              force-mount
-              class="flex min-h-0 flex-1 flex-col outline-none data-[state=inactive]:hidden"
-            >
-              <!-- Kept mounted across tab switches so the scroll position survives them. -->
+            <TabsContent value="app" class="flex min-h-0 flex-1 flex-col outline-none">
               <div
                 ref="appPaneEl"
                 class="min-h-0 flex-1 overflow-y-auto px-6"
-                @scroll.passive="updateActiveGroup"
+                @scroll.passive="onPaneScroll"
               >
                 <div
                   v-for="(group, index) in groups"
@@ -139,7 +136,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch, type Component } from 'vue'
+import { computed, ref, watch, type Component } from 'vue'
 import {
   DialogContent,
   DialogRoot,
@@ -255,25 +252,48 @@ const tabs = computed(() => [
   },
   { id: 'models' as const, label: languages.SETTINGS_TAB_MODEL_LIBRARY, icon: CircleStackIcon },
 ])
+// The flex order that puts the jump list between the App and Components triggers.
+const tabOrders: Record<AppSettingsTab, string> = {
+  app: 'order-1',
+  components: 'order-3',
+  models: 'order-4',
+}
 const activeLabel = computed(() => tabs.value.find((tab) => tab.id === ui.appSettingsTab)?.label)
 
+// An active App trigger re-emits on re-click and toggles the list; the guard stops Enter key repeat.
+let lastGroupToggleAt = 0
 function onTabUpdate(tab: string | number) {
   const unchanged = tab === ui.appSettingsTab
   ui.setAppSettingsTab(tab as AppSettingsTab)
-  // reka re-emits the active value when its trigger is clicked again; that click
-  // collapses or expands the App tab's jump list.
-  if (unchanged && tab === 'app') ui.toggleAppSettingsGroups()
+  if (unchanged && tab === 'app') {
+    const now = performance.now()
+    if (now - lastGroupToggleAt > 250) ui.toggleAppSettingsGroups()
+    lastGroupToggleAt = now
+  }
 }
 
 const appPaneEl = ref<HTMLElement | null>(null)
+// The App pane unmounts on every tab switch; this keeps its scroll position across them.
+const savedScrollTop = ref(0)
 const groupEls = new Map<AppSettingsGroupId, HTMLElement>()
+
+watch(appPaneEl, (el) => {
+  if (el) el.scrollTop = savedScrollTop.value
+})
+
+function onPaneScroll() {
+  const container = appPaneEl.value
+  if (!container) return
+  savedScrollTop.value = container.scrollTop
+  updateActiveGroup()
+}
 
 function setGroupEl(id: AppSettingsGroupId, el: unknown) {
   if (el instanceof HTMLElement) groupEls.set(id, el)
   else groupEls.delete(id)
 }
 
-// The jump list's highlight: the group whose topmost section last passed the pane's top edge.
+// The jump list highlights the group whose top last passed the pane's top edge.
 const activeGroupId = ref<AppSettingsGroupId | undefined>()
 // A smooth jump sweeps over the groups in between; the spy would flicker through them.
 const JUMP_SETTLE_MS = 600
@@ -313,7 +333,7 @@ watch(
     if (visible) {
       activeGroupId.value = groups.value[0]?.id
       spySuppressedUntil = 0
-      nextTick(() => appPaneEl.value?.scrollTo({ top: 0 }))
+      savedScrollTop.value = 0
     }
   },
   { immediate: true },

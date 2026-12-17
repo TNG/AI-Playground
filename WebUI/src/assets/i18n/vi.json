@@ -469,6 +469,7 @@
   "SETTINGS_GROUP_HUGGINGFACE": "HuggingFace",
   "SETTINGS_GROUP_TOOLS": "Công cụ",
   "SETTINGS_ADVANCED": "Nâng cao",
+  "SETTINGS_APP_JUMP_TO_GROUP": "Đi tới nhóm",
   "SETTINGS_HIDE_MESSAGES": "Ẩn tin nhắn",
   "SETTINGS_ENABLE_HIDING": "Bật ẩn tin nhắn",
   "SETTINGS_ENABLE_HIDING_INFO": "Thêm nút Ẩn cho mỗi lượt. Tin nhắn bị ẩn vẫn nằm trong phiên, trong những gì mô hình thấy và trong Bản tóm tắt Overview của phiên này; chỉ dòng thời gian bỏ qua chúng. Tắt tùy chọn này vẫn giữ chúng ở trạng thái ẩn.",

@@ -286,26 +286,16 @@
           MessageBox MB_ICONSTOP "AI Playground could not set permissions on the shared resources folder (exit $R3).$\r$\n$\r$\nFolder: $R2$\r$\n$\r$\nSetup will stop so backends are not left usable by only one account."
           Abort
         ${endif}
-        ; Set-Acl can leave the installing user as owner. Put Administrators
-        ; back, then grant the same rights on files already in the tree.
-        ; (OI)(CI) must stay unescaped: $$ would compile to a literal $(OI),
-        ; which icacls does not treat as an inheritance flag.
-        ; Shared installs run uv with UV_LINK_MODE=copy so new wheel files are
-        ; created here and inherit this grant. Re-applied on every upgrade (/T).
+        ; Set-Acl can leave the installing user as owner. Put Administrators back.
+        ; Set-Acl already pushed the inheritable grant onto every file in the
+        ; tree. Do not add an icacls /grant /T pass: it re-walks the whole tree
+        ; (~90 s per upgrade on one ComfyUI venv) and changes no file's access.
         nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$R2" /setowner "*S-1-5-32-544" /C'
         Pop $R3
         ${if} $R3 != 0
           DetailPrint "Failed to take ownership of $R2 (icacls exit $R3)."
           IfSilent +2
           MessageBox MB_ICONSTOP "AI Playground could not take ownership of the shared resources folder (icacls exit $R3).$\r$\n$\r$\nFolder: $R2$\r$\n$\r$\nSetup will stop so backends are not launched from a folder another account owns."
-          Abort
-        ${endif}
-        nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$R2" /grant "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)M" /T /C'
-        Pop $R3
-        ${if} $R3 != 0
-          DetailPrint "Failed to grant all users write access to $R2 (icacls exit $R3)."
-          IfSilent +2
-          MessageBox MB_ICONSTOP "AI Playground could not make the shared resources folder writable for every account (icacls exit $R3).$\r$\n$\r$\nFolder: $R2$\r$\n$\r$\nSetup will stop so backends are not left usable by only one account."
           Abort
         ${endif}
         ClearErrors

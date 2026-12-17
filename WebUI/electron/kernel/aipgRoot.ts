@@ -3,7 +3,7 @@ import path from 'node:path'
 import os from 'node:os'
 import fs from 'node:fs'
 import { installConfigAppliesTo, readInstallConfig } from './installConfig.ts'
-import { grantUsersModifySync } from './sharedAcl.ts'
+import { ensureUsersModifySync } from './sharedAcl.ts'
 
 /**
  * Resolves the packaged "resources root" — the directory the app treats as both
@@ -28,10 +28,11 @@ import { grantUsersModifySync } from './sharedAcl.ts'
  *
  * **Shared all-users install** (HKLM `modelFolderMode` = `shared`): the resources
  * root points at `<sharedResourcesDir>/resources`. The installer grants
- * inheritable Modify to BUILTIN\Users, and shared installs copy uv packages into
- * that tree so new files inherit the grant. The heavy artifacts are provisioned
- * there once and maintained by every account. Each user's *mutable* config
- * (settings, logs, model_config, mcp, embeddingCache, ComfyUI scratch) is kept
+ * inheritable Modify to BUILTIN\Users, and shared installs keep uv's cache in that
+ * tree (`<sharedResourcesDir>/uv-cache`) so hardlinked packages carry the grant.
+ * The heavy artifacts are provisioned there once and maintained by every account.
+ * Each user's *mutable* config (settings, logs, model_config, mcp, embeddingCache,
+ * ComfyUI scratch) is kept
  * private via `writableConfigRoot()` so users do not clobber each other. See
  * `userConfig.ts`.
  */
@@ -279,7 +280,7 @@ function seedWritableRoot(root: string): void {
   fs.mkdirSync(root, { recursive: true })
   // Grant before the copy so new files inherit Modify. Runtime environments must
   // not be cloned out of Program Files: a copied .venv still looks installed.
-  if (sharedModeActive()) grantUsersModifySync(root)
+  if (sharedModeActive()) ensureUsersModifySync(root)
 
   // Copy the bundled (shipped) files over the writable root. `force: true`
   // refreshes shipped files on app update; runtime-created directories that are
@@ -299,7 +300,6 @@ function seedWritableRoot(root: string): void {
       )
     },
   })
-  if (sharedModeActive()) grantUsersModifySync(root)
 
   // cpSync does not reliably preserve the executable bit, and a file already in
   // the tree must not win over the copy shipped in the install directory.
@@ -327,7 +327,7 @@ export function packagedResourcesRoot(): string {
 
   // Shared all-users install: use the machine-wide root and seed it once from
   // the read-only bundle. The installer grants every account inheritable write
-  // access, and seeding re-applies it, so the first user provisions the tree
+  // access, and seeding restores it if it is missing, so the first user provisions the tree
   // (bundle + venvs + backends + models) and later users can replace a broken
   // environment. A stale seed marker after an app update triggers a reseed.
   const root = sharedModeActive() ? sharedInstallRoot() : writableUserRoot()

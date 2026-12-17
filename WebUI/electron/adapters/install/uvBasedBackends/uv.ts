@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { appLoggerInstance } from '../../../observability/logger.ts'
 import { isSharedAllUsersInstall, packagedResourcesRoot } from '../../../kernel/aipgRoot.ts'
-import { withSharedUvLinkMode } from './uvLinkMode.ts'
+import { withSharedUvCache } from './uvSharedCache.ts'
 import path from 'path'
 import fs from 'fs'
 import { spawn } from 'child_process'
@@ -19,8 +19,10 @@ export const buildResources = app.isPackaged
 // The fetch-external-resources script stores the uv binary as `uv.exe` on ALL
 // platforms (including Linux/macOS) for naming consistency — do not use binary().
 export const uvPath = path.join(buildResources, 'uv.exe')
-const uvEnv = (extraEnv: Record<string, string> = {}) =>
-  withSharedUvLinkMode(
+const sharedUvCacheDir = () =>
+  isSharedAllUsersInstall() ? path.join(path.dirname(aipgBaseDir), 'uv-cache') : undefined
+const uvEnv = (uvCommand: string[], extraEnv: Record<string, string> = {}) =>
+  withSharedUvCache(
     {
       ...process.env,
       UV_NO_ENV_FILE: '1',
@@ -29,7 +31,8 @@ const uvEnv = (extraEnv: Record<string, string> = {}) =>
       VIRTUAL_ENV: undefined,
       ...extraEnv,
     },
-    isSharedAllUsersInstall(),
+    sharedUvCacheDir(),
+    uvCommand.includes('--no-cache'),
   )
 
 const assertUv = async (logger: ReturnType<typeof loggerFor>) => {
@@ -62,7 +65,7 @@ const uv = (
   new Promise<void>((resolve, reject) => {
     logger.info(`Spawning UV process with command: ${uvCommand.join(' ')}`)
     const uvProcess = spawn(uvPath, uvCommand, {
-      env: uvEnv(extraEnv),
+      env: uvEnv(uvCommand, extraEnv),
     })
 
     const stdoutChunks: string[] = []
@@ -118,7 +121,7 @@ const uvWithJsonOutput = (
     (resolve, reject) => {
       logger.info(`Spawning UV process with command: ${uvCommand.join(' ')}`)
       const uvProcess = spawn(uvPath, uvCommand, {
-        env: uvEnv(extraEnv),
+        env: uvEnv(uvCommand, extraEnv),
       })
 
       let stdout = ''
@@ -183,7 +186,7 @@ const uvWithStdout = (
 ) =>
   new Promise<string>((resolve, reject) => {
     logger.info(`Spawning UV process with command: ${uvCommand.join(' ')}`)
-    const uvProcess = spawn(uvPath, uvCommand, { env: uvEnv(extraEnv) })
+    const uvProcess = spawn(uvPath, uvCommand, { env: uvEnv(uvCommand, extraEnv) })
     let stdout = ''
     let stderr = ''
     uvProcess.stdout.on('data', (data: Buffer) => {

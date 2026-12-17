@@ -85,6 +85,16 @@ export function llmServerAcceptsImages(backend: LocalLlmBackend): boolean {
 }
 
 /**
+ * Whether the live llama-server keeps idle slots filled (`--no-cache-idle-slots`, the last of the
+ * pair winning), so a request may be pinned to one without losing its cache. False before a launch.
+ */
+export function llmServerKeepsIdleSlots(): boolean {
+  const service = lookup?.(SERVICE_NAME.llamaCPP) as LlmServiceShape | undefined
+  const args = service?.llmServerArgs?.() ?? []
+  return args.lastIndexOf('--no-cache-idle-slots') > args.lastIndexOf('--cache-idle-slots')
+}
+
+/**
  * Whether a local LLM server is running on a GPU, where another model would compete with it
  * for memory. A default device (`''`, OVMS `AUTO`) counts: it resolves to the GPU when one exists.
  */

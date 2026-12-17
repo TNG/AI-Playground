@@ -119,6 +119,16 @@ describe('buildLlmServerArgs', () => {
     expect(args).toContain('--spec-default')
   })
 
+  it('puts the app’s own flags first, so a model or the user can still override them', () => {
+    const args = buildLlmServerArgs({
+      ...base,
+      appParameters: ['--no-cache-idle-slots'],
+      userParameters: ['--cache-idle-slots'],
+    })
+    expect(args.indexOf('--no-cache-idle-slots')).toBeLessThan(args.indexOf('--cache-idle-slots'))
+    expect(args.indexOf('--no-cache-idle-slots')).toBe(args.indexOf('32768') + 1)
+  })
+
   it('is the plain command line when no model asks for anything', () => {
     expect(buildLlmServerArgs({ ...base, userParameters: ['--jinja'] })).toEqual([
       '--model',

@@ -330,6 +330,27 @@ describe('the output cap', () => {
   })
 })
 
+describe('the conversation slot', () => {
+  const target = { baseUrl: () => 'http://x', model: 'm', conversationSlot: () => 0 }
+  const body = { model: 'hermes', messages: [{ role: 'user', content: 'hi' }] }
+
+  it('pins every turn request to it, so it waits for a slot still being cancelled', () => {
+    expect(rewriteCompletionBody(body, target).id_slot).toBe(0)
+  })
+
+  it('leaves a session title free to run beside the conversation', () => {
+    const title = rewriteCompletionBody({ ...body, reasoning_effort: 'none' }, target)
+    expect(title).not.toHaveProperty('id_slot')
+  })
+
+  it('names no slot when the target has none, or the live server cannot keep one', () => {
+    const { conversationSlot: _slot, ...cloud } = target
+    expect(rewriteCompletionBody(body, cloud)).not.toHaveProperty('id_slot')
+    const unpinned = { ...target, conversationSlot: () => undefined }
+    expect(rewriteCompletionBody(body, unpinned)).not.toHaveProperty('id_slot')
+  })
+})
+
 describe('the thinking switch', () => {
   const target = {
     baseUrl: () => 'http://x',

@@ -25,6 +25,8 @@ export type HermesProxyTarget = {
   samplingParams?: Record<string, unknown>
   /** A local server, whose depth rides `chat_template_kwargs`; Hermes' own effort is dropped. */
   local?: boolean
+  /** The llama-server slot to pin the conversation to, asked per request; none leaves it free. */
+  conversationSlot?: () => number | undefined
   contextWindow?: number
   /** Output cap for a request that names none; Hermes sends none, so a looping model runs to n_ctx. */
   maxOutputTokens?: number
@@ -110,6 +112,11 @@ export function rewriteCompletionBody(
       enable_thinking: false,
     }
   }
+  // llama-server skips a slot it is still cancelling, so the request Hermes sends right after
+  // interrupting its background review would re-read the whole conversation in an empty slot. A
+  // request naming the slot waits in llama-server's queue until that slot is released instead.
+  const slot = body.reasoning_effort === 'none' ? undefined : target.conversationSlot?.()
+  if (slot !== undefined) rewritten.id_slot = slot
   // Hermes sends `medium` when no effort is configured, and templates that take only some levels
   // (Qwen4) reject it, costing a failed request per gateway start before Hermes drops the field.
   if (target.local) delete rewritten.reasoning_effort

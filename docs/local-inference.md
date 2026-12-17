@@ -122,6 +122,16 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
   changed string, such as a Hermes repair, passes as sent.
 - The chat template writes array and object tool arguments back as compact JSON, so a reply that
   spread one over lines is re-read from that point; it costs that reply's tokens, not the history.
+- The Hermes proxy pins every llama.cpp request except session titles to slot 0 (`id_slot`).
+  Hermes interrupts its background review when the user writes and sends the next request at
+  once, while llama-server is still cancelling the review; an unpinned request skips that busy
+  slot and re-read the whole conversation in an empty one (5–8 min at 45–56k tokens). A pinned
+  request waits in llama-server's queue for the slot instead.
+- llama-server runs with `--no-cache-idle-slots`: with unified KV the default empties every idle
+  slot into the RAM prompt cache whenever any request starts (a session title), and a request
+  pinned to an emptied slot never reloads it, so the next turn re-read everything. Hermes pins
+  only while the live server has the flag (`llmServerKeepsIdleSlots`) — the aiDAPTIV build is
+  launched without it, as its fork may not know it, and a user can turn it back on by hand.
 - Every non-debug llama-server line also goes to `llama-server-YYYY-MM-DD.log` beside the app log
   (UTC-stamped, 50 MiB total), and the Bug Report includes the Session's span of it: slot choice
   and prompt-cache reuse are info lines, which never reach the app log file. Each server start

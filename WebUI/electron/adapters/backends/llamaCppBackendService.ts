@@ -228,15 +228,17 @@ export function sanitizeUserLlamaCppParameters(
  * The LLM server's command line.
  *
  * Order carries meaning: llama-server lets a later occurrence of a flag win, so
- * the flags a model asks for (`models.json` `llamaCppArgs`) sit ahead of the
- * user's parameter box — a model can recommend speculative decoding, and a user
- * who typed a conflicting flag by hand still overrides it. `--host` is appended
- * last so nothing can move the server off loopback.
+ * the flags the app needs come first, then the flags a model asks for
+ * (`models.json` `llamaCppArgs`), then the user's parameter box — a model can
+ * recommend speculative decoding, and a user who typed a conflicting flag by
+ * hand still overrides it. `--host` is appended last so nothing can move the
+ * server off loopback.
  */
 export function buildLlmServerArgs(options: {
   modelPath: string
   port: number
   contextSize: number
+  appParameters?: string[]
   modelParameters: string[]
   userParameters: string[]
 }): string[] {
@@ -247,6 +249,7 @@ export function buildLlmServerArgs(options: {
     options.port.toString(),
     '--ctx-size',
     options.contextSize.toString(),
+    ...(options.appParameters ?? []),
     ...options.modelParameters,
     ...options.userParameters,
     '--host',
@@ -1416,6 +1419,18 @@ export class LlamaCppBackendService implements ApiService {
     return 'stopped'
   }
 
+  /**
+   * Keeps idle slots filled: with unified KV the default empties every idle slot into the RAM
+   * prompt cache whenever any request starts, and a request pinned to an emptied slot (Hermes'
+   * `id_slot`) never reloads it. The aiDAPTIV fork may not know the flag, and an unknown flag
+   * aborts the launch.
+   */
+  private cacheParameters(): string[] {
+    return llamaCppPhison.isSsdOffloadVariant(this.llamaCppBuildVariant)
+      ? []
+      : ['--no-cache-idle-slots']
+  }
+
   private selectedDevice(): InferenceDevice | undefined {
     return resolveSessionDevice(this.devices, this.deviceOverride ?? undefined)
   }
@@ -1540,6 +1555,7 @@ export class LlamaCppBackendService implements ApiService {
         modelPath,
         port,
         contextSize: ctxSize,
+        appParameters: this.cacheParameters(),
         modelParameters,
         userParameters,
       })

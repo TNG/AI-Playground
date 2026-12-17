@@ -1129,7 +1129,7 @@
   "SESSION_SETTINGS_RESET_TO_DEFAULT_NAMED": "{preset}을(를) 기본값으로 재설정",
   "SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED": "{preset} 공장 기본값 복원",
   "SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED": "공장 기본값이 복원되었습니다",
-  "SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT": "턴이 아직 실행 중입니다 — 실행 중인 턴은 현재 설정을 유지합니다",
+  "SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT": "공장 기본값이 복원되었습니다 — 실행 중인 턴은 현재 설정을 유지합니다",
   "AGENT_TASK_STEPS": "단계",
   "AGENT_TASK_NO_STEPS_YET": "아직 단계가 없습니다. 단계를 추가하면 각 프롬프트를 단계별로 수행합니다.",
   "AGENT_TASK_STEP_LABEL": "단계 {number}",

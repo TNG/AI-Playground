@@ -67,8 +67,10 @@ function turnInFlight(): boolean {
 
 function onFactoryReset() {
   if (!props.factoryReset) return
-  if (turnInFlight()) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
-  if (sessionSettings.restoreFactoryDefaults(props.factoryReset))
-    toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
+  const inFlight = turnInFlight()
+  if (!sessionSettings.restoreFactoryDefaults(props.factoryReset)) return
+  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
+  if (inFlight) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
+  else toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
 }
 </script>

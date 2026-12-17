@@ -55,9 +55,11 @@ function resetToDefault() {
 }
 
 function restoreFactoryDefaults() {
-  if (agentMode.processing) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
+  const inFlight = agentMode.processing
   resetPresetSettings()
-  toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
+  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
+  if (inFlight) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
+  else toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
 }
 
 // The workspace folder, its sandbox consent and the sessions are the user's, so they survive.

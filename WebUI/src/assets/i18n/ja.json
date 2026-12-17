@@ -1129,7 +1129,7 @@
   "SESSION_SETTINGS_RESET_TO_DEFAULT_NAMED": "{preset} を既定に戻す",
   "SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED": "{preset} のファクトリー既定値を復元",
   "SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED": "ファクトリー既定値を復元しました",
-  "SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT": "ターンが実行中です — 実行中のターンは現在の設定を保持します",
+  "SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT": "ファクトリー既定値を復元しました — 実行中のターンは現在の設定を保持します",
   "AGENT_TASK_STEPS": "ステップ",
   "AGENT_TASK_NO_STEPS_YET": "ステップはまだありません。追加すると、各プロンプトをステップごとに実行します。",
   "AGENT_TASK_STEP_LABEL": "ステップ {number}",

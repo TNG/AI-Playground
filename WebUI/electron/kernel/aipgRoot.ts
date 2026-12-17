@@ -28,10 +28,11 @@ import { ensureUsersModifySync } from './sharedAcl.ts'
  *
  * **Shared all-users install** (HKLM `modelFolderMode` = `shared`): the resources
  * root points at `<sharedResourcesDir>/resources`. The installer grants
- * inheritable Modify to BUILTIN\Users, and shared installs copy uv packages into
- * that tree so new files inherit the grant. The heavy artifacts are provisioned
- * there once and maintained by every account. Each user's *mutable* config
- * (settings, logs, model_config, mcp, embeddingCache, ComfyUI scratch) is kept
+ * inheritable Modify to BUILTIN\Users, and shared installs keep uv's cache in that
+ * tree (`<sharedResourcesDir>/uv-cache`) so hardlinked packages carry the grant.
+ * The heavy artifacts are provisioned there once and maintained by every account.
+ * Each user's *mutable* config (settings, logs, model_config, mcp, embeddingCache,
+ * ComfyUI scratch) is kept
  * private via `writableConfigRoot()` so users do not clobber each other. See
  * `userConfig.ts`.
  */

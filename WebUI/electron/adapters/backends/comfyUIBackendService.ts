@@ -229,7 +229,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   readonly git = new GitService()
   healthEndpointUrl = `${this.baseUrl}/queue`
 
-  private readonly remoteUrl = 'https://github.com/comfyanonymous/ComfyUI.git'
+  private readonly remoteUrl = 'https://github.com/Comfy-Org/ComfyUI.git'
   private revision = getBundledComfyUiGitRefSync()
   private requestedRevision: string | null = null
   private environmentMismatchError: ErrorDetails | null = null
@@ -1432,6 +1432,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
         const managerNode = {
           username: 'Comfy-Org',
           repoName: 'ComfyUI-Manager',
+          gitRef: '4f43344425839148ad345f73f10f827b1f308246',
         }
         await downloadCustomNode(managerNode, this.serviceDir, {
           extraEnv: this.getTorchBackendEnv(),

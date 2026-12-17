@@ -25,30 +25,6 @@ const GITHUB_CLONE_URL = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-
 // Backend name for ComfyUI
 const COMFYUI_BACKEND = 'ComfyUI'
 
-const REACTOR_SFW_PATCH = `from transformers import pipeline
-from PIL import Image
-import logging
-
-SCORE = 0.965 # 0.965 and less - is safety content
-
-logging.getLogger('transformers').setLevel(logging.ERROR)
-from scripts.reactor_logger import logger
-
-def nsfw_image(img_path: str, model_path: str):
-    with Image.open(img_path) as img:
-        predict = pipeline("image-classification", model=model_path)
-        result = predict(img)
-        logger.status(result)
-        # Find the element with 'nsfw' label
-        for item in result:
-            if item["label"] == "nsfw":
-                # Return True if nsfw score is above threshold (indicating NSFW content)
-                # Return False if nsfw score is below threshold (indicating safe content)
-                return True if item["score"] > SCORE else False
-        # If no 'nsfw' label found, consider it safe
-        return False
-`
-
 /**
  * Get the git binary path based on platform
  */
@@ -306,24 +282,6 @@ export function isBuiltinCustomNodeInstalled(name: string, comfyUiRootPath: stri
 }
 
 /**
- * Patch custom node if required (specific workarounds)
- */
-function patchCustomNodeIfRequired(
-  customNodePath: string,
-  nodeRepoData: ComfyUICustomNodeRepoId,
-): void {
-  const repoIdentifier =
-    `${nodeRepoData.username}/${nodeRepoData.repoName}@${nodeRepoData.gitRef}`.toLowerCase()
-
-  // Apply specific patches for known issues
-  if (repoIdentifier === 'gourieff/comfyui-reactor@d2318ad140582c6d0b68c51df342319b502006ed') {
-    const reactorSfwPath = path.join(customNodePath, 'scripts', 'reactor_sfw.py')
-    fs.writeFileSync(reactorSfwPath, REACTOR_SFW_PATCH, 'utf-8')
-    appLoggerInstance.info(`Patched ${reactorSfwPath} with custom logic`, 'comfyui-tools')
-  }
-}
-
-/**
  * Download and install a ComfyUI custom node
  */
 export type ComfyUiInstallOptions = {
@@ -356,9 +314,6 @@ export async function downloadCustomNode(
 
     // Checkout specific git ref if provided
     await checkoutGitRef(expectedCustomNodePath, nodeRepoData.gitRef)
-
-    // Apply patches if needed
-    patchCustomNodeIfRequired(expectedCustomNodePath, nodeRepoData)
 
     // Install pip requirements using uv
     await installPipRequirements(potentialNodeRequirements, options?.extraEnv)

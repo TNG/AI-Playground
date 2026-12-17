@@ -152,6 +152,11 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
   tokens. Long `write_file` outputs diverged mid-file under both Pi and Hermes even with
   byte-identical arguments, and llama-server checkpoints only during prefill, so the step after
   one re-reads from the start of that tool call.
+- In that mode llama-server also gets `--slot-save-path` (`userData/llm-slot-cache`): slot 0 is
+  saved before every stop and restored, then deleted, after the next start
+  (`llamaSlotCarryOver.ts`), logged as `[Slot carry-over]` lines. An experiment on media swaps:
+  the file has no context checkpoints and no MTP draft state, so the next request may still
+  re-read everything.
 
 ## Pi agent requests
 

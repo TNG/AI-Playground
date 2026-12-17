@@ -41,6 +41,12 @@ import * as llamaCppPhison from './llamaCppPhison.ts'
 import type { LlamaCppBuildVariant } from './llamaCppPhison.ts'
 import { mmprojPathFor } from '../vram/llamaCppVramInputs.ts'
 import { backendModelDir } from '../../kernel/pathsManager.ts'
+import {
+  restoreConversationSlot,
+  saveConversationSlot,
+  slotCarryOverKey,
+  type SlotCarryOver,
+} from './llamaSlotCarryOver.ts'
 
 const execAsync = promisify(exec)
 const execFileAsync = promisify(execFile)
@@ -320,6 +326,8 @@ export class LlamaCppBackendService implements ApiService {
   private currentContextSize: number | null = null
   /** The model's own `llamaCppArgs` the running LLM server was launched with. */
   private currentModelArgs: string | null = null
+  /** Set only in diagnostics runs, where the conversation slot is carried over a restart. */
+  private llmSlotCarryOverKey: string | null = null
   /** The device the running servers were launched with; a device change relaunches them. */
   private currentLlmDeviceId: string | null = null
   private currentEmbeddingDeviceId: string | null = null
@@ -1563,7 +1571,10 @@ export class LlamaCppBackendService implements ApiService {
         )
       }
 
-      if (llmDiagnosticsEnabled()) args.push('-lv', '4')
+      if (llmDiagnosticsEnabled()) {
+        filesystem.ensureDirSync(this.slotCarryOverDir())
+        args.push('-lv', '4', '--slot-save-path', this.slotCarryOverDir())
+      }
       llamaServerLog.append('[LLM]', commandLine(args))
       const childProcess = spawnBackend(this.getActiveLlamaCppExePath(), args, {
         cwd: this.getActiveLlamaCppDir(),
@@ -1676,6 +1687,14 @@ export class LlamaCppBackendService implements ApiService {
       this.currentLlmServerArgs = args
 
       this.appLogger.info(`LLM server ready for model: ${modelRepoId}`, this.name)
+      if (llmDiagnosticsEnabled()) {
+        this.llmSlotCarryOverKey = slotCarryOverKey({
+          modelPath,
+          contextSize: ctxSize,
+          modelArgs: modelArgs ?? '',
+        })
+        await restoreConversationSlot(this.slotCarryOver(port, this.llmSlotCarryOverKey))
+      }
       return llamaProcess
     } catch (error) {
       this.appLogger.error(
@@ -1812,6 +1831,11 @@ export class LlamaCppBackendService implements ApiService {
   private async stopLlamaLlmServer(): Promise<void> {
     if (this.llamaLlmProcess) {
       this.appLogger.info(`Stopping LLM server for model: ${this.currentLlmModel}`, this.name)
+      const carryKey = this.llmSlotCarryOverKey
+      this.llmSlotCarryOverKey = null
+      if (carryKey && this.llamaLlmProcess.isReady && !this.llamaLlmProcess.process.killed) {
+        await saveConversationSlot(this.slotCarryOver(this.llamaLlmProcess.port, carryKey))
+      }
       await terminateProcessTree(this.llamaLlmProcess.process, {
         name: this.name,
         label: 'LLM',
@@ -1823,6 +1847,22 @@ export class LlamaCppBackendService implements ApiService {
       this.currentContextSize = null
       this.currentModelArgs = null
       this.currentLlmDeviceId = null
+    }
+  }
+
+  private slotCarryOverDir(): string {
+    return path.join(app.getPath('userData'), 'llm-slot-cache')
+  }
+
+  private slotCarryOver(port: number, key: string): SlotCarryOver {
+    return {
+      dir: this.slotCarryOverDir(),
+      key,
+      baseUrl: `http://127.0.0.1:${port}`,
+      log: (line) => {
+        llamaServerLog.append('[Slot carry-over]', line)
+        this.appLogger.info(line, this.name)
+      },
     }
   }
 

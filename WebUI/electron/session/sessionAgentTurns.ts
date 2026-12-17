@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { appLoggerInstance } from '../observability/logger'
 import { emitSessionChanged } from '../kernel/kernelBus'
@@ -70,6 +71,37 @@ export function agentTurnTitle(
   })
 }
 
+/**
+ * Media the agent moved within the Workspace before its turn ended (into `images/`, say), found
+ * again by name: a saved file never takes a name the folder already holds, so one match is it.
+ */
+async function whereNow(files: string[], workspace: string): Promise<string[]> {
+  const gone = await Promise.all(
+    files.map((file) =>
+      fs.promises.access(file).then(
+        () => false,
+        () => true,
+      ),
+    ),
+  )
+  if (!gone.some(Boolean)) return files
+  const entries = await fs.promises
+    .readdir(workspace, { recursive: true, withFileTypes: true })
+    .catch(() => [])
+  const byName = new Map<string, string[]>()
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    byName.set(entry.name, [
+      ...(byName.get(entry.name) ?? []),
+      path.join(entry.parentPath, entry.name),
+    ])
+  }
+  return files.map((file, at) => {
+    const matches = gone[at] ? (byName.get(path.basename(file)) ?? []) : []
+    return matches.length === 1 ? matches[0] : file
+  })
+}
+
 async function artifactsOf(sessionId: string, files: string[]): Promise<HistoryArtifact[]> {
   const list = await readSessionFolders(sessionId)
   return files.flatMap((file) => {
@@ -110,7 +142,7 @@ export function trackAgentTurnInSession(turn: AgentTurnInSession): {
       stop()
       if (!(await marked)) await mark()
       try {
-        const artifacts = await artifactsOf(turn.sessionRef, files)
+        const artifacts = await artifactsOf(turn.sessionRef, await whereNow(files, workspace))
         await settleTurn(
           turn.sessionRef,
           {

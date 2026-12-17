@@ -115,6 +115,13 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
 - Never rewrite history mid-prompt (dropping reasoning, re-summarizing, renumbering tool ids) — it
   moves the KV-cache divergence point to the front; at ~130 tok/s prefill (27B on Arc B390) a
   smaller rewritten prompt took longer than the full one that reused its cache.
+- Hermes re-sorts tool-call argument keys before resending history, so the template renders
+  `write_file`'s `content` before the `path` the model wrote first and llama-server re-reads the
+  whole generated file. The Hermes proxy remembers each call's arguments by id from the reply and
+  swaps them back when the resent string parses to the same JSON (`toolCallArguments.ts`); a
+  changed string, such as a Hermes repair, passes as sent.
+- The chat template writes array and object tool arguments back as compact JSON, so a reply that
+  spread one over lines is re-read from that point; it costs that reply's tokens, not the history.
 - Every non-debug llama-server line also goes to `llama-server-YYYY-MM-DD.log` beside the app log
   (UTC-stamped, 50 MiB total), and the Bug Report includes the Session's span of it: slot choice
   and prompt-cache reuse are info lines, which never reach the app log file. Each server start

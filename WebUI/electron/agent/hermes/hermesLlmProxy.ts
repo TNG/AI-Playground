@@ -6,6 +6,7 @@ import { HERMES_PROXY_MODEL } from '../../adapters/backends/hermesConfig.ts'
 import { outputBudgetFor } from '../piOutputBudget.ts'
 import { callTimer } from '../callTiming.ts'
 import type { LlamaCppTimings } from '../../chat/turnEngine.ts'
+import { createToolCallArgumentMemory } from './toolCallArguments.ts'
 
 // Hermes reads its `base_url` once, when the gateway starts, but AIPG's LLM server moves port on
 // every GPU swap. The proxy is the fixed address it is given; each request is re-rooted on the
@@ -222,6 +223,7 @@ export async function startHermesLlmProxy(
   // Serves the dashboard when no Session told the proxy what to load, as before idle targets.
   let lastTurnTarget: HermesProxyTarget | null = null
   const current = (): HermesIdleTarget | null => turnTarget ?? idleTarget ?? lastTurnTarget
+  const toolCallArguments = createToolCallArgumentMemory()
 
   const server = http.createServer(async (req, res) => {
     let release: (() => void) | undefined
@@ -255,7 +257,8 @@ export async function startHermesLlmProxy(
       if (body.length > 0 && contentType.includes('json')) {
         const parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>
         if (typeof parsed === 'object' && parsed !== null && 'model' in parsed) {
-          payload = Buffer.from(JSON.stringify(rewriteCompletionBody(parsed, target)))
+          const restored = toolCallArguments.restore(parsed)
+          payload = Buffer.from(JSON.stringify(rewriteCompletionBody(restored, target)))
         }
       }
 
@@ -286,6 +289,7 @@ export async function startHermesLlmProxy(
             ...(target.onCallTimings
               ? [timingWatcher(requestedAt, streaming, guarded(target.onCallTimings))]
               : []),
+            toolCallArguments.watch(streaming),
           ]
         : []
       for await (const chunk of upstream.body) {

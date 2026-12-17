@@ -117,6 +117,24 @@ function referencedFile(dir: string, ref: string): string | undefined {
   return path.resolve(dir, decodeURI(ref.split(/[?#]/)[0]))
 }
 
+/**
+ * The page's links to its sources: a web page, or a copy saved beside it, since the guide asks
+ * for "site sources" to be local too. Anchors, stylesheets and images are not sources.
+ */
+function citedSources(page: string): string[] {
+  const dir = path.dirname(page)
+  const html = fs.readFileSync(page, 'utf8')
+  return [...html.matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["']/gi)]
+    .map((match) => match[1])
+    .filter((href) => {
+      if (/^https?:/i.test(href)) return true
+      if (href.startsWith('#')) return false
+      const file = referencedFile(dir, href)
+      if (!file || ['.css', ...IMAGES].includes(path.extname(file).toLowerCase())) return false
+      return fs.existsSync(file)
+    })
+}
+
 /** The canonical path of an existing file, so two spellings of one file compare equal. */
 function canonical(file: string): string | undefined {
   return fs.existsSync(file) ? fs.realpathSync.native(file) : undefined
@@ -243,8 +261,8 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
           expect(page, `Hermes should have written a webpage into ${workspace}`).not.toBe('')
           const html = fs.readFileSync(page, 'utf8')
           expect
-            .soft(html, 'the page should cite its sources')
-            .toMatch(/<a\b[^>]*\bhref\s*=\s*["']https?:/i)
+            .soft(citedSources(page), 'the page should cite its sources, online or saved locally')
+            .not.toEqual([])
           for (const src of imageSources(html).filter((s) => !s.startsWith('data:'))) {
             expect.soft(src, 'the page should be entirely local').not.toMatch(/^(https?:)?\/\//i)
           }

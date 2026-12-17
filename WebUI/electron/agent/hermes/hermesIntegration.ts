@@ -168,22 +168,19 @@ export function hermesService(): HermesBackendService | null {
 }
 
 let opening: Promise<void> | null = null
-let openingFor: string | undefined
 
 /**
  * Opens the dashboard in the browser once it is up. Clicks while it starts share that one start
- * and one browser tab, on the Session asked for last.
+ * and one browser tab.
  */
 export function openHermesDashboard(
-  harnessSessionId: string | undefined,
+  _harnessSessionId: string | undefined,
   openUrl: (url: string) => Promise<void>,
 ): Promise<void> {
-  openingFor = harnessSessionId
   opening ??= (async () => {
     try {
-      const url = await hermesDashboardUrl(
-        () => openingFor,
-        (phase) => emitHermesDashboard({ status: 'starting', phase }),
+      const url = await hermesDashboardUrl((phase) =>
+        emitHermesDashboard({ status: 'starting', phase }),
       )
       emitHermesDashboard({ status: 'ready' })
       await openUrl(url)
@@ -197,29 +194,22 @@ export function openHermesDashboard(
   return opening
 }
 
-/**
- * The dashboard, on the chat of the given Harness Session when Hermes has it: its chat tab
- * otherwise continues whichever session it last had, not the one the user is looking at.
- */
-async function hermesDashboardUrl(
-  harnessSessionId: () => string | undefined,
-  onPhase: (phase: HermesDashboardPhase) => void,
-): Promise<string> {
+/** A fresh one-use launch link: the dashboard's pages carry no session token. */
+async function hermesDashboardUrl(onPhase: (phase: HermesDashboardPhase) => void): Promise<string> {
   if (!service) throw hermesDashboardError('not-installed', 'Hermes Agent is not available')
   const url = await service.ensureDashboard(onPhase)
-  for (;;) {
-    const sessionId = harnessSessionId()
-    const access = service.dashboardAccess()
-    if (!sessionId || !access) return url
-    const known = await fetch(`${url}/api/sessions/${encodeURIComponent(sessionId)}`, {
-      headers: access.headers,
-      signal: AbortSignal.timeout(5000),
-    })
-      .then((response) => response.ok)
-      .catch(() => false)
-    if (harnessSessionId() !== sessionId) continue
-    return known ? `${url}/chat?resume=${encodeURIComponent(sessionId)}` : url
+  const access = service.dashboardAccess()
+  if (!access) return url
+  const response = await fetch(`${url}/api/webapp/window-ticket`, {
+    method: 'POST',
+    headers: access.headers,
+    signal: AbortSignal.timeout(5000),
+  })
+  const { ticket } = (await response.json()) as { ticket?: unknown }
+  if (!response.ok || typeof ticket !== 'string') {
+    throw new Error(`Hermes refused a dashboard launch ticket (HTTP ${response.status})`)
   }
+  return `${url}/webapp/launch#${new URLSearchParams({ ticket })}`
 }
 
 // ── The open Hermes Session's model, for the dashboard's own chats ──

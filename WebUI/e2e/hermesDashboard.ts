@@ -39,12 +39,6 @@ export async function openedPaths(electronApp: ElectronApplication): Promise<str
   ])
 }
 
-/** The dashboard's chat: `dashboardUrl` itself when it already names one (`/chat?resume=…`). */
-function chatUrl(dashboardUrl: string): string {
-  const url = new URL(dashboardUrl)
-  return url.pathname === '/chat' ? url.href : `${url.origin}/chat`
-}
-
 /**
  * Load the dashboard's chat in a new window and wait for its chat terminal to send output.
  * The page answers long before the terminal works, which is what used to read as "no connection".
@@ -62,7 +56,10 @@ export async function expectDashboardChatLive(
   const page = await pagePromise
   const terminal = terminalOutput(page, timeout)
   terminal.catch(() => {})
-  await page.goto(chatUrl(dashboardUrl))
+  // The app opens a one-use launch link: it signs this tab in and lands on the Sessions list.
+  await page.goto(dashboardUrl)
+  await page.waitForURL((url) => url.pathname === '/sessions')
+  await page.goto(`${new URL(dashboardUrl).origin}/chat`)
   await terminal
   await expect(page.getByText('Chat disconnected.')).toHaveCount(0)
   await expect(page.getByText('Chat is reconnecting.')).toHaveCount(0)

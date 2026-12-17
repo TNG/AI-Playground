@@ -14,13 +14,16 @@ const { onKernelEvent } = await import('../../kernel/kernelBus')
 import type { HermesBackendService } from '../../adapters/backends/hermesBackendService'
 import type { HermesDashboardPhase, HermesDashboardState } from '@/types/agentIpc'
 
-function fakeService(start: (onPhase: (phase: HermesDashboardPhase) => void) => Promise<string>) {
+function fakeService(
+  start: (onPhase: (phase: HermesDashboardPhase) => void) => Promise<string>,
+  access?: { headers: Record<string, string> },
+) {
   let running = false
   const service = {
     setIntegrationProvider: () => {},
     setDashboardHooks: () => {},
     dashboardIsRunning: () => running,
-    dashboardAccess: () => undefined,
+    dashboardAccess: () => access,
     ensureDashboard: vi.fn(async (onPhase: (phase: HermesDashboardPhase) => void) => {
       const url = await start(onPhase)
       running = true
@@ -66,6 +69,24 @@ describe('opening the Hermes dashboard', () => {
       { status: 'starting', phase: 'build' },
       { status: 'ready' },
     ])
+  })
+
+  it('opens a one-use launch link minted with the dashboard token', async () => {
+    const headers = { 'X-Hermes-Session-Token': 'secret' }
+    fakeService(async () => 'http://127.0.0.1:19100', { headers })
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ ticket: 'tkt-1' }), { status: 200 }))
+    const openUrl = vi.fn(async (_url: string) => {})
+
+    await openHermesDashboard('session-1', openUrl)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:19100/api/webapp/window-ticket',
+      expect.objectContaining({ method: 'POST', headers }),
+    )
+    expect(openUrl).toHaveBeenCalledWith('http://127.0.0.1:19100/webapp/launch#ticket=tkt-1')
+    fetchMock.mockRestore()
   })
 
   it('settles back to idle with the reason when the start fails', async () => {

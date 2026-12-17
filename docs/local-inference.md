@@ -169,6 +169,11 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   accept.
 - Hermes call speeds stay out of Laminar: Hermes has no spans, and `recordAgentCallStats` would
   stamp them on the next Pi span.
+- Hermes' config turns off `compression.prepare_ahead`: a summary written ahead is one more model
+  call competing with the turn for the single local model.
+- "Open Hermes" opens a one-use launch link (`/api/webapp/window-ticket`), since the dashboard's
+  pages carry no session token; it lands on Hermes' Sessions list, as a launch link can't open
+  `/chat?resume=`.
 - OVMS `num_assistant_tokens` is dropped while MTP is not armed (`llmServerMtpArmed`) — a server
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server

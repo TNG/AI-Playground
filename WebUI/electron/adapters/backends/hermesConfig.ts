@@ -83,6 +83,10 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
         input.mcp ? HERMES_AIPG_MCP_SERVER : 'no_mcp',
       ],
     },
+    // A summary written ahead is an extra model call that competes with the turn for the one local
+    // model; plugin auto-updates install code unattended.
+    compression: { prepare_ahead: false },
+    plugins: { auto_apply: false },
   }
   if (input.workspaceDir) config.terminal = { cwd: input.workspaceDir }
   if (input.toolSearch === false) config.tools = { tool_search: { enabled: 'off' } }

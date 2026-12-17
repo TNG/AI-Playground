@@ -511,7 +511,7 @@ describe('a Background Session pausing for the user', () => {
     )
   }, 30000)
 
-  it.each([['the Channels toggle is off', { channels: [] }]])(
+  it.each([['no Channel is enabled', { channels: [] }]])(
     'sends nothing when %s',
     async (_case, override) => {
       notifier.setNotificationConfig({ ...CONFIG, ...override })
@@ -676,7 +676,7 @@ describe('a Scheduled Run', () => {
     expect(sent).toEqual([])
   }, 30000)
 
-  it('sends nothing while the Channels toggle is off', async () => {
+  it('sends nothing while no Channel is enabled', async () => {
     notifier.setNotificationConfig({ ...CONFIG, channels: [] })
     await withWaitingTurn(TASK_SESSION, async () => {}, run(true))
     await settle()
@@ -919,7 +919,7 @@ describe('a Background Session whose turn fails', () => {
     expect(sent.map((m) => m.text)).toEqual([FAILED_TEXT + REPLY_HINT])
   }, 30000)
 
-  it.each([['the Channels toggle is off', { channels: [] }]])(
+  it.each([['no Channel is enabled', { channels: [] }]])(
     'sends nothing when %s',
     async (_case, override) => {
       notifier.setNotificationConfig({ ...CONFIG, ...override })

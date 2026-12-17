@@ -271,7 +271,7 @@ describe('The Channels tab', () => {
   })
 })
 
-describe('The Component Manager sub-views', () => {
+describe('The Hybrid Cloud setup in the Component Manager', () => {
   beforeEach(() => setActivePinia(createPinia()))
 
   it('opens the Hybrid Cloud provider setup inside the tab', () => {
@@ -281,18 +281,18 @@ describe('The Component Manager sub-views', () => {
 
     expect(ui.appSettingsOpen).toBe(true)
     expect(ui.appSettingsTab).toBe('components')
-    expect(ui.componentManagerSubView).toBe('cloud')
+    expect(ui.cloudSetupOpen).toBe(true)
   })
 
-  it('returns to the Component list when a sub-view closes, leaving the tab open', () => {
+  it('returns to the Component list when the setup closes, leaving the tab open', () => {
     const ui = useUIStore()
     ui.openComponentManagerCloud()
 
-    ui.closeComponentManagerSubView()
+    ui.closeCloudSetup()
 
     expect(ui.appSettingsOpen).toBe(true)
     expect(ui.appSettingsTab).toBe('components')
-    expect(ui.componentManagerSubView).toBeNull()
+    expect(ui.cloudSetupOpen).toBe(false)
   })
 
   it('shows the Component list again when the tab is reopened', () => {
@@ -303,15 +303,15 @@ describe('The Component Manager sub-views', () => {
     ui.openComponentManager()
 
     expect(ui.appSettingsOpen).toBe(true)
-    expect(ui.componentManagerSubView).toBeNull()
+    expect(ui.cloudSetupOpen).toBe(false)
   })
 
-  it('leaves a sub-view when another App Settings tab is shown', () => {
+  it('leaves the setup when another App Settings tab is shown', () => {
     const ui = useUIStore()
     ui.openComponentManagerCloud()
 
     ui.setAppSettingsTab('models')
 
-    expect(ui.componentManagerSubView).toBeNull()
+    expect(ui.cloudSetupOpen).toBe(false)
   })
 })

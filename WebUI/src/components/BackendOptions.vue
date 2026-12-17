@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { BackendVersionSchema, useBackendServices } from '@/assets/js/store/backendServices'
 import { useSetupWizard } from '@/assets/js/store/setupWizard'
-import { useGlobalSetup } from '@/assets/js/store/globalSetup'
-import { useUIStore } from '@/assets/js/store/ui'
 import { useI18N } from '@/assets/js/store/i18n'
 import { DropdownMenuSeparator, DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import {
@@ -54,8 +52,6 @@ const emit = defineEmits<{
 
 const backendServices = useBackendServices()
 const setupWizard = useSetupWizard()
-const globalSetup = useGlobalSetup()
-const ui = useUIStore()
 const i18nState = useI18N().state
 const backendStatus = computed(
   () => backendServices.info.find((s) => s.serviceName === props.backend)?.status ?? 'notInstalled',
@@ -138,8 +134,7 @@ function handleUninstall() {
 
 function handleChannelsSetup() {
   menuOpen.value = false
-  if (globalSetup.loadingState === 'setupWizard') void setupWizard.openChannelsSetup()
-  else ui.openChannelsSettings()
+  void setupWizard.openChannelsSetup()
 }
 
 // Get backend-specific placeholders and descriptions

@@ -185,10 +185,10 @@ function openCloudSetup() {
 <template>
   <div class="flex flex-col">
     <CloudModeSetupPage
-      v-if="ui.componentManagerSubView === 'cloud'"
+      v-if="ui.cloudSetupOpen"
       embedded
-      @back="ui.closeComponentManagerSubView()"
-      @done="ui.closeComponentManagerSubView()"
+      @back="ui.closeCloudSetup()"
+      @done="ui.closeCloudSetup()"
     />
 
     <template v-else>

@@ -17,12 +17,8 @@ export class ModelLibraryPage {
     this.shell = new AppShellPage(page)
   }
 
-  private get settingsDialog(): Locator {
-    return this.page.getByRole('dialog', { name: 'App Settings' })
-  }
-
   private get tabPanel(): Locator {
-    return this.settingsDialog.getByRole('tabpanel', { name: 'Model Library', exact: true })
+    return this.shell.settingsPanel('Model Library')
   }
 
   private get list(): Locator {
@@ -95,17 +91,11 @@ export class ModelLibraryPage {
   /** Open the library. Idempotent — a second call with it already open is a no-op. */
   async open(): Promise<void> {
     if (await this.isOpen()) return
-    await this.shell.openAppSettings()
-    await this.shell.settingsTab('Model Library').click()
-    await expect(this.tabPanel).toBeVisible()
+    await this.shell.openSettingsTab('Model Library')
   }
 
   async close(): Promise<void> {
-    if (!(await this.isOpen())) return
-    // Scoped to the dialog: the header's window-close control is also a "Close"
-    // button and clicking it would quit the app.
-    await this.settingsDialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(this.settingsDialog).toBeHidden()
+    if (await this.isOpen()) await this.shell.ensureSettingsClosed()
   }
 
   isOpen(): Promise<boolean> {

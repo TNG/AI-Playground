@@ -18,12 +18,8 @@ export class ComponentManagerPage {
     this.shell = new AppShellPage(page)
   }
 
-  get settingsDialog(): Locator {
-    return this.page.getByRole('dialog', { name: 'App Settings' })
-  }
-
   get tabPanel(): Locator {
-    return this.settingsDialog.getByRole('tabpanel', { name: 'Component Manager', exact: true })
+    return this.shell.settingsPanel('Component Manager')
   }
 
   /** The health line: running, with updates, needing attention. */
@@ -143,15 +139,11 @@ export class ComponentManagerPage {
   /** Open App Settings on this tab. Idempotent. */
   async open(): Promise<void> {
     if (await this.isOpen()) return
-    await this.shell.openAppSettings()
-    await this.shell.settingsTab('Component Manager').click()
-    await expect(this.tabPanel).toBeVisible()
+    await this.shell.openSettingsTab('Component Manager')
   }
 
   async close(): Promise<void> {
-    if (!(await this.isOpen())) return
-    await this.settingsDialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(this.settingsDialog).toBeHidden()
+    if (await this.isOpen()) await this.shell.ensureSettingsClosed()
   }
 
   isOpen(): Promise<boolean> {

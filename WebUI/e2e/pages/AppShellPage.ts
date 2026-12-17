@@ -155,6 +155,13 @@ export class AppShellPage {
     await expect(this.settingsDialog).toBeVisible()
   }
 
+  /** Open App Settings on `tab`. */
+  async openSettingsTab(tab: AppSettingsTab): Promise<void> {
+    await this.openAppSettings()
+    await this.settingsTab(tab).click()
+    await expect(this.settingsPanel(tab)).toBeVisible()
+  }
+
   /**
    * Ensure the App Settings dialog is closed, leaving a clean main view. It
    * re-opens when returning from the wizard; retry the close + assert to ride

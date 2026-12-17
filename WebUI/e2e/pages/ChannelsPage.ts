@@ -17,7 +17,7 @@ export class ChannelsPage {
   private get heading(): Locator {
     return this.window
       .getByRole('heading', { name: 'Channel Setup' })
-      .or(this.settingsDialog.getByRole('tabpanel', { name: 'Channels', exact: true }))
+      .or(this.shell.settingsPanel('Channels'))
   }
 
   /** Reach the Channel setup page — either it's already showing (we were
@@ -26,9 +26,7 @@ export class ChannelsPage {
   async open(): Promise<void> {
     await test.step('Open Channel setup', async () => {
       if (await this.heading.isVisible().catch(() => false)) return
-      await this.shell.openAppSettings()
-      await this.shell.settingsTab('Channels').click()
-      await expect(this.heading).toBeVisible({ timeout: 30_000 })
+      await this.shell.openSettingsTab('Channels')
     })
   }
 
@@ -42,22 +40,12 @@ export class ChannelsPage {
       if (await primary.isVisible().catch(() => false)) {
         await primary.click()
         await expect(this.heading).toBeHidden({ timeout: 30_000 })
-        await this.closeSettingsIfOpen()
+        await this.shell.ensureSettingsClosed()
         return
       }
-      await this.closeSettingsIfOpen()
+      await this.shell.ensureSettingsClosed()
       await expect(this.heading).toBeHidden({ timeout: 30_000 })
     })
-  }
-
-  private get settingsDialog(): Locator {
-    return this.window.getByRole('dialog', { name: 'App Settings' })
-  }
-
-  private async closeSettingsIfOpen(): Promise<void> {
-    if (!(await this.settingsDialog.isVisible().catch(() => false))) return
-    await this.settingsDialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(this.settingsDialog).toBeHidden({ timeout: 30_000 })
   }
 
   /**

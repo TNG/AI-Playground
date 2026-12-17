@@ -9,9 +9,6 @@ export type AgentLibraryView = { agentId?: string; sessionRef?: string; showTria
 
 export type AppSettingsTab = 'app' | 'components' | 'channels' | 'models'
 
-/** The setup screens the Component Manager shows in place of its list. */
-export type ComponentManagerSubView = 'cloud'
-
 /** The surface over the Session whose title-bar button shows pressed. */
 export type FrontmostSurface = 'settings' | 'agent'
 
@@ -28,7 +25,8 @@ export const useUIStore = defineStore('ui', () => {
   const appSettingsOpen = ref(false)
   const appSettingsTab = ref<AppSettingsTab>('app')
   const appSettingsGroupsExpanded = ref(true)
-  const componentManagerSubView = ref<ComponentManagerSubView | null>(null)
+  // The Hybrid Cloud setup the Component Manager shows in place of its list.
+  const cloudSetupOpen = ref(false)
   // The theme panel docks beside everything above rather than covering it.
   const themePanelOpen = ref(false)
   // Registered by the panel, so this store stays free of the theme store's dependencies.
@@ -45,7 +43,7 @@ export const useUIStore = defineStore('ui', () => {
 
   function openAppSettings(tab: AppSettingsTab = 'app') {
     appSettingsTab.value = tab
-    if (tab !== 'components') componentManagerSubView.value = null
+    if (tab !== 'components') cloudSetupOpen.value = false
     appSettingsOpen.value = true
   }
 
@@ -55,7 +53,7 @@ export const useUIStore = defineStore('ui', () => {
 
   function setAppSettingsTab(tab: AppSettingsTab) {
     appSettingsTab.value = tab
-    if (tab !== 'components') componentManagerSubView.value = null
+    if (tab !== 'components') cloudSetupOpen.value = false
   }
 
   function toggleAppSettings() {
@@ -86,10 +84,10 @@ export const useUIStore = defineStore('ui', () => {
     openAppSettings('models')
   }
 
-  function openComponentManager(subView: ComponentManagerSubView | null = null) {
+  function openComponentManager(cloudSetup = false) {
     appSettingsOpen.value = true
     appSettingsTab.value = 'components'
-    componentManagerSubView.value = subView
+    cloudSetupOpen.value = cloudSetup
   }
 
   function openChannelsSettings() {
@@ -97,11 +95,11 @@ export const useUIStore = defineStore('ui', () => {
   }
 
   function openComponentManagerCloud() {
-    openComponentManager('cloud')
+    openComponentManager(true)
   }
 
-  function closeComponentManagerSubView() {
-    componentManagerSubView.value = null
+  function closeCloudSetup() {
+    cloudSetupOpen.value = false
   }
 
   function setAgentLibraryView(view: AgentLibraryView) {
@@ -184,13 +182,13 @@ export const useUIStore = defineStore('ui', () => {
     closeThemePanel,
     setThemePanelLeaveGuard,
     frontmost,
-    componentManagerSubView,
+    cloudSetupOpen,
     lastChannelsSetupTab,
     openModelLibrary,
     openComponentManager,
     openChannelsSettings,
     openComponentManagerCloud,
-    closeComponentManagerSubView,
+    closeCloudSetup,
     agentLibrary,
     libraryTabOf,
     rememberLibraryTab,

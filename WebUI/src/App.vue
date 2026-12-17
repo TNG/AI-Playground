@@ -89,7 +89,7 @@
       >
         ?
       </button>
-      <div v-if="!demoMode.enabled" aria-hidden="true" class="w-px self-stretch bg-border" />
+      <div v-if="!demoMode.kiosk" aria-hidden="true" class="w-px self-stretch bg-border" />
       <button
         v-if="!demoMode.kiosk"
         :title="languages.COM_MINI"

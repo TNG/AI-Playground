@@ -447,7 +447,8 @@ Details and reasons: `docs/local-inference.md`.
   `llamaCppBuildVariant`) live in HKLM (`electron/kernel/machineSettingsPolicy.ts`) and
   `loadSettings` overlays them; the Setup Wizard writes them on close, behind UAC.
 - **Shared resources** must work across accounts. Use `sharedUvEnv.ts` to copy packages and
-  require managed Python even under `UV_NO_CONFIG`. Use `gitSafeDirectoryEnv` for Git calls
+  require managed Python even under `UV_NO_CONFIG`. Pass `sharedUvChildEnv()` to ComfyUI so
+  Manager doesn't hardlink private cache files into the venv. Use `gitSafeDirectoryEnv` for Git calls
   under the shared root so another account's checkout works without changing global Git config.
 - **`preferences.json`** (kernel-owned, one section per store, via `src/lib/fileBackedPreferences.ts`)
   holds per-user preferences. Active preset names stay Pinia-persisted because boot reads them

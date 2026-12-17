@@ -32,6 +32,10 @@ const uvEnv = (extraEnv: Record<string, string> = {}) =>
     isSharedAllUsersInstall(),
   )
 
+/** uv settings for a backend process that may run uv itself; empty unless shared. */
+export const sharedUvChildEnv = (): Record<string, string> =>
+  withSharedUvEnv<Record<string, string>>({}, isSharedAllUsersInstall())
+
 const assertUv = async (logger: ReturnType<typeof loggerFor>) => {
   try {
     await fs.promises.access(uvPath, fs.constants.X_OK)

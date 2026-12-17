@@ -7,7 +7,8 @@ vi.mock('../../observability/logger', () => ({
   appLoggerInstance: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
-const { atomicWriteText, makeWriteChains } = await import('../../persist/fsJsonStore')
+const { atomicReplace, atomicWriteText, makeWriteChains } =
+  await import('../../persist/fsJsonStore')
 
 function errno(code: string): NodeJS.ErrnoException {
   return Object.assign(new Error(code), { code })
@@ -63,6 +64,39 @@ describe('atomicWriteText', () => {
     expect(spy).toHaveBeenCalledTimes(1)
     expect(wait).not.toHaveBeenCalled()
     expect(await fs.readdir(dir)).toEqual(['file.json'])
+  })
+})
+
+describe('atomicReplace', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('replaces the destination with what the write callback produced', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'atomic-replace-'))
+    const file = path.join(dir, 'agent.json')
+    await fs.writeFile(file, 'old', 'utf8')
+
+    await atomicReplace(file, (tmp) => fs.writeFile(tmp, 'new', 'utf8'))
+
+    expect(await fs.readFile(file, 'utf8')).toBe('new')
+    expect(await fs.readdir(dir)).toEqual(['agent.json'])
+  })
+
+  it('keeps the old file when the write fails partway, removing the temp file', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'atomic-replace-'))
+    const file = path.join(dir, 'agent.json')
+    await fs.writeFile(file, 'old', 'utf8')
+
+    await expect(
+      atomicReplace(file, async (tmp) => {
+        await fs.writeFile(tmp, 'partial', 'utf8')
+        throw errno('ENOSPC')
+      }),
+    ).rejects.toThrow('ENOSPC')
+
+    expect(await fs.readFile(file, 'utf8')).toBe('old')
+    expect(await fs.readdir(dir)).toEqual(['agent.json'])
   })
 })
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import type { ChatPreset } from '@/assets/js/store/presets'
+import { AGENT_SHARE_SCHEMA_VERSION, AgentShareSettingsSchema } from '@/types/agentShare'
 import type { AgentSessionSettings } from '@/types/agentSessionIpc'
 import type { AgentTask } from '@/types/agentTaskIpc'
 import type { KernelEvent, KernelSnapshot } from '@/types/kernelEvents'
@@ -301,6 +302,10 @@ beforeEach(() => {
         saveTrialRun: vi.fn(async () => ({ success: true })),
       },
       getLocaleSettings: vi.fn(async () => ({ languageOverride: null })),
+      saveBytesToPickedFile: vi.fn(async (_bytes: Uint8Array, suggestedName: string) => ({
+        success: true as const,
+        data: `/downloads/${suggestedName}`,
+      })),
       games: { read: vi.fn(async () => null), list: vi.fn(async () => []) },
     },
   } as unknown as Window & typeof globalThis
@@ -534,5 +539,253 @@ describe('the picked Agent in the prompt bar', () => {
     await nextTick()
     expect(tasks.pickedAgent?.id).toBe('task-1')
     expect(window.electronAPI.sessions.pickAgent).not.toHaveBeenCalled()
+  })
+})
+
+describe('importing an Agent file', () => {
+  const share = (name: string) => ({
+    name,
+    description: 'From a friend',
+    image: 'data:image/png;base64,abc',
+    startableFromChannel: true,
+    settingsTemplate: { model: 'Qwen3.5-4B' },
+    steps: [{ prompt: 'go' }, { prompt: 'again' }],
+  })
+
+  const agentFile = (name: string, steps = share(name).steps, image = share(name).image) =>
+    new File(
+      [
+        JSON.stringify({
+          kind: 'aipg-agent',
+          schemaVersion: AGENT_SHARE_SCHEMA_VERSION,
+          agent: { ...share(name), steps, image },
+        }),
+      ],
+      `${name}.json`,
+      { type: 'application/json' },
+    )
+
+  it('reports a file that is not an Agent file', async () => {
+    const { tasks } = await readyStores()
+
+    expect(await tasks.importAgentFile(new File(['{"type":"chat"}'], 'preset.json'))).toBeNull()
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'agent-library/import-invalid',
+        surface: 'toast',
+        userMessage: expect.stringContaining('preset.json'),
+      }),
+    )
+  })
+
+  it('reports a file whose Steps give an Agent nothing to do', async () => {
+    const { tasks } = await readyStores()
+
+    expect(await tasks.importAgentFile(agentFile('Empty', []))).toBeNull()
+    expect(await tasks.importAgentFile(agentFile('Blank', [{ prompt: ' ' }]))).toBeNull()
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'agent-library/import-invalid',
+        surface: 'toast',
+      }),
+    )
+  })
+
+  it('reports a file whose icon is not an inline PNG', async () => {
+    const { tasks } = await readyStores()
+
+    expect(
+      await tasks.importAgentFile(agentFile('Tracked', undefined, 'https://tracker.example/a.png')),
+    ).toBeNull()
+    expect(
+      await tasks.importAgentFile(
+        agentFile('Sketched', undefined, 'data:image/svg+xml;base64,PHN2Zw=='),
+      ),
+    ).toBeNull()
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'agent-library/import-invalid',
+        surface: 'toast',
+      }),
+    )
+  })
+
+  it('keeps a valid prompt text unchanged, spaces included', async () => {
+    const { tasks } = await readyStores()
+
+    const parsed = await tasks.importAgentFile(agentFile('Padded', [{ prompt: ' padded ' }]))
+    const result = await tasks.importAgentShare(parsed!)
+    if (!result.ok) return
+    expect(result.task.steps.map((step) => step.prompt)).toEqual([' padded '])
+  })
+
+  it('adds a new Agent with fresh ids and no runtime fields', async () => {
+    const { tasks } = await readyStores()
+
+    const parsed = await tasks.importAgentFile(agentFile('Weekly'))
+    expect(parsed?.name).toBe('Weekly')
+    const result = await tasks.importAgentShare(parsed!)
+    expect(result).toMatchObject({ ok: true, task: { name: 'Weekly' } })
+    if (!result.ok) return
+    const saved = result.task
+    expect(saved.steps.map((step) => step.prompt)).toEqual(['go', 'again'])
+    expect(new Set(saved.steps.map((step) => step.id)).size).toBe(2)
+    expect(saved).not.toHaveProperty('schedules')
+    expect(saved).not.toHaveProperty('sessionRef')
+    expect(saved).not.toHaveProperty('lastOutcome')
+    expect(tasks.tasks).toEqual([saved])
+  })
+
+  it('keeps a free name and dedupes a taken one', async () => {
+    storedTasks = [savedTask('mine', { name: 'Weekly' })]
+    const { tasks } = await readyStores()
+
+    expect(await tasks.importAgentShare(share('Fresh'))).toMatchObject({
+      ok: true,
+      task: { name: 'Fresh' },
+    })
+    expect(await tasks.importAgentShare(share('Weekly'))).toMatchObject({
+      ok: true,
+      task: { name: 'Weekly (import)' },
+    })
+    expect(await tasks.importAgentShare(share('Weekly'))).toMatchObject({
+      ok: true,
+      task: { name: 'Weekly (import 2)' },
+    })
+  })
+
+  it('reports when the imported Agent cannot be saved', async () => {
+    const { tasks } = await readyStores()
+    saveTask.mockResolvedValueOnce({ success: false, error: 'disk full' })
+
+    expect(await tasks.importAgentShare(share('Weekly'))).toEqual({
+      ok: false,
+      reason: 'persist-failed',
+    })
+    expect(tasks.tasks).toEqual([])
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'agent-library/import-failed', surface: 'toast' }),
+    )
+  })
+
+  // Version 1's file format is frozen: a new Session-settings field reaches a file only by
+  // joining this list together with a version bump (ADR 0025).
+  it('keeps the portable settings a version-specific allowlist', () => {
+    expect(Object.keys(AgentShareSettingsSchema.shape).sort()).toEqual(
+      [
+        'backend',
+        'builtinToolDefaultPresets',
+        'builtinToolEnablement',
+        'builtinToolPresetEnablement',
+        'capabilities',
+        'contextSize',
+        'contextSizeEdited',
+        'embeddingModel',
+        'harness',
+        'maxTokens',
+        'metricsEnabled',
+        'model',
+        'numAssistantTokens',
+        'planningThinkingOnly',
+        'reasoningEffort',
+        'reasoningEffortFromModel',
+        'speakReplies',
+        'systemPrompt',
+        'temperature',
+        'temperatureFromModel',
+        'thinkingEnabled',
+        'toolDelegationEnabled',
+      ].sort(),
+    )
+  })
+})
+
+describe('refreshing the saved Agents for a Channel decision', () => {
+  it('sees a task saved after this window loaded, without a reload', async () => {
+    storedTasks = [savedTask('mine')]
+    const { tasks } = await readyStores()
+
+    // A thin client's import lands on the workstation's file, unknown to this window.
+    storedTasks = [...storedTasks, savedTask('imported', { startableFromChannel: true })]
+    expect(tasks.startableAgents).toEqual([])
+    await tasks.refreshTasks()
+    expect(tasks.startableAgents).toEqual([{ agentId: 'imported', name: 'Task imported' }])
+  })
+
+  it('keeps the current list when the re-read fails, silently', async () => {
+    storedTasks = [savedTask('mine')]
+    const { tasks } = await readyStores()
+
+    readTasks.mockImplementationOnce(
+      async () => ({ success: false, error: 'agent tasks file unreadable' }) as never,
+    )
+    await tasks.refreshTasks()
+    expect(tasks.tasks.map((task) => task.id)).toEqual(['mine'])
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'agent-tasks/read-failed', surface: 'silent' }),
+    )
+  })
+
+  // A run marking or settle writes fire-and-forget; the re-read must not drop what its
+  // write has not landed yet.
+  it('keeps this window\u2019s run state when the file still lacks it', async () => {
+    storedTasks = [savedTask('mine')]
+    const { tasks } = await readyStores()
+
+    const inFlight = { sessionId: 's-1', sessionRef: SESSION }
+    const outcome = {
+      kind: 'failed' as const,
+      at: 5,
+      sessionId: 'session-run',
+      stepIndex: 2,
+      stepCount: 3,
+      message: 'model not available',
+    }
+    tasks.tasks[0].activeRuns = [inFlight]
+    tasks.tasks[0].lastOutcome = outcome
+    await tasks.refreshTasks()
+    expect(tasks.tasks[0].activeRuns).toEqual([inFlight])
+    expect(tasks.tasks[0].lastOutcome).toEqual(outcome)
+  })
+
+  it('keeps a settle that emptied the runs when the file is behind', async () => {
+    storedTasks = [savedTask('mine', { activeRuns: [{ sessionId: 's-1', sessionRef: SESSION }] })]
+    const { tasks } = await readyStores()
+
+    tasks.tasks[0].activeRuns = []
+    await tasks.refreshTasks()
+    expect(tasks.tasks[0].activeRuns).toEqual([])
+  })
+
+  it('takes run state the file has and this window does not', async () => {
+    storedTasks = [savedTask('mine')]
+    const { tasks } = await readyStores()
+
+    const landed = { sessionId: 's-9', sessionRef: 'session-9' }
+    storedTasks = [savedTask('mine', { activeRuns: [landed] })]
+    await tasks.refreshTasks()
+    expect(tasks.tasks[0].activeRuns).toEqual([landed])
+  })
+})
+
+describe('exporting an Agent', () => {
+  it('suggests a file name that keeps the Agent\u2019s name', async () => {
+    storedTasks = [savedTask('task-1', { name: 'Größe Café 日本語' })]
+    const { tasks } = await readyStores()
+
+    expect(await tasks.exportAgent('task-1')).toMatchObject({
+      ok: true,
+      path: '/downloads/Größe Café 日本語.json',
+    })
+  })
+
+  it('escapes a Windows-reserved name', async () => {
+    storedTasks = [savedTask('task-1', { name: 'CON' })]
+    const { tasks } = await readyStores()
+
+    expect(await tasks.exportAgent('task-1')).toMatchObject({
+      ok: true,
+      path: '/downloads/_CON.json',
+    })
   })
 })

@@ -146,7 +146,17 @@ describe('sessionSettingsProblems', () => {
     expect(describeSettingsProblem(problem, {})).not.toContain('{')
     expect(
       describeSettingsProblem({ field: 'model', value: 'Gone' }, { AGENT_SETTING_MODEL: 'Model' }),
-    ).toBe('Model “Gone” is no longer available.')
+    ).toBe('Model “Gone” is not installed on this machine.')
+  })
+
+  it('words a missing model as not installed, not as no longer available', () => {
+    expect(describeSettingsProblem({ field: 'model', value: 'Never' }, {})).toBe(
+      'Model “Never” is not installed on this machine.',
+    )
+    // Other fields keep the generic wording: a backend really was here and is gone.
+    expect(describeSettingsProblem({ field: 'backend', value: 'llamaCPP' }, {})).toBe(
+      'backend “llamaCPP” is no longer available.',
+    )
   })
 
   it('flags a problem list as harness-only when every problem is the mode gate', () => {

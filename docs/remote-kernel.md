@@ -141,6 +141,10 @@ workstation's; the screen, mouse, local disk and look-and-feel are the device's.
   itself; add one when a remote row would open, reveal or play something, or send a client path.
 - Open, reveal, drag and save act on a local copy fetched over the link (`mediaCopies.ts`, refetched
   on every use, since the file may change).
+- An Agent file saves and reveals on the device the user is on: the renderer serializes the
+  definition, and `saveBytesToPickedFile` and `revealPath` are `local`, so the save dialog, the
+  file and the reveal all land on this machine — and the picked import file travels as bytes
+  through the remote `agentMode:saveTask`, so a thin client exports and imports unchanged.
 - Games and the arcade open in a sandboxed window whose session serves only `aipg-media://games`.
 - What cannot work (opening a workstation folder, picking one via `pickWorkstationFolder`) is
   refused, and the UI disables the control with a tooltip (`WorkstationOnly.vue`) or leaves it out.

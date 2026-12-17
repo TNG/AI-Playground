@@ -255,6 +255,12 @@ The one place, opened over whatever Session is showing, where Agents are created
 scheduled and tried out. It belongs to no Session, and leaving it loses nothing.
 _Avoid_: Agent Maker, Agents view, agent manager
 
+**Agent file**:
+A JSON file carrying one Agent's definition for sharing between installs: its Steps and Settings
+Template, never its runs, Schedules, Session links or machine-local settings (devices, Mounted
+Folders, cloud accounts).
+_Avoid_: agent preset, export
+
 **Model Library**:
 The one place where models are browsed, downloaded and deleted: a tab of App Settings. It belongs
 to no Session.

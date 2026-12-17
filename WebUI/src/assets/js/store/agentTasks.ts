@@ -20,6 +20,13 @@ import type {
   AgentTaskStep,
 } from '@/types/agentTaskIpc'
 import { NEW_SESSION_SCHEDULE_PREFIX } from '@/types/agentTaskIpc'
+import {
+  agentShareFromTask,
+  parseAgentShare,
+  serializeAgentShare,
+  taskFromAgentShare,
+  type AgentShare,
+} from '@/types/agentShare'
 import { AGENT_TEMPLATE_CAPABILITY_IDS, MCP_CAPABILITY_PREFIX } from '@/types/agentCapabilities'
 import {
   useAgentMode,
@@ -54,6 +61,7 @@ import {
   type MountedFolderRefusal,
 } from '@/lib/mountedFolders'
 import { cloneForIpc } from '@/lib/cloneForIpc'
+import { windowsSafeFileName } from '@/lib/fileName'
 import { afterRunTurn, sendRunTurn } from '@/lib/agentRunTurn'
 import { liveAgentSessions } from '@/lib/liveAgentSessions'
 import { isThinClient } from '@/lib/thinClient'
@@ -88,6 +96,17 @@ export type ChannelStartResult =
 export type AgentDraftEdit = Partial<
   Pick<AgentDraft, 'name' | 'description' | 'image' | 'steps' | 'settingsTemplate'>
 >
+
+/** What exporting a saved Agent did; `canceled` is the user closing the save dialog. */
+export type ExportAgentResult =
+  | { ok: true; path: string }
+  | { ok: false; reason: 'no-task' }
+  | { ok: false; reason: 'canceled' }
+  | { ok: false; reason: 'save-failed' }
+
+/** What importing an Agent file did. */
+export type ImportAgentResult =
+  { ok: true; task: AgentTask } | { ok: false; reason: 'persist-failed' }
 
 /** An Agent as the Agent Library lists it: its Draft over the saved Agent. */
 export type LibraryAgent = {
@@ -407,6 +426,43 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     await readDrafts()
     await settleInterruptedRuns()
     return true
+  }
+
+  /**
+   * Re-read the saved Agents, so a decision made for Channel traffic sees writes this window
+   * did not make — a thin client's import, saved on the workstation. This window's own run
+   * state wins over the file: a run marking or settle whose write is still in flight would
+   * otherwise be dropped by the re-read. A failure keeps the current list; nobody acted, so
+   * it stays silent.
+   */
+  async function refreshTasks(): Promise<void> {
+    try {
+      const result = await window.electronAPI.agentMode.readTasks()
+      if (!result.success) throw new Error(result.error)
+      tasks.value = result.tasks.map((read) => {
+        const local = tasks.value.find((task) => task.id === read.id)
+        if (!local) return read
+        const activeRuns = local.activeRuns ?? read.activeRuns
+        const lastOutcome = local.lastOutcome ?? read.lastOutcome
+        return {
+          ...read,
+          ...(activeRuns ? { activeRuns } : {}),
+          ...(lastOutcome ? { lastOutcome } : {}),
+        }
+      })
+    } catch (error) {
+      errors.report(
+        createAppError({
+          category: 'backend',
+          code: 'agent-tasks/read-failed',
+          severity: 'warning',
+          surface: 'silent',
+          userMessage: i18n.state.AGENT_TASK_READ_FAILED ?? 'Could not read the saved agents.',
+          technicalMessage: extractMessage(error),
+          cause: error,
+        }),
+      )
+    }
   }
 
   /** No catch-up at launch: slots that fell while the app was closed are skipped. */
@@ -1062,15 +1118,39 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     return { ok: true, task }
   }
 
-  function copyName(name: string): string {
-    const taken = new Set(tasks.value.map((task) => task.name))
-    const first = fillTemplate(i18n.state.AGENT_LIBRARY_COPY_NAME ?? '{name} (copy)', { name })
+  /** The first free name in a "{name} (word)" then "{name} (word {n})" series. */
+  function freeSeriesName(
+    name: string,
+    taken: ReadonlySet<string>,
+    first: string,
+    numbered: string,
+  ): string {
     if (!taken.has(first)) return first
-    const numbered = i18n.state.AGENT_LIBRARY_COPY_NAME_N ?? '{name} (copy {n})'
     for (let n = 2; ; n++) {
       const candidate = fillTemplate(numbered, { name, n })
       if (!taken.has(candidate)) return candidate
     }
+  }
+
+  function copyName(name: string): string {
+    return freeSeriesName(
+      name,
+      new Set(tasks.value.map((task) => task.name)),
+      fillTemplate(i18n.state.AGENT_LIBRARY_COPY_NAME ?? '{name} (copy)', { name }),
+      i18n.state.AGENT_LIBRARY_COPY_NAME_N ?? '{name} (copy {n})',
+    )
+  }
+
+  /** An imported Agent keeps a free name; a taken one becomes "{name} (import)". */
+  function importName(name: string): string {
+    const taken = new Set(tasks.value.map((task) => task.name))
+    if (!taken.has(name)) return name
+    return freeSeriesName(
+      name,
+      taken,
+      fillTemplate(i18n.state.AGENT_LIBRARY_IMPORT_NAME ?? '{name} (import)', { name }),
+      i18n.state.AGENT_LIBRARY_IMPORT_NAME_N ?? '{name} (import {n})',
+    )
   }
 
   /** A new saved Agent from the saved definition only: no runs, Schedules, outcome or Session. */
@@ -1120,6 +1200,62 @@ export const useAgentTasks = defineStore('agentTasks', () => {
       })
       if (!carried) forgetDraft(task.id)
     }
+    return { ok: true, task }
+  }
+
+  /** Write the Agent's definition to a file the user picks; cancelling is quiet. */
+  async function exportAgent(id: string): Promise<ExportAgentResult> {
+    const task = savedAgent(id)
+    if (!task) return { ok: false, reason: 'no-task' }
+    const share = agentShareFromTask(task)
+    const fileName = `${windowsSafeFileName(share.agent.name) || 'Agent'}.json`
+    const bytes = new TextEncoder().encode(serializeAgentShare(share))
+    const result = await window.electronAPI
+      .saveBytesToPickedFile(bytes, fileName)
+      .catch((error: unknown) => ({ success: false as const, error: String(error) }))
+    if (!result.success) {
+      errors.report(
+        createAppError({
+          category: 'backend',
+          code: 'agent-library/export-failed',
+          surface: 'toast',
+          userMessage: i18n.state.AGENT_LIBRARY_EXPORT_FAILED ?? 'Could not export the agent.',
+          technicalMessage: result.error,
+        }),
+      )
+      return { ok: false, reason: 'save-failed' }
+    }
+    return result.data ? { ok: true, path: result.data } : { ok: false, reason: 'canceled' }
+  }
+
+  /** Read a picked file as an Agent file; null, and toasted, when it is not one. */
+  async function importAgentFile(file: File): Promise<AgentShare | null> {
+    const share = parseAgentShare(await file.text())
+    if (!share) {
+      errors.report(
+        createAppError({
+          category: 'validation',
+          code: 'agent-library/import-invalid',
+          surface: 'toast',
+          userMessage: fillTemplate(
+            i18n.state.AGENT_LIBRARY_INVALID_FILE ?? '“{file}” is not an AI Playground Agent file.',
+            { file: file.name },
+          ),
+        }),
+      )
+    }
+    return share
+  }
+
+  /** Add an Agent file's definition as a new saved Agent. */
+  async function importAgentShare(share: AgentShare): Promise<ImportAgentResult> {
+    const task = taskFromAgentShare(share, importName(share.name))
+    const persisted = await persistTask(task, {
+      code: 'agent-library/import-failed',
+      userMessage: i18n.state.AGENT_LIBRARY_IMPORT_FAILED ?? 'Could not import the agent.',
+    })
+    if (!persisted) return { ok: false, reason: 'persist-failed' }
+    tasks.value = [...tasks.value, task]
     return { ok: true, task }
   }
 
@@ -2209,6 +2345,9 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     draftSettingsProblems,
     saveAgentDraft,
     duplicateAgent,
+    exportAgent,
+    importAgentFile,
+    importAgentShare,
     discardAgentDraft,
     chatModelRefusal,
     contributeInFlightWork,
@@ -2247,6 +2386,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     taskProblems,
     runTask,
     startableAgents,
+    refreshTasks,
     setStartableFromChannel,
     startFromChannel,
     followUpOf,

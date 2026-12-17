@@ -131,11 +131,17 @@ function restoreHybridProvider() {
   } catch {
     // absent or unreadable: the app would start from defaults anyway
   }
-  if (prefs?.sections?.cloudMode) return
-  prefs = { schemaVersion: 1, ...prefs, sections: { ...prefs?.sections } }
-  prefs.sections.cloudMode = JSON.parse(
-    fs.readFileSync(path.join(HYBRID_BACKUP_DIR, 'cloudMode.json'), 'utf8'),
-  )
+  const backup = JSON.parse(fs.readFileSync(path.join(HYBRID_BACKUP_DIR, 'cloudMode.json'), 'utf8'))
+  const current = prefs?.sections?.cloudMode
+  const providers = current?.providers ?? []
+  const missing = (backup.providers ?? []).filter((p) => !providers.some((c) => c.id === p.id))
+  if (current && missing.length === 0) return
+  // A section the app rewrote since keeps its own settings; only the backed-up providers return.
+  const merged = { ...backup, ...current, providers: [...providers, ...missing] }
+  if (!merged.providers.some((p) => p.id === merged.selectedProviderId)) {
+    merged.selectedProviderId = backup.selectedProviderId
+  }
+  prefs = { schemaVersion: 1, ...prefs, sections: { ...prefs?.sections, cloudMode: merged } }
   fs.mkdirSync(path.dirname(prefsFile), { recursive: true })
   fs.writeFileSync(prefsFile, JSON.stringify(prefs, null, 2))
   log('restored the Hybrid Cloud provider config into the e2e userData')

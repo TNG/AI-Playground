@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import * as filesystem from 'fs-extra'
 import { app, type BrowserWindow } from 'electron'
 import { appLoggerInstance } from '../../observability/logger.ts'
+import { llamaServerLog } from '../../observability/llamaServerLogFile.ts'
 import { packagedResourcesRoot } from '../../kernel/aipgRoot.ts'
 import { createEnhancedErrorDetails, type ApiService, type ErrorDetails } from './service.ts'
 import { emitServiceUpdate } from '../../kernel/kernelBus.ts'
@@ -142,6 +143,11 @@ const SERVER_OUTPUT_TAIL_LINES = 12
 // those lines still have to be recognised as ordinary output rather than
 // dropped.
 export const SERVER_LOG_LEVEL_PATTERN = /^(?:[\d.:]+\s+)?([IWED])\s/
+
+function commandLine(args: string[]): string {
+  const shown = args.map((arg, i) => (/^--api-key/.test(args[i - 1] ?? '') ? '<redacted>' : arg))
+  return `command: llama-server ${shown.join(' ')}`
+}
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 
@@ -1547,6 +1553,7 @@ export class LlamaCppBackendService implements ApiService {
         )
       }
 
+      llamaServerLog.append('[LLM]', commandLine(args))
       const childProcess = spawnBackend(this.getActiveLlamaCppExePath(), args, {
         cwd: this.getActiveLlamaCppDir(),
         env: this.llamaModelServerEnv(launchDevice),
@@ -1730,6 +1737,7 @@ export class LlamaCppBackendService implements ApiService {
         '127.0.0.1',
       ]
 
+      llamaServerLog.append('[Embedding]', commandLine(args))
       const childProcess = spawnBackend(this.getActiveLlamaCppExePath(), args, {
         cwd: this.getActiveLlamaCppDir(),
         env: this.llamaModelServerEnv(),
@@ -1882,6 +1890,8 @@ export class LlamaCppBackendService implements ApiService {
    * neither. The trailing partial line is held back until it completes or
    * `flush()` is called at exit — a process that aborts mid-line still gets its
    * last words read.
+   *
+   * Non-debug lines also go to `llama-server-YYYY-MM-DD.log` for the Bug Report.
    */
   private captureServerOutput(
     label: string,
@@ -1901,6 +1911,7 @@ export class LlamaCppBackendService implements ApiService {
       if (tail.length > SERVER_OUTPUT_TAIL_LINES) tail.shift()
 
       const level = SERVER_LOG_LEVEL_PATTERN.exec(line)?.[1]
+      if (level !== 'D') llamaServerLog.append(label, line)
       if (level === 'E') {
         this.appLogger.error(`${label} ${line}`, this.name)
       } else if (level === 'W') {

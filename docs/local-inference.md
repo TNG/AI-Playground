@@ -108,6 +108,10 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
 - Never rewrite history mid-prompt (dropping reasoning, re-summarizing, renumbering tool ids) — it
   moves the KV-cache divergence point to the front; at ~130 tok/s prefill (27B on Arc B390) a
   smaller rewritten prompt took longer than the full one that reused its cache.
+- Every non-debug llama-server line also goes to `llama-server-YYYY-MM-DD.log` beside the app log
+  (UTC-stamped, 50 MiB total), and the Bug Report includes the Session's span of it: slot choice
+  and prompt-cache reuse are info lines, which never reach the app log file. Each server start
+  opens with its command line (`--api-key` values redacted).
 
 ## Pi agent requests
 

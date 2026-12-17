@@ -701,6 +701,32 @@ describe('Bug Report logs', () => {
     expect(zip.readAsText('logs/manifest.txt')).toContain('comfyui_5010.log')
   })
 
+  it("includes the llama-server lines written during the Session's lifetime", async () => {
+    const id = 'llama-server-lines'
+    await createSessionFolder(sessionFile(id))
+    await fs.mkdir(logsPrimary, { recursive: true })
+    await fs.writeFile(
+      path.join(logsPrimary, 'llama-server-2026-01-02.log'),
+      '2026-01-02T09:59:59.000Z|[LLM]|I before the Session\r\n' +
+        '2026-01-02T10:00:01.000Z|[LLM]|I slot get_availabl: id  1 | selected slot by LRU\r\n',
+    )
+    await fs.writeFile(
+      path.join(logsPrimary, 'llama-server-2026-01-04.log'),
+      '2026-01-04T08:00:00.000Z|[LLM]|I slot update_slots: id  1 | n_past = 48559\r\n' +
+        '2026-01-04T09:00:00.000Z|[LLM]|I after the report\r\n',
+    )
+
+    const target = path.join(destination, 'report.zip')
+    await writeSessionBugReport(id, target, reportDeps())
+
+    const zip = new AdmZip(target)
+    expect(zip.readAsText('logs/llama-server.log')).toBe(
+      '2026-01-02T10:00:01.000Z|[LLM]|I slot get_availabl: id  1 | selected slot by LRU\n' +
+        '2026-01-04T08:00:00.000Z|[LLM]|I slot update_slots: id  1 | n_past = 48559\n',
+    )
+    expect(zip.readAsText('logs/manifest.txt')).toContain('llama-server.log  2 lines kept')
+  })
+
   it('omits a ComfyUI log that predates the Session', async () => {
     const id = 'comfy-old'
     await createSessionFolder(sessionFile(id))

@@ -78,9 +78,9 @@ export function dashNumbered(name: string): (n: number) => string {
   return (n) => (n === 1 ? name : `${stem}-${n - 1}${ext}`)
 }
 
-/** `name`, `name (2)`, `name (3)`, … */
-function parenNumbered(name: string): (n: number) => string {
-  return (n) => (n === 1 ? name : `${name} (${n})`)
+/** `name`, `name 2`, `name 3`, …: no parentheses, which Hermes refuses in a working directory. */
+function spaceNumbered(name: string): (n: number) => string {
+  return (n) => (n === 1 ? name : `${name} ${n}`)
 }
 
 /**
@@ -135,15 +135,15 @@ export async function nextNumberedName(
   return firstFree(dashNumbered(next), notTakenIn(dir, reserved))
 }
 
-/** Where `name` or `name (n)` is free in `parent`; nothing is made there. */
+/** Where `name` or `name <n>` is free in `parent`; nothing is made there. */
 export async function freeFolderPath(parent: string, name: string): Promise<string> {
-  return path.join(parent, await firstFree(parenNumbered(name), notTakenIn(parent)))
+  return path.join(parent, await firstFree(spaceNumbered(name), notTakenIn(parent)))
 }
 
-/** Makes `name` or `name (n)` in `parent`, never one that exists; its path. */
+/** Makes `name` or `name <n>` in `parent`, never one that exists; its path. */
 export async function createFreeFolder(parent: string, name: string): Promise<string> {
   await fs.mkdir(parent, { recursive: true })
-  const made = await firstFree(parenNumbered(name), async (candidate) => {
+  const made = await firstFree(spaceNumbered(name), async (candidate) => {
     try {
       await fs.mkdir(path.join(parent, candidate))
       return true
@@ -164,10 +164,10 @@ async function sameFolder(a: string, b: string): Promise<boolean> {
   }
 }
 
-/** Renames `from` to `name` or `name (n)` beside it; a case-only change keeps the same folder. */
+/** Renames `from` to `name` or `name <n>` beside it; a case-only change keeps the same folder. */
 export async function renameToFree(from: string, name: string): Promise<string> {
   const parent = path.dirname(from)
-  const renamed = await firstFree(parenNumbered(name), async (candidate) => {
+  const renamed = await firstFree(spaceNumbered(name), async (candidate) => {
     const to = path.join(parent, candidate)
     if ((await exists(to)) && !(await sameFolder(from, to))) return false
     await fs.rename(from, to)

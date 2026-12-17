@@ -38,7 +38,7 @@ describe('a free name', () => {
     await fs.mkdir(path.join(root, '2026-11-19 Cat poster'))
 
     expect(await createFreeFolder(root, '2026-11-19 Cat poster')).toBe(
-      path.join(root, '2026-11-19 Cat poster (2)'),
+      path.join(root, '2026-11-19 Cat poster 2'),
     )
   })
 
@@ -46,7 +46,7 @@ describe('a free name', () => {
     await fs.mkdir(path.join(root, 'old'))
     await fs.mkdir(path.join(root, 'taken'))
 
-    expect(await renameToFree(path.join(root, 'old'), 'taken')).toBe(path.join(root, 'taken (2)'))
+    expect(await renameToFree(path.join(root, 'old'), 'taken')).toBe(path.join(root, 'taken 2'))
   })
 })
 

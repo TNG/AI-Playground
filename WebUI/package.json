@@ -35,6 +35,8 @@
     "e2e:hermes:openvino:heavy": "cross-env E2E_BACKEND=openvino playwright test --config playwright-e2e.config.ts --grep \"(?=.*@hermes)(?=.*@heavy)\" --grep-invert @llamacpp",
     "e2e:hermes:full": "playwright test --config playwright-e2e.config.ts --grep @hermes",
     "e2e:guide": "playwright test --config playwright-e2e.config.ts --grep @guide",
+    "e2e:guide:loop": "node e2e/guide/runGuideLoop.mjs",
+    "e2e:hybrid:setup": "cross-env E2E_HYBRID_SETUP=1 playwright test --config playwright-e2e.config.ts hybrid-setup.spec.ts",
     "lint:eslint": "eslint . --fix",
     "lint": "eslint . --fix",
     "format": "prettier --write .",

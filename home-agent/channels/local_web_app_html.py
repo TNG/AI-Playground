@@ -491,6 +491,7 @@ LOCAL_WEB_CHAT_APP_HTML = r"""<!DOCTYPE html>
       const a = document.createElement('audio')
       a.className = 'inline'
       a.controls = true
+      a.setAttribute('aria-label', 'Audio message')
       const declared = String(mime || '').toLowerCase().split(';')[0].trim()
       a.src = 'data:' + (AUDIO_MIMES.indexOf(declared) !== -1 ? declared : 'audio/ogg') +
               ';base64,' + b64

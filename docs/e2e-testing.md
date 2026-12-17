@@ -52,6 +52,8 @@ boundaries; everything else belongs in Vitest. All commands run from `WebUI/`.
 | `e2e:llama:heavy` / `e2e:openvino:heavy`       | `@heavy` only, on that backend                                          |
 | `e2e:hermes:{llama,openvino}[:heavy]`, `:full` | the `@hermes` suite, split the same way                                 |
 | `e2e:guide`                                    | the `@guide` suite (`e2e/guide/`): the Getting Started exercises        |
+| `e2e:guide:loop`                               | `@guide` over and over (`--runs N`), each run in `e2e-runs/<batch>/`    |
+| `e2e:hybrid:setup`                             | one-off: paste a Hybrid Cloud provider's key into the e2e userData      |
 
 - `e2e:full` excludes the quick smoke — so backends are not installed twice in one run.
 - Chat tests take their backend from `chooseChatBackend` (`chatBackend.ts`): the pinned one
@@ -61,8 +63,26 @@ boundaries; everything else belongs in Vitest. All commands run from `WebUI/`.
   split, not twice.
 - `E2E_VERBOSE=1` mirrors the renderer console; the main process's stdout/stderr is always mirrored
   — Playwright would otherwise discard a crash before the first window.
+- `E2E_HYBRID_MODEL=<model id>` (optionally `E2E_HYBRID_PROVIDER=<name>`) runs the `@guide` LLM
+  turns on Hybrid Cloud, so a run takes minutes and Exercise 2 is not skipped on a small GPU.
+  `e2e:hybrid:setup` launches the app untraced for the key to be pasted by hand: it never passes
+  through a Playwright action, so no trace, log or agent sees it. safeStorage keeps it, with
+  `Local State`, in `ai-playground-e2e`. Only `e2e:guide:loop` restores it from the backup beside
+  that folder when it was deleted; before a plain `e2e:guide`, run the setup again.
+- `e2e:guide:loop` (how-to: `WebUI/e2e/guide/README.md`) writes each run straight into
+  `in-progress/run-NNN` (`--output`, digest, console log) and only then moves it to `passed/` or
+  `failed/`, so a crash or rerun loses nothing; orphans are sorted on the next start. It copies each
+  failed test's digest folder to `failures/run-NNN--<test>/` and builds `summary.csv` from the
+  digests. `--prune-passed` drops passing runs' traces and videos; `-- <args>` replaces the
+  default `--grep @guide`.
 - Every test keeps a trace and a screenshot, pass or fail — rendering oddities in passing runs are
   worth inspecting (`npx playwright show-trace`).
+- **Every run also writes a digest** (`e2e/failureDigestReporter.ts`): `test-results/failures/`
+  holds `summary.md`/`summary.json` and, per failed test, `error.md` (error, failing step,
+  annotations, output tail, trace path) with its last three screenshots; `test-results/failures.zip`
+  packs it. It is what to copy off another machine — read it before the traces. A failure on the
+  Hybrid Cloud provider's error is tagged `provider`. Each failure is written as its test ends, so
+  a run killed later keeps it.
 
 ## Environment & isolation
 
@@ -120,8 +140,10 @@ boundaries; everything else belongs in Vitest. All commands run from `WebUI/`.
   an icon button) — a real a11y fix, not a test hook; see `SetupWizardRow.vue`, `BackendOptions.vue`.
 - **Parametric over per-element**: one row component per backend, located by name (`Enable <name>`,
   `<name> options`). Type backend params as `BackendDisplayName`, never `string`.
-- **Import app code as `import type` only** — erased at runtime, so the suite pulls in no app deps
-  (`backends.ts` imports one zero-dependency policy module on purpose).
+- **Import app code as `import type` only** — erased at runtime, so the suite pulls in no app deps.
+  The exceptions are zero-dependency modules whose values a spec must match exactly: the policy
+  module in `backends.ts`, and `harnessChatPreset`, `cloudModeName` and `modelNames` (`e2e/guide/`,
+  `SpecificSettingsPage.ts`).
 - **Label sections with `test.step(...)`**, and use the page objects' timeouts
   (`SetupWizardPage.INSTALL_TIMEOUT`, `MainPage.TEXT/IMAGE/VIDEO_TIMEOUT`,
   `DownloadDialogPage.DOWNLOAD_TIMEOUT`) — the default chat model reasons for minutes.

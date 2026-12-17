@@ -22,7 +22,12 @@
         :items="availableBackendItems"
       ></drop-down-new>
     </SettingsRow>
-    <SettingsRow v-if="textInference.backend === 'cloud'" :label="languages.AGENT_SETTING_PROVIDER">
+    <SettingsRow
+      v-if="textInference.backend === 'cloud'"
+      role="group"
+      :aria-label="languages.AGENT_SETTING_PROVIDER"
+      :label="languages.AGENT_SETTING_PROVIDER"
+    >
       <ProviderSelector />
     </SettingsRow>
     <!-- The picker's trigger is named after the selected model, so the row carries the stable name. -->

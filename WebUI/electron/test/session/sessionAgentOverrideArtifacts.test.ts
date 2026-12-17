@@ -171,6 +171,38 @@ describe('an Agent Run working in its override folder', () => {
     )
   })
 
+  it('records media the agent moved within its folder before the turn ended where it now is', async () => {
+    const { id, override } = await sessionWithOverride()
+    const turn = trackAgentTurnInSession({
+      sessionRef: id,
+      presetName: 'Reporter',
+      workspaceDir: override,
+      prompt: 'chart it',
+      harnessSessionId: 'aipg-agent-1',
+      harness: 'pi',
+      turnId: 't1',
+      taskRun: { taskName: 'Reporter' },
+    })
+
+    await saveGeneratedMediaToWorkspace(
+      await generate('chart.png', 'chart'),
+      override,
+      sessionMediaOf(id, override),
+    )
+    await fs.mkdir(path.join(override, 'images', 'originals'), { recursive: true })
+    await fs.rename(
+      path.join(override, 'chart.png'),
+      path.join(override, 'images', 'originals', 'chart.png'),
+    )
+    await turn.settle(completed)
+
+    const [entry] = await readHistoryEntries(id)
+    expect(entry.artifacts).toEqual([
+      { folderId: OVERRIDE_ID, path: 'images/originals/chart.png', mediaType: 'image' },
+    ])
+    expect(await missingArtifactUrls(id)).toEqual([])
+  })
+
   it('never re-takes a name the History still records, once its file was moved away', async () => {
     const { id, override } = await sessionWithOverride()
     const turn = trackAgentTurnInSession({

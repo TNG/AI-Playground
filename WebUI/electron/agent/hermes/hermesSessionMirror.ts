@@ -37,6 +37,7 @@ export type TranscriptRow = {
   tool_name?: string | null
   reasoning?: string | null
   reasoning_content?: string | null
+  finish_reason?: string | null
 }
 
 export type Exchange = { ask: TranscriptRow; rows: TranscriptRow[] }
@@ -90,16 +91,38 @@ export function calledTool(call: ToolCall): { name: string; args: unknown } {
 
 const MCP_PREFIX = 'mcp__aipg__'
 
-/** A turn has ended once its model replied without asking for a tool. */
+/**
+ * A reply that announced work without starting it: Hermes keeps it as `incomplete` and sends the
+ * model a user row of its own to carry on, all within the same turn.
+ */
+const interim = (row: TranscriptRow | undefined) =>
+  row?.role === 'assistant' && row.finish_reason === 'incomplete'
+
+/**
+ * A turn has ended once its model replied without asking for a tool, and not as an interim.
+ * Hermes also stores mid-turn text as its own assistant row, with no `finish_reason`; only the
+ * turn's final row, or the notice closing a failed turn, carries an end.
+ */
 function settled(rows: TranscriptRow[]): boolean {
   const last = rows.at(-1)
-  return last?.role === 'assistant' && toolCallsOf(last).length === 0
+  if (last?.role !== 'assistant' || toolCallsOf(last).length > 0) return false
+  return last.display_kind === 'failed_turn' || (!!last.finish_reason && !interim(last))
+}
+
+/** The person's prompts, oldest first: not the nudge Hermes sends after an interim reply. */
+function asksOf(rows: TranscriptRow[]): TranscriptRow[] {
+  const ordered = [...rows].sort((a, b) => a.id - b.id).filter(shown)
+  return ordered.filter((row, at) => row.role === 'user' && !interim(ordered[at - 1]))
 }
 
 /** Rows grouped per user prompt; the last group only once its turn has ended. */
 export function completeExchanges(rows: TranscriptRow[]): Exchange[] {
   const exchanges: Exchange[] = []
+  let previous: TranscriptRow | undefined
   for (const row of [...rows].sort((a, b) => a.id - b.id).filter(shown)) {
+    const nudge = row.role === 'user' && interim(previous)
+    previous = row
+    if (nudge) continue
     if (row.role === 'user') exchanges.push({ ask: row, rows: [] })
     else exchanges.at(-1)?.rows.push(row)
   }
@@ -226,7 +249,7 @@ async function readRows(
  * prompts as its AIPG record already holds, which are AIPG's own turns.
  */
 export function bootstrapWatermark(rows: TranscriptRow[], promptsInRecord: number): number {
-  const asks = rows.filter((row) => row.role === 'user' && shown(row)).sort((a, b) => a.id - b.id)
+  const asks = asksOf(rows)
   const tip = rows.reduce((max, row) => Math.max(max, row.id), 0)
   return promptsInRecord >= asks.length ? tip : asks[promptsInRecord].id - 1
 }
@@ -302,7 +325,7 @@ async function mirrorNow(sessionId: string, access: HermesApiAccess): Promise<vo
  * sent, else its first prompt (Hermes may add scaffolding prompts of its own after it).
  */
 export function turnAskRow(rows: TranscriptRow[], input: string): TranscriptRow | undefined {
-  const asks = rows.filter((row) => row.role === 'user' && shown(row)).sort((a, b) => a.id - b.id)
+  const asks = asksOf(rows)
   return asks.find((row) => promptOf(row).trim() === input.trim()) ?? asks[0]
 }
 

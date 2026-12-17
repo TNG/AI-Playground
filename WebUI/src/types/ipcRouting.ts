@@ -248,6 +248,7 @@ export const INVOKE_ROUTES = {
   'demoMode:leave': 'local',
   'demoMode:enter': 'local',
   'demoMode:save': 'local',
+  'demoMode:publishMachineSettings': 'local',
   'demoMode:restart': 'local',
   // The catalog the setup page lists is the one this renderer shows, the workstation's on a client.
   'demoMode:listPresets': 'remote',

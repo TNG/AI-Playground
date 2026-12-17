@@ -35,7 +35,7 @@ import {
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import fs from 'fs'
-import { PathsManager } from './kernel/pathsManager'
+import { getSharedModelDir, PathsManager } from './kernel/pathsManager'
 import {
   LocalSettingsSchema,
   resolveProductMode,
@@ -208,6 +208,7 @@ import {
   setArtifactRunnerDeps,
   type RunnerComfyService,
 } from './artifact/runner'
+import { ensureSdCppImageServerReady } from './artifact/sdcppImageServer'
 import {
   artifactWorkOpen,
   awaitChatWindow,
@@ -407,6 +408,7 @@ import { buildRagDocumentsRegistry } from './kernel/registries/ragDocuments'
 import { buildSafeStorageRegistry } from './kernel/registries/safeStorage'
 import { buildDemoModeRegistry } from './kernel/registries/demoMode'
 import { createDemoModeConfig } from './kernel/demoModeConfig'
+import { createMachineSettingsPolicy, readPolicyProbe } from './kernel/machineSettingsPolicy'
 import {
   buildScreenshotRegistry,
   buildScreenshotSendRegistry,
@@ -905,8 +907,11 @@ function persistLocalSettingsToDisk(): void {
   }
 }
 
+const machineSettingsPolicy = createMachineSettingsPolicy({ settings: () => settings })
+
 const demoModeConfig = createDemoModeConfig({
   settings: () => settings,
+  machineSettings: machineSettingsPolicy,
   writeUserSettings: (toWrite) => writeLocalSettingsFile(getWritableSettingsPath(), toWrite),
   onDemoModeChanged: (enabled) => {
     invalidatePresetCatalog()
@@ -1077,7 +1082,12 @@ async function loadSettings() {
     }
   }
 
-  demoModeConfig.applyEffectiveDemoConfig()
+  const policyProbe = readPolicyProbe()
+  const machinePolicy = machineSettingsPolicy.apply(policyProbe)
+  if (Object.keys(machinePolicy).length > 0) {
+    appLogger.info(`machine setup from HKLM: ${JSON.stringify(machinePolicy)}`, 'electron-backend')
+  }
+  demoModeConfig.applyEffectiveDemoConfig(policyProbe)
   appLogger.info(`settings loaded: ${JSON.stringify({ settings })}`, 'electron-backend')
 
   if (settings.isDemoModeEnabled) {
@@ -1732,6 +1742,12 @@ function wireChatEngine(): void {
         await ovms.stopImageServer()
       }
     },
+    stopSdCppImageServer: async () => {
+      const sdcpp = serviceRegistry?.getService('sdcpp-backend')
+      if (sdcpp && 'stopImageServer' in sdcpp && typeof sdcpp.stopImageServer === 'function') {
+        await sdcpp.stopImageServer()
+      }
+    },
     resetIdleChatBackend: async (serviceName) => {
       const service = serviceRegistry?.getService(serviceName)
       if (!service) return
@@ -1839,6 +1855,14 @@ function wireArtifactRunner(settings: LocalSettings): void {
     },
     ensureOvmsImageReady: (modelId, keepModelsLoaded, resolution, device) =>
       ensureOvmsImageServerReady('openvino-backend', modelId, keepModelsLoaded, resolution, device),
+    ensureSdCppImageReady: (requiredModels, onProgress, device) =>
+      ensureSdCppImageServerReady(
+        serviceRegistry?.getService('sdcpp-backend'),
+        requiredModels,
+        onProgress,
+        getSharedModelDir,
+        device,
+      ),
     readMediaAsDataUri: readAipgMediaAsDataUri,
     getPlatform: () => process.platform,
     devPresetsEnabled: () => isDeveloperMode(),
@@ -2128,6 +2152,7 @@ function initEventHandle() {
   registerInvokeHandlers(
     buildDemoModeRegistry({
       demoModeConfig,
+      machineSettings: machineSettingsPolicy,
       listPresets: async () =>
         listSharedUsePresets(
           await getPresetCatalog(getPresetLoadConfig(settings), isDeveloperMode()),

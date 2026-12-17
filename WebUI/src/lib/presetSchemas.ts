@@ -154,6 +154,10 @@ const BasePresetFieldsSchema = z.object({
   mediaType: z.enum(['image', 'video', 'model3d']).optional(), // Specifies what type of media the preset generates
   toolInstructions: z.string().optional(), // Instructions for the AI on how to generate prompts for this preset
   toolCategory: z.string().optional(), // Category for tool organization (e.g. 'create-images', 'edit-images'). Presets without toolCategory are not available as tools.
+  // Hidden unless a Phison SSD is detected. Chat presets also need the aiDAPTIV+ Llama.cpp build.
+  requiresPhison: z.boolean().optional(),
+  // With `requiresPhison`, hidden until this backend service is installed and switched on.
+  requiresService: z.string().optional(),
 })
 
 // ComfyUI Preset Schema
@@ -200,9 +204,6 @@ export const ChatPresetSchema = BasePresetFieldsSchema.omit({ backend: true }).e
   requiresToolCalling: z.boolean().optional(),
   requiresReasoning: z.boolean().optional(),
   requiresNpuSupport: z.boolean().optional(), // Filter models to only show NPU-compatible models
-  // Only available when the Phison aiDAPTIV+ (ssd-offload) Llama.cpp build is installed.
-  // Used for presets bundling large MoE models that rely on SSD offload.
-  requiresPhison: z.boolean().optional(),
   // Capability flag: this preset OFFERS the Phison KM RAG option (token-based
   // merged-group retrieval + KV cache pre-warming). Selectable at runtime only when
   // the Phison aiDAPTIV+ build is active and the llamaCPP backend is selected.

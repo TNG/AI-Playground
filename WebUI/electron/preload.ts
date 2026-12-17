@@ -207,6 +207,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     leave: () => invoke('demoMode:leave'),
     enter: () => invoke('demoMode:enter'),
     save: (update: DemoConfigUpdate) => invoke('demoMode:save', update),
+    publishMachineSettings: () => invoke('demoMode:publishMachineSettings'),
     restart: () => invoke('demoMode:restart'),
     listPresets: () => invoke('demoMode:listPresets'),
   },

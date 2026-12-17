@@ -91,6 +91,7 @@ const aiPlaygroundOptionalRowData = computed(() =>
   toPanelRows(rowGroups.value.aiPlaygroundOptional),
 )
 const ungroupedRowData = computed(() => toPanelRows(rowGroups.value.ungrouped))
+const phisonRowData = computed(() => toPanelRows(rowGroups.value.phison))
 
 const modeOptions = computed(() => {
   const catalog = productModeStore.hardwareRecommendation?.modeCatalog ?? []
@@ -212,6 +213,7 @@ function openCloudSetup() {
         :demo-mode-row="null"
         :ungrouped-rows="ungroupedRowData"
         :phison-row="wizard.phisonAidaptivRow"
+        :phison-rows="phisonRowData"
         :core-services-open="coreServicesOpen"
         @change-mode="onChangeMode"
         @toggle="onToggle"

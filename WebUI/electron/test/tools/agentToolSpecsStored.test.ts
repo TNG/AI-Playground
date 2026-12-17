@@ -46,6 +46,7 @@ vi.mock('@/assets/js/store/presets', () => ({
       preset('Edit By Prompt', 'edit-images'),
       preset('Image To 3D Model', 'edit-images', 'model3d'),
     ],
+    isPresetHidden: () => false,
   }),
 }))
 

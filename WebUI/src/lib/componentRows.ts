@@ -1,6 +1,7 @@
 import type { BackendServiceName } from '@/assets/js/store/backendServices'
 import { isComponentAvailableInMode, isComponentListedInMode } from './productModeAvailability'
 import { setupProgressLabel } from './setupProgress'
+import { isComponentListed } from './wizardInstallDefaults'
 import { compareVersions, mapServiceNameToDisplayName, mapStatusToColor } from './utils'
 
 export type ComponentVersion = { version: string; releaseTag?: string }
@@ -82,6 +83,7 @@ export type ComponentRowsInput = {
   activity?: ReadonlyMap<BackendServiceName, string>
   progressFor?: (serviceName: BackendServiceName) => SetupProgress | undefined
   phisonVariant?: 'standard' | 'ssd-offload'
+  phisonSsdDetected?: boolean
   comfyVariantSwitch?: { needed: boolean; targetMode: ProductMode | null }
   /** Live rows say "Disabled" for a switched-off installed Component; draft rows do not. */
   displayDisabled?: boolean
@@ -236,7 +238,9 @@ export function deriveComponentRows(input: ComponentRowsInput): DerivedComponent
       failed,
       busy,
       availableInCurrentMode: available,
-      listed: isComponentListedInMode(input.mode, serviceName),
+      listed:
+        isComponentListedInMode(input.mode, serviceName) &&
+        isComponentListed(serviceName, input.phisonSsdDetected ?? false),
       state,
       status,
       displayStatus: statusForState(state),

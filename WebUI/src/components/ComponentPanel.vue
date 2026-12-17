@@ -74,6 +74,8 @@ const props = defineProps<{
   demoModeRow: SetupWizardRowView | null
   ungroupedRows: ComponentPanelBackendRow[]
   phisonRow: PhisonAidaptivRowViewModel | null
+  /** Phison aiDAPTIV components shown under the aiDAPTIV row. */
+  phisonRows?: ComponentPanelBackendRow[]
   coreServicesOpen: boolean
   /** Live mode: the Hardware Mode change is refused while any In-flight Work exists. */
   modeChangeBlocked?: boolean
@@ -555,6 +557,21 @@ function onSelectMode(mode: ProductMode) {
             </TooltipProvider>
           </div>
         </div>
+
+        <SetupWizardRow
+          v-for="row in phisonRows ?? []"
+          :key="row.serviceName"
+          :row="{ ...row.view, accent: 'phison' }"
+          @toggle="(v: boolean) => toggleBackend(row, v)"
+          @repair="emit('repair', backendOptionsRow(row))"
+          @show-error="emit('showError', backendOptionsRow(row))"
+          @install="emit('install', backendOptionsRow(row))"
+          @update="emit('update', backendOptionsRow(row))"
+        >
+          <template #options>
+            <slot name="options" :row="backendOptionsRow(row)" />
+          </template>
+        </SetupWizardRow>
       </div>
       <p v-if="applyMode === 'draft'" class="text-xs text-muted-foreground pt-3">
         {{

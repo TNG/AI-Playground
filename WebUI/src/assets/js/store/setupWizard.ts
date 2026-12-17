@@ -20,7 +20,12 @@ import { useCloudMode } from './cloudMode'
 import { CHANNELS } from './channels/channelRegistry'
 import { mapServiceNameToDisplayName, mapStatusToColor, mapToDisplayStatus } from '@/lib/utils'
 import { isOnDemandBackend } from '@/lib/onDemandBackends'
-import { selectDefaultInstalls, type SeedCandidate } from '@/lib/wizardInstallDefaults'
+import {
+  isComponentListed,
+  selectDefaultInstalls,
+  selectInstallsOnModeChange,
+  type SeedCandidate,
+} from '@/lib/wizardInstallDefaults'
 import * as toast from '@/assets/js/toast'
 import { useErrors } from './errors'
 import { useI18N } from './i18n'
@@ -400,6 +405,10 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     }
   })
 
+  function isWizardRowListed(serviceName: BackendServiceName): boolean {
+    return isComponentListed(serviceName, backendServices.phisonSsdDetected)
+  }
+
   const backendRows = computed<BackendRowViewModel[]>(() => {
     const rows = deriveComponentRows({
       serviceNames: ALL_BACKENDS,
@@ -420,6 +429,7 @@ export const useSetupWizard = defineStore('setupWizard', () => {
       activity: wizardActivity.value,
       progressFor: (serviceName) => backendServices.latestSetupProgress.get(serviceName),
       phisonVariant: backendServices.llamaCppBuildVariant,
+      phisonSsdDetected: backendServices.phisonSsdDetected,
       comfyVariantSwitch: {
         needed: comfyUiNeedsVariantSwitch.value,
         targetMode: pendingProductMode.value,
@@ -550,18 +560,20 @@ export const useSetupWizard = defineStore('setupWizard', () => {
           (allBackendServiceNames as readonly string[]).includes(n),
         ),
       )
+      backendServices.setUserDisabledBackends([...disabledBackends.value])
     } catch (e) {
       console.warn(`Failed to restore disabled components: ${e}`)
     }
   }
 
   function persistDisabledBackends() {
+    backendServices.setUserDisabledBackends([...disabledBackends.value])
     void updateLocalSettingsReported({ disabledBackends: [...disabledBackends.value] }, 'silent')
   }
 
   function seedInstallSelection() {
     const candidates: SeedCandidate[] = []
-    for (const serviceName of ALL_BACKENDS) {
+    for (const serviceName of ALL_BACKENDS.filter(isWizardRowListed)) {
       const info = backendServices.info.find((s) => s.serviceName === serviceName)
       if (!info) continue
       candidates.push({
@@ -644,18 +656,22 @@ export const useSetupWizard = defineStore('setupWizard', () => {
 
   function setPendingMode(mode: ProductMode) {
     pendingProductMode.value = mode
-    for (const sn of ALL_BACKENDS) {
-      const wasAvailable = isComponentAvailableInMode(
-        productModeStore.productMode ?? pendingProductMode.value,
-        sn,
-      )
-      const nowAvailable = isComponentAvailableInMode(mode, sn)
-      if (nowAvailable && !wasAvailable) {
-        const info = backendServices.info.find((s) => s.serviceName === sn)
-        if (info && !info.isSetUp && !info.isRequired) {
-          installSelection.value.add(sn)
-        }
-      }
+    const fromMode = productModeStore.productMode ?? pendingProductMode.value
+    const candidates = ALL_BACKENDS.flatMap((sn) => {
+      const info = backendServices.info.find((s) => s.serviceName === sn)
+      if (!info) return []
+      return [
+        {
+          serviceName: sn,
+          isRequired: info.isRequired,
+          isSetUp: info.isSetUp,
+          wasAvailable: isComponentAvailableInMode(fromMode, sn),
+          nowAvailable: isComponentAvailableInMode(mode, sn),
+        },
+      ]
+    })
+    for (const sn of selectInstallsOnModeChange(candidates)) {
+      installSelection.value.add(sn)
     }
     installSelection.value = new Set(installSelection.value)
   }
@@ -743,6 +759,16 @@ export const useSetupWizard = defineStore('setupWizard', () => {
       await globalSetup.initSetup()
       await restoreDisabledBackends()
       const modeStatus = await productModeStore.ensureReady()
+      await demoMode.refreshFromMainConfig()
+
+      // Locked settings close the wizard to this account too, first run included.
+      if (demoMode.lockSettings) {
+        pendingProductMode.value = productModeStore.productMode
+        await backendServices.refreshPhisonSsdDetection()
+        seedInstallSelection()
+        await dismiss()
+        return
+      }
 
       if (modeStatus === 'ready') {
         const allRequiredSetUp = backendServices.info
@@ -884,7 +910,10 @@ export const useSetupWizard = defineStore('setupWizard', () => {
    */
   async function closeWizard() {
     const draft = demoModeDraft.value
-    if (draft) {
+    if (!draft) {
+      // Reported but not blocking: a standard account cannot approve the UAC prompt.
+      await demoMode.publishMachineSettings()
+    } else {
       const saved = await demoMode.saveConfig({
         isDemoModeEnabled: draft.enabled,
         demoModePasscode: draft.passcodeHash,
@@ -904,6 +933,12 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     // on the next open. The outer wizard uses v-show, so it would stay mounted.
     wizardPage.value = 'main'
     await syncPresetsForCurrentProductMode()
+  }
+
+  /** The Close button drops the Demo Mode draft but keeps component toggles, which save at once. */
+  async function leaveWizard() {
+    await demoMode.publishMachineSettings()
+    await dismiss()
   }
 
   async function installBackend(name: BackendServiceName) {
@@ -1179,6 +1214,7 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     commitAndInstall,
     dismiss,
     finishChannelsSetup: closeWizard,
+    leaveWizard,
     openCloudModeSetup,
     finishCloudModeSetup: closeWizard,
     demoModeView,

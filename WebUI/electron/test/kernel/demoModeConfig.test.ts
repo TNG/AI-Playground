@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createDemoModeConfig } from '../../kernel/demoModeConfig'
+import { createMachineSettingsPolicy } from '../../kernel/machineSettingsPolicy'
 import type { ElevatedRunResult, RegistryValueChange } from '../../adapters/elevatedRegistry'
 import { LocalSettingsSchema, type LocalSettings } from '../../kernel/localSettings'
 import { SHARED_USE_OPTION_KEYS, TRADE_SHOW_OPTIONS } from '@/lib/sharedUsePolicy'
@@ -411,7 +412,10 @@ describe('saveDemoConfig', () => {
       demoModeResetInSeconds: null,
     })
 
-    expect(result).toMatchObject({ success: false, error: expect.stringMatching(/Demo Mode/) })
+    expect(result).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/Shared Use Mode/),
+    })
     expect(writeUserSettings).not.toHaveBeenCalled()
     expect(settings).toMatchObject({ isDemoModeEnabled: true, demoModePasscode: 'old' })
   })
@@ -637,6 +641,7 @@ describe('saveDemoConfig on a Shared Install', () => {
   function sharedInstall(
     machineValues: Record<string, string | number>,
     own: Partial<LocalSettings> = {},
+    withMachineSettings = false,
   ) {
     const machine = new Map<string, string | number>([
       ['modelFolderMode', 'shared'],
@@ -671,12 +676,16 @@ describe('saveDemoConfig on a Shared Install', () => {
       written.push(structuredClone(s))
     })
     const onDemoModeChanged = vi.fn()
+    const readProbe = () => ({ registryStdout: registryStdout() })
     const config = createDemoModeConfig({
       settings: () => settings,
       writeUserSettings,
       onDemoModeChanged,
       runElevated,
-      readProbe: () => ({ registryStdout: registryStdout() }),
+      readProbe,
+      machineSettings: withMachineSettings
+        ? createMachineSettingsPolicy({ settings: () => settings, readProbe })
+        : undefined,
     })
     config.applyEffectiveDemoConfig()
     return {
@@ -713,6 +722,36 @@ describe('saveDemoConfig on a Shared Install', () => {
       ],
     ])
     expect(writeUserSettings).not.toHaveBeenCalled()
+  })
+
+  it("saves the machine's setup in the same approval, before the policy is enabled", async () => {
+    const { config, runs, rollbacks, machine } = sharedInstall(
+      {},
+      { productMode: 'essentials' },
+      true,
+    )
+
+    await config.saveDemoConfig({
+      isDemoModeEnabled: true,
+      demoModePasscode: hashed,
+      demoModeResetInSeconds: null,
+    })
+
+    expect(runs).toHaveLength(1)
+    expect(runs[0].slice(0, 4).map((change) => change.name)).toEqual([
+      'productMode',
+      'disabledBackends',
+      'preferredDevice',
+      'llamaCppBuildVariant',
+    ])
+    expect(runs[0].at(-1)).toEqual({
+      action: 'set',
+      name: 'isDemoModeEnabled',
+      type: 'REG_DWORD',
+      data: 1,
+    })
+    expect(rollbacks[0]).toContainEqual({ action: 'delete', name: 'productMode' })
+    expect(machine.get('productMode')).toBe('essentials')
   })
 
   it('round-trips a Classroom setup and its preset list through the policy', async () => {
@@ -969,7 +1008,7 @@ describe('saveDemoConfig on a Shared Install', () => {
 
     expect(result).toEqual({
       success: false,
-      error: expect.stringMatching(/new Demo Passcode/),
+      error: expect.stringMatching(/new Admin Passcode/),
     })
     expect(runs).toEqual([])
   })

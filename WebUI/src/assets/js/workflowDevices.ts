@@ -1,5 +1,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { usePresets, type Preset } from '@/assets/js/store/presets'
+import { workflowUsesSdCppImage } from '@/lib/comfyWorkflow'
 
 const DEFAULT_OV_IMAGE_GEN_DEVICES = ['CPU', 'GPU'] as const
 
@@ -28,6 +29,12 @@ export function useWorkflowDevices() {
     workflowUses(currentPreset.value, (classType) => classType.startsWith('OpenAICompatible')),
   )
 
+  // sd-server presets generate in the Phison sd-server, so its GPU list is the one to pick from.
+  const presetRequiresSdCpp = computed(() => {
+    const preset = currentPreset.value
+    return preset?.type === 'comfy' && workflowUsesSdCppImage(preset.comfyUiApiWorkflow ?? {})
+  })
+
   // The OpenVINO upscale variant runs in-process inside ComfyUI: its device is a workflow input.
   const usesInProcessOpenVINO = computed(() =>
     workflowUses(currentPreset.value, (classType) => classType === 'OpenVINOImageUpscale'),
@@ -53,6 +60,7 @@ export function useWorkflowDevices() {
   return {
     currentPreset,
     presetRequiresOvms,
+    presetRequiresSdCpp,
     usesInProcessOpenVINO,
     openvinoImageGenDevicePrefixes,
   }

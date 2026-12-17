@@ -18,6 +18,7 @@ const BackendVersionsSchema = z.object({
   'llamacpp-backend': BackendVersionSchema,
   'openvino-backend': BackendVersionSchema,
   'hermes-backend': BackendVersionSchema.optional(),
+  'sdcpp-backend': BackendVersionSchema.optional(),
 })
 type BackendVersions = z.infer<typeof BackendVersionsSchema>
 

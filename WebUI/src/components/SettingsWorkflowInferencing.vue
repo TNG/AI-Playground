@@ -113,8 +113,13 @@ const errors = useErrors()
 const { changePreset } = usePresetPicker({ skipModeSwitch: true, announce: false })
 const backendServices = useBackendServices()
 const languages = useI18N().state
-const { currentPreset, presetRequiresOvms, usesInProcessOpenVINO, openvinoImageGenDevicePrefixes } =
-  useWorkflowDevices()
+const {
+  currentPreset,
+  presetRequiresOvms,
+  presetRequiresSdCpp,
+  usesInProcessOpenVINO,
+  openvinoImageGenDevicePrefixes,
+} = useWorkflowDevices()
 
 const BACKEND_DISPLAY_NAME: Record<string, string> = {
   comfyui: 'ComfyUI',
@@ -142,7 +147,11 @@ async function openComfyUiInBrowser() {
 }
 
 const deviceSelectorBackend = computed<BackendServiceName>(() =>
-  presetRequiresOvms.value ? 'openvino-backend' : backendToService[imageGeneration.backend],
+  presetRequiresSdCpp.value
+    ? 'sdcpp-backend'
+    : presetRequiresOvms.value
+      ? 'openvino-backend'
+      : backendToService[imageGeneration.backend],
 )
 
 // ComfyUI's native CPU/CUDA/XPU naming is unrelated to OpenVINO hardware support.

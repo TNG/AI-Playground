@@ -36,8 +36,12 @@ export function usePromptBarDevice(getPreset: () => Preset | null) {
   const speechToText = useSpeechToText()
   const textInference = useTextInference()
   const textToSpeech = useTextToSpeech()
-  const { presetRequiresOvms, usesInProcessOpenVINO, openvinoImageGenDevicePrefixes } =
-    useWorkflowDevices()
+  const {
+    presetRequiresOvms,
+    presetRequiresSdCpp,
+    usesInProcessOpenVINO,
+    openvinoImageGenDevicePrefixes,
+  } = useWorkflowDevices()
 
   const target = computed<PromptBarDeviceTarget | undefined>(() => {
     const preset = getPreset()
@@ -50,9 +54,11 @@ export function usePromptBarDevice(getPreset: () => Preset | null) {
       if (usesInProcessOpenVINO.value) return undefined
       // OVMS-backed workflows call the image API served by openvino-backend, so its
       // (prefix-restricted) device list is the one to pick from.
-      const service = presetRequiresOvms.value
-        ? 'openvino-backend'
-        : comfyBackendToService[imageGeneration.backend]
+      const service = presetRequiresSdCpp.value
+        ? 'sdcpp-backend'
+        : presetRequiresOvms.value
+          ? 'openvino-backend'
+          : comfyBackendToService[imageGeneration.backend]
       const all = infoOf(service)?.devices ?? []
       const devices =
         service === 'openvino-backend'

@@ -32,6 +32,7 @@ ollama-service/
 env
 llama-cpp-env/
 LlamaCPP/
+sdcpp-phison/
 OpenVINO/ovms
 OpenVINO/ovms.zip
 *env_tmp/
@@ -64,3 +65,4 @@ docs/agentic-scores.local.json
 
 # Hermes Agent checkout, cloned at install time (dev runs clone into the repo root)
 hermes-agent/
+docs/agentic-coding-ranking.local.md

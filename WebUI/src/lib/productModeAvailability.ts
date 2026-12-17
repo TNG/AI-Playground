@@ -6,6 +6,8 @@ export function isComponentAvailableInMode(
   serviceName: BackendServiceName,
 ): boolean {
   if (mode === 'nvidia' && serviceName === 'openvino-backend') return false
+  // The Phison sd-server shipment's only GPU add-on so far is SYCL.
+  if (mode === 'nvidia' && serviceName === 'sdcpp-backend') return false
   // The Hermes Agent harness belongs to the full agent modes only.
   if (serviceName === 'hermes-backend' && (mode === 'essentials' || mode === 'studio')) return false
   return true

@@ -390,6 +390,7 @@ type BackendServiceName =
   | 'qwen3-tts-backend'
   | 'whisper-backend'
   | 'hermes-backend'
+  | 'sdcpp-backend'
 
 type InferenceDevice = {
   id: string

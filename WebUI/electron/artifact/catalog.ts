@@ -20,6 +20,7 @@ import path from 'node:path'
 import fs from 'fs'
 import { app } from 'electron'
 import { appLoggerInstance } from '../observability/logger'
+import { presetImageDataUri } from './presetThumbnail'
 import {
   PresetSchema,
   applyVariant,
@@ -43,9 +44,16 @@ export type PresetLoadConfig = {
 
 export type PresetFile = { content: string; image: string | null }
 
+const PRESET_IMAGE_MIME_TYPES: Record<string, string> = {
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+}
+
 function findPresetImage(baseName: string, dirs: string[]): string | null {
   for (const dir of dirs) {
-    for (const ext of ['.png', '.jpg', '.jpeg']) {
+    for (const ext of Object.keys(PRESET_IMAGE_MIME_TYPES)) {
       const imagePath = path.join(dir, `${baseName}${ext}`)
       if (fs.existsSync(imagePath)) return imagePath
     }
@@ -74,10 +82,12 @@ export async function readPresetsFromDir(
       const imagePath = findPresetImage(baseName, [dir, ...imageFallbackDirs])
       if (imagePath) {
         try {
-          const imageBuffer = await fs.promises.readFile(imagePath)
-          const ext = path.extname(imagePath).toLowerCase()
-          const mimeType = ext === '.png' ? 'image/png' : 'image/jpeg'
-          imageBase64 = `data:${mimeType};base64,${imageBuffer.toString('base64')}`
+          const [imageBuffer, stat] = await Promise.all([
+            fs.promises.readFile(imagePath),
+            fs.promises.stat(imagePath),
+          ])
+          const mimeType = PRESET_IMAGE_MIME_TYPES[path.extname(imagePath).toLowerCase()]
+          imageBase64 = presetImageDataUri(imageBuffer, mimeType, `${imagePath}:${stat.mtimeMs}`)
         } catch (error) {
           appLogger.warn(`Failed to read image file ${imagePath}: ${error}`, 'electron-backend')
         }

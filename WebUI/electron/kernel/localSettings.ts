@@ -96,6 +96,12 @@ export const LocalSettingsSchema = z.object({
   // startup only; certificate, paired devices and the paired host live in userData.
   remoteKernelMode: z.enum(['off', 'host', 'client']).default('off'),
   remoteKernelHostPort: z.number().int().min(1024).max(65535).default(REMOTE_KERNEL_DEFAULT_PORT),
+  // A folder that already holds the Phison sd-server shipment zips (offline installs).
+  // Unset, they are downloaded from the public S3 bucket.
+  sdcppPackageDir: z.string().nullable().default(null),
+  // Folder sd-server keeps its weight store in (`--offload-path`). Unset, it uses its
+  // default location.
+  sdcppOffloadPath: z.string().nullable().default(null),
 })
 export type LocalSettings = z.infer<typeof LocalSettingsSchema>
 export type ProductMode = z.infer<typeof ProductModeSchema>

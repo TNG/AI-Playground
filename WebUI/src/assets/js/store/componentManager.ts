@@ -222,6 +222,7 @@ export const useComponentManager = defineStore('componentManager', () => {
       },
       progressFor: (serviceName) => backendServices.latestSetupProgress.get(serviceName),
       phisonVariant: backendServices.llamaCppBuildVariant,
+      phisonSsdDetected: backendServices.phisonSsdDetected,
       comfyVariantSwitch: comfyVariantSwitch(),
       displayDisabled: true,
     }),

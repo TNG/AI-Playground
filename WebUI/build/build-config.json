@@ -42,7 +42,7 @@
       "filter": ["*.py", "pyproject.toml", "uv.lock"]
     },
     {
-      "from": "../modes",
+      "from": "../build/modes",
       "to": "modes"
     },
     {
@@ -127,7 +127,15 @@
         "package.json",
         "!**/node_modules/just-bash/vendor/cpython-emscripten/**",
         "!**/node_modules/lmnr-cli/**",
-        "!**/node_modules/giget/**"
+        "!**/node_modules/giget/**",
+        "!**/node_modules/**/*.map",
+        "!**/node_modules/**/*.d.{ts,mts,cts}",
+        "!**/node_modules/{openai,zod,@anthropic-ai/sdk,ai,@grpc/grpc-js}/src/**",
+        "!**/node_modules/typescript/**",
+        "!**/node_modules/{esbuild,@esbuild}/**",
+        "!**/node_modules/@lmnr-ai/claude-code-proxy-*/**",
+        "!**/node_modules/sql.js/dist/{*.zip,*-debug.*,sql-asm*,*-inline*,*-browser*,worker.*}",
+        "!**/node_modules/js-tiktoken/dist/{index.*,ranks/**}"
       ]
     }
   ],
@@ -148,7 +156,10 @@
         "to": "device-service/xpum-2.dll"
       }
     ],
-    "files": ["!**/node_modules/better-sqlite3/prebuilds/{darwin-*,linux*,win32-arm64}.node"],
+    "files": [
+      "package.json",
+      "!**/node_modules/better-sqlite3/prebuilds/{darwin-*,linux*,win32-arm64}.node"
+    ],
     "verifyUpdateCodeSignature": false,
     "requestedExecutionLevel": "asInvoker",
     "icon": "app.ico",
@@ -178,6 +189,7 @@
       }
     ],
     "files": [
+      "package.json",
       "!**/node_modules/better-sqlite3/prebuilds/{darwin-*,linux-arm64,linuxmusl-*,win32-*}.node"
     ],
     "icon": "build/icons/icon.png",

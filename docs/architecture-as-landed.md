@@ -176,6 +176,18 @@ flowchart LR
 rather than `toRaw`. The setup wizard's `toRaw(pendingPreferredDevice)` is enough for one
 device object.
 
+All-users installs:
+
+- `settings.json` sits under each account's `%LOCALAPPDATA%`, so the machine-level keys
+  (Administrative Control, `productMode`, `disabledBackends`, `preferredDevice`,
+  `llamaCppBuildVariant`) are mirrored in HKLM (`machineSettingsPolicy.ts`) and overlaid by
+  `loadSettings`, so an admin's change reaches every account; without it a second account
+  started with no product mode, which reads as Studio.
+- The Setup Wizard writes the keys that differ when it closes (Continue or Close), behind UAC,
+  folded into the `demoMode:save` prompt when Administrative Control changed too. An account that
+  cannot approve UAC gets a toast and keeps the machine's setup. A locked Administrative Control
+  also skips the first-run wizard.
+
 File writes:
 
 - `atomicWriteText` (under `atomicWriteJson` and the history rewrite) retries its rename on

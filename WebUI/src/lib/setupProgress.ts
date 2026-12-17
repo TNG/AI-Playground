@@ -18,6 +18,7 @@ const KNOWN_STEPS: Record<BackendServiceName, string[]> = {
   'qwen3-tts-backend': ['start', 'install dependencies'],
   'whisper-backend': ['start', 'install dependencies'],
   'hermes-backend': ['start', 'install hermes', 'install dependencies'],
+  'sdcpp-backend': ['start', 'download', 'extract', 'configure-ada-dit'],
 }
 
 const STEP_DISPLAY_NAMES: Record<string, string> = {
@@ -25,6 +26,7 @@ const STEP_DISPLAY_NAMES: Record<string, string> = {
   download: 'Downloading...',
   extract: 'Extracting...',
   'configure-service': 'Configuring SSD offload...',
+  'configure-ada-dit': 'Configuring aiDAPTIV service...',
   'install dependencies': 'Installing dependencies...',
   'install python': 'Installing Python environment...',
   'linux dependencies': 'Installing system packages...',

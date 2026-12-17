@@ -50,6 +50,7 @@ How things work and why, one doc per area. Read the one for the area you are cha
 | `docs/laminar-tracing.md`                              | Laminar traces of agent, chat and media runs                                   |
 | `docs/vram-fit.md`, `docs/compute-resource-metrics.md` | VRAM catalog; GPU/host metrics                                                 |
 | `docs/linux-intel-gpu-setup.md`                        | Intel GPU drivers on Linux                                                     |
+| `docs/phison-aidaptiv-image-gen.md`                    | Image Gen on the Phison sd-server (`sdcpp-backend`), user guide                |
 | `docs/adr/`, `GLOSSARY.md`                             | Decisions and domain terms (see [Agent skills](#agent-skills))                 |
 
 ## Build / Dev / Test Commands
@@ -76,6 +77,24 @@ Python tests are stdlib `unittest`:
 python -m unittest discover -s home-agent/tests   # Channels transports (real sockets, ~5s)
 python -m unittest discover -s service/tests      # model-management backend
 ```
+
+### What ships in the installer
+
+electron-builder packs every `dependencies` package and its transitive tree into `app.asar`; Vite
+already bundles the renderer and whatever main imports that is not a `dependency`. So
+`dependencies` holds only what main, preload or the LangChain worker load **at runtime**: native
+addons, packages loaded by path (jiti-compiled `pi-hermes-memory` / `@lmnr-ai/pi-extension`) and
+the externals the main bundle `require`s / `import()`s (check `build/dist/main/main.js`).
+Renderer-only packages (Vue, UI kits, `three`, icons) go in `devDependencies`, and main must not
+import a Pinia store module (shared constants go in `src/lib`).
+
+- The `files` filter in `build/build-config.json` drops what no runtime path reads;
+  `build/scripts/after-pack.cjs` fails the build if `app.asar` holds anything besides `dist/`,
+  `node_modules/` and `package.json`. Never give a platform `files` list only `!` patterns —
+  electron-builder then adds `**/*` and packs all of `WebUI/`.
+- Preset images stay full size in git. The installer ships `build/modes/`, staged by
+  `build/scripts/prepare-modes.mts` with every preset image as a 384 px WebP; presets the build
+  never sees are shrunk at load by `electron/artifact/presetThumbnail.ts`.
 
 ## Tests
 
@@ -376,6 +395,7 @@ its range.
 | `whisper-backend`    | 56000-56999 | `/healthy`         | Whisper speech to text                                               |
 | `hermes-backend`     | 55000-55999 | `/health`          | Hermes agent harness                                                 |
 | `comfyui-backend`    | 49000-49999 | `/queue`           | Image/video/3D workflows                                             |
+| `sdcpp-backend`      | 46000-46999 | `/health`          | Phison sd-server (Image Gen on aiDAPTIV), started per run            |
 | `llamacpp-backend`   | 39000-39999 | `/health`          | GGUF inference (`llama-server`: LLM + embedding)                     |
 | `openvino-backend`   | 29000-29999 | `/v2/health/ready` | OVMS inference (LLM + embedding + transcription)                     |
 
@@ -422,6 +442,10 @@ Details and reasons: `docs/local-inference.md`.
   read by main, survives a renderer wipe: demo mode, `languageOverride`, `productMode`,
   `disabledBackends`, devices, backend launch flags + version pins, `huggingfaceEndpoint`, and
   `showDebugSettingsInUI`, the only gate on the debug controls.
+- **All-users installs** keep `settings.json` per account, so the machine-level keys
+  (Administrative Control, `productMode`, `disabledBackends`, `preferredDevice`,
+  `llamaCppBuildVariant`) live in HKLM (`electron/kernel/machineSettingsPolicy.ts`) and
+  `loadSettings` overlays them; the Setup Wizard writes them on close, behind UAC.
 - **`preferences.json`** (kernel-owned, one section per store, via `src/lib/fileBackedPreferences.ts`)
   holds per-user preferences. Active preset names stay Pinia-persisted because boot reads them
   synchronously.

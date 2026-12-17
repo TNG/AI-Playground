@@ -9,6 +9,7 @@ declare type BackendServiceName =
   | 'qwen3-tts-backend'
   | 'whisper-backend'
   | 'hermes-backend'
+  | 'sdcpp-backend'
 
 // Declare BackendStatus type
 declare type BackendStatus =

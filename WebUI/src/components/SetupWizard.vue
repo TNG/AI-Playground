@@ -42,6 +42,7 @@
           :demo-mode-row="demoModeRow"
           :ungrouped-rows="ungroupedRowData"
           :phison-row="wizard.phisonAidaptivRow"
+          :phison-rows="phisonRowData"
           :core-services-open="coreServicesOpen"
           @select-mode="wizard.setPendingMode"
           @select-device="onSelectPreferredDevice"
@@ -95,7 +96,7 @@
           <div class="flex gap-3">
             <button
               v-if="wizard.canClose"
-              @click="wizard.dismiss()"
+              @click="wizard.leaveWizard()"
               class="py-2 px-6 rounded text-sm font-medium border border-border hover:bg-muted transition-colors"
             >
               {{ languages.COM_CLOSE || 'Close' }}
@@ -287,6 +288,7 @@ const aiPlaygroundOptionalRowData = computed(() =>
   toPanelRows(rowGroups.value.aiPlaygroundOptional),
 )
 const ungroupedRowData = computed(() => toPanelRows(rowGroups.value.ungrouped))
+const phisonRowData = computed(() => toPanelRows(rowGroups.value.phison))
 
 function onPanelToggle({ row, enabled }: ComponentPanelToggleIntent) {
   if (row.kind === 'cloud') void cloudMode.toggleFeature(enabled)

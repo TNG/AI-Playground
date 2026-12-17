@@ -53,6 +53,11 @@ export function parseOvmsServerVersion(output: string): string | undefined {
   return output.match(/OpenVINO Model Server\s+(\d+\.\d+\.\d+)/)?.[1]
 }
 
+/** The CPython an OVMS Linux build links, from `ldd` output (`libpython3.14.so.1.0` → `3.14`). */
+export function parseLinkedPythonVersion(lddOutput: string): string | undefined {
+  return lddOutput.match(/\blibpython(3\.\d+)\.so/)?.[1]
+}
+
 /** Major Ubuntu version from /etc/os-release contents, when it states one. */
 export function parseUbuntuMajor(osRelease: string | undefined): number | undefined {
   const versionId = osRelease?.match(/^VERSION_ID="?(\d+)(?:\.\d+)?"?/m)?.[1]

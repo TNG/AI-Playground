@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   buildOvmsCandidates,
   ovmsBuildId,
+  parseLinkedPythonVersion,
   parseOvmsServerVersion,
   parseUbuntuMajor,
   ubuntuDistroTargets,
@@ -121,6 +122,26 @@ describe('ovmsBuildId', () => {
 
   it('is the bare version for a release', () => {
     expect(ovmsBuildId('2026.4.0')).toBe('2026.4.0')
+  })
+})
+
+describe('parseLinkedPythonVersion', () => {
+  it('reads the libpython a build links even when the host lacks it', () => {
+    const ldd = [
+      '\tlibopenvino.so.2700 => /opt/ovms/lib/libopenvino.so.2700 (0x00007f1)',
+      '\tlibpython3.14.so.1.0 => not found',
+      '\tlibxml2.so.16 => /lib/x86_64-linux-gnu/libxml2.so.16 (0x00007f2)',
+    ].join('\n')
+    expect(parseLinkedPythonVersion(ldd)).toBe('3.14')
+  })
+
+  it('reads a resolved libpython too', () => {
+    const ldd = '\tlibpython3.12.so.1.0 => /root/.local/share/uv/python/lib/libpython3.12.so.1.0'
+    expect(parseLinkedPythonVersion(ldd)).toBe('3.12')
+  })
+
+  it('has nothing to say when no libpython is linked', () => {
+    expect(parseLinkedPythonVersion('\tlibc.so.6 => /lib/libc.so.6')).toBeUndefined()
   })
 })
 

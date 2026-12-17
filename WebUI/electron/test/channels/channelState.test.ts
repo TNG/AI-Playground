@@ -27,9 +27,17 @@ function memoryStore(initial: Partial<Record<ChannelKind, Record<string, string>
   return { store, prefs, inject }
 }
 
-function setup(store: ChannelStore) {
-  const host = createChannelState({ store, log: () => {} })
-  return { host }
+function setup(store: ChannelStore, master: boolean | null = null) {
+  let legacyMaster = master
+  const host = createChannelState({
+    store,
+    readLegacyMaster: async () => legacyMaster,
+    forgetLegacyMaster: async () => {
+      legacyMaster = null
+    },
+    log: () => {},
+  })
+  return { host, legacyMaster: () => legacyMaster }
 }
 
 describe('channelState', () => {
@@ -79,7 +87,12 @@ describe('channelState', () => {
     const { store, inject } = memoryStore()
     inject.mockRejectedValue(new Error('backend unreachable'))
     const log = vi.fn()
-    const host = createChannelState({ store, log })
+    const host = createChannelState({
+      store,
+      readLegacyMaster: async () => null,
+      forgetLegacyMaster: async () => {},
+      log,
+    })
     await host.init()
     host.setAvailable(true)
 
@@ -113,6 +126,53 @@ describe('channelState', () => {
 
     expect(host.state().prefs.telegram).toEqual({ verified: true, enabled: true, identity: '42' })
     expect(host.state().prefs.slack.verified).toBe(false)
+  })
+
+  it('carries a saved all-Channels Off into each Channel, once', async () => {
+    const { store, prefs } = memoryStore()
+    prefs.set('telegram', { verified: true, enabled: true })
+    const { host, legacyMaster } = setup(store, false)
+    await host.init()
+    host.setAvailable(true)
+
+    expect(host.activeKinds()).toEqual([])
+    expect(prefs.get('telegram')).toEqual({ verified: true, enabled: false })
+    expect(legacyMaster()).toBeNull()
+  })
+
+  it('keeps the old switch until every paused Channel is saved', async () => {
+    const { store, prefs } = memoryStore()
+    prefs.set('telegram', { verified: true, enabled: true })
+    store.savePrefs = () => ({ success: false, error: 'disk full' })
+    const { host, legacyMaster } = setup(store, false)
+    await host.init()
+
+    expect(host.state().prefs.telegram.enabled).toBe(false)
+    expect(legacyMaster()).toBe(false)
+  })
+
+  it("pauses legacy prefs the window's old switch had off", async () => {
+    const { store } = memoryStore()
+    const { host } = setup(store)
+    await host.init()
+
+    await host.migrate({
+      masterEnabled: false,
+      prefs: { telegram: { verified: true, enabled: true, identity: '42' } },
+    })
+
+    expect(host.state().prefs.telegram).toEqual({ verified: true, enabled: false, identity: '42' })
+  })
+
+  it('reports a switch change it could not save', async () => {
+    const { store, prefs } = memoryStore()
+    prefs.set('telegram', { verified: true, enabled: true })
+    const { host } = setup(store)
+    await host.init()
+    store.savePrefs = () => ({ success: false, error: 'disk full' })
+
+    expect(host.setEnabled('telegram', false)).toEqual({ success: false, error: 'disk full' })
+    expect(host.state().prefs.telegram.enabled).toBe(false)
   })
 
   it('tells every listener the new state on each change', async () => {

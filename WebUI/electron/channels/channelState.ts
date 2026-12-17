@@ -25,6 +25,9 @@ export type ChannelStore = {
 
 export type ChannelStateDeps = {
   store: ChannelStore
+  /** The removed all-Channels switch as last saved; null when never stored. */
+  readLegacyMaster: () => Promise<boolean | null>
+  forgetLegacyMaster: () => Promise<void>
   log: (message: string, error?: unknown) => void
 }
 
@@ -73,12 +76,30 @@ export function createChannelState(deps: ChannelStateDeps): ChannelStateHost {
     for (const listener of [...listeners]) listener(next)
   }
 
-  function savePrefs(kind: ChannelKind): void {
+  function savePrefs(kind: ChannelKind): IpcMutationResult {
     const result = deps.store.savePrefs(kind, {
       verified: prefs[kind].verified,
       enabled: prefs[kind].enabled,
     })
     if (!result.success) deps.log(`channels: saving ${kind} prefs failed: ${result.error}`)
+    return result
+  }
+
+  // A pause saved by the removed all-Channels switch carries into each Channel's own switch.
+  async function adoptLegacyPause(): Promise<void> {
+    if ((await deps.readLegacyMaster()) !== false) return
+    let saved = true
+    for (const kind of CHANNEL_KINDS) {
+      if (!prefs[kind].enabled) continue
+      prefs[kind].enabled = false
+      saved = savePrefs(kind).success && saved
+    }
+    if (!saved) return
+    try {
+      await deps.forgetLegacyMaster()
+    } catch (error) {
+      deps.log('channels: forgetting the old Channels switch failed:', error)
+    }
   }
 
   // A channel's bot starts once every required secret is saved; the identity rides along. A
@@ -119,6 +140,7 @@ export function createChannelState(deps: ChannelStateDeps): ChannelStateHost {
         prefs[kind].enabled = stored.enabled
       }
     }
+    await adoptLegacyPause()
     changed()
   }
 
@@ -141,9 +163,9 @@ export function createChannelState(deps: ChannelStateDeps): ChannelStateHost {
         return { success: false, error: `Verify the ${kind} connection before enabling it.` }
       }
       prefs[kind].enabled = on
-      savePrefs(kind)
+      const result = savePrefs(kind)
       changed()
-      return { success: true }
+      return result
     },
     setVerified: (kind) => {
       prefs[kind].verified = true
@@ -179,7 +201,7 @@ export function createChannelState(deps: ChannelStateDeps): ChannelStateHost {
         const old = legacy.prefs[kind]
         if (!old || deps.store.loadPrefs(kind)) continue
         prefs[kind].verified = old.verified
-        prefs[kind].enabled = old.enabled
+        prefs[kind].enabled = old.enabled && legacy.masterEnabled !== false
         if (!prefs[kind].identity && old.identity) prefs[kind].identity = old.identity
         savePrefs(kind)
         touched = true

@@ -137,6 +137,8 @@ open the printed URL and log in.
 - Mark a Session Reachable first — only Reachable Sessions reach a Channel.
 - Each Channel has only its own switch (App Settings → Channels) — no all-Channels switch: it was
   one more on/off state that hid why an enabled Channel stayed silent.
+- An Off saved by the old all-Channels switch (`preferences.json` `channels.masterEnabled`, or the
+  window's legacy copy) turns each Channel off once at upgrade, so a pause survives it.
 
 ## Tests
 

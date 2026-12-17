@@ -36,6 +36,8 @@ export type ChannelQueuesState = {
 
 /** The window's legacy copy of the prefs, taken once when main has none. */
 export type ChannelsLegacyState = {
+  /** The removed all-Channels switch; false pauses the prefs taken over. */
+  masterEnabled?: boolean
   prefs: Partial<Record<ChannelKind, ChannelPrefs>>
 }
 

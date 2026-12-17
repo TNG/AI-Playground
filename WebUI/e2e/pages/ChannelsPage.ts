@@ -39,7 +39,12 @@ export class ChannelsPage {
   async finishSetup(): Promise<void> {
     await test.step('Finish Channel setup', async () => {
       const primary = this.window.getByRole('button', { name: /^(Continue|Done)$/ })
-      if (await primary.isVisible().catch(() => false)) await primary.click()
+      if (await primary.isVisible().catch(() => false)) {
+        await primary.click()
+        await expect(this.heading).toBeHidden({ timeout: 30_000 })
+        await this.closeSettingsIfOpen()
+        return
+      }
       await this.closeSettingsIfOpen()
       await expect(this.heading).toBeHidden({ timeout: 30_000 })
     })

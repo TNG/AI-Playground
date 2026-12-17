@@ -65,6 +65,8 @@ async function setup(
   })
   const state = createChannelState({
     store,
+    readLegacyMaster: async () => null,
+    forgetLegacyMaster: async () => {},
     log: () => {},
   })
   await state.init()

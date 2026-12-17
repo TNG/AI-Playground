@@ -71,6 +71,13 @@ export function createChannelsKernel(deps: {
   }
   const state = createChannelState({
     store: backend,
+    readLegacyMaster: async () => {
+      const section = (await readPreferenceSection('channels')) as {
+        masterEnabled?: unknown
+      } | null
+      return typeof section?.masterEnabled === 'boolean' ? section.masterEnabled : null
+    },
+    forgetLegacyMaster: () => writePreferenceSection('channels', {}),
     log,
   })
   const windowPort = createWindowPort({

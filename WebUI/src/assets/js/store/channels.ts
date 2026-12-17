@@ -59,12 +59,27 @@ function emptyPrefs(): ChannelPrefs {
 
 // The prefs this window kept before the kernel did; handed to main once.
 const LEGACY_STORAGE_KEY = 'channels'
+const LEGACY_HOME_AGENT_KEY = 'homeAgent'
 
 function legacyState(): ChannelsLegacyState | null {
   try {
     const raw = demoAwareStorage.getItem(LEGACY_STORAGE_KEY)
-    const stored = raw ? (JSON.parse(raw) as { channelPrefs?: ChannelsLegacyState['prefs'] }) : null
-    return stored?.channelPrefs ? { prefs: stored.channelPrefs } : null
+    const stored = raw
+      ? (JSON.parse(raw) as {
+          masterEnabled?: unknown
+          channelPrefs?: ChannelsLegacyState['prefs']
+        })
+      : null
+    if (!stored?.channelPrefs) return null
+    const homeAgentRaw = demoAwareStorage.getItem(LEGACY_HOME_AGENT_KEY)
+    const homeAgentMaster = homeAgentRaw
+      ? (JSON.parse(homeAgentRaw) as { masterEnabled?: unknown }).masterEnabled
+      : undefined
+    const master = stored.masterEnabled ?? homeAgentMaster
+    return {
+      ...(typeof master === 'boolean' ? { masterEnabled: master } : {}),
+      prefs: stored.channelPrefs,
+    }
   } catch {
     return null
   }
@@ -224,7 +239,7 @@ export const useChannels = defineStore('channels', () => {
     channels[kind].config = {}
   }
 
-  /** A successful test: the Channel defaults to enabled, so it starts running (switch permitting). */
+  /** A successful test: the Channel defaults to enabled, so it starts running. */
   function setVerified(kind: ChannelKind): void {
     channelPrefs[kind].verified = true
     channelPrefs[kind].enabled = true
@@ -256,7 +271,6 @@ export const useChannels = defineStore('channels', () => {
       .catch((e: unknown) => reportSilently(`channels.setChannelEnabled(${kind}) failed:`, e))
   }
 
-  /** Master Channels on/off — the single title-bar toggle. */
   /** The kernel's state, the legacy copy handed over once, and the saved secrets for the forms. */
   async function init(): Promise<void> {
     try {

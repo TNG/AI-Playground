@@ -6,7 +6,7 @@ import type { AgentModeModelConfig } from '@/types/agentIpc'
 import type { HermesProxyTarget } from './hermesLlmProxy.ts'
 import { hermesModelId, turnModelChoice } from './hermesModelId.ts'
 
-/** Hermes' conversation and its background review share one slot; see `rewriteCompletionBody`. */
+/** The slot every Hermes request that declares tools is pinned to; see `rewriteCompletionBody`. */
 export const HERMES_CONVERSATION_SLOT = 0
 
 const pinnedConversationSlot = () =>

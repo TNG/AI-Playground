@@ -2,6 +2,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  describeCompletion,
   rewriteCompletionBody,
   startHermesLlmProxy,
   type HermesLlmProxy,
@@ -332,22 +333,70 @@ describe('the output cap', () => {
 
 describe('the conversation slot', () => {
   const target = { baseUrl: () => 'http://x', model: 'm', conversationSlot: () => 0 }
-  const body = { model: 'hermes', messages: [{ role: 'user', content: 'hi' }] }
+  const tools = [{ type: 'function', function: { name: 'terminal', parameters: {} } }]
+  const history = [
+    { role: 'system', content: 'You are Hermes.' },
+    { role: 'user', content: 'Build a webpage.' },
+  ]
+  // The request shapes of bug-20: Hermes' main loop always declares tools, `call_llm` never does.
+  const turn = { model: 'hermes', stream: true, tools, messages: history }
+  const continuation = {
+    ...turn,
+    reasoning_effort: 'none',
+    messages: [
+      ...history,
+      {
+        role: 'user',
+        content:
+          '[System: Your previous response was truncated by the output length limit. Continue ' +
+          'exactly where you left off. Do not restart or repeat prior text. Finish the answer ' +
+          'directly.]',
+      },
+    ],
+  }
+  const compressionSummary = {
+    model: 'hermes',
+    messages: [
+      { role: 'system', content: 'You summarize conversations.' },
+      { role: 'user', content: 'Summarize these turns: ...' },
+    ],
+  }
+  const title = {
+    model: 'hermes',
+    reasoning_effort: 'none',
+    max_tokens: 512,
+    messages: [{ role: 'user', content: 'Title this conversation: Build a webpage.' }],
+  }
 
-  it('pins every turn request to it, so it waits for a slot still being cancelled', () => {
-    expect(rewriteCompletionBody(body, target).id_slot).toBe(0)
+  it('pins every conversation request to it, so it waits for a slot still being cancelled', () => {
+    expect(rewriteCompletionBody(turn, target).id_slot).toBe(0)
   })
 
-  it('leaves a session title free to run beside the conversation', () => {
-    const title = rewriteCompletionBody({ ...body, reasoning_effort: 'none' }, target)
-    expect(title).not.toHaveProperty('id_slot')
+  it('pins a thinking-off continuation, which resends the whole conversation', () => {
+    expect(rewriteCompletionBody(continuation, target).id_slot).toBe(0)
+  })
+
+  it('leaves side requests free, so they never replace the conversation in its slot', () => {
+    expect(rewriteCompletionBody(compressionSummary, target)).not.toHaveProperty('id_slot')
+    expect(rewriteCompletionBody(title, target)).not.toHaveProperty('id_slot')
+    expect(rewriteCompletionBody({ ...turn, tools: [] }, target)).not.toHaveProperty('id_slot')
   })
 
   it('names no slot when the target has none, or the live server cannot keep one', () => {
     const { conversationSlot: _slot, ...cloud } = target
-    expect(rewriteCompletionBody(body, cloud)).not.toHaveProperty('id_slot')
+    expect(rewriteCompletionBody(turn, cloud)).not.toHaveProperty('id_slot')
     const unpinned = { ...target, conversationSlot: () => undefined }
-    expect(rewriteCompletionBody(body, unpinned)).not.toHaveProperty('id_slot')
+    expect(rewriteCompletionBody(turn, unpinned)).not.toHaveProperty('id_slot')
+  })
+
+  it('describes each request for the log', () => {
+    const capped = { ...target, maxOutputTokens: 32768 }
+    expect(describeCompletion(continuation, rewriteCompletionBody(continuation, capped))).toBe(
+      'completion: conversation (1 tools) -> slot 0, max_tokens 32768, thinking off',
+    )
+    expect(describeCompletion(title, rewriteCompletionBody(title, capped))).toBe(
+      'completion: side request (no tools) -> any slot, max_tokens 512, thinking off',
+    )
   })
 })
 

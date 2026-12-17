@@ -51,6 +51,8 @@ export type HermesIdleTarget = HermesProxyTarget & {
 export type HermesLlmProxyOptions = {
   /** Every model the dashboard's picker may offer, as Hermes ids. */
   listModels?: () => Promise<string[]>
+  /** One line per completion request: the slot and output cap it was given, and why. */
+  log?: (line: string) => void
 }
 
 export type HermesLlmProxy = {
@@ -94,6 +96,14 @@ async function readBody(req: http.IncomingMessage): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
+/**
+ * Hermes' conversation and its background review always declare tools; its side requests (titles,
+ * compression summaries, vision, approvals) go through `call_llm`, which declares none.
+ */
+function isConversationRequest(body: Record<string, unknown>): boolean {
+  return Array.isArray(body.tools) && body.tools.length > 0
+}
+
 /** Rewrites a completion body for the live server: real model id, then the model's sampling on top. */
 export function rewriteCompletionBody(
   body: Record<string, unknown>,
@@ -112,8 +122,8 @@ export function rewriteCompletionBody(
       enable_thinking: false,
     }
   }
-  // A named slot waits while llama-server cancels the background review; an unnamed one starts empty.
-  const slot = body.reasoning_effort === 'none' ? undefined : target.conversationSlot?.()
+  // A named slot waits while llama-server cancels a running request; an unnamed one starts empty.
+  const slot = isConversationRequest(body) ? target.conversationSlot?.() : undefined
   if (slot !== undefined) rewritten.id_slot = slot
   // Hermes sends `medium` when no effort is configured, and templates that take only some levels
   // (Qwen4) reject it, costing a failed request per gateway start before Hermes drops the field.
@@ -129,6 +139,19 @@ export function rewriteCompletionBody(
     rewritten.stream_options = { ...options, include_usage: true }
   }
   return rewritten
+}
+
+/** The log line for one rewritten completion request. */
+export function describeCompletion(
+  body: Record<string, unknown>,
+  rewritten: Record<string, unknown>,
+): string {
+  const tools = Array.isArray(body.tools) ? body.tools.length : 0
+  const kind = tools > 0 ? `conversation (${tools} tools)` : 'side request (no tools)'
+  const slot = rewritten.id_slot === undefined ? 'any slot' : `slot ${rewritten.id_slot}`
+  const cap = rewritten.max_tokens ?? rewritten.max_completion_tokens ?? 'none'
+  const thinking = body.reasoning_effort === 'none' ? 'off' : 'as configured'
+  return `completion: ${kind} -> ${slot}, max_tokens ${cap}, thinking ${thinking}`
 }
 
 function usageOf(json: string): CompletionUsage | undefined {
@@ -263,7 +286,9 @@ export async function startHermesLlmProxy(
         const parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>
         if (typeof parsed === 'object' && parsed !== null && 'model' in parsed) {
           const restored = toolCallArguments.restore(parsed)
-          payload = Buffer.from(JSON.stringify(rewriteCompletionBody(restored, target)))
+          const rewritten = rewriteCompletionBody(restored, target)
+          options.log?.(describeCompletion(restored, rewritten))
+          payload = Buffer.from(JSON.stringify(rewritten))
         }
       }
 

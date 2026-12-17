@@ -117,8 +117,13 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
   when it parses to the same JSON (`toolCallArguments.ts`), so a written file isn't re-read.
 - The Hermes proxy pins its llama.cpp requests to slot 0 (`id_slot`), so a message sent while the
   background review is cancelling waits for that slot instead of re-reading in an empty one.
-- Requests with `reasoning_effort: 'none'` (Hermes' session titles) aren't pinned; with `-np 1`
-  the title still evicts the conversation. All Hermes Sessions share slot 0.
+- Only requests that declare tools are pinned: Hermes' conversation, its background review and
+  its retries do; titles, compression summaries and vision/approval calls (`call_llm`) don't, so
+  they never replace slot 0. With `-np 1` they still evict it. All Hermes Sessions share slot 0.
+- A thinking-off retry ("continue where you left off") belongs to the conversation: unpinned, it
+  re-reads the whole prompt in another slot, and the shared KV cache then purges slot 0 as well.
+- The proxy logs one `LLM proxy completion:` line per request (slot, output cap, thinking), since
+  Hermes marks no request with its purpose.
 - llama-server runs with `--no-cache-idle-slots`, or any request empties the idle slots a pinned
   request expects; Hermes pins only while the live server has it (`llmServerKeepsIdleSlots`).
 - A media swap saves filled idle slots to `userData/llm-slot-cache` and the next start restores

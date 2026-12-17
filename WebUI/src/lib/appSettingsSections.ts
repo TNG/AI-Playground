@@ -42,7 +42,7 @@ export type AppSettingsPart = { id: AppSettingsPartId; blocked: boolean; disable
 export type AppSettingsSectionLayout = {
   id: AppSettingsSectionId
   group: AppSettingsGroupId
-  /** The section's own heading; single-part sections head themselves. */
+  /** The pane renders the section's heading when true. */
   heading: boolean
   parts: AppSettingsPart[]
 }
@@ -72,8 +72,8 @@ const SECTIONS: SectionSpec[] = [
     heading: false,
     parts: [{ id: 'huggingFace', demo: 'block' }],
   },
-  { id: 'speech', group: 'tools', heading: false, parts: [{ id: 'speech', demo: 'block' }] },
-  { id: 'mcp', group: 'tools', heading: false, parts: [{ id: 'mcp', demo: 'block' }] },
+  { id: 'speech', group: 'tools', heading: true, parts: [{ id: 'speech', demo: 'block' }] },
+  { id: 'mcp', group: 'tools', heading: true, parts: [{ id: 'mcp', demo: 'block' }] },
   {
     id: 'permissions',
     group: 'permissions',
@@ -89,7 +89,7 @@ const SECTIONS: SectionSpec[] = [
   {
     id: 'advanced',
     group: 'advanced',
-    heading: false,
+    heading: true,
     parts: [
       { id: 'developer', demo: 'block' },
       { id: 'demoMode', demo: 'allow', needsPasscode: true },

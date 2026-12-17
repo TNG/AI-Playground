@@ -92,15 +92,16 @@
                   v-for="(group, index) in groups"
                   :key="group.id"
                   :ref="(el) => setGroupEl(group.id, el)"
-                  class="flex flex-col divide-y divide-border pt-6 [&>section:first-of-type]:pt-0"
+                  class="flex flex-col divide-y divide-border pt-6"
                   :class="index > 0 ? 'mt-6 border-t border-border' : ''"
                 >
                   <SettingsHeading group>{{ groupLabels[group.id] }}</SettingsHeading>
                   <section
-                    v-for="section in group.sections"
+                    v-for="(section, sectionIndex) in group.sections"
                     :key="section.id"
                     :aria-label="sectionLabels[section.id]"
                     class="py-6"
+                    :class="sectionIndex === 0 && !section.heading ? 'pt-0' : ''"
                   >
                     <SettingsHeading v-if="section.heading">
                       {{ sectionLabels[section.id] }}
@@ -240,7 +241,7 @@ const sectionLabels = computed<Record<AppSettingsSectionId, string>>(() => ({
   permissions: languages.SETTINGS_PERMISSIONS,
   hide: languages.SETTINGS_HIDE_MESSAGES,
   remoteKernel: languages.SETTINGS_REMOTE_KERNEL,
-  advanced: languages.SETTINGS_ADVANCED,
+  advanced: languages.SETTINGS_DEVELOPER,
 }))
 
 const tabs = computed(() => [

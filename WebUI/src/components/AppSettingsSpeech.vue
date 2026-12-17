@@ -1,6 +1,5 @@
 <template>
   <div class="flex flex-col gap-2">
-    <SettingsHeading>{{ languages.SETTINGS_SPEECH }}</SettingsHeading>
     <AppSettingsRow
       v-slot="{ id, describedBy }"
       :label="languages.SETTINGS_SPEECH_TTS_ENDPOINT"
@@ -23,7 +22,6 @@ import { useSpeechToText } from '@/assets/js/store/speechToText'
 import { useTextToSpeech } from '@/assets/js/store/textToSpeech'
 import { useI18N } from '@/assets/js/store/i18n'
 import AppSettingsRow from '@/components/AppSettingsRow.vue'
-import SettingsHeading from '@/components/SettingsHeading.vue'
 import { Switch } from '@/components/ui/switch'
 
 const speechToText = useSpeechToText()

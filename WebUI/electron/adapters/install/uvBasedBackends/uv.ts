@@ -35,6 +35,10 @@ const uvEnv = (uvCommand: string[], extraEnv: Record<string, string> = {}) =>
     uvCommand.includes('--no-cache'),
   )
 
+/** uv settings for a backend process that may run uv itself; empty unless shared. */
+export const sharedUvChildEnv = (): Record<string, string> =>
+  withSharedUvCache<Record<string, string>>({}, sharedUvCacheDir(), true)
+
 const assertUv = async (logger: ReturnType<typeof loggerFor>) => {
   try {
     await fs.promises.access(uvPath, fs.constants.X_OK)

@@ -84,7 +84,7 @@ export class AiBackendService extends LongLivedPythonApiService {
       await this.prepareCleanPythonEnv()
 
       const extraEnv =
-        this.settings.productMode === 'nvidia' ? { UV_TORCH_BACKEND: 'cu128' } : undefined
+        this.settings.productMode === 'nvidia' ? { UV_TORCH_BACKEND: 'cu132' } : undefined
       await installBackend(this.serviceFolder, undefined, extraEnv)
 
       yield {

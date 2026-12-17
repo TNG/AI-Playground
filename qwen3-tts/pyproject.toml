@@ -41,14 +41,14 @@ dependencies = [
 # is Intel-only and must NOT be pulled for the CUDA build, so it lives in `xpu`.
 [project.optional-dependencies]
 xpu = [
-  "torch>=2.13.0",
+  "torch>=2.15.0,<2.16",
   "triton-xpu>=3.6.0; sys_platform == 'win32' or sys_platform == 'linux'",
 ]
 cuda = [
-  "torch>=2.13.0",
+  "torch>=2.15.0,<2.16",
 ]
 cpu = [
-  "torch>=2.13.0",
+  "torch>=2.15.0,<2.16",
 ]
 
 [tool.uv]
@@ -56,8 +56,8 @@ python-preference = "only-managed"
 link-mode = "clone"
 no-build = true
 index-strategy = "unsafe-best-match"
-# torch 2.13.x from the cu130 index, same as comfyui-deps. The earlier 2.13 Linux
-# breakage was a driver-version mismatch, not a code bug — the cu130 / xpu wheels
+# torch 2.15.x from the cu132 index, same as comfyui-deps. The earlier 2.13 Linux
+# breakage was a driver-version mismatch, not a code bug — the cu132 / xpu wheels
 # require a recent NVIDIA / Intel GPU driver on Linux. Ensure the target driver
 # floor is met before deploying.
 required-environments = [
@@ -102,5 +102,5 @@ explicit = true
 
 [[tool.uv.index]]
 name = "pytorch-cuda"
-url = "https://download.pytorch.org/whl/cu130"
+url = "https://download.pytorch.org/whl/cu132"
 explicit = true

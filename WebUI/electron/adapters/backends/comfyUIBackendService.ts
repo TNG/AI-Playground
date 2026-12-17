@@ -1505,7 +1505,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   }
 
   private get torchBackendValue(): string {
-    if (this.comfyUiVariant === 'cuda') return 'cu128'
+    if (this.comfyUiVariant === 'cuda') return 'cu132'
     if (this.comfyUiVariant === 'cpu') return 'cpu'
     if (process.platform === 'win32') return 'xpu'
     if (process.platform === 'linux' && linuxHasIntelGpuRuntime()) return 'xpu'

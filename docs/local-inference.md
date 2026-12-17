@@ -154,7 +154,9 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 - The sampling bag is read through a callback — a change between two steps of one turn (thinking
   switched off by the planning phase) reaches the very next request.
 - Compaction and branch-summary requests get `enable_thinking: false` — the summary needs no
-  reasoning and Pi holds the turn open until it finishes.
+  reasoning and Pi holds the turn open until it finishes. Pi's compaction calls the stream without
+  the `before_provider_request` hook, so the model's own `samplingParams` is that thinking-off copy
+  (`summarySampling`); agent requests get the live bag from the hook over it.
 - `copySamplingParams` (`piModelRuntime.ts`) copies the bag per session and adds
   `timings_per_token` on llama.cpp — the planning phase mutates it, and the turn config is the
   session-reuse key; timings feed the metrics footer and `piCallTiming.ts`.

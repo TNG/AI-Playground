@@ -7,6 +7,13 @@
       <Button variant="secondary" class="px-3 py-1.5 rounded text-sm" @click="resetToDefault">
         {{ named(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_NAMED) }}
       </Button>
+      <Button
+        variant="secondary"
+        class="px-3 py-1.5 rounded text-sm"
+        @click="restoreFactoryDefaults"
+      >
+        {{ named(languages.SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED) }}
+      </Button>
     </div>
   </template>
   <PresetResetButton
@@ -45,6 +52,11 @@ function resetToDefault() {
   agentMode.resetToDefault()
   emit('reset')
   toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
+}
+
+function restoreFactoryDefaults() {
+  resetPresetSettings()
+  toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
 }
 
 // The workspace folder, its sandbox consent and the sessions are the user's, so they survive.

@@ -36,6 +36,13 @@ import * as llamaCppPhison from './llamaCppPhison.ts'
 import type { LlamaCppBuildVariant } from './llamaCppPhison.ts'
 import { mmprojPathFor } from '../vram/llamaCppVramInputs.ts'
 import { backendModelDir } from '../../kernel/pathsManager.ts'
+import {
+  removeOtherSavedSlots,
+  restoreSavedSlots,
+  saveIdleSlots,
+  slotCarryOverKey,
+  type SlotCarryOver,
+} from './llamaSlotCarryOver.ts'
 
 const execAsync = promisify(exec)
 const execFileAsync = promisify(execFile)
@@ -315,6 +322,8 @@ export class LlamaCppBackendService implements ApiService {
   private currentContextSize: number | null = null
   /** The model's own `llamaCppArgs` the running LLM server was launched with. */
   private currentModelArgs: string | null = null
+  /** Names the running LLM server's saved slots; null when it cannot save them. */
+  private llmSlotCarryOverKey: string | null = null
   /** The device the running servers were launched with; a device change relaunches them. */
   private currentLlmDeviceId: string | null = null
   /** The running LLM server is known to be on the CPU: the CPU device, or a build with no GPU. */
@@ -417,6 +426,12 @@ export class LlamaCppBackendService implements ApiService {
 
     this.syncSetupFlagsFromDisk()
     this.appLogger.info(`Service ${this.name} isSetUp: ${this.isSetUp}`, this.name)
+    // Saved slots outlive a run only after a crash, and a new run starts new conversations.
+    try {
+      filesystem.removeSync(this.slotCarryOverDir())
+    } catch (error) {
+      this.appLogger.warn(`Could not clear saved llama-server slots: ${error}`, this.name)
+    }
 
     // Repair configs written by older builds — a legacy key name, a debug log
     // path naming a drive that only ever existed on the machine that picked it,
@@ -1404,6 +1419,18 @@ export class LlamaCppBackendService implements ApiService {
   }
 
   async stop(): Promise<BackendStatus> {
+    return this.stopServers({ keepSlots: false })
+  }
+
+  /**
+   * Frees the GPU for a media run, first saving llama-server's slots so the next start restores
+   * them instead of re-reading the conversation (~5 min at 45k tokens on Arc B390).
+   */
+  async stopForMedia(): Promise<BackendStatus> {
+    return this.stopServers({ keepSlots: true })
+  }
+
+  private async stopServers(options: { keepSlots: boolean }): Promise<BackendStatus> {
     this.appLogger.info(
       `Stopping backend ${this.name}. It was in state ${this.currentStatus}`,
       this.name,
@@ -1412,7 +1439,7 @@ export class LlamaCppBackendService implements ApiService {
     this.setStatus('stopping')
 
     // Stop all model servers
-    await this.stopLlamaLlmServer()
+    await this.stopLlamaLlmServer(options)
     await this.stopLlamaEmbeddingServer()
 
     this.setStatus('stopped')
@@ -1420,15 +1447,31 @@ export class LlamaCppBackendService implements ApiService {
   }
 
   /**
-   * Keeps idle slots filled: with unified KV the default empties every idle slot into the RAM
+   * Keeps idle slots filled — with unified KV the default empties every idle slot into the RAM
    * prompt cache whenever any request starts, and a request pinned to an emptied slot (Hermes'
-   * `id_slot`) never reloads it. The aiDAPTIV fork may not know the flag, and an unknown flag
-   * aborts the launch.
+   * `id_slot`) never reloads it — and lets a media swap save them to disk. The aiDAPTIV fork may
+   * not know either flag, and an unknown flag aborts the launch.
    */
   private cacheParameters(): string[] {
-    return llamaCppPhison.isSsdOffloadVariant(this.llamaCppBuildVariant)
-      ? []
-      : ['--no-cache-idle-slots']
+    if (llamaCppPhison.isSsdOffloadVariant(this.llamaCppBuildVariant)) return []
+    filesystem.ensureDirSync(this.slotCarryOverDir())
+    return ['--no-cache-idle-slots', '--slot-save-path', this.slotCarryOverDir()]
+  }
+
+  private slotCarryOverDir(): string {
+    return path.join(app.getPath('userData'), 'llm-slot-cache')
+  }
+
+  private slotCarryOver(port: number, key: string): SlotCarryOver {
+    return {
+      dir: this.slotCarryOverDir(),
+      key,
+      baseUrl: `http://127.0.0.1:${port}`,
+      log: (line) => {
+        llamaServerLog.append('[Slot carry-over]', line)
+        this.appLogger.info(line, this.name)
+      },
+    }
   }
 
   private selectedDevice(): InferenceDevice | undefined {
@@ -1682,6 +1725,13 @@ export class LlamaCppBackendService implements ApiService {
       this.currentLlmServerArgs = args
 
       this.appLogger.info(`LLM server ready for model: ${modelRepoId}`, this.name)
+      this.llmSlotCarryOverKey = args.includes('--slot-save-path')
+        ? slotCarryOverKey({ modelPath, contextSize: ctxSize, modelArgs: modelArgs ?? '' })
+        : null
+      if (this.llmSlotCarryOverKey) {
+        await removeOtherSavedSlots(this.slotCarryOverDir(), this.llmSlotCarryOverKey)
+        await restoreSavedSlots(this.slotCarryOver(port, this.llmSlotCarryOverKey))
+      }
       return llamaProcess
     } catch (error) {
       this.appLogger.error(
@@ -1815,9 +1865,15 @@ export class LlamaCppBackendService implements ApiService {
     }
   }
 
-  private async stopLlamaLlmServer(): Promise<void> {
+  private async stopLlamaLlmServer(options: { keepSlots?: boolean } = {}): Promise<void> {
     if (this.llamaLlmProcess) {
       this.appLogger.info(`Stopping LLM server for model: ${this.currentLlmModel}`, this.name)
+      const carryKey = this.llmSlotCarryOverKey
+      this.llmSlotCarryOverKey = null
+      const server = this.llamaLlmProcess
+      if (options.keepSlots && carryKey && server.isReady && !server.process.killed) {
+        await saveIdleSlots(this.slotCarryOver(server.port, carryKey))
+      }
       await terminateProcessTree(this.llamaLlmProcess.process, {
         name: this.name,
         label: 'LLM',

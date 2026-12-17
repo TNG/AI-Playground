@@ -132,6 +132,18 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
   pinned to an emptied slot never reloads it, so the next turn re-read everything. Hermes pins
   only while the live server has the flag (`llmServerKeepsIdleSlots`) — the aiDAPTIV build is
   launched without it, as its fork may not know it, and a user can turn it back on by hand.
+- A media swap saves every filled idle slot to `userData/llm-slot-cache` before stopping
+  llama-server (`stopForMedia`, `--slot-save-path`), and the next start restores each into its own
+  slot and deletes the file (`llamaSlotCarryOver.ts`, `[Slot carry-over]` lines in the llama-server
+  log) — 48k tokens took 4.4 s to save and 0.7 s to restore instead of a ~5.5 min re-read. Quitting
+  and relaunches for a model or flag change save nothing.
+- A slot file holds no context checkpoints and no MTP draft state: drafting still works after a
+  restore, but a request that diverges inside the restored tokens (~1 step in 8, a tokenization
+  split in the last reply) re-reads everything, as before.
+- The files live until the next start rather than the end of the media run — a turn that ends on
+  an image restarts the server only with the next message, which still wants them. Each save
+  replaces the server's earlier files, a start drops other servers' files, and app start clears
+  the folder, so it holds at most one server's slots (~1 GB at 48k tokens).
 - Every non-debug llama-server line also goes to `llama-server-YYYY-MM-DD.log` beside the app log
   (UTC-stamped, 50 MiB total), and the Bug Report includes the Session's span of it: slot choice
   and prompt-cache reuse are info lines, which never reach the app log file. Each server start

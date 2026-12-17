@@ -8,6 +8,7 @@ import {
   clearQueue,
   comfyFetch,
   getComfySocket,
+  hasPromptOf,
   interruptExecution,
   resetComfySocketsForTest,
   submitPrompt,
@@ -131,6 +132,19 @@ describe('comfyClient', () => {
     await expect(submitPrompt(baseUrl, deps(), {}, 'client-1')).rejects.toThrow(
       'ComfyUI Backend responded with 500: boom',
     )
+  })
+
+  it("finds this client's prompt among the running and pending ones", async () => {
+    const entry = (clientId: string) => [1, `prompt-${clientId}`, {}, { client_id: clientId }, []]
+    responses = [
+      { status: 200, text: JSON.stringify({ queue_running: [entry('other')], queue_pending: [] }) },
+      { status: 200, text: JSON.stringify({ queue_running: [], queue_pending: [entry('mine')] }) },
+      { status: 500, text: 'down' },
+    ]
+    expect(await hasPromptOf(baseUrl, deps(), 'mine')).toBe(false)
+    expect(await hasPromptOf(baseUrl, deps(), 'mine')).toBe(true)
+    expect(await hasPromptOf(baseUrl, deps(), 'mine')).toBe(false)
+    expect(requests.at(-1)!.url).toBe(`${baseUrl}/queue`)
   })
 
   it('interrupts and clears the queue', async () => {

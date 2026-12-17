@@ -24,7 +24,7 @@
         ></div>
       </div>
       <button
-        v-if="activity.category === 'browsing'"
+        v-if="activity.category === 'browsing' && !rendersWorkstation"
         type="button"
         class="self-start rounded border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         @click="toggleBrowserWindow"
@@ -39,6 +39,7 @@
 import { computed } from 'vue'
 import { useActivities } from '@/assets/js/store/activities'
 import { useWebBrowser } from '@/assets/js/store/webBrowser'
+import { useRendersWorkstation } from '@/lib/thinClient'
 
 const props = withDefaults(
   defineProps<{
@@ -52,6 +53,8 @@ const props = withDefaults(
 
 const activities = useActivities()
 const webBrowser = useWebBrowser()
+// The agent browses in the workstation's hidden window; this device's would be empty.
+const rendersWorkstation = useRendersWorkstation()
 
 function toggleBrowserWindow() {
   if (webBrowser.isVisible) {

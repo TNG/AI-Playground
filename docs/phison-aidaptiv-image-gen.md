@@ -38,8 +38,8 @@ When the installation is done the row shows the installed package and version.
 - **sd.cpp with Phison Pascari aiDAPTIV** is installed, and
 - its row is switched on in the setup page.
 
-Otherwise the preset is hidden: in the Image Gen preset list, in the assistant's tools and in the
-Home Agent image picker. Switching the row back on brings it back.
+Otherwise the preset is hidden: in the Image Gen preset list and in the assistant's tools.
+Switching the row back on brings it back.
 
 ## 3. Generate an image
 
@@ -80,8 +80,6 @@ The chat assistant can call the preset as a tool, like the other image presets.
    ![The assistant generated an image with Pro 2 Image (aiDAPTIV)](phison-aidaptiv-image-gen/agent-generate.png)
 
 If you change the default workflow, start a new conversation so the assistant picks it up.
-
-The Home Agent image picker lists **Pro 2 Image (aiDAPTIV)** under the same conditions.
 
 ## 5. Use the node in your own ComfyUI workflow
 

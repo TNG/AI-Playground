@@ -7,6 +7,7 @@
 //
 // Imported by the Electron main process too (`electron/kernel/pathsManager.ts` uses
 // MODEL_SCAN_TARGETS), so this file must stay free of Vue/Pinia imports.
+import type { CloudThinkingOffMechanism, CloudThinkingOffToggles } from '@/lib/cloudReasoning'
 import type { InferenceDefaults } from '@/types/shared'
 
 /** What the model is for. Drives the use-case filter in the management view. */
@@ -16,16 +17,32 @@ export type ModelUseCase = 'llm' | 'embedding' | 'media' | 'speech'
  * Which service consumes the weights. Doubles as the download API's `backend`,
  * except for the sidecars (`qwen3_tts`, `whisper`) whose weights live in the
  * OpenVINO-owned model tree — see `downloadParams.downloadBackendOf`.
+ *
+ * `cloud` is the odd one out: it owns no weights at all. A Hybrid Cloud model
+ * runs behind the provider's API, so it has no directory, nothing to download
+ * and nothing to scan — the value exists so library rows and pickers can name
+ * the backend a cloud model belongs to.
  */
-export type ModelServiceBackend = 'llama_cpp' | 'openvino' | 'comfyui' | 'qwen3_tts' | 'whisper'
+export type ModelServiceBackend =
+  'llama_cpp' | 'openvino' | 'comfyui' | 'qwen3_tts' | 'whisper' | 'cloud'
+
+/**
+ * Synthetic path key for Hybrid Cloud models. Their ids are remote and have no
+ * model directory, but favoriting and capability overrides should still work,
+ * so their preferences are keyed under this — the same id the model library
+ * and the chat pickers build for them (`modelEntryId(CLOUD_MODEL_PATH_KEY, …)`).
+ */
+export const CLOUD_MODEL_PATH_KEY = 'cloud'
 
 /**
  * Where the app learned about this model:
  * - `catalog` — listed in `models.json` or a preset's `requiredModels`
  * - `disk` — only found by scanning a model directory
  * - `custom` — added by the user via the Add Model dialog
+ * - `cloud` — a remote provider's model id, present only while its provider is
+ *   selected; capabilities are editable but the weights are not local
  */
-export type ModelSource = 'catalog' | 'disk' | 'custom'
+export type ModelSource = 'catalog' | 'disk' | 'custom' | 'cloud'
 
 /**
  * The optional capability/metadata fields a model can carry. Shared with `Model`
@@ -60,6 +77,27 @@ export type ModelCapabilityValues = {
    * Hiding it everywhere else is `requiresPhison`, not this flag.
    */
   largeMoe?: boolean
+  /**
+   * Cloud models only: which request parameter switches this model's thinking
+   * off when the auto-detected dialect (lib/cloudReasoning) doesn't reach the
+   * server it actually runs on — a custom gateway the known URLs don't match.
+   * Absent means auto.
+   */
+  thinkingOffParam?: CloudThinkingOffMechanism
+  /**
+   * Cloud models only: this model's own thinking-off checkbox bundle, winning
+   * over the provider's. Where the write-back of what the server rejected
+   * lands (a 400 that named the parameter), so the learned state is visible
+   * and undoable here — see lib/cloudReasoning's staged retry.
+   */
+  thinkingOffToggles?: CloudThinkingOffToggles
+  /**
+   * Cloud models only: the ask direction's learned state — this provider
+   * rejected the model's thinking-on request, so an on-turn asks for nothing
+   * rather than fail. Kept separate from the off fields so a rejected
+   * off-bundle never strips the ask.
+   */
+  thinkingAskRejected?: boolean
 }
 
 /**
@@ -78,6 +116,9 @@ export const CAPABILITY_KEYS = [
   'supportsCoding',
   'supportsAgentic',
   'largeMoe',
+  'thinkingOffParam',
+  'thinkingOffToggles',
+  'thinkingAskRejected',
 ] as const satisfies readonly (keyof ModelCapabilityValues)[]
 
 /** Capability keys the edit dialog exposes as checkboxes, in display order. */
@@ -110,6 +151,11 @@ export type ModelEntry = {
   downloaded: boolean
   /** Only set when found on disk. Never reconstructed in the renderer — see scanModelLibrary. */
   absolutePath?: string
+  /**
+   * Bytes on disk when found by the scan; 0 for a Hybrid Cloud model, which
+   * never touches the disk but should still read as "needs nothing" rather
+   * than as an unknown size.
+   */
   sizeBytes?: number
   modifiedAt?: number
   isDirectory?: boolean

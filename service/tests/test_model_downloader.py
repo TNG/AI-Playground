@@ -8,8 +8,18 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 import utils
 
 
+def _importable(name):
+    try:
+        __import__(name)
+        return True
+    except ImportError:
+        return False
+
+
 def _install_heavy_import_stubs():
     """Stub third-party deps so model_downloader imports in a minimal test env."""
+    if _importable("huggingface_hub") and _importable("requests"):
+        return
     if "psutil" not in sys.modules:
         psutil = types.ModuleType("psutil")
         common = types.ModuleType("psutil._common")
@@ -102,6 +112,115 @@ class TestMoveToDesiredPositionFlatStructure(unittest.TestCase):
             self.assertTrue(os.path.isfile(flat))
             with open(flat, "rb") as f:
                 self.assertEqual(f.read(), b"weights")
+
+
+class _FakeResponse:
+    def __init__(self, status_code, chunks):
+        self.status_code = status_code
+        self._chunks = chunks
+
+    def iter_content(self, chunk_size):
+        yield from self._chunks
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class TestDownloadCompletion(unittest.TestCase):
+    """A turn loads its model the moment the download reports "completed", so that
+    report has to mean every file is whole and in place. A stopped download (a second
+    download request stops the running one) used to report completion anyway, and the
+    turn failed with "Model file not found" while the files sat in the tmp folder.
+    """
+
+    def _make_downloader(self, tmp):
+        _install_heavy_import_stubs()
+        import queue
+        from threading import Lock
+
+        import model_downloader
+
+        dl = model_downloader.HFPlaygroundDownloader.__new__(
+            model_downloader.HFPlaygroundDownloader
+        )
+        dl.repo_id = "owner/repo/model.gguf"
+        dl.save_path = tmp
+        dl.save_path_tmp = os.path.join(tmp, model_downloader.getTmpPath(dl.repo_id))
+        os.makedirs(dl.save_path_tmp)
+        dl.file_queue = queue.Queue()
+        dl.thread_lock = Lock()
+        dl.download_size = 0
+        dl.error = None
+        dl.hf_token = None
+        dl.on_download_progress = None
+        self.reports = []
+        dl.on_download_completed = lambda repo_id, error: self.reports.append(
+            (error, os.path.exists(os.path.join(tmp, "owner---repo", "model.gguf")))
+        )
+        return dl, model_downloader
+
+    def _write_staged_file(self, dl):
+        with open(os.path.join(dl.save_path_tmp, "model.gguf"), "wb") as f:
+            f.write(b"weights")
+
+    def test_a_stopped_download_reports_nothing_and_keeps_its_files(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dl, _ = self._make_downloader(tmp)
+            self._write_staged_file(dl)
+            dl.file_queue.put("pending")
+
+            def stopped_worker():
+                dl.download_stop = True
+
+            dl.download_model_file = stopped_worker
+            dl.multiple_thread_download(thread_count=1)
+
+            self.assertEqual(self.reports, [])
+            self.assertTrue(
+                os.path.isfile(os.path.join(dl.save_path_tmp, "model.gguf"))
+            )
+
+    def test_completion_is_reported_once_the_files_are_in_place(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dl, _ = self._make_downloader(tmp)
+            self._write_staged_file(dl)
+            dl.multiple_thread_download(thread_count=1)
+
+            self.assertEqual(self.reports, [(None, True)])
+
+    def test_a_stream_that_ends_short_is_resumed(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dl, model_downloader = self._make_downloader(tmp)
+            target = os.path.join(dl.save_path_tmp, "model.gguf")
+            item = model_downloader.HFDownloadItem("model.gguf", 6, "url", 0, target)
+            dl.file_queue.put(item)
+            responses = [_FakeResponse(200, [b"abc"]), _FakeResponse(206, [b"def"])]
+            ranges = []
+
+            def init_download(file):
+                ranges.append(file.disk_file_size)
+                return responses.pop(0), open(target, "ab")
+
+            dl.init_download = init_download
+            dl.download_stop = False
+            dl.download_model_file()
+
+            self.assertIsNone(dl.error)
+            self.assertEqual(ranges, [0, 3])
+            with open(target, "rb") as f:
+                self.assertEqual(f.read(), b"abcdef")
 
 
 if __name__ == "__main__":

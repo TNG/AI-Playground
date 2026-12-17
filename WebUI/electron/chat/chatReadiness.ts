@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { appLoggerInstance } from '../observability/logger'
-import type { ChatModelConfig } from '@/types/chatIpc'
+import type { ChatModelConfig, DeviceChoice } from '@/types/chatIpc'
 import { emitActivity, emitFailure, setInferenceProfileSnapshot } from '../kernel/kernelBus'
 
 // ── Last-load memory for chat backends (kernel-owned inference policy) ────────
@@ -13,7 +13,7 @@ import { emitActivity, emitFailure, setInferenceProfileSnapshot } from '../kerne
 // in-process. Which model to load still arrives as data (IPC args or the turn's
 // `readiness`); download consent stays renderer-side.
 //
-// Transient loads (Home Agent summarizer) pass remember: false so they cannot
+// Transient loads pass remember: false so they cannot
 // overwrite the snapshot a later swap-back would restore. Cloud disarms the
 // snapshot without forgetting it (`setLastChatBackendLoadActive`) so Image Gen
 // while on cloud does not bring a local LLM back, and switching back to local
@@ -37,6 +37,7 @@ export type ChatBackendHandle = {
     embeddingModelName?: string,
     contextSize?: number,
     modelArgs?: string,
+    device?: DeviceChoice,
   ): Promise<void>
   /** False when the chat model is not on disk, so loading it would fail before using the GPU. */
   hasModel?(llmModelName: string): boolean
@@ -49,7 +50,6 @@ export type ChatReadinessDeps = {
   stopOvmsImageServer: () => Promise<void>
   /** Frees the Phison sd-server's memory for the chat model, like the OVMS image server. */
   stopSdCppImageServer?: () => Promise<void>
-  notifyHomeAgentUpstreamReady: (baseUrl: string) => void
   /** Stop+restart the previous local chat backend after a switch (was renderer lastUsed). */
   resetIdleChatBackend?: (serviceName: string) => Promise<void>
 }
@@ -175,6 +175,7 @@ export async function ensureChatBackendReady(
       args.embeddingModelName,
       args.contextSize,
       args.modelArgs,
+      args.device,
     )
     if (options?.remember !== false) {
       lastLoad = { ...args }
@@ -193,7 +194,6 @@ export async function ensureChatBackendReady(
       }
       publishInferenceProfile()
     }
-    d.notifyHomeAgentUpstreamReady(service.baseUrl ?? '')
     appLogger.info(
       `Backend ${args.serviceName} ready for LLM: ${args.llmModelName}, ` +
         `Embedding: ${args.embeddingModelName || 'none'}`,

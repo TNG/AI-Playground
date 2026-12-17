@@ -3,14 +3,14 @@ import { estimateComputeBufferBytes } from './computeBuffer.ts'
 import { kvEstimate, mambaRecurrentStateBytes, mtpDraftKvBytes } from './kvCache.ts'
 
 // GGUF-header math only: no llama-server, no GPU sampler, no media pipeline.
-// Weights ≈ file size because AIPG launches with `--gpu-layers 999 --no-mmap`.
+// Weights ≈ file size because AIPG launches with `--gpu-layers 999 --load-mode none`.
 
 /** Extra working set for `--spec-type draft-mtp` on top of nextn KV (~23–25% of GGUF). */
 export const MTP_SPEC_WEIGHT_FRACTION = 0.25
 
 export type EstimateInput = LlamaCppRuntime & {
   arch: GgufArch
-  /** GGUF file size (sum of shards). Full offload + `--no-mmap` ≈ VRAM weights. */
+  /** GGUF file size (sum of shards). Full offload + `--load-mode none` ≈ VRAM weights. */
   weightsBytes: number
   mmprojBytes?: number
 }

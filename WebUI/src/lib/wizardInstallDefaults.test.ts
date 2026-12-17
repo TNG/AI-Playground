@@ -50,7 +50,7 @@ describe('selectDefaultInstalls', () => {
     expect(selectDefaultInstalls(freshMachine())).not.toContain('ai-backend')
   })
 
-  it('leaves Home Agent off on a machine that does not have it', () => {
+  it('leaves Channels off on a machine that does not have it', () => {
     expect(selectDefaultInstalls(freshMachine())).not.toContain('home-agent-backend')
   })
 
@@ -64,13 +64,13 @@ describe('selectDefaultInstalls', () => {
     expect(selectDefaultInstalls(candidates)).toContain('sdcpp-backend')
   })
 
-  it('pre-selects Home Agent once it is installed, so reopening the wizard keeps it', () => {
+  it('pre-selects Channels once they are installed, so reopening the wizard keeps it', () => {
     const candidates = withCandidate(freshMachine(), 'home-agent-backend', { isSetUp: true })
 
     expect(selectDefaultInstalls(candidates)).toContain('home-agent-backend')
   })
 
-  it('respects an installed Home Agent the user switched off', () => {
+  it('respects installed Channels the user switched off', () => {
     const candidates = withCandidate(freshMachine(), 'home-agent-backend', {
       isSetUp: true,
       userDisabled: true,
@@ -126,8 +126,8 @@ describe('component classification', () => {
     expect(isCoreDependentBackend('comfyui-backend')).toBe(false)
   })
 
-  it('treats only Home Agent and the Phison sd-server as opt-in', () => {
-    expect([...OPT_IN_BACKENDS]).toEqual(['home-agent-backend', 'sdcpp-backend'])
+  it('treats only Channels, Hermes and the Phison sd-server as opt-in', () => {
+    expect([...OPT_IN_BACKENDS]).toEqual(['home-agent-backend', 'hermes-backend', 'sdcpp-backend'])
   })
 
   it('lists the Phison sd-server only on a machine with a Phison SSD', () => {

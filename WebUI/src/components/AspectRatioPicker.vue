@@ -1,7 +1,11 @@
 <template>
   <TooltipProvider :delay-duration="200">
     <div class="flex flex-col gap-4">
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
+      <div
+        role="group"
+        aria-label="Megapixels"
+        class="grid grid-cols-[120px_1fr] items-center gap-4"
+      >
         <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">
           <Label class="whitespace-nowrap truncate min-w-0">Megapixels</Label>
           <Tooltip>
@@ -38,13 +42,27 @@
             </TooltipContent>
           </Tooltip>
         </div>
-        <div class="flex flex-row justify-between items-stretch">
+        <div
+          role="radiogroup"
+          aria-label="Aspect Ratio"
+          class="flex flex-row justify-between items-stretch"
+        >
           <div
             v-for="(res, i) in resolutionsPerMegaPixelsOption[megaPixelsIndex]"
             :key="`res-${i}`"
+            role="radio"
+            :aria-label="res.aspectRatio"
+            :aria-checked="resolutionIndex === i"
+            :aria-disabled="props.disabled || demoMode.lockSettings || undefined"
+            :tabindex="props.disabled || demoMode.lockSettings ? -1 : 0"
             @click="
               () => {
-                if (!props.disabled) resolutionIndex = i
+                if (!props.disabled && !demoMode.lockSettings) resolutionIndex = i
+              }
+            "
+            @keydown.enter.space.prevent="
+              () => {
+                if (!props.disabled && !demoMode.lockSettings) resolutionIndex = i
               }
             "
             :className="

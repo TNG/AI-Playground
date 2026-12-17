@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import type { UIMessageChunk } from 'ai'
 import { ConversationThreadMetaSchema } from './conversationIpc'
+import {
+  CLOUD_THINKING_OFF_MECHANISMS,
+  CLOUD_THINKING_OFF_SHAPES,
+  type CloudThinkingOffSelection,
+} from '@/lib/cloudReasoning'
 
 // The chat-turn IPC contract (docs/architecture-target.md §7, step 6): the
 // renderer's Chat keeps message state and tool cards, but the AI SDK call
@@ -17,6 +22,17 @@ export type ChatBackend = z.infer<typeof ChatBackendSchema>
 export const ChatEmbeddingServiceSchema = z.enum(['llamacpp-backend', 'openvino-backend'])
 
 /**
+ * A device a Session's turn runs on: the selector id plus the stable vendor
+ * uuid for re-resolving across driver/enumeration changes. Absent means the
+ * machine-level selection applies.
+ */
+export const DeviceChoiceSchema = z.object({
+  id: z.string(),
+  uuid: z.string().nullable().optional(),
+})
+export type DeviceChoice = z.infer<typeof DeviceChoiceSchema>
+
+/**
  * Document ids + query for kernel RAG retrieval after GPU admit (step 9).
  * The renderer does not precompute context; main reads the kernel-owned
  * document file, embeds, and augments the system prompt.
@@ -31,6 +47,23 @@ export const ChatRagRequestSchema = z.object({
   perDocResults: z.number().int().positive(),
 })
 export type ChatRagRequest = z.infer<typeof ChatRagRequestSchema>
+
+/**
+ * How a cloud turn switches a model's thinking off (lib/cloudReasoning): the
+ * model's own word — one mechanism — or the provider's checkbox bundle, where
+ * an absent shape key means ON. Validated on the wire for both chat
+ * (`cloudThinkingOff`) and agent (`agentIpc.ts`) turns.
+ */
+export const CloudThinkingOffSelectionSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('mechanism'),
+    mechanism: z.enum(CLOUD_THINKING_OFF_MECHANISMS),
+  }),
+  z.object({
+    kind: z.literal('toggles'),
+    toggles: z.partialRecord(z.enum(CLOUD_THINKING_OFF_SHAPES), z.boolean()),
+  }),
+]) satisfies z.ZodType<CloudThinkingOffSelection>
 
 /**
  * Everything the main-side model factory needs, resolved by the renderer at
@@ -54,12 +87,10 @@ export const ChatModelConfigSchema = z.object({
       authStyle: z.string(),
     })
     .optional(),
-  /** Home Agent active: route through its Flask proxy with upstream + auth headers. */
-  homeAgentUpstreamUrl: z.string().optional(),
   /**
    * Local backend load facts: `runChatTurn` admits the turn as a text request,
-   * then loads before streaming. Absent for cloud / Home Agent relays, which
-   * are never restarted mid-turn.
+   * then loads before streaming. Absent for cloud turns, which are never
+   * restarted mid-turn.
    */
   readiness: z
     .object({
@@ -68,6 +99,8 @@ export const ChatModelConfigSchema = z.object({
       embeddingModelName: z.string().optional(),
       contextSize: z.number().optional(),
       modelArgs: z.string().optional(),
+      /** The Session's device: a launch-time override of the machine selection. */
+      device: DeviceChoiceSchema.optional(),
     })
     .optional(),
   /** Sampling the publisher recommends + user settings (`textInference.samplingRequestBody`). */
@@ -80,6 +113,27 @@ export const ChatModelConfigSchema = z.object({
   supportsVision: z.boolean().optional(),
   /** Cloud providers inline reasoning; extract it into reasoning parts. */
   extractReasoning: z.boolean().optional(),
+  /**
+   * Cloud turns only: ask the provider's model to think, in the dialect its
+   * base URL (or, for a resold GLM, its id) implies — see lib/cloudReasoning.
+   * Absent or false sends no reasoning parameter at all.
+   */
+  cloudReasoning: z.boolean().optional(),
+  /**
+   * Cloud turns only, with `cloudReasoning` present: how thinking is switched
+   * off — the model's own Edit-Capabilities word as one mechanism, or a
+   * checkbox bundle where an absent shape means ON. Absent on a known
+   * provider (nothing stored) falls back to the auto dialect's single shape.
+   * See lib/cloudReasoning. Shared with the agent turn contract
+   * (`agentIpc.ts` imports the schema below).
+   */
+  cloudThinkingOff: CloudThinkingOffSelectionSchema.optional(),
+  /**
+   * Cloud turns only: the ask direction's learned state — this provider
+   * already rejected the model's thinking-on request, so an on-turn sends no
+   * ask parameter rather than fail. Never affects the off direction.
+   */
+  cloudThinkingAskRejected: z.boolean().optional(),
   /** Trace context for the turn (no-op unless the developer opted into tracing). */
   trace: z.record(z.string(), z.unknown()).optional(),
   /** Ask llama.cpp for per-token timings in raw chunks (`timings_per_token`). */
@@ -102,6 +156,10 @@ export type ChatToolSpec = z.infer<typeof ChatToolSpecSchema>
 export const WorkflowRepairDataSchema = z.object({
   names: z.array(z.string()),
   defaultWorkflow: z.string(),
+  /** Media Presets switched off in the Session; the Media Specialist may ask to switch one on. */
+  switchedOff: z.array(z.string()).optional(),
+  /** The Tool itself is switched off in the Session; the Media Specialist may ask to switch it on. */
+  toolSwitchedOff: z.boolean().optional(),
 })
 export type WorkflowRepairData = z.infer<typeof WorkflowRepairDataSchema>
 
@@ -109,6 +167,10 @@ export type WorkflowRepairData = z.infer<typeof WorkflowRepairDataSchema>
 export const MediaAgentCatalogSchema = z.object({
   system: z.string(),
   toolSpecs: z.array(ChatToolSpecSchema),
+  /** Per-workflow prompt guidelines kept out of toolSpecs; main adds the ones a request needs. */
+  guidelines: z
+    .array(z.object({ workflow: z.string(), text: z.string(), isDefault: z.boolean() }))
+    .optional(),
   repairData: z
     .object({
       comfyUI: WorkflowRepairDataSchema.optional(),
@@ -132,51 +194,6 @@ export const ChatTurnPersistSchema = z.object({
 })
 export type ChatTurnPersist = z.infer<typeof ChatTurnPersistSchema>
 
-/**
- * What the Home Agent's own settings tools read, frozen at submit time. The
- * live values are resolved by the renderer's `textInference` / `backendServices`
- * stores, so main is handed the resolved picture rather than asking for it
- * tool-call by tool-call.
- */
-const HomeAgentModelSchema = z.object({
-  name: z.string(),
-  downloaded: z.boolean().optional(),
-  maxContextSize: z.number().optional(),
-  supportsToolCalling: z.boolean().optional(),
-  supportsVision: z.boolean().optional(),
-})
-const HomeAgentDeviceSchema = z.object({ id: z.string(), name: z.string() }).passthrough()
-export const HomeAgentInferenceSnapshotSchema = z.object({
-  backend: z.enum(['llamaCPP', 'openVINO', 'cloud']),
-  current: z.object({
-    model: z.string().nullable(),
-    embeddingModel: z.string().nullable(),
-    deviceId: z.string().nullable(),
-    temperature: z.number(),
-    maxTokens: z.number(),
-    contextSize: z.number(),
-    systemPrompt: z.string(),
-    aipgToolsEnabled: z.boolean(),
-    mcpToolsEnabled: z.boolean(),
-    metricsEnabled: z.boolean(),
-    ragDocumentCount: z.number(),
-  }),
-  currentDeviceName: z.string().nullable().optional(),
-  modelMaxContextSize: z.number().nullable().optional(),
-  llmModels: z.object({
-    llamaCPP: z.array(HomeAgentModelSchema),
-    openVINO: z.array(HomeAgentModelSchema),
-    cloud: z.array(HomeAgentModelSchema),
-  }),
-  embeddingModels: z.array(z.object({ name: z.string(), downloaded: z.boolean() })),
-  devices: z.object({
-    llamaCPP: z.array(HomeAgentDeviceSchema),
-    openVINO: z.array(HomeAgentDeviceSchema),
-    cloud: z.array(HomeAgentDeviceSchema).optional(),
-  }),
-})
-export type HomeAgentInferenceSnapshot = z.infer<typeof HomeAgentInferenceSnapshotSchema>
-
 export const ChatTurnRequestSchema = z.object({
   conversationKey: z.string().min(1),
   trigger: z.enum(['submit-message', 'regenerate-message']),
@@ -197,10 +214,10 @@ export const ChatTurnRequestSchema = z.object({
       comfyUiImageEdit: WorkflowRepairDataSchema.optional(),
     })
     .optional(),
-  /** Home Agent preset: enable its temporary per-turn diagnostics logging. */
-  homeAgentDiagnostics: z.boolean().optional(),
   /** MCP tools are exposed: append running servers' instructions to the prompt. */
   includeMcpInstructions: z.boolean().optional(),
+  /** The session's selected MCP servers; instructions follow the selection when set. */
+  mcpServerIds: z.array(z.string()).optional(),
   /**
    * Inner specialist catalog, shipped when the turn has the NL `media` tool.
    * Main runs that tool in-process; the renderer only resolves enabled workflows.
@@ -212,8 +229,13 @@ export const ChatTurnRequestSchema = z.object({
   screenshotWindow: z.object({ id: z.string(), name: z.string() }).optional(),
   /** Thread title for the TTS file name — the title lives in the renderer's thread list. */
   conversationLabel: z.string().optional(),
-  /** Home Agent preset: what its own settings tools read and diff against. */
-  homeAgentInference: HomeAgentInferenceSnapshotSchema.optional(),
+  /** The Session whose chat transcript this is; its file replaces the conversation file. */
+  sessionRef: z.string().optional(),
+  /** The chat preset (and variant) the turn ran with, for its History Entry. */
+  presetName: z.string().optional(),
+  variant: z.string().optional(),
+  /** The reply language the turn was held with, for its Overview Summary update. */
+  responseLocale: z.string().optional(),
 })
 export type ChatTurnRequest = z.infer<typeof ChatTurnRequestSchema>
 
@@ -259,6 +281,18 @@ export type ChatCancelTurnRequest = z.infer<typeof ChatCancelTurnRequestSchema>
 
 // ── Nested media specialist run (in-process) ─────────────────────────────────
 
+/**
+ * The GPU the session's chat/agent turn runs on, for the media-device consent
+ * gate: names don't cross stacks as ids, so the gate matches by name (uuid when
+ * both sides have one). Absent for a cloud turn — nothing to compare then.
+ */
+export const SessionDeviceChoiceSchema = z.object({
+  id: z.string().optional(),
+  name: z.string(),
+  uuid: z.string().nullable().optional(),
+})
+export type SessionDeviceChoice = z.infer<typeof SessionDeviceChoiceSchema>
+
 export const MediaAgentRunRequestSchema = z.object({
   runKey: z.string().min(1),
   /** Nesting key for the GPU window: the parent chat conversation or agent session. */
@@ -272,6 +306,8 @@ export const MediaAgentRunRequestSchema = z.object({
   /** Developer setting: skip the GPU swap around in-process media calls. */
   keepModelsLoaded: z.boolean().optional(),
   model: ChatModelConfigSchema,
+  /** The parent turn's device; absent falls back to `model.trace` (chat turns). */
+  sessionDevice: SessionDeviceChoiceSchema.optional(),
 })
 export type MediaAgentRunRequest = z.infer<typeof MediaAgentRunRequestSchema>
 
@@ -287,11 +323,3 @@ export const MediaAgentRunResultSchema = z.object({
   ),
 })
 export type MediaAgentRunResult = z.infer<typeof MediaAgentRunResultSchema>
-
-// ── One-shot helpers ──────────────────────────────────────────────────────────
-
-export const ChatSummarizeRequestSchema = z.object({
-  messagesText: z.string(),
-  model: ChatModelConfigSchema,
-})
-export type ChatSummarizeRequest = z.infer<typeof ChatSummarizeRequestSchema>

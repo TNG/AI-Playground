@@ -15,6 +15,7 @@ const {
   emitAgentToolProgress,
   emitAgentToolImage,
   emitAgentTurnDone,
+  emitAgentTurnRewound,
   getKernelSnapshot,
   resetKernelBusForTest,
   beginChatTurnSnapshot,
@@ -30,6 +31,8 @@ const {
   setInferenceProfileSnapshot,
   emitQueueEvent,
 } = await import('../../kernel/kernelBus')
+const { addRemotePeer, noteWorkOwner, resetRendererSinksForTest } =
+  await import('../../kernel/rendererSinks')
 
 function fakeWindow(): { win: BrowserWindow; sent: KernelEvent[] } {
   const sent: KernelEvent[] = []
@@ -42,6 +45,7 @@ function fakeWindow(): { win: BrowserWindow; sent: KernelEvent[] } {
 
 beforeEach(() => {
   resetKernelBusForTest()
+  resetRendererSinksForTest()
 })
 
 describe('kernel bus', () => {
@@ -156,6 +160,40 @@ describe('kernel bus', () => {
     expect(getKernelSnapshot().state.agentTurns).toEqual([])
   })
 
+  it('carries the rewind in the turn snapshot while the replacing turn runs', () => {
+    beginAgentTurnSnapshot('s1', 'turn-2')
+    emitAgentTurnState('s1', 'turn-2', 'running')
+    emitAgentTurnRewound('s1', 'turn-2', 'turn-1')
+
+    expect(getKernelSnapshot().state.agentTurns).toEqual([
+      {
+        sessionId: 's1',
+        turnId: 'turn-2',
+        state: 'running',
+        rewoundTurnId: 'turn-1',
+        chunks: [],
+        toolProgress: {},
+        toolImages: {},
+      },
+    ])
+
+    // The rewind dies with the turn: a reconnect after it settled must not
+    // drop answers that were not replaced.
+    emitAgentTurnDone('s1', 'turn-2')
+    expect(getKernelSnapshot().state.agentTurns).toEqual([])
+  })
+
+  it('stamps the rewind even when the turn began before the bus knew it', () => {
+    // A rewind can be announced while the turn's registry entry is being set
+    // up; the entry must exist for the snapshot to carry the rewind.
+    emitAgentTurnRewound('s1', 'turn-2', 'turn-1')
+    expect(getKernelSnapshot().state.agentTurns[0]).toMatchObject({
+      turnId: 'turn-2',
+      state: 'queued',
+      rewoundTurnId: 'turn-1',
+    })
+  })
+
   it('ignores chunks and progress that belong to no open turn', () => {
     emitAgentChunk('s1', 'turn-9', { type: 'text-start' })
     emitAgentToolProgress('s1', 'turn-9', 'call-1', 'browser', 'x')
@@ -197,6 +235,29 @@ describe('kernel bus', () => {
     expect(getKernelSnapshot().state.agentTurns[0].queuePosition).toBe(2)
     emitQueueEvent({ ...queued, action: 'started' })
     expect(getKernelSnapshot().state.agentTurns[0].queuePosition).toBeUndefined()
+  })
+
+  it('keeps what asked for a turn, and tells each renderer whether another one sent it', () => {
+    const origin = { prompt: 'More cheese', userMessageId: 'u1' }
+    beginAgentTurnSnapshot('s1', 'turn-a')
+    emitAgentTurnState('s1', 'turn-a', 'queued', undefined, origin)
+    emitAgentTurnState('s1', 'turn-a', 'running')
+    noteWorkOwner(['s1'], 'phone')
+    const disconnect = addRemotePeer({ id: 'phone', push: () => {} })
+
+    expect(getKernelSnapshot('window').state.agentTurns[0]).toMatchObject({
+      origin,
+      startedElsewhere: true,
+    })
+    // The sender reloaded: it adopts its own turn again.
+    expect(getKernelSnapshot('phone').state.agentTurns[0].startedElsewhere).toBeUndefined()
+    // The sender is gone: nobody else would save it.
+    disconnect()
+    expect(getKernelSnapshot('window').state.agentTurns[0].startedElsewhere).toBeUndefined()
+
+    noteWorkOwner(['s1'], 'window')
+    expect(getKernelSnapshot('phone').state.agentTurns[0].startedElsewhere).toBe(true)
+    expect(getKernelSnapshot().state.agentTurns[0].startedElsewhere).toBeUndefined()
   })
 
   it('stamps session and turn id on every agent event', () => {

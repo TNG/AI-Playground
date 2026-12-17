@@ -1,8 +1,10 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { acceptHMRUpdate } from 'pinia'
+import { rethrowCancellationAs } from '../errors/appError'
 import { makeFileBackedPreference } from '@/lib/fileBackedPreferences'
 import { useBackendServices } from './backendServices'
+import { useTextInference } from './textInference'
 import { useModels } from './models'
 import { notify, requestDownload } from '@/assets/js/permissions/permissions'
 import * as toast from '@/assets/js/toast'
@@ -10,6 +12,7 @@ import { useSetupWizard } from './setupWizard'
 import { useProductMode } from './productMode'
 import { synthesizeSpeech, bytesToBase64 } from '@/lib/synthesizeSpeech'
 import { prepareKokoroText } from '@/lib/kokoroSpeechText'
+import { OVMS_TTS_DEVICE_KEY } from '@/lib/deviceChoice'
 
 export const SPEECHT5_MODEL_NAME = 'OpenVINO/Kokoro-82M-int8-ov'
 
@@ -75,22 +78,39 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
   // speech I/O adapter (`speechIO.speak`); this store is engine config.
 
   // Which engine the TTS preset (and the synthesizeTextToSpeech tool) uses. Edited
-  // in SettingsTts; 'kokoro' is only selectable when `isKokoroAvailable` is true.
+  // in SettingsTtsInferencing; 'kokoro' is only selectable when `isKokoroAvailable` is true.
   const selectedEngine = ref<TtsEngine>('qwen3')
   // The Kokoro voice used for the OVMS text2speech path.
   const selectedKokoroVoice = ref<KokoroVoice>('af_heart')
   const backendServices = useBackendServices()
+  const textInference = useTextInference()
+
+  /**
+   * The Session's Kokoro speech device pick, applied before the OVMS speech
+   * server is (re)started. Best-effort — a failure falls back to the machine
+   * selection rather than blocking speech.
+   */
+  async function applySessionSpeechDevice(): Promise<void> {
+    try {
+      await backendServices.applySessionDevice(
+        OVMS_TTS_DEVICE_KEY,
+        textInference.sessionDeviceChoice(OVMS_TTS_DEVICE_KEY),
+      )
+    } catch {
+      // The wrapper logged; speech continues on the machine selection.
+    }
+  }
   const models = useModels()
   const setupWizard = useSetupWizard()
   const productMode = useProductMode()
 
   /**
    * App-wide fallback speech endpoint. Shared by the desktop auto-play path
-   * and the Home Agent voice-reply pipeline so TTS works even without OVMS.
+   * and the Channel voice-reply pipeline so TTS works even without OVMS.
    */
   /**
    * App-wide fallback speech endpoint. Shared by the desktop auto-play path
-   * and the Home Agent voice-reply pipeline so TTS works even without OVMS.
+   * and the Channel voice-reply pipeline so TTS works even without OVMS.
    * The API key inside is a secret the user entered once — preferences.json
    * is a plain file the user can back up, same as the localStorage key was.
    */
@@ -133,7 +153,7 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
   /**
    * Whether desktop reply playback is usable: either Kokoro (OVMS) or a
    * configured external endpoint. Gates only the speech adapter's `speak()`
-   * (the Speak button and auto-speak). Home Agent voice replies do NOT use
+   * (the Speak button and auto-speak). Channel voice replies do NOT use
    * this — they synthesize through the adapter's unattended clip path,
    * which includes Qwen3.
    *
@@ -200,6 +220,7 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
     try {
       // startSpeechServer no-ops when this model is already up on the selected device,
       // and relaunches when the device changed.
+      await applySessionSpeechDevice()
       await backendServices.startSpeechServer(SPEECHT5_MODEL_NAME)
     } catch (error) {
       console.error('Failed to ensure speech server is running:', error)
@@ -226,14 +247,15 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
     if (!modelExists) {
       const missing = await models.getMissingSpeechModel(SPEECHT5_MODEL_NAME)
       if (missing.length > 0) {
-        await requestDownload(missing).catch(() => {
-          throw new Error('Kokoro speech model download was cancelled')
-        })
+        await requestDownload(missing).catch(
+          rethrowCancellationAs('Kokoro speech model download was cancelled'),
+        )
       }
     }
 
     // startSpeechServer no-ops when this model is already up on the selected device,
     // and relaunches when the device changed.
+    await applySessionSpeechDevice()
     await backendServices.startSpeechServer(SPEECHT5_MODEL_NAME)
   }
 
@@ -363,6 +385,7 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
             return
           }
           try {
+            await applySessionSpeechDevice()
             await backendServices.startSpeechServer(SPEECHT5_MODEL_NAME)
             enabled.value = true
             toast.success('Text To Speech enabled')
@@ -374,6 +397,7 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
       }
 
       try {
+        await applySessionSpeechDevice()
         await backendServices.startSpeechServer(SPEECHT5_MODEL_NAME)
         enabled.value = true
         toast.success('Text To Speech enabled')

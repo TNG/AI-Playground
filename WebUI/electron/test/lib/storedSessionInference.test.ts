@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { storedSessionInference, type StoredInferenceCatalog } from '@/lib/storedSessionInference'
+import { resolveThinkingOffSelection } from '@/lib/cloudReasoning'
 
 // What a turn runs on when it is built from an Agent Session's stored settings
-// rather than from the live panel controls: the same model, backend, device,
-// window and sampling the session chose, resolved against today's catalogs.
+// rather than from the live panel controls: the same model, backend, window and
+// sampling the session chose, on the machine's selected device, resolved against today's catalogs.
 
 const catalog = (overrides: Partial<StoredInferenceCatalog> = {}): StoredInferenceCatalog => ({
   models: [
@@ -109,7 +110,29 @@ describe('storedSessionInference', () => {
     expect(inference.temperature).toBe(0.2)
   })
 
-  it('names the stored device even while another one is selected', () => {
+  it('bounds the stored max tokens by the window, falling back to the preset’s', () => {
+    const stored = storedSessionInference(
+      { backend: 'llamaCPP', selectedModels: { llamaCPP: 'Stored-27B' }, maxTokens: 100000 },
+      catalog(),
+    )
+    expect(stored.inference.maxTokens).toBe(100000)
+    expect(stored.inference.effectiveMaxTokens).toBe(4096)
+
+    const fallback = storedSessionInference(
+      { backend: 'llamaCPP', selectedModels: { llamaCPP: 'Stored-27B' } },
+      catalog({ presetMaxTokens: 2048 }),
+    )
+    expect(fallback.inference.effectiveMaxTokens).toBe(2048)
+  })
+
+  it('carries the stored system prompt', () => {
+    expect(storedSessionInference({ systemPrompt: 'Be terse.' }, catalog()).systemPrompt).toBe(
+      'Be terse.',
+    )
+    expect(storedSessionInference({}, catalog()).systemPrompt).toBeUndefined()
+  })
+
+  it('runs on the selected device, ignoring one an older Session stored', () => {
     const { inference } = storedSessionInference(
       {
         backend: 'llamaCPP',
@@ -119,23 +142,30 @@ describe('storedSessionInference', () => {
       },
       catalog(),
     )
-    expect(inference.getCurrentDeviceId()).toBe('1')
-    expect(inference.getCurrentDeviceName()).toBe('Arc A770')
+    expect(inference.getCurrentDeviceId()).toBe('0')
+    expect(inference.getCurrentDeviceName()).toBe('Arc B580')
   })
 
-  it('caps the window for an OpenVINO session stored on the NPU', () => {
-    const { inference } = storedSessionInference(
-      {
-        backend: 'openVINO',
-        selectedModels: { openVINO: 'Ov-8B' },
-        selectedDeviceId: 'NPU',
-        contextSize: 32768,
-      },
-      catalog(),
+  it('caps the window for an OpenVINO session while the NPU is selected', () => {
+    const { inference, tools } = storedSessionInference(
+      { backend: 'openVINO', selectedModels: { openVINO: 'Ov-8B' }, contextSize: 32768 },
+      catalog({
+        services: [
+          {
+            backend: 'openVINO',
+            baseUrl: 'http://127.0.0.1:29000',
+            devices: [
+              { id: 'GPU.0', name: 'Arc B580' },
+              { id: 'NPU', name: 'Intel NPU', selected: true },
+            ],
+          },
+        ],
+      }),
     )
     expect(inference.localBackendUrl).toBe('http://127.0.0.1:29000')
     expect(inference.contextSize).toBe(32768)
     expect(inference.effectiveContextWindow).toBe(8192)
+    expect(tools.onNpu).toBe(true)
   })
 
   it('uses the stored embedding model for document search', () => {
@@ -190,21 +220,140 @@ describe('storedSessionInference', () => {
     expect(cloud.capabilitiesFor('big-model').reasoningAdvertised).toBe(true)
   })
 
+  it('gates a cloud session’s reasoning on the provider’s word, the id, or an override', () => {
+    const providers = [
+      {
+        id: 'custom',
+        baseUrl: 'https://custom.example',
+        models: ['big-model', 'plain-model', 'zai-org/GLM-5.3-Flash', 'overridden-model'],
+        capabilitiesFor: (name: string) => ({
+          supportsVision: false,
+          reasoningAdvertised: name === 'big-model',
+          overrideReasoning: name === 'overridden-model',
+        }),
+      },
+    ]
+    const resolve = (model: string, thinkingEnabled?: boolean) =>
+      storedSessionInference(
+        {
+          backend: 'cloud',
+          selectedModels: { cloud: model },
+          ...(thinkingEnabled === undefined ? {} : { thinkingEnabled }),
+        },
+        catalog({ cloudProviders: providers }),
+      ).inference
+
+    // The strict gate: never the assumed `supportsReasoning` a silent
+    // provider falls back to.
+    expect(resolve('big-model').modelSupportsCloudReasoning).toBe(true)
+    expect(resolve('zai-org/GLM-5.3-Flash').modelSupportsCloudReasoning).toBe(true)
+    expect(resolve('overridden-model').modelSupportsCloudReasoning).toBe(true)
+    expect(resolve('plain-model').modelSupportsCloudReasoning).toBe(false)
+
+    // The stored thinking toggle has the final say over a capable model.
+    expect(resolve('big-model').cloudReasoningActive).toBe(true)
+    expect(resolve('big-model', false).cloudReasoningActive).toBe(false)
+    expect(resolve('plain-model', true).cloudReasoningActive).toBe(false)
+  })
+
+  // A Channel turn run on stored settings must switch a custom gateway's
+  // thinking off the same way an interactive one does: the Edit-Capabilities
+  // mechanism rides the provider's capabilitiesFor, like the override tick.
+  it('carries the thinking-off mechanism override onto the stored inference', () => {
+    const providers = [
+      {
+        id: 'custom',
+        baseUrl: 'https://gateway.example',
+        models: ['Qwen3.6-35B-A3B-FP8', 'plain-model'],
+        capabilitiesFor: (name: string) => ({
+          supportsVision: false,
+          reasoningAdvertised: false,
+          ...(name === 'Qwen3.6-35B-A3B-FP8'
+            ? {
+                overrideReasoning: true,
+                thinkingOff: { kind: 'mechanism', mechanism: 'template' } as const,
+              }
+            : {}),
+        }),
+      },
+    ]
+    const resolve = (model: string) =>
+      storedSessionInference(
+        { backend: 'cloud', selectedModels: { cloud: model } },
+        catalog({ cloudProviders: providers }),
+      ).inference
+
+    expect(resolve('Qwen3.6-35B-A3B-FP8').cloudThinkingOff).toEqual({
+      kind: 'mechanism',
+      mechanism: 'template',
+    })
+    expect(resolve('plain-model').cloudThinkingOff).toBeUndefined()
+  })
+
+  // The provider's checkbox bundle fills every model without its own word —
+  // one setting covers a whole broker, unchecked shapes dropped. The catalog
+  // closure is built the way textInference's inferenceForSettings builds it
+  // (resolveThinkingOffSelection with the provider's toggles), so a Channel
+  // turn resolves the same way an interactive one does.
+  it('fills the thinking-off selection from the provider toggles, per-model word winning', () => {
+    const providers = [
+      {
+        id: 'broker',
+        baseUrl: 'https://api.broker.eu',
+        thinkingOffToggles: { reasoningEffort: false },
+        models: ['tng-internal/zai-org/GLM-5.3-long-context', 'pinned-model'],
+        capabilitiesFor: (name: string) => ({
+          supportsVision: false,
+          reasoningAdvertised: false,
+          thinkingOff: resolveThinkingOffSelection(
+            name === 'pinned-model' ? ('zai' as const) : undefined,
+            { reasoningEffort: false },
+          ),
+        }),
+      },
+    ]
+    const resolve = (model: string) =>
+      storedSessionInference(
+        { backend: 'cloud', cloudProviderId: 'broker', selectedModels: { cloud: model } },
+        catalog({ cloudProviders: providers }),
+      ).inference
+
+    expect(resolve('tng-internal/zai-org/GLM-5.3-long-context').cloudThinkingOff).toEqual({
+      kind: 'toggles',
+      toggles: { reasoningEffort: false },
+    })
+    expect(resolve('pinned-model').cloudThinkingOff).toEqual({
+      kind: 'mechanism',
+      mechanism: 'zai',
+    })
+  })
+
   it('carries the stored tool toggles', () => {
     const defaults = storedSessionInference({ backend: 'llamaCPP' }, catalog()).tools
-    expect(defaults).toEqual({ toolDelegationEnabled: true, builtinToolEnablement: {} })
+    expect(defaults).toEqual({
+      toolDelegationEnabled: true,
+      builtinToolEnablement: {},
+      builtinToolPresetEnablement: {},
+      builtinToolDefaultPresets: {},
+      onNpu: false,
+    })
 
     const stored = storedSessionInference(
       {
         backend: 'llamaCPP',
         toolDelegationEnabled: false,
         builtinToolEnablement: { transcribeAudio: false },
+        builtinToolPresetEnablement: { 'Draft Image': false },
+        builtinToolDefaultPresets: { 'comfyUI:image': 'HD Image' },
       },
       catalog(),
     ).tools
     expect(stored).toEqual({
       toolDelegationEnabled: false,
       builtinToolEnablement: { transcribeAudio: false },
+      builtinToolPresetEnablement: { 'Draft Image': false },
+      builtinToolDefaultPresets: { 'comfyUI:image': 'HD Image' },
+      onNpu: false,
     })
   })
 })

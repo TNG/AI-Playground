@@ -153,3 +153,54 @@ describe('workspace media file actions', () => {
     expect(open).not.toHaveBeenCalled()
   })
 })
+
+describe('workspace media file actions on a thin client', () => {
+  it("acts on this device's copy of the app copy, never on a path from the workstation", async () => {
+    const copy = path.join(root, 'client-copy.png')
+    const thinClient = workspaceMediaFileActions({
+      sessionWorkspaceDir: async () => workspaceDir,
+      mediaUrlPath: () => path.join(mediaDir, 'castle.png'),
+      audioDir: () => audioDir,
+      open,
+      reveal,
+      drag,
+      saveCopy,
+      thinClientCopy: async (appCopy) => (appCopy === 'aipg-media://media/castle.png' ? copy : ''),
+    })
+
+    const result = await thinClient(
+      sender,
+      {
+        sessionId: 'session-1',
+        workspacePath: 'generated/castle.png',
+        appCopy: 'aipg-media://media/castle.png',
+      },
+      'saveAs',
+    )
+
+    expect(result).toEqual({ success: true })
+    expect(saveCopy).toHaveBeenCalledWith(sender, copy)
+  })
+
+  it('reports a file the workstation could not send', async () => {
+    const thinClient = workspaceMediaFileActions({
+      sessionWorkspaceDir: async () => workspaceDir,
+      mediaUrlPath: () => null,
+      audioDir: () => audioDir,
+      open,
+      reveal,
+      drag,
+      saveCopy,
+      thinClientCopy: () => Promise.reject(new Error('The workstation could not send x.png (404)')),
+    })
+
+    const result = await thinClient(
+      sender,
+      { sessionId: 'session-1', appCopy: 'aipg-media://media/x.png' },
+      'open',
+    )
+
+    expect(result).toEqual({ success: false, error: 'The workstation could not send x.png (404)' })
+    expect(open).not.toHaveBeenCalled()
+  })
+})

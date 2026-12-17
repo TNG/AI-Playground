@@ -13,6 +13,7 @@ import {
   type UvExtra,
 } from '../install/uvBasedBackends/uv.ts'
 import { levelZeroDeviceSelectorEnv, withSelectedDevice } from '../hardware/deviceDetection.ts'
+import { type DeviceChoice, resolveSessionDevice } from '../../../src/lib/deviceChoice.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -28,6 +29,10 @@ export class WhisperBackendService extends LongLivedPythonApiService {
   readonly pythonEnvDir = path.resolve(path.join(this.serviceDir, '.venv'))
   devices: InferenceDevice[] = [{ id: 'cpu', name: 'CPU', selected: true }]
   private devicesDetected = false
+  /** Session device the next launch bakes into its env; null = machine selection. */
+  private deviceOverride: DeviceChoice | null = null
+  /** The device the running process was launched with. */
+  private launchedDeviceId: string | null = null
   readonly git = new GitService()
 
   isSetUp: boolean = false
@@ -267,13 +272,38 @@ export class WhisperBackendService extends LongLivedPythonApiService {
     }
   }
 
+  /** The device the next launch uses: the Session's pick, else the machine's. */
+  private effectiveDeviceId(): string {
+    return resolveSessionDevice(this.devices, this.deviceOverride ?? undefined)?.id ?? 'cpu'
+  }
+
+  /**
+   * Apply a Session's device: remembered for the next launch, and a running
+   * server on another device is stopped so the next transcription lands on it.
+   */
+  async applySessionDevice(device?: DeviceChoice): Promise<void> {
+    this.deviceOverride = device ?? null
+    if (this.currentStatus === 'running' && this.launchedDeviceId !== this.effectiveDeviceId()) {
+      await this.stop()
+    }
+  }
+
+  async selectDevice(deviceId: string): Promise<void> {
+    if (!this.devices.find((d) => d.id === deviceId)) return
+    this.devices = this.devices.map((d) => ({ ...d, selected: d.id === deviceId }))
+    // A machine-level pick replaces any Session override.
+    this.deviceOverride = null
+    this.updateStatus()
+  }
+
   async spawnAPIProcess(): Promise<{
     process: ChildProcess
     didProcessExitEarlyTracker: Promise<boolean>
   }> {
     this.loopbackAuthToken = randomBytes(32).toString('hex')
     if (!this.devicesDetected) await this.detectDevices()
-    const selectedDevice = this.devices.find((d) => d.selected)?.id ?? 'cpu'
+    const selectedDevice = this.effectiveDeviceId()
+    this.launchedDeviceId = selectedDevice
     const deviceEnv: Record<string, string> =
       selectedDevice === 'auto' ? {} : { WHISPER_DEVICE: selectedDevice }
     this.appLogger.info(`starting whisper on device: ${selectedDevice}`, this.name)

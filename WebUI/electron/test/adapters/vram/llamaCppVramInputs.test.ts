@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { encodeGgufMetadata } from '@/lib/vram/gguf'
 import {
+  mmprojPathFor,
   readLlamaCppVramInputs,
   resolveGgufPath,
 } from '../../../adapters/vram/llamaCppVramInputs.ts'
@@ -109,5 +110,24 @@ describe('readLlamaCppVramInputs', () => {
     const inputs = readLlamaCppVramInputs(dir, 'owner/repo/model-00001-of-00002.gguf')
     expect(inputs?.weightsBytes).toBe(shards)
     expect(inputs?.mmprojBytes).toBe(fs.statSync(path.join(modelDir, 'mmproj-f16.gguf')).size)
+  })
+
+  it('finds the mmproj in the repo folder when each quant has its own subfolder', () => {
+    const dir = makeDir()
+    const repoDir = path.join(dir, 'owner---repo')
+    writeGguf(path.join(repoDir, 'Q4', 'model-Q4-00001-of-00002.gguf'), 'qwen4')
+    writeGguf(path.join(repoDir, 'mmproj-BF16.gguf'), 'clip')
+    const inputs = readLlamaCppVramInputs(dir, 'owner/repo/Q4/model-Q4-00001-of-00002.gguf')
+    expect(mmprojPathFor(path.join(repoDir, 'Q4', 'model-Q4-00001-of-00002.gguf'))).toBe(
+      path.join(repoDir, 'mmproj-BF16.gguf'),
+    )
+    expect(inputs?.mmprojBytes).toBe(fs.statSync(path.join(repoDir, 'mmproj-BF16.gguf')).size)
+  })
+
+  it('does not take an mmproj from outside the model repo', () => {
+    const dir = makeDir()
+    writeGguf(path.join(dir, 'owner---repo', 'model.gguf'), 'qwen3')
+    writeGguf(path.join(dir, 'mmproj-stray.gguf'), 'clip')
+    expect(readLlamaCppVramInputs(dir, 'owner/repo/model.gguf')?.mmprojBytes).toBe(0)
   })
 })

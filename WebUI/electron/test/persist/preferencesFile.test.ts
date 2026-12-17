@@ -22,6 +22,7 @@ vi.mock('../../observability/logger', () => ({
 
 const { appLoggerInstance } = await import('../../observability/logger')
 const {
+  drainPreferencesWriteChain,
   migratePreferenceSection,
   readAllPreferences,
   readPreferenceSection,
@@ -126,5 +127,15 @@ describe('the kernel preferences file store', () => {
     const names = ['theme', 'developerSettings', 'modelPreferences', 'textToSpeech']
     await Promise.all(names.map((name) => writePreferenceSection(name, { n: name })))
     expect(Object.keys(await readAllPreferences()).sort()).toEqual([...names].sort())
+  })
+
+  it('drains: a write queued before the drain has landed once it resolves', async () => {
+    const write = writePreferenceSection('theme', { selected: 'dark' })
+    await drainPreferencesWriteChain()
+    expect(asRecord((await readAllPreferences()).theme)).toEqual({ selected: 'dark' })
+    // The chain still works afterwards.
+    await write
+    await writePreferenceSection('developerSettings', { keepModelsLoaded: true })
+    expect(Object.keys(await readAllPreferences()).sort()).toEqual(['developerSettings', 'theme'])
   })
 })

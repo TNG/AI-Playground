@@ -189,6 +189,22 @@ function bootstrapFromIndex(index: AgentSessionIndexFile): Promise<AgentSessionB
   }))
 }
 
+/** The parsed record, or null when the id is unsafe, absent, corrupt or fails its schema. */
+export async function readAgentSessionRecord(id: string): Promise<AgentSessionRecordWire | null> {
+  if (!isSafeFileId(id)) return null
+  return recordFromDocOrNull(await readJson(sessionFile(id), LOG_SCOPE))
+}
+
+/** When the record file was last written; undefined when the session has none. */
+export async function agentSessionRecordMtime(id: string): Promise<number | undefined> {
+  if (!isSafeFileId(id)) return undefined
+  try {
+    return (await fs.stat(sessionFile(id))).mtimeMs
+  } catch {
+    return undefined
+  }
+}
+
 /** Empty while the session has no record on disk yet, or no title. */
 export async function readAgentSessionTitle(id: string): Promise<string> {
   if (!isSafeFileId(id)) return ''
@@ -269,6 +285,19 @@ export async function readAgentSessionWorkspaceDir(id: string): Promise<string |
   return record?.workspaceDir || null
 }
 
+/** The Session a saved session record belongs to, when it is one. */
+export async function readAgentSessionSessionRef(id: string): Promise<string | null> {
+  if (!isSafeFileId(id)) return null
+  const record = recordFromDocOrNull(await readJson(sessionFile(id), LOG_SCOPE))
+  return record?.sessionRef || null
+}
+
+/** One record as saved, after any write of it still in progress; null when it has none. */
+export async function readAgentSession(id: string): Promise<AgentSessionRecordWire | null> {
+  if (!isSafeFileId(id)) return null
+  return serialize(id, async () => recordFromDocOrNull(await readJson(sessionFile(id), LOG_SCOPE)))
+}
+
 export async function saveAgentSession(record: AgentSessionRecordWire): Promise<void> {
   assertSafeFileId(record.id, 'agent session')
   return serialize(record.id, async () => {
@@ -299,6 +328,61 @@ export async function saveAgentSessionActiveId(id: string | null): Promise<void>
     index.activeSessionId = id
     await writeIndex(index)
   })
+}
+
+type TurnStampedMessage = { metadata?: { harnessTurnId?: unknown } }
+
+/** Drops a rewound turn's answers from the record so a stale snapshot can't bring them back. */
+export async function removeAgentSessionMessagesOfTurn(id: string, turnId: string): Promise<void> {
+  assertSafeFileId(id, 'agent session')
+  return serialize(id, async () => {
+    const doc = parseSessionDoc(await readJson(sessionFile(id), LOG_SCOPE))
+    if (!doc) return
+    const kept = doc.messages.filter(
+      (message) => (message as TurnStampedMessage | null)?.metadata?.harnessTurnId !== turnId,
+    )
+    if (kept.length === doc.messages.length) return
+    const next: AgentSessionFile = { ...doc, messages: sanitizeMessages(kept) }
+    await atomicWriteJson(sessionFile(id), next)
+    // The index stays as it was: a removal is not activity, and the record
+    // keeps its place in the list.
+    emitStored('session', id)
+  })
+}
+
+/**
+ * Appends messages another surface produced (a Hermes dashboard turn); ids the record already
+ * holds are skipped. Returns whether anything was written; a record that is absent stays absent.
+ */
+export async function appendAgentSessionMessages(
+  id: string,
+  messages: unknown[],
+): Promise<boolean> {
+  assertSafeFileId(id, 'agent session')
+  const written = await serialize(id, async () => {
+    const doc = parseSessionDoc(await readJson(sessionFile(id), LOG_SCOPE))
+    if (!doc) return null
+    const idOf = (message: unknown) => (message as { id?: unknown } | null)?.id
+    const known = new Set(doc.messages.map(idOf))
+    const added = messages.filter((message) => !known.has(idOf(message)))
+    if (added.length === 0) return null
+    const updatedAt = Math.max(Date.now(), doc.updatedAt)
+    const next: AgentSessionFile = {
+      ...doc,
+      messages: sanitizeMessages([...doc.messages, ...added]),
+      updatedAt,
+    }
+    await atomicWriteJson(sessionFile(id), next)
+    await serialize(INDEX_CHAIN, async () => {
+      const index = await currentIndex()
+      index.sessions = [...index.sessions.filter((entry) => entry.id !== id), { id, updatedAt }]
+      await writeIndex(index)
+    })
+    return updatedAt
+  })
+  if (written === null) return false
+  emitStored('session', id)
+  return true
 }
 
 export async function deleteAgentSessionRecord(

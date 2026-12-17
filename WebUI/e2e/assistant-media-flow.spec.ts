@@ -1,8 +1,10 @@
 import { test, expect } from './fixtures'
 import { MainPage } from './pages/MainPage'
+import { skipIfTooHeavy } from './hardware'
+import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 
-// The chat preset that puts the assistant in agentic mode (built-in tools on).
-const AGENTIC_PRESET = 'Assistant'
+// Assistant on the agent harness, through its media capability: generate an image,
+// edit it, then animate it into a video, one turn each.
 
 const PROMPTS = {
   // Directive + demands a short explicit answer so the reasoning model closes the turn
@@ -12,13 +14,15 @@ const PROMPTS = {
     'an image, use Edit By Prompt 2 unless told otherwise. Reply with a brief one-sentence ' +
     'confirmation and nothing else.',
   generateImage:
-    'Generate an image of a lizard character, he is muscular fun and friendly and designed for an animated film. He is a surfer dude, and with a goofy but friendly vibe. Generate in 1:1 aspect ratio',
+    'Generate exactly one image of a lizard character, he is muscular fun and friendly and designed for an animated film. He is a surfer dude, and with a goofy but friendly vibe. Generate in 1:1 aspect ratio',
   editImage: 'Edit this image giving this character sunglasses and classic surfer hair',
   animateToVideo:
     'Lets bring this image to life. Animate this using LTX.2.3 i2v image to video. Have him waving hi and saying Hey Dudes, then jumping back into a cool pose that is consistent with his surfer, goofy character',
 }
 
-test.describe('Assistant — agentic media flow', () => {
+test.describe('Assistant — agentic media flow', { tag: '@heavy' }, () => {
+  skipIfTooHeavy('The Pro 2 → Edit By Prompt 2 → LTX video flow')
+
   test('installs backends, then the assistant runs the image → edit → video flow', async ({
     app,
   }) => {
@@ -27,23 +31,20 @@ test.describe('Assistant — agentic media flow', () => {
 
     await app.installAllBackends()
 
-    await test.step('Switch to agentic mode (Chat + "Assistant" preset)', async () => {
-      await app.main.selectPreset('Chat', AGENTIC_PRESET)
+    await test.step(`Select the "${HARNESS_CHAT_PRESET}" preset`, async () => {
+      await app.main.selectPreset('Assistant', HARNESS_CHAT_PRESET)
     })
 
     // Back to the preset's shipped defaults (model included) before this flow sets
     // its own tools and generation budget — see AppDriver.resetPresetDefaults.
-    await app.resetPresetDefaults('Chat')
+    await app.resetPresetDefaults()
 
-    // Enforce the app-default tool selection (all built-in tools except Capture
-    // screenshot, MCP on, all workflows enabled). Enforced rather than assumed because
-    // settings persist to disk, so a prior fast-smoke run that trimmed tools/workflows
-    // would otherwise leak into this flow.
-    await app.configureAgenticTools('defaults')
+    // Enforce Assistant's default capabilities and media tools (every workflow on).
+    // Enforced rather than assumed, because saved Default Settings outlive a run.
+    await app.configureAgenticTools()
 
-    // The 'defaults' tool set fills most of the context, so give the reasoning model
-    // room to emit a final answer (max tokens up, thinking off) — otherwise the first
-    // turn can finish reasoning-only with an empty reply.
+    // Give the reasoning model room to emit a final answer (max tokens up, thinking
+    // off) — otherwise the first turn can finish reasoning-only with an empty reply.
     await app.relaxChatGenerationBudget()
 
     await test.step('Prompt 1: set preset preferences → expect a text reply', async () => {

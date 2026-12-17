@@ -13,6 +13,9 @@ import {
   createEnhancedErrorDetails,
 } from './service.ts'
 import { withApplicationControlHint } from './applicationControl.ts'
+import { dropComfyUiParameters } from './comfyUiLaunchArgs.ts'
+import { comfyUiExtraModelPathsYaml } from './comfyUiModelPaths.ts'
+import { getSharedModelPaths } from '../../kernel/pathsManager.ts'
 import {
   aipgBaseDir,
   checkBackend,
@@ -29,6 +32,7 @@ import {
   useLockedComfyUiDeps,
   type ComfyUiDepsMarker,
 } from './comfyUiRevision.ts'
+import { expectedBackendVersion } from './devBackendVersion.ts'
 import { ProcessError } from '../install/osProcessHelper.ts'
 import { killStaleProcesses, spawnBackend } from '../install/processLifecycle.ts'
 import { getMediaDir } from '../../persist/userDataPaths.ts'
@@ -44,6 +48,7 @@ import {
   withSelectedDevice,
 } from '../hardware/deviceDetection.ts'
 import { resolveDefaultDevice } from '../hardware/defaultDeviceSelection.ts'
+import { type DeviceChoice, resolveSessionDevice } from '../../../src/lib/deviceChoice.ts'
 import {
   getMissingPackages,
   hasAptGet,
@@ -226,12 +231,18 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
 
   private readonly remoteUrl = 'https://github.com/comfyanonymous/ComfyUI.git'
   private revision = getBundledComfyUiGitRefSync()
+  private requestedRevision: string | null = null
   private environmentMismatchError: ErrorDetails | null = null
 
   private comfyUiParametersString: string = COMFYUI_DEFAULT_PARAMETERS
   private presetParameters: string[] = []
+  private droppedPresetParameters: string[] = []
   private comfyUiVariant: ComfyUiVariant = 'xpu'
   private variantMismatchToastSent = false
+  /** Session device the next launch bakes into its env; null = machine selection. */
+  private deviceOverride: DeviceChoice | null = null
+  /** The device env the running process was launched with. */
+  private launchedDeviceId: string | undefined
 
   // Tri-state record of whether a torch.xpu device probe has positively
   // confirmed at least one usable Intel GPU. `null` = not probed yet (or last
@@ -257,6 +268,16 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
 
   getLoopbackAuthToken(): string {
     return this.loopbackAuthToken
+  }
+
+  /** ComfyUI-Manager's current `comfyui_<port>.log`, or null when the service is not running. */
+  currentLogFilePath(): string | null {
+    if (this.currentStatus !== 'running') return null
+    const userDir =
+      writableConfigRoot() !== packagedResourcesRoot()
+        ? path.join(writableConfigRoot(), 'comfyui', 'user')
+        : path.join(this.serviceDir, 'user')
+    return path.join(userDir, `comfyui_${this.port}.log`)
   }
 
   private liveWindow(): BrowserWindow {
@@ -544,6 +565,15 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       return false
     }
 
+    const stale = await this.staleDevCheckout()
+    if (stale) {
+      this.appLogger.warn(
+        `ComfyUI checkout is at ${stale.current}, not ${stale.expected}; reporting it as not installed so it is reinstalled`,
+        this.name,
+      )
+      return false
+    }
+
     const installedVersion = await this.getCurrentVersion()
     if (installedVersion) {
       this.appLogger.info(`comfyUI version ${installedVersion} detected`, this.name)
@@ -653,14 +683,39 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   isSetUp = false
 
   /**
-   * Launch flags a preset requires (e.g. `--use-quad-cross-attention`). A
-   * running backend is stopped so the next start picks them up; without this a
-   * workflow that needs a different attention path inherits the previous run's.
+   * Unpackaged runs (dev, e2e) must not adopt a checkout an earlier branch left at another ref:
+   * the setup check reports it as not installed, and set_up moves it to the expected ref in place. Only reads here — the check runs concurrently and must stay fast.
    */
-  async setPresetParameters(parameters: string[]): Promise<void> {
-    const next = parameters.map((parameter) => parameter.trim()).filter(Boolean)
-    if (next.join('\0') === this.presetParameters.join('\0')) return
+  private async staleDevCheckout(): Promise<{ current: string; expected: string } | null> {
+    if (app.isPackaged) return null
+    if (this.currentStatus === 'running' || this.currentStatus === 'starting') return null
+    if (!(await this.isOwnGitRepo())) return null
+    const expected = expectedBackendVersion({
+      requested: this.requestedRevision,
+      override: this.settings.versionOverrides[this.name]?.version,
+      bundled: getBundledComfyUiGitRefSync(),
+    })
+    if (await this.checkoutMatchesRevision(expected)) return null
+    return { current: (await this.getCurrentVersion()) ?? 'an unknown ref', expected }
+  }
+
+  /**
+   * Launch flags a preset requires (e.g. `--use-quad-cross-attention`) and
+   * default flags it cannot run with (e.g. `--lowvram`, which on XPU pins the
+   * text encoder to the CPU). A running backend is stopped so the next start
+   * picks them up; without this a workflow inherits the previous run's flags.
+   */
+  async setPresetParameters(parameters: string[], dropped: string[] = []): Promise<void> {
+    const clean = (values: string[]) => values.map((value) => value.trim()).filter(Boolean)
+    const next = clean(parameters)
+    const nextDropped = clean(dropped)
+    if (
+      next.join('\0') === this.presetParameters.join('\0') &&
+      nextDropped.join('\0') === this.droppedPresetParameters.join('\0')
+    )
+      return
     this.presetParameters = next
+    this.droppedPresetParameters = nextDropped
     if (this.currentStatus === 'running' || this.currentStatus === 'starting') {
       await this.stop()
     }
@@ -669,6 +724,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   async updateSettings(settings: ServiceSettings): Promise<void> {
     if (settings.version) {
       this.revision = settings.version
+      this.requestedRevision = settings.version
       this.appLogger.info(`applied new comfyUI version ${this.revision}`, this.name)
     }
     if (typeof settings.comfyUiParameters === 'string') {
@@ -694,6 +750,13 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
     } catch (e) {
       this.appLogger.error(`failed to get comfyUI version: ${e}`, this.name)
       return undefined
+    }
+  }
+
+  async getComfyUiVersions(): Promise<{ installed?: string; target: string }> {
+    return {
+      installed: await this.getCurrentVersion(),
+      target: normalizeComfyUiRef(getBundledComfyUiGitRefSync()),
     }
   }
 
@@ -948,7 +1011,10 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   }
 
   get_info(): ApiServiceInformation {
-    const baseInfo = super.get_info()
+    const baseInfo = {
+      ...super.get_info(),
+      comfyUiInstalledVariant: this.readInstalledVariant() ?? undefined,
+    }
 
     // Always show environment mismatch error if it exists, even if there's a startup error
     // This guides users toward a potential fix (reinstallation)
@@ -1209,53 +1275,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
           }
         }
 
-        this.appLogger.info('Configuring extra model paths for comfyUI', this.name)
-        const extraModelPathsYaml = path.join(this.serviceDir, 'extra_model_paths.yaml')
-        const comfyUIModelsPath = path.join('..', 'models/ComfyUI')
-        const extraModelsYaml = `aipg:
-  base_path: ${comfyUIModelsPath}
-  checkpoints: checkpoints
-  loras: |
-    loras
-    lora
-  vae: vae
-  text_encoders: |
-    text_encoders
-    clip
-  clip_vision: clip_vision
-  geometry_estimation: geometry_estimation
-  background_removal: background_removal
-  style_models: style_models
-  embeddings: embeddings
-  diffusers: diffusers
-  vae_approx: vae_approx
-  controlnet: |
-    controlnet
-    t2i_adapter
-  gligen: gligen
-  upscale_models: |
-    upscale_models
-    latent_upscale_models
-  hypernetworks: hypernetworks
-  photomaker: photomaker
-  classifiers: classifiers
-  model_patches: model_patches
-  audio_encoders: audio_encoders
-  diffusion_models: |
-    diffusion_models
-    unet
-  insightface: insightface
-  facerestore_models: facerestore_models
-  nsfw_detector: nsfw_detector
-  inpaint: inpaint`
-        fs.promises.writeFile(extraModelPathsYaml, extraModelsYaml, {
-          encoding: 'utf-8',
-          flag: 'w',
-        })
-        this.appLogger.info(
-          `Configured extra model paths for comfyUI at ${extraModelPathsYaml} as ${extraModelsYaml} `,
-          this.name,
-        )
+        await this.writeExtraModelPaths()
       } catch (configError) {
         this.appLogger.error(
           `Failed to configure extra model paths for comfyUI: ${configError}`,
@@ -1337,6 +1357,15 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       }
 
       await this.git.ensureInstalled()
+
+      const stale = await this.staleDevCheckout()
+      if (stale) {
+        this.appLogger.info(
+          `Moving the ComfyUI checkout from ${stale.current} to ${stale.expected}`,
+          this.name,
+        )
+        this.revision = stale.expected
+      }
 
       currentStep = 'install comfyUI'
       yield {
@@ -1531,7 +1560,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   }
 
   private getDeviceSelectorEnv(): Record<string, string> {
-    const selectedId = this.devices.find((d) => d.selected)?.id
+    const selectedId = this.effectiveDeviceId()
     if (this.comfyUiVariant === 'cuda') {
       return cudaVisibleDevicesEnv(selectedId)
     }
@@ -1539,6 +1568,35 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       return levelZeroDeviceSelectorEnv(selectedId)
     }
     return {}
+  }
+
+  /** The device the next launch uses: the Session's pick, else the machine's. */
+  private effectiveDeviceId(): string | undefined {
+    return resolveSessionDevice(this.devices, this.deviceOverride ?? undefined)?.id
+  }
+
+  /**
+   * Apply a Session's ComfyUI device: remembered for the next launch, and a
+   * running server launched with a different device is stopped so the run the
+   * caller is about to make restarts it on the Session's pick.
+   */
+  async applySessionDevice(device?: DeviceChoice): Promise<void> {
+    this.deviceOverride = device ?? null
+    if (
+      this.currentStatus === 'running' &&
+      this.launchedDeviceId !== undefined &&
+      this.launchedDeviceId !== this.effectiveDeviceId()
+    ) {
+      await this.stop()
+    }
+  }
+
+  async selectDevice(deviceId: string): Promise<void> {
+    if (!this.devices.find((d) => d.id === deviceId)) return
+    this.devices = this.devices.map((d) => ({ ...d, selected: d.id === deviceId }))
+    // A machine-level pick replaces any Session override.
+    this.deviceOverride = null
+    this.updateStatus()
   }
 
   getEnvVars() {
@@ -1877,6 +1935,21 @@ except Exception as e:
     }
   }
 
+  /** Points ComfyUI at the model directories model_config.json sets, where downloads land. */
+  private async writeExtraModelPaths(): Promise<void> {
+    const yamlPath = path.join(this.serviceDir, 'extra_model_paths.yaml')
+    const yaml = comfyUiExtraModelPathsYaml(
+      getSharedModelPaths(),
+      path.join(this.baseDir, 'models', 'ComfyUI'),
+    )
+    await fs.promises.writeFile(yamlPath, yaml, 'utf-8')
+    this.appLogger.info(
+      `Configured extra model paths for comfyUI at ${yamlPath}:
+${yaml}`,
+      this.name,
+    )
+  }
+
   async spawnAPIProcess(): Promise<{
     process: ChildProcess
     didProcessExitEarlyTracker: Promise<boolean>
@@ -1902,6 +1975,13 @@ except Exception as e:
       await configureComfyUiManagerSecurityLevel(this.serviceDir, 'strong')
     } catch (error) {
       this.appLogger.warn(`Failed to enforce ComfyUI-Manager security_level: ${error}`, this.name)
+    }
+
+    // model_config.json can change between launches, not only between installs.
+    try {
+      await this.writeExtraModelPaths()
+    } catch (error) {
+      this.appLogger.warn(`Failed to write ComfyUI extra model paths: ${error}`, this.name)
     }
 
     // Regenerate the per-launch loopback auth token so the env block of any
@@ -1950,6 +2030,7 @@ except Exception as e:
     }
 
     const additionalEnvVariables = this.getEnvVars()
+    this.launchedDeviceId = this.effectiveDeviceId()
     const mediaDir = getMediaDir()
 
     // Shared all-users install: ComfyUI's install (this.serviceDir) lives in the
@@ -1991,8 +2072,11 @@ except Exception as e:
     // addresses (defense against malicious settings injection / accidental
     // misconfiguration).
     const rendererOrigin = getRendererOrigin()
-    let userParameters = sanitizeUserComfyUiParameters(this.comfyUiParametersString, (msg) =>
-      this.appLogger.warn(msg, this.name, true),
+    let userParameters = dropComfyUiParameters(
+      sanitizeUserComfyUiParameters(this.comfyUiParametersString, (msg) =>
+        this.appLogger.warn(msg, this.name, true),
+      ),
+      this.droppedPresetParameters,
     )
     if (this.presetParameters.length > 0) {
       userParameters = [
@@ -2008,24 +2092,14 @@ except Exception as e:
     // The default parameters include "--lowvram --reserve-vram 6.0", so strip the
     // GPU-only VRAM flags (and their values) before appending --cpu.
     if (this.comfyUiVariant === 'cpu') {
-      const vramModeFlags = new Set([
+      userParameters = dropComfyUiParameters(userParameters, [
         '--gpu-only',
         '--highvram',
         '--normalvram',
         '--lowvram',
         '--novram',
+        '--reserve-vram',
       ])
-      const filtered: string[] = []
-      for (let i = 0; i < userParameters.length; i++) {
-        const arg = userParameters[i]
-        if (vramModeFlags.has(arg)) continue
-        if (arg === '--reserve-vram') {
-          i++ // also skip its value
-          continue
-        }
-        filtered.push(arg)
-      }
-      userParameters = filtered
     }
 
     const parameters = [

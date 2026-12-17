@@ -1,11 +1,18 @@
 import type { SettingsBag } from '@/lib/agentSessionSettings'
+import { type DeviceChoice, coerceDeviceMap, resolveSessionDevice } from '@/lib/deviceChoice'
 import {
   isAdoptable,
   recommendedReasoningEffort,
   resolveSampling,
   toRequestBody,
 } from '@/lib/samplingDefaults'
+import {
+  cloudReasoningCapable,
+  type CloudThinkingOffSelection,
+  type CloudThinkingOffToggles,
+} from '@/lib/cloudReasoning'
 import { ovmsMtpRequestFields } from '@/lib/ovmsMtp'
+import { boundMaxOutputTokens } from '@/lib/maxOutputTokens'
 import {
   llmBackendTypes,
   npuPromptLen,
@@ -21,9 +28,20 @@ type LocalBackend = Exclude<Backend, 'cloud'>
 export type InferenceForTurn = {
   samplingRequestBody: Record<string, unknown>
   temperature: number
+  maxTokens?: number
+  /** `maxTokens` bounded by the window; what a turn may generate. */
+  effectiveMaxTokens?: number
   modelSupportsThinkingToggle: boolean
   thinkingEnabled: boolean
   thinkingActive: boolean
+  /** Cloud rows: the model passes the strict reasoning gate (advertised / GLM / override). */
+  modelSupportsCloudReasoning: boolean
+  /** Whether a cloud turn asks the model to think: the gate and the toggle. */
+  cloudReasoningActive: boolean
+  /** Cloud rows: the resolved off-selection (model word → model/provider bundle → auto). */
+  cloudThinkingOff?: CloudThinkingOffSelection
+  /** Cloud rows: the server rejected this model's thinking-on request (learned). */
+  cloudThinkingAskRejected?: boolean
   effectiveReasoningEffort?: string
   backend: string
   activeModel?: string | null
@@ -33,8 +51,18 @@ export type InferenceForTurn = {
   maxContextSizeFromModel?: unknown
   getCurrentDeviceId: () => string | null | undefined
   getCurrentDeviceName: () => string | null | undefined
+  /** The Session device a turn's readiness ships, if it picked a live one. */
+  readinessDeviceChoice: (serviceName: string) => DeviceChoice | undefined
   contextSize?: number
-  activeLlmModel?: { llamaCppArgs?: string } | null
+  /** Required so a source without it fails to compile instead of silently granting no tools. */
+  activeLlmModel:
+    | {
+        llamaCppArgs?: string
+        supportsToolCalling?: boolean
+        supportsAgentic?: boolean
+      }
+    | null
+    | undefined
   /** Downloaded embedding model + the local backend that serves it (rag capability). */
   embeddingBackend: 'llamaCPP' | 'openVINO'
   activeEmbeddingModel?: string | null
@@ -53,6 +81,12 @@ export type CloudForTurn = {
 export type ToolsForTurn = {
   toolDelegationEnabled: boolean
   builtinToolEnablement: Record<string, boolean>
+  /** Per-workflow toggles; a workflow left out is enabled. */
+  builtinToolPresetEnablement: Record<string, boolean>
+  /** The chosen default workflow per "<toolName>:<mediaType>" slot. */
+  builtinToolDefaultPresets: Record<string, string>
+  /** Speech tools are opt-in on NPU. */
+  onNpu?: boolean
 }
 
 type CatalogLlm = {
@@ -61,6 +95,8 @@ type CatalogLlm = {
   supportsVision?: boolean
   supportsThinkingToggle?: boolean
   supportsReasoning?: boolean
+  supportsToolCalling?: boolean
+  supportsAgentic?: boolean
   maxContextSize?: number
   inferenceDefaults?: InferenceDefaults
   llamaCppArgs?: string
@@ -72,11 +108,19 @@ export type StoredCloudProvider = {
   id: string
   baseUrl: string
   authStyle?: string
+  /** The provider's checkbox bundle (absent shape = on); a model word wins. */
+  thinkingOffToggles?: CloudThinkingOffToggles
   models: readonly string[]
   capabilitiesFor: (name: string) => {
     supportsVision: boolean
     reasoningAdvertised: boolean
     contextLength?: number
+    /** The user's Edit-Capabilities override: ask this model to think anyway. */
+    overrideReasoning?: boolean
+    /** The resolved off-selection: the model's word, or a checkbox bundle. */
+    thinkingOff?: CloudThinkingOffSelection
+    /** The ask direction's learned state: the server rejected the ask. */
+    thinkingAskRejected?: boolean
   }
 }
 
@@ -96,16 +140,26 @@ export type StoredInferenceCatalog = {
   cloudEmbeddingBackend: LocalBackend
   presetTemperature?: number
   presetContextSize?: number
+  presetMaxTokens?: number
 }
 
 export type StoredSessionInference = {
   inference: InferenceForTurn
+  /** The user's own system prompt; empty or absent means the preset's. */
+  systemPrompt?: string
   cloud: CloudForTurn
   tools: ToolsForTurn
 }
 
 const DEFAULT_TEMPERATURE = 0.7
 const DEFAULT_CONTEXT_SIZE = 8192
+const DEFAULT_MAX_TOKENS = 1024
+
+/** Bag device keys per chat backend — the backendServices store names them by service. */
+const SERVICE_OF: Record<string, string> = {
+  llamaCPP: 'llamacpp-backend',
+  openVINO: 'openvino-backend',
+}
 
 const asRecord = <T>(value: unknown): Record<string, T> =>
   value && typeof value === 'object' ? { ...(value as Record<string, T>) } : {}
@@ -156,14 +210,11 @@ export function storedSessionInference(
       : undefined
   const cloudCaps = cloudModel && provider ? provider.capabilitiesFor(cloudModel) : undefined
 
-  const devices = service?.devices ?? []
-  const storedDeviceId = typeof bag.selectedDeviceId === 'string' ? bag.selectedDeviceId : null
-  const storedDeviceUuid =
-    typeof bag.selectedDeviceUuid === 'string' ? bag.selectedDeviceUuid : null
-  const device =
-    devices.find((entry) => entry.id === storedDeviceId) ??
-    (storedDeviceUuid ? devices.find((entry) => entry.uuid === storedDeviceUuid) : undefined) ??
-    devices.find((entry) => entry.selected)
+  // A Session that picked its own device runs on it; the machine selection is
+  // the fallback (and what a Session without a pick inherits).
+  const bagDevices = coerceDeviceMap(bag.devices)
+  const sessionDevice = local ? bagDevices[SERVICE_OF[local]] : undefined
+  const device = service ? resolveSessionDevice(service.devices, sessionDevice) : undefined
   const onNpu = backend === 'openVINO' && !!device?.id.includes('NPU')
 
   const maxContextSize = backend === 'cloud' ? cloudCaps?.contextLength : model?.maxContextSize
@@ -188,6 +239,20 @@ export function storedSessionInference(
   const thinkingActive = supportsThinkingToggle
     ? thinkingEnabled
     : model?.supportsReasoning === true
+  // The strict gate mirrors the live store's cloud rows: the provider's word,
+  // a GLM id, or the user's capability override — never the assumed
+  // `supportsReasoning` a silent provider falls back to.
+  const modelSupportsCloudReasoning =
+    backend === 'cloud' &&
+    !!cloudModel &&
+    cloudReasoningCapable({
+      model: cloudModel,
+      reasoningAdvertised: cloudCaps?.reasoningAdvertised,
+      overrideReasoning: cloudCaps?.overrideReasoning,
+    })
+  const cloudReasoningActive = modelSupportsCloudReasoning && thinkingEnabled
+  const cloudThinkingOff = cloudCaps?.thinkingOff
+  const cloudThinkingAskRejected = cloudCaps?.thinkingAskRejected === true || undefined
   const sampling = resolveSampling(model?.inferenceDefaults, thinkingActive)
 
   let temperature = numberOr(bag.temperature, catalog.presetTemperature) ?? DEFAULT_TEMPERATURE
@@ -210,7 +275,12 @@ export function storedSessionInference(
       ? {}
       : {
           ...toRequestBody(sampling, backend),
-          ...(backend === 'openVINO' ? ovmsMtpRequestFields(service?.ovmsMtpArmed === true) : {}),
+          ...(backend === 'openVINO'
+            ? ovmsMtpRequestFields(
+                service?.ovmsMtpArmed === true,
+                numberOr(bag.numAssistantTokens, undefined),
+              )
+            : {}),
         }
 
   const embeddingBackend = local ?? catalog.cloudEmbeddingBackend
@@ -219,12 +289,19 @@ export function storedSessionInference(
     asRecord<string | null>(bag.selectedEmbeddingModels)[embeddingBackend],
   )
 
+  const maxTokens = numberOr(bag.maxTokens, catalog.presetMaxTokens) ?? DEFAULT_MAX_TOKENS
   const inference: InferenceForTurn = {
     samplingRequestBody,
     temperature,
+    maxTokens,
+    effectiveMaxTokens: boundMaxOutputTokens(maxTokens, effectiveContextWindow),
     modelSupportsThinkingToggle: supportsThinkingToggle,
     thinkingEnabled,
     thinkingActive,
+    modelSupportsCloudReasoning,
+    cloudReasoningActive,
+    cloudThinkingOff,
+    ...(cloudThinkingAskRejected ? { cloudThinkingAskRejected } : {}),
     effectiveReasoningEffort: modelEffort !== undefined ? (effort ?? modelEffort) : undefined,
     backend,
     activeModel: backend === 'cloud' ? cloudModel : model?.name,
@@ -235,6 +312,12 @@ export function storedSessionInference(
     maxContextSizeFromModel: maxContextSize,
     getCurrentDeviceId: () => device?.id ?? null,
     getCurrentDeviceName: () => device?.name ?? null,
+    readinessDeviceChoice: (_serviceName: string) =>
+      sessionDevice &&
+      device &&
+      (device.id === sessionDevice.id || device.uuid === sessionDevice.uuid)
+        ? { id: device.id, uuid: device.uuid }
+        : undefined,
     contextSize,
     activeLlmModel: model ?? null,
     embeddingBackend,
@@ -244,6 +327,7 @@ export function storedSessionInference(
 
   return {
     inference,
+    ...(typeof bag.systemPrompt === 'string' ? { systemPrompt: bag.systemPrompt } : {}),
     cloud: {
       selectedProviderId: providerId,
       activeProviderBaseUrl:
@@ -255,6 +339,9 @@ export function storedSessionInference(
       toolDelegationEnabled:
         typeof bag.toolDelegationEnabled === 'boolean' ? bag.toolDelegationEnabled : true,
       builtinToolEnablement: asRecord<boolean>(bag.builtinToolEnablement),
+      builtinToolPresetEnablement: asRecord<boolean>(bag.builtinToolPresetEnablement),
+      builtinToolDefaultPresets: asRecord<string>(bag.builtinToolDefaultPresets),
+      onNpu,
     },
   }
 }

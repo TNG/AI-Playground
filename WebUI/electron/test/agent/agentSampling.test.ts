@@ -206,3 +206,43 @@ describe('MTP sampling guard', () => {
     expect((await applySampling(false)).num_assistant_tokens).toBeUndefined()
   })
 })
+
+describe('Summary requests', () => {
+  type Handler = (event: { payload: Recorded }) => Recorded | undefined
+
+  async function applySampling(systemPrompt: string, sampling: Recorded): Promise<Recorded> {
+    const { createSamplingExtension } = await import('../../agent/piSampling.ts')
+    let handler: Handler | undefined
+    createSamplingExtension(() => sampling)({
+      on: (name: string, fn: Handler) => {
+        if (name === 'before_provider_request') handler = fn
+      },
+    } as never)
+    return handler!({
+      payload: { model: 'test-model', messages: [{ role: 'system', content: systemPrompt }] },
+    })!
+  }
+
+  it('turns thinking off for a compaction summary and leaves the bag untouched', async () => {
+    const sampling = { chat_template_kwargs: { enable_thinking: true, reasoning_effort: 'low' } }
+    const summary = await applySampling(
+      'You are a context summarization assistant. Your task is to read a conversation…',
+      sampling,
+    )
+    expect(summary.chat_template_kwargs).toEqual({
+      enable_thinking: false,
+      reasoning_effort: 'low',
+    })
+    expect(sampling.chat_template_kwargs.enable_thinking).toBe(true)
+
+    const step = await applySampling('You are a coding agent.', sampling)
+    expect(step.chat_template_kwargs).toEqual({ enable_thinking: true, reasoning_effort: 'low' })
+  })
+
+  it('adds no thinking switch to a model without one', async () => {
+    const summary = await applySampling('You are a context summarization assistant.', {
+      temperature: 0.7,
+    })
+    expect(summary.chat_template_kwargs).toBeUndefined()
+  })
+})

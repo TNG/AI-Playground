@@ -12,12 +12,55 @@ import { appLoggerInstance } from '../observability/logger'
 
 export const fsJsonLogger = appLoggerInstance
 
-/** Torn-write-safe JSON write: a crash mid-write leaves the old file intact. */
-export async function atomicWriteJson(file: string, data: unknown): Promise<void> {
+const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
+const RENAME_ATTEMPTS = 10
+
+type Wait = (ms: number) => Promise<void>
+
+const sleep: Wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** Windows refuses to replace a file another handle holds open, so retry briefly. */
+async function renameWithRetry(from: string, to: string, wait: Wait): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await fs.rename(from, to)
+      return
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? ''
+      if (!TRANSIENT_RENAME_CODES.has(code) || attempt >= RENAME_ATTEMPTS) throw error
+      await wait(attempt * 20)
+    }
+  }
+}
+
+/**
+ * Torn-write-safe replacement of one file: `write` fills a unique temporary file
+ * beside the destination, which is renamed over it only once the write succeeded.
+ * The destination keeps its old contents whenever `write` or the rename fails.
+ */
+export async function atomicReplace(
+  file: string,
+  write: (tmp: string) => Promise<void>,
+  wait = sleep,
+): Promise<void> {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+  try {
+    await write(tmp)
+    await renameWithRetry(tmp, file, wait)
+  } catch (error) {
+    await fs.rm(tmp, { force: true }).catch(() => undefined)
+    throw error
+  }
+}
+
+/** Torn-write-safe text write: a crash mid-write leaves the old file intact. */
+export async function atomicWriteText(file: string, text: string, wait = sleep): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true })
-  await fs.writeFile(tmp, `${JSON.stringify(data)}\n`, 'utf8')
-  await fs.rename(tmp, file)
+  await atomicReplace(file, (tmp) => fs.writeFile(tmp, text, 'utf8'), wait)
+}
+
+export async function atomicWriteJson(file: string, data: unknown): Promise<void> {
+  await atomicWriteText(file, `${JSON.stringify(data)}\n`)
 }
 
 export type JsonRead =
@@ -33,7 +76,7 @@ export async function readJson(file: string, scope: string): Promise<JsonRead> {
   }
 }
 
-/** Timestamp ids, uuids, the legacy Home Agent singleton; never a path or `index`. */
+/** Timestamp ids, uuids, the legacy remote-thread singleton; never a path or `index`. */
 export function isSafeFileId(id: string): boolean {
   return id.length > 0 && id.length <= 200 && id !== 'index' && /^[\w.-]+$/.test(id)
 }
@@ -69,27 +112,34 @@ export type WriteChains = {
   serialize<T>(id: string, run: () => Promise<T>): Promise<T>
   clear(): void
   pendingCountForTest(): number
+  /** Settles once every write queued so far has. */
+  drainAll(): Promise<void>
 }
 
 export function makeWriteChains(): WriteChains {
   const chains = new Map<string, Promise<unknown>>()
+  function serialize<T>(id: string, run: () => Promise<T>): Promise<T> {
+    const previous = chains.get(id) ?? Promise.resolve()
+    const next = previous.then(run, run)
+    chains.set(id, next)
+    void next
+      .finally(() => {
+        if (chains.get(id) === next) chains.delete(id)
+      })
+      .catch(() => {})
+    return next
+  }
   return {
-    serialize<T>(id: string, run: () => Promise<T>): Promise<T> {
-      const previous = chains.get(id) ?? Promise.resolve()
-      const next = previous.then(run, run)
-      chains.set(id, next)
-      void next
-        .finally(() => {
-          if (chains.get(id) === next) chains.delete(id)
-        })
-        .catch(() => {})
-      return next
-    },
+    serialize,
     clear(): void {
       chains.clear()
     },
     pendingCountForTest(): number {
       return chains.size
+    },
+    async drainAll(): Promise<void> {
+      const ids = [...chains.keys()]
+      await Promise.all(ids.map((id) => serialize(id, async () => {})))
     },
   }
 }

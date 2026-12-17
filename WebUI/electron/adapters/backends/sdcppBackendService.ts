@@ -28,6 +28,7 @@ import {
   type ErrorDetails,
 } from './service.ts'
 import * as sdcpp from './sdcppPhison.ts'
+import { type DeviceChoice, resolveSessionDevice } from '../../../src/lib/deviceChoice.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -174,8 +175,8 @@ export class SdCppBackendService implements ApiService {
     this.updateStatus()
   }
 
-  private selectedDeviceId(): string | null {
-    const id = this.devices.find((d) => d.selected)?.id
+  private deviceIdFor(sessionDevice?: DeviceChoice): string | null {
+    const id = resolveSessionDevice(this.devices, sessionDevice)?.id
     return id && id !== AUTO_DEVICE_ID ? id : null
   }
 
@@ -224,7 +225,12 @@ export class SdCppBackendService implements ApiService {
   }
 
   /** Starts sd-server for these weights, or reuses the one already serving them. */
-  async startImageServer(models: sdcpp.SdCppImageModels, onProgress?: () => void): Promise<string> {
+  /** `device` is the Session's pick; absent, the machine's selection. */
+  async startImageServer(
+    models: sdcpp.SdCppImageModels,
+    onProgress?: () => void,
+    sessionDevice?: DeviceChoice,
+  ): Promise<string> {
     if (this.setUpInProgress) {
       throw new Error('sd.cpp with Phison Pascari aiDAPTIV is being installed')
     }
@@ -234,7 +240,7 @@ export class SdCppBackendService implements ApiService {
     for (const file of [models.diffusionModel, models.vae, models.llm]) {
       if (!(await filesystem.pathExists(file))) throw new Error(`Model file not found: ${file}`)
     }
-    const device = this.selectedDeviceId()
+    const device = this.deviceIdFor(sessionDevice)
     const offloadPath = this.settings.sdcppOffloadPath
     const running = this.imageProcess
     if (

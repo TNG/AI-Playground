@@ -8,6 +8,7 @@ declare type BackendServiceName =
   | 'home-agent-backend'
   | 'qwen3-tts-backend'
   | 'whisper-backend'
+  | 'hermes-backend'
   | 'sdcpp-backend'
 
 // Declare BackendStatus type
@@ -72,6 +73,7 @@ declare interface ApiServiceInformation {
   devices: InferenceDevice[]
   llamaCppSsdOffloadConfigPath?: string
   sttDevices?: InferenceDevice[]
+  ttsDevices?: InferenceDevice[]
   errorDetails: ErrorDetails | null
   installedVersion?: { version: string; releaseTag?: string }
   /** Populated by llamacpp-backend: GGUF tree under llama-cpp/ */
@@ -79,6 +81,7 @@ declare interface ApiServiceInformation {
   llamaCppPhisonArtifactReady?: boolean
   llamaCppStandardInstalledVersion?: { version: string; releaseTag?: string }
   llamaCppPhisonInstalledVersion?: { version: string; releaseTag?: string }
+  comfyUiInstalledVariant?: 'xpu' | 'cuda' | 'cpu'
   /** OpenVINO LLM was launched with `--draft_model_path`. Absent means not armed. */
   ovmsMtpArmed?: boolean
   /** OpenVINO repo whose snapshot is missing `openvino_mtp_model.xml`. */

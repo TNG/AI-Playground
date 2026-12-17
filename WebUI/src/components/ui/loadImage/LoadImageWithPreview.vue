@@ -62,8 +62,10 @@
         :id="id"
         :accept="acceptedImageTypes.join(',')"
         type="file"
-        class="hidden"
-        :aria-label="props.label ?? languages.COM_LOAD_IMAGE"
+        class="sr-only"
+        :aria-label="
+          props.label ? `${languages.COM_LOAD_IMAGE}: ${props.label}` : languages.COM_LOAD_IMAGE
+        "
         :disabled="props.disabled"
         v-on:change="(e: Event) => handleFilesEvent(imageUrlRef as Ref<string, string>)(e)"
       />

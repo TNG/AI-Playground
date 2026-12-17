@@ -188,13 +188,17 @@ try:
     def check_model_already_loaded(download_request_data: DownloadModelRequestBody):
         result_list = []
         for item in download_request_data.data:
+            try:
+                already_loaded = utils.check_mmodel_exist(
+                    item.type, item.repo_id, item.backend, item.model_path
+                )
+            except ValueError as e:
+                return jsonify({"code": -1, "message": str(e)})
             base_response = {
                 "repo_id": item.repo_id,
                 "type": item.type,
                 "backend": item.backend,
-                "already_loaded": utils.check_mmodel_exist(
-                    item.type, item.repo_id, item.backend, item.model_path
-                ),
+                "already_loaded": already_loaded,
             }
 
             if item.additionalLicenseLink is not None:

@@ -68,6 +68,9 @@ export type InferenceDefaults = z.infer<typeof InferenceDefaultsSchema>
 
 export const ModelSchema = z.object({
   name: z.string(),
+  // Override the family name / quant `modelName` derives from the file name.
+  displayName: z.string().optional(),
+  quant: z.string().optional(),
   mmproj: z.string().optional(),
   downloaded: z.boolean().optional(),
   type: z.enum(['embedding', 'undefined', ...llmBackendTypes]),

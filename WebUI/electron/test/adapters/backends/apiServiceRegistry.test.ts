@@ -114,3 +114,16 @@ describe('stopAllServices', () => {
     ])
   })
 })
+
+describe('servesPort', () => {
+  it("answers for a service's own port and its child servers, nothing else", () => {
+    const registry = new ApiServiceRegistryImpl()
+    registry.register(fakeService({ name: 'ai-backend', port: 59000 }))
+    registry.register(
+      fakeService({ name: 'llamacpp-backend', port: 39000, subServerPorts: () => [39100, 39200] }),
+    )
+
+    expect([59000, 39000, 39100, 39200].every((port) => registry.servesPort(port))).toBe(true)
+    expect(registry.servesPort(49152)).toBe(false)
+  })
+})

@@ -42,6 +42,16 @@ export function buildOvmsCandidates({
   })
 }
 
+/** One OVMS build: a weekly `releaseTag` is a different binary from the release of that version. */
+export function ovmsBuildId(version: string, releaseTag?: string): string {
+  return releaseTag ? `${version}.${releaseTag}` : version
+}
+
+/** The release in `ovms --version` output (`OpenVINO Model Server 2026.3.0.8022ddae3` → `2026.3.0`). */
+export function parseOvmsServerVersion(output: string): string | undefined {
+  return output.match(/OpenVINO Model Server\s+(\d+\.\d+\.\d+)/)?.[1]
+}
+
 /** Major Ubuntu version from /etc/os-release contents, when it states one. */
 export function parseUbuntuMajor(osRelease: string | undefined): number | undefined {
   const versionId = osRelease?.match(/^VERSION_ID="?(\d+)(?:\.\d+)?"?/m)?.[1]

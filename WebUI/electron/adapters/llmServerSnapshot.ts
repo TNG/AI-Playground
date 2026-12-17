@@ -35,6 +35,7 @@ const SERVICE_NAME: Record<LocalLlmBackend, string> = {
 type LlmServiceShape = {
   get_info(): ApiServiceInformation
   llmServerArgs?(): string[] | null
+  llmServerDevice?(): string | null
 }
 
 type ServiceLookup = (serviceName: string) => unknown
@@ -69,6 +70,30 @@ export function llmServerBaseUrl(backend: LocalLlmBackend): string | undefined {
 export function llmServerMtpArmed(backend: LocalLlmBackend): boolean {
   const service = lookup?.(SERVICE_NAME[backend]) as LlmServiceShape | undefined
   return service?.get_info().ovmsMtpArmed === true
+}
+
+/**
+ * Whether the local LLM server can take an image. llama-server only gets `--mmproj` when the
+ * projector is on disk, and a text-only turn never downloads it, so a vision model can be running
+ * without one. Unknown (no launch yet) counts as able, which leaves the catalog's word standing.
+ */
+export function llmServerAcceptsImages(backend: LocalLlmBackend): boolean {
+  if (backend !== 'llamaCPP') return true
+  const service = lookup?.(SERVICE_NAME[backend]) as LlmServiceShape | undefined
+  const args = service?.llmServerArgs?.() ?? null
+  return args === null || args.includes('--mmproj')
+}
+
+/**
+ * Whether a local LLM server is running on a GPU, where another model would compete with it
+ * for memory. A default device (`''`, OVMS `AUTO`) counts: it resolves to the GPU when one exists.
+ */
+export function localLlmOnGpu(): boolean {
+  return Object.values(SERVICE_NAME).some((serviceName) => {
+    const service = lookup?.(serviceName) as LlmServiceShape | undefined
+    const device = service?.llmServerDevice?.()
+    return device != null && !/^(cpu|npu)/i.test(device)
+  })
 }
 
 export function llmServerSnapshot(backend: LocalLlmBackend): LlmServerSnapshot {

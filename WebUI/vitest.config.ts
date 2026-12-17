@@ -6,6 +6,7 @@ export default defineConfig({
     environment: 'node',
     include: ['**/*.test.ts'],
     exclude: ['node_modules', 'dist'],
+    setupFiles: ['./electron/test/setup/isolateAppLog.ts'],
   },
   resolve: {
     alias: [

@@ -13,6 +13,7 @@ import {
   revokePermissionGrant,
 } from '../persist/grantsStore'
 import { requestPermissionsPrompt } from './promptAdapter'
+import type { RendererActor } from '../kernel/rendererSinks'
 import { awaitUser, pauseForUser, userWaitOwner } from '../kernel/userWait'
 import { downloadPauseReason } from './pauseReason'
 
@@ -34,6 +35,10 @@ export type RequestDownloadOptions = {
    * it is for no turn at all (a panel run), so it is never attributed to one.
    */
   conversationKey?: string | null
+  /** The media run the download is for; it names a panel run, which has no turn. */
+  runId?: string
+  /** The remote renderer that asked, which shows the prompt too. */
+  caller?: RendererActor
   /** The turn ended: drop the question, or stop waiting on its Model Download. */
   signal?: AbortSignal
 }
@@ -42,7 +47,7 @@ export type RequestDownloadOptions = {
  * A prompt names the turn it holds up so that turn gives up its Turn Queue place
  * while the user decides, and so the window can keep it out of sight until that
  * turn's session is open. The pause ends with the answer: a turn then waiting on
- * its Model Download is not waiting on the user (docs/adr/0005), though its place
+ * its Model Download is not waiting on the user, though its place
  * stays given up until it reclaims it for its next model call.
  */
 export async function requestDownloadConsent(
@@ -61,6 +66,8 @@ export async function requestDownloadConsent(
         onProgress: options.onProgress,
         onAnswered: answered,
         conversationKey: owner,
+        runId: options.runId,
+        caller: options.caller,
         signal: options.signal,
       },
     )
@@ -69,10 +76,10 @@ export async function requestDownloadConsent(
   }
 }
 
-export async function requestVramWarningConsent(req: {
-  presetName: string
-  message: string
-}): Promise<boolean> {
+export async function requestVramWarningConsent(
+  req: { presetName: string; message: string },
+  caller?: RendererActor,
+): Promise<boolean> {
   const key = vramWarningGrantKey(req.presetName)
   if (await hasPermissionGrant(key)) return true
   const owner = userWaitOwner()
@@ -81,7 +88,7 @@ export async function requestVramWarningConsent(req: {
     () =>
       requestPermissionsPrompt<{ confirmed: boolean; remember: boolean }>(
         { kind: 'vram-warning', presetName: req.presetName, message: req.message },
-        { conversationKey: owner },
+        { conversationKey: owner, caller },
       ),
     { kind: 'vram-warning', summary: req.presetName },
   )
@@ -91,7 +98,7 @@ export async function requestVramWarningConsent(req: {
   return answer.confirmed === true
 }
 
-/** Whether a Home Agent remote turn would take this prompt; never one for an Agent Mode turn. */
+/** Whether a Channel turn would take this prompt; never one for an Agent Mode turn. */
 async function isRemoteTurnActive(conversationKey: string | undefined): Promise<boolean> {
   try {
     return (

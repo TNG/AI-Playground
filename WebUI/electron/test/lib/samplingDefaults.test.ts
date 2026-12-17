@@ -240,7 +240,7 @@ describe('models.json', () => {
   // `--reasoning-preserve` looks like the fix for an agent re-deriving its own
   // plan, but Qwen3.8's template preserves unless told otherwise and keeps the
   // current turn's thinking either way, so passing it buys nothing and only
-  // suggests it does. See AGENTS.md for the rendered-prompt evidence.
+  // suggests it does. See docs/local-inference.md.
   it('does not pass Qwen3.8 llama.cpp flags that its template already implies', () => {
     const models = z
       .array(ModelSchema)
@@ -268,6 +268,7 @@ describe('models.json', () => {
     const draftLengths = [
       { repo: 'Qwen3.5-9B-MTP-GGUF', nMax: 6 },
       { repo: 'Qwen3.6-35B-A3B-MTP-GGUF', nMax: 2 },
+      { repo: 'Qwen4-35B-A3B-GGUF', nMax: 2 },
     ]
     for (const { repo, nMax } of draftLengths) {
       const mtp = models.filter((model) => model.name.includes(repo))

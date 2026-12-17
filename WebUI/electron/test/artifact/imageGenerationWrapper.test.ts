@@ -62,7 +62,7 @@ const activeVariantName = ref<Record<string, string>>({})
 
 vi.mock('@/assets/js/artifact/runArtifact', () => ({ runArtifact: runArtifactMock }))
 vi.mock('@/assets/js/store/comfyUiPresets', () => ({ useComfyUiPresets: () => anyMemberStore() }))
-vi.mock('@/assets/js/store/homeAgent', () => ({ useHomeAgent: () => anyMemberStore() }))
+vi.mock('@/assets/js/store/channels', () => ({ useChannels: () => anyMemberStore() }))
 vi.mock('@/assets/js/store/dialogs', () => ({
   useDialogStore: () => anyMemberStore(),
   // The runner (mocked above) is the only real consumer; the SUT imports the
@@ -117,9 +117,6 @@ vi.mock('@/assets/js/store/demoModeDefaults', () => ({
 vi.mock('@/lib/utils', () => ({
   imageUrlToDataUri: vi.fn(async (source: string) => source),
   saveImageToMediaInput: vi.fn(async (dataUri: string) => dataUri),
-}))
-vi.mock('@/lib/laminarSpans', () => ({
-  withTraceSpan: (_name: string, fn: () => unknown) => fn(),
 }))
 vi.mock('@/assets/js/imageGenerationUtils', () => ({
   getMissingComfyuiBackendModels: vi.fn(async () => []),
@@ -220,6 +217,22 @@ describe('imageGenerationPresets.generate (UI wrapper)', () => {
     expect(cancelIpcMock).toHaveBeenCalledWith('panel-1')
     // Locally the FSM leaves the processing state immediately.
     expect(store.processing).toBe(false)
+  })
+
+  it('ignores a repeat Stop while the first cancel is still settling', async () => {
+    let settle: () => void = () => {}
+    cancelIpcMock.mockClear()
+    cancelIpcMock.mockReturnValueOnce(new Promise<void>((resolve) => (settle = resolve)))
+    const store = useImageGenerationPresets()
+    store.trackArtifactRun('panel-1')
+
+    store.stopGeneration()
+    store.stopGeneration()
+
+    expect(store.stopping).toBe(true)
+    expect(cancelIpcMock).toHaveBeenCalledTimes(1)
+    settle()
+    await vi.waitFor(() => expect(store.stopping).toBe(false))
   })
 
   it('stop aborts a generate that has not reached the runner yet', async () => {
@@ -364,7 +377,7 @@ describe('imageGenerationPresets.generate (UI wrapper)', () => {
     expect(store.processing).toBe(false)
   })
 
-  it('adopts panel-owned runs it did not submit itself (Home Agent /imgGen)', async () => {
+  it('adopts panel-owned runs it did not submit itself', async () => {
     const store = useImageGenerationPresets()
     await vi.waitFor(() => expect(kernelListeners.length).toBeGreaterThan(0))
     for (const listener of kernelListeners) {

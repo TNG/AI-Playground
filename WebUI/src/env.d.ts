@@ -68,7 +68,7 @@ type DemoProfile = {
   notificationDotButtons: string[]
 }
 
-type ProductMode = 'studio' | 'essentials' | 'nvidia'
+type ProductMode = 'studio' | 'essentials' | 'nvidia' | 'agent-box'
 
 /** Mirrors electron/main LocalSettingsSchema (renderer copy for IPC typing). */
 type LocalSettings = import('./lib/sharedUsePolicy').SharedUseOptions & {
@@ -99,15 +99,6 @@ type LocalSettings = import('./lib/sharedUsePolicy').SharedUseOptions & {
   PhisonSSDdetected?: boolean
   /** Linux: user accepted obfuscated-on-disk secrets when no OS keyring is available. */
   allowPlaintextSecretStorage?: boolean
-}
-
-/** Mirrors electron/observability/laminar LaminarConfigSchema (renderer copy for IPC typing). */
-type LaminarConfig = {
-  projectApiKey: string
-  /** Scheme and host only — the SDK takes the ports separately. */
-  baseUrl: string
-  httpPort: number
-  grpcPort: number
 }
 
 type DeviceCategory = 'dgpu' | 'igpu' | 'npu' | 'cpu' | 'unknown'
@@ -398,6 +389,7 @@ type BackendServiceName =
   | 'home-agent-backend'
   | 'qwen3-tts-backend'
   | 'whisper-backend'
+  | 'hermes-backend'
   | 'sdcpp-backend'
 
 type InferenceDevice = {
@@ -430,6 +422,7 @@ type ApiServiceInformation = {
   devices: InferenceDevice[]
   llamaCppSsdOffloadConfigPath?: string
   sttDevices?: InferenceDevice[]
+  ttsDevices?: InferenceDevice[]
   errorDetails: ErrorDetails | null
   installedVersion?: { version: string; releaseTag?: string }
   llamaCppStandardArtifactReady?: boolean
@@ -438,6 +431,7 @@ type ApiServiceInformation = {
   llamaCppPhisonInstalledVersion?: { version: string; releaseTag?: string }
   /** OpenVINO LLM was launched with `--draft_model_path`. Absent means not armed. */
   ovmsMtpArmed?: boolean
+  comfyUiInstalledVariant?: 'xpu' | 'cuda' | 'cpu'
   /** OpenVINO repo whose snapshot is missing `openvino_mtp_model.xml`. */
   ovmsMtpStaleModel?: string
 }
@@ -446,6 +440,8 @@ type ApiServiceInformation = {
 // src/types/shared.ts, which is what the main process parses models.json with.
 type Model = {
   name: string
+  displayName?: string
+  quant?: string
   mmproj?: string
   type: 'undefined' | 'embedding' | 'openVINO' | 'llamaCPP' | 'cloud'
   default?: boolean

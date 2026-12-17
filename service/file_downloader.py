@@ -55,6 +55,9 @@ class FileDownloader:
             if report_thread is not None:
                 report_thread.join()
 
+        # A stopped download did not finish, so it must not be reported as completed.
+        if self.download_stop:
+            return
         if self.on_download_completed is not None:
             self.on_download_completed(self.basename, error)
 

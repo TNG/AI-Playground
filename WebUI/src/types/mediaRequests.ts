@@ -34,7 +34,10 @@ export type MediaRequestBody =
       needsVision: boolean
     }
 
-export type MediaRequestPayload = MediaRequestBody & { requestId: string }
+/** The run or turn a request belongs to, so a remote kernel asks the renderer that started it. */
+export type MediaRequestOwner = { runId?: string; conversationKey?: string }
+
+export type MediaRequestPayload = MediaRequestBody & MediaRequestOwner & { requestId: string }
 
 export type MediaResponsePayload =
   | { requestId: string; progress: true }

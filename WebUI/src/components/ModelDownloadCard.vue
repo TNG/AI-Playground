@@ -51,6 +51,7 @@ import { modelDownloads, modelKey } from '@/assets/js/models/modelDownloadQueue'
 import { downloadPercent } from '@/lib/downloadPercent'
 import { fetchModelMeta } from '@/lib/modelDownloader'
 import { sumHumanSizes } from '@/lib/humanSize'
+import { modelName } from '@/lib/modelNames'
 
 const props = defineProps<{ group: string }>()
 
@@ -62,7 +63,7 @@ const errors = useErrors()
 const wait = computed(() => modelDownloads().snapshot(props.group))
 const percent = computed(() => downloadPercent(wait.value?.progress ?? null))
 const modelNames = computed(
-  () => wait.value?.models.map((model) => model.repo_id.split('/').at(-1)).join(', ') ?? '',
+  () => wait.value?.models.map((model) => modelName(model.repo_id).label).join(', ') ?? '',
 )
 
 const totalSize = ref('')

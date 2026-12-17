@@ -56,17 +56,30 @@ export function weightsBytesFor(modelPath: string): number {
   return total || fileSize(modelPath)
 }
 
-/** Same rule the server uses when it adds `--mmproj`: first `mmproj*.gguf` sibling. */
-export function mmprojBytesFor(modelPath: string): number {
-  const dir = path.dirname(modelPath)
-  let entries: string[] = []
+function mmprojIn(dir: string): string | undefined {
   try {
-    entries = fs.readdirSync(dir)
+    const file = fs
+      .readdirSync(dir)
+      .find((entry) => entry.startsWith('mmproj') && entry.endsWith('.gguf'))
+    return file ? path.join(dir, file) : undefined
   } catch {
-    return 0
+    return undefined
   }
-  const mmproj = entries.find((file) => file.startsWith('mmproj') && file.endsWith('.gguf'))
-  return mmproj ? fileSize(path.join(dir, mmproj)) : 0
+}
+
+/**
+ * The projector the server passes as `--mmproj`: the first `mmproj*.gguf` beside the model, else
+ * in its `owner---repo` folder, where repos that keep each quant in a subfolder put it.
+ */
+export function mmprojPathFor(modelPath: string): string | undefined {
+  const dir = path.dirname(modelPath)
+  const repoDir = path.dirname(dir)
+  return mmprojIn(dir) ?? (path.basename(repoDir).includes('---') ? mmprojIn(repoDir) : undefined)
+}
+
+export function mmprojBytesFor(modelPath: string): number {
+  const mmproj = mmprojPathFor(modelPath)
+  return mmproj ? fileSize(mmproj) : 0
 }
 
 /** Enough for the `<arch>.*` keys of every model in the catalog; see `archIsSettled`. */

@@ -2,6 +2,8 @@ import { ref, watch, type Ref } from 'vue'
 import { demoAwareStorage } from '../assets/js/demoAwareStorage'
 import { useErrors } from '@/assets/js/store/errors'
 import { cloneForIpc } from '@/lib/cloneForIpc'
+import { rendersWorkstation } from '@/lib/thinClient'
+import { isDevicePreferenceSection } from '@/types/ipcRouting'
 
 /**
  * The renderer half of the kernel-owned preferences file
@@ -16,8 +18,8 @@ import { cloneForIpc } from '@/lib/cloneForIpc'
  * refs — the faithful port of the persist plugin's per-mutation
  * subscription — diffed against a JSON snapshot so unchanged state never
  * hits the file, a rejected write retries on the next flush, and the
- * flush fires immediately on `beforeunload` so a quit does not drop the
- * debounce window. Nothing writes before hydration; on a failed read the
+ * flush fires immediately on `beforeunload` (a reload) and on main's
+ * quit-time flush ask. Nothing writes before hydration; on a failed read the
  * defaults boot and the first user change writes them through, which is the
  * recovery path for a store that did not answer. A later slice that adds a
  * ref to a section the file already holds fills leftover-only keys (present
@@ -31,7 +33,8 @@ export type FileBackedPreference = {
   init: () => Promise<void>
   hydrated: Ref<boolean>
   dispose: () => void
-  /** Leftover Pinia payload captured at construction, before persist can rewrite it. */
+  /** Leftover Pinia payload captured at construction, before persist can rewrite it; null
+   * after init on a thin client for a section the workstation owns. */
   legacyRaw: string | null
 }
 
@@ -53,6 +56,9 @@ export type FileBackedPreferencesApi = {
 }
 
 const FLUSH_DEBOUNCE_MS = 300
+
+/** Every live section's flush, for main's quit-time ask. */
+const liveFlushes = new Set<() => Promise<void>>()
 
 export function makeFileBackedPreference(options: {
   section: string
@@ -86,7 +92,8 @@ export function makeFileBackedPreference(options: {
   const hydrated = ref(false)
   let initPromise: Promise<void> | null = null
   let flushTimer: ReturnType<typeof setTimeout> | null = null
-  let flushInFlight = false
+  let flushInFlight: Promise<void> | null = null
+  let flushQueued = false
   let lastFlushedJson: string | null = null
   let legacyKeyDropped = false
   // Pinia persist of the remaining pick can rewrite this key between store
@@ -190,18 +197,10 @@ export function makeFileBackedPreference(options: {
     }, FLUSH_DEBOUNCE_MS)
   }
 
-  async function flush(): Promise<void> {
-    if (!hydrated.value) return
-    if (flushInFlight) {
-      // Re-arm instead of overlapping: this flush must diff against the
-      // post-IPC state the in-flight one is about to confirm.
-      scheduleFlush()
-      return
-    }
+  async function runFlushOnce(): Promise<void> {
     const current = snapshot()
     const json = JSON.stringify(current)
     if (json === lastFlushedJson) return
-    flushInFlight = true
     const errorsStore = useErrors()
     try {
       const result = await resolveApi().write(section, current)
@@ -227,15 +226,39 @@ export function makeFileBackedPreference(options: {
         surface: 'silent',
         technicalMessage: `the ${errorScope} file store rejected the '${section}' write`,
       })
-    } finally {
-      flushInFlight = false
     }
+  }
+
+  // Chains one more pass behind an in-flight write rather than re-arming the timer, which dies at unload.
+  function flush(): Promise<void> {
+    if (!hydrated.value) return Promise.resolve()
+    if (flushInFlight) {
+      flushQueued = true
+      return flushInFlight
+    }
+    flushInFlight = (async () => {
+      try {
+        do {
+          flushQueued = false
+          await runFlushOnce()
+        } while (flushQueued)
+      } finally {
+        flushInFlight = null
+      }
+    })()
+    return flushInFlight
   }
 
   async function init(): Promise<void> {
     if (initPromise) return initPromise
     initPromise = (async () => {
       const errorsStore = useErrors()
+      // A thin client's legacy payload is its own: it must not overwrite the workstation's
+      // section, and stays put for the day this device is its own kernel again.
+      if (!isDevicePreferenceSection(section) && (await rendersWorkstation())) {
+        legacyRaw = null
+        legacyKeyDropped = true
+      }
       let sections: Record<string, unknown> | null = null
       let hydratedFileSection: Record<string, unknown> | null = null
       try {
@@ -263,7 +286,11 @@ export function makeFileBackedPreference(options: {
           hydratedFileSection = fileSection as Record<string, unknown>
           applySection(hydratedFileSection)
         }
-        if (legacyKey && (!sectionPresent || options.alwaysMigrateLegacy === true)) {
+        if (
+          legacyKey &&
+          !legacyKeyDropped &&
+          (!sectionPresent || options.alwaysMigrateLegacy === true)
+        ) {
           // One-shot legacy upload (§6.1: "localStorage migrates once").
           let legacySection: Record<string, unknown> | null = null
           if (legacyRaw) {
@@ -341,6 +368,8 @@ export function makeFileBackedPreference(options: {
     deep: true,
   })
 
+  liveFlushes.add(flush)
+
   const flushNow = (): void => {
     if (flushTimer) {
       clearTimeout(flushTimer)
@@ -358,8 +387,11 @@ export function makeFileBackedPreference(options: {
   return {
     init,
     hydrated,
-    legacyRaw,
+    get legacyRaw() {
+      return legacyRaw
+    },
     dispose: () => {
+      liveFlushes.delete(flush)
       stopWatch()
       if (flushTimer) clearTimeout(flushTimer)
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
@@ -367,4 +399,24 @@ export function makeFileBackedPreference(options: {
       }
     },
   }
+}
+
+export async function flushPendingPreferences(): Promise<void> {
+  await Promise.all([...liveFlushes].map((flush) => flush()))
+}
+
+let flushBridgeStarted = false
+
+/** Answers main's quit-time flush ask; the ack is sent even when a write failed. */
+export function startPreferencesFlushBridge(): void {
+  if (flushBridgeStarted) return
+  flushBridgeStarted = true
+  const api = window.electronAPI.preferences
+  api.onFlushAsk(async (ask) => {
+    try {
+      await flushPendingPreferences()
+    } finally {
+      api.flushDone({ requestId: ask.requestId })
+    }
+  })
 }

@@ -1,6 +1,12 @@
 import { defineStore, acceptHMRUpdate } from 'pinia'
 import { ref, computed } from 'vue'
-import { MODE_TO_CATEGORIES, MODE_TO_PRESET_TYPE, presetToMode } from '@/lib/presetModes'
+import {
+  MODE_TO_CATEGORIES,
+  MODE_TO_PRESET_TYPE,
+  listModeFor,
+  presetToMode,
+} from '@/lib/presetModes'
+import { HARNESS_CHAT_PRESET } from '@/lib/harnessChatPreset'
 import { usePresets, type Preset, type ChatPreset } from './presets'
 import { useTextInference } from './textInference'
 import { useImageGenerationPresets } from './imageGenerationPresets'
@@ -28,13 +34,20 @@ type LlmBackend = keyof typeof backendToService
 const HIGH_MEMORY_PRESETS = new Set([
   'Pro Image',
   'Pro 2 Image',
+  'Pro 3 Image',
   'Edit By Prompt',
   'Edit by Prompt 2',
+  'Edit by Prompt 3',
   'Image To 3D Model',
 ])
 
 /** Presets for video generation (best on discrete GPUs with 16GB+ vRAM) */
-const VIDEO_VRAM_PRESETS = new Set(['LTX-Video', 'Wan2.1-VACE'])
+const VIDEO_VRAM_PRESETS = new Set([
+  'LTX-Video',
+  'Wan2.1-VACE',
+  'MiniMax H3 Video',
+  'MiniMax H3 Image to Video',
+])
 
 export type PresetSwitchOptions = {
   /** Specific variant to select */
@@ -58,6 +71,13 @@ export const usePresetSwitching = defineStore('presetSwitching', () => {
   const demoMode = useDemoMode()
   const setupWizard = useSetupWizard()
   const errors = useErrors()
+
+  /** The variant the open Session last used a preset with (ADR-0004), bound by the Session Settings store. */
+  let sessionVariant: ((presetName: string) => string | undefined) | null = null
+
+  function bindSessionVariant(resolver: ((presetName: string) => string | undefined) | null) {
+    sessionVariant = resolver
+  }
 
   // Switching state
   const isSwitching = ref(false)
@@ -84,8 +104,9 @@ export const usePresetSwitching = defineStore('presetSwitching', () => {
   ): void {
     presets.activePresetName = presetName
 
-    if (options.variant) {
-      presets.setActiveVariant(presetName, options.variant)
+    const variant = options.variant ?? sessionVariant?.(presetName)
+    if (variant) {
+      presets.setActiveVariant(presetName, variant)
     } else if (preset.variants && preset.variants.length > 0) {
       const currentVariant = presets.activeVariantName[presetName]
       if (!currentVariant) {
@@ -109,8 +130,9 @@ export const usePresetSwitching = defineStore('presetSwitching', () => {
       imageGeneration.loadSettingsForActivePreset()
     }
 
-    if (!options.skipLastUsedUpdate && preset.category) {
-      presets.setLastUsedPreset(preset.category, presetName)
+    if (!options.skipLastUsedUpdate) {
+      if (preset.category) presets.setLastUsedPreset(preset.category, presetName)
+      presets.setLastUsedPresetForMode(listModeFor(preset), presetName)
     }
   }
 
@@ -212,18 +234,28 @@ export const usePresetSwitching = defineStore('presetSwitching', () => {
   }
 
   /**
-   * Switch to the last-used preset for a given category/mode.
-   * Falls back to the first preset in that category if no last-used exists.
+   * Switch to the last-used preset for a given category/mode. The last-used name
+   * must still be in the catalog — a product-mode change can drop presets
+   * (agent presets in the reduced modes), and switching to a name that no longer
+   * exists would throw and leave the app on a vanished preset. Falls back to
+   * Assistant for the chat category (it ships in every mode), else the first
+   * preset in the category.
    */
   async function switchToLastUsedForCategory(
     categories: string[],
     presetType?: 'chat' | 'comfy',
     options: PresetSwitchOptions = {},
   ): Promise<{ success: boolean; error?: string }> {
-    // Try to find last-used preset
+    const inCatalog = (name: string) =>
+      presets.presets.some((p) => p.name === name && (!presetType || p.type === presetType))
+
     const lastUsed = presets.getLastUsedPreset(categories)
-    if (lastUsed) {
+    if (lastUsed && inCatalog(lastUsed)) {
       return switchPreset(lastUsed, options)
+    }
+
+    if (presetType === 'chat' && inCatalog(HARNESS_CHAT_PRESET)) {
+      return switchPreset(HARNESS_CHAT_PRESET, options)
     }
 
     // Fallback to first preset in category
@@ -292,6 +324,7 @@ export const usePresetSwitching = defineStore('presetSwitching', () => {
     // Actions
     switchPreset,
     switchVariant,
+    bindSessionVariant,
     switchToLastUsedForCategory,
     reconcileActivePresetAfterCatalogReload,
     syncModeWithActivePreset,

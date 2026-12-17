@@ -1,0 +1,18 @@
+{
+  "mode": "agent-box",
+  "priority": 3,
+  "recommendForIntelDeviceIds": [],
+  "recommendForNvidia": false,
+  "experimental": false,
+  "displayOrder": 30,
+  "requiresNvidiaGpu": false,
+  "ui": {
+    "i18n": {
+      "titleOne": "PRODUCT_MODE_AGENT_BOX_TITLE_ONE",
+      "titleTwo": "PRODUCT_MODE_AGENT_BOX_TITLE_TWO",
+      "subtitle": "PRODUCT_MODE_AGENT_BOX_SUBTITLE",
+      "description": "PRODUCT_MODE_AGENT_BOX_DESCRIPTION",
+      "supportedHardware": "PRODUCT_MODE_AGENT_BOX_SUPPORTED_HARDWARE"
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { getKernelEventWindow } from '../kernel/kernelBus'
+import { drivenByRemotePeer } from '../kernel/rendererSinks'
 import { typedSend } from '../kernel/typedIpc'
 import { whileRendererAnswers } from '../kernel/userWait'
 import type { ChatAnswerPayload, ChatAskBody, ChatAskPhase } from '@/types/chatRequests'
@@ -13,6 +14,7 @@ import type { ChatAnswerPayload, ChatAskBody, ChatAskPhase } from '@/types/chatR
  */
 
 type PendingRequest = {
+  conversationKey?: string
   resolve: (result: unknown) => void
   reject: (error: Error) => void
   onPhase?: (phase: ChatAskPhase) => void
@@ -34,7 +36,11 @@ export function askRenderer<T>(
 
 function ask<T>(
   body: ChatAskBody,
-  options: { onPhase?: (phase: ChatAskPhase) => void; abortSignal?: AbortSignal },
+  options: {
+    onPhase?: (phase: ChatAskPhase) => void
+    abortSignal?: AbortSignal
+    conversationKey?: string
+  },
 ): Promise<T> {
   const win = getKernelEventWindow()
   if (!win || win.isDestroyed()) {
@@ -53,6 +59,7 @@ function ask<T>(
     }
     options.abortSignal?.addEventListener('abort', onAbort, { once: true })
     pending.set(requestId, {
+      conversationKey: options.conversationKey,
       resolve: (result) => {
         options.abortSignal?.removeEventListener('abort', onAbort)
         ;(resolve as (value: unknown) => void)(result)
@@ -64,7 +71,12 @@ function ask<T>(
       onPhase: options.onPhase,
     })
     try {
-      typedSend(win.webContents, 'chat:ask', { ...body, requestId })
+      const { conversationKey } = options
+      typedSend(win.webContents, 'chat:ask', {
+        ...body,
+        requestId,
+        ...(conversationKey ? { conversationKey } : {}),
+      })
     } catch (error) {
       pending.delete(requestId)
       reject(error instanceof Error ? error : new Error(String(error)))
@@ -83,16 +95,30 @@ export function handleChatAnswer(payload: ChatAnswerPayload): void {
   }
   pending.delete(payload.requestId)
   if ('error' in payload) {
-    entry.reject(new Error(payload.error))
+    entry.reject(payload.declined ? declinedDownloadError(payload.error) : new Error(payload.error))
   } else {
     entry.resolve(payload.result)
   }
 }
 
-/** Settles every outstanding question — the renderer that was asked is gone. */
+type DeclinedDownloadError = Error & { declinedDownload: true }
+
+function declinedDownloadError(message: string): DeclinedDownloadError {
+  return Object.assign(new Error(message), { declinedDownload: true as const })
+}
+
+/** Whether a question failed because the user declined the model download it needed. */
+export function isDeclinedDownload(error: unknown): boolean {
+  return (error as Partial<DeclinedDownloadError> | null)?.declinedDownload === true
+}
+
+/** Settles every question the window's page was asked; it is gone. A remote renderer's stay. */
 export function rejectAllChatAsks(reason: string): void {
-  for (const entry of pending.values()) entry.reject(new Error(reason))
-  pending.clear()
+  for (const [requestId, entry] of [...pending]) {
+    if (drivenByRemotePeer([entry.conversationKey])) continue
+    pending.delete(requestId)
+    entry.reject(new Error(reason))
+  }
 }
 
 // Test seam.

@@ -4,6 +4,7 @@ import { setToolBridgeWindow, submitAgentToolResult } from './piCustomTools.ts'
 import { listCapabilities, type CapabilityInfo } from './capabilities/index.ts'
 import type { AgentToolSpec } from '@/types/agentIpc'
 import { piAgentDir } from './piSessionStore.ts'
+import { noMediaSource } from './capabilities/mediaTurnSource.ts'
 import { setMainWin } from './piAgentState.ts'
 import {
   cancelAgentTurn,
@@ -76,6 +77,7 @@ export function listAgentCapabilities(options: {
       toolSpecs: options.toolSpecs ?? [],
       agentDir: piAgentDir(),
       keepModelsLoaded: false,
+      media: noMediaSource,
       ...(options.embeddingModel ? { embeddingModel: options.embeddingModel } : {}),
     },
     options.mcpServerIds ?? [],
@@ -91,6 +93,7 @@ export {
   submitAgentToolResult,
 }
 
+export { deleteAgentTurns, reconcileStrandedRegenerates } from './harnessTurns.ts'
 export { COMPACTION_TOOL_NAME } from './piStreamTranslate.ts'
 export { onAgentTurnEnd, type AgentTurnEnd, type AgentTurnOutcome } from './agentTurnOutcome.ts'
 export type { ToolDefinition }

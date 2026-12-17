@@ -1,25 +1,33 @@
-import type { ExtensionFactory, ToolDefinition } from '@earendil-works/pi-coding-agent'
+import type { ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { appLoggerInstance } from '../../observability/logger.ts'
 import type { SkillSource } from '../piCustomTools.ts'
-import { createCapabilitiesExtension } from './core.ts'
+import { createCapabilitiesExtension, type ToolLoadout } from './core.ts'
+import { filesCapability } from './files.ts'
 import { gameStudioCapability, gameStudioQuickCapability } from './gameStudio.ts'
 import { mediaCapability } from './media.ts'
 import { mcpCapability, mcpCapabilityId, mcpServerIdOf } from './mcp.ts'
 import { memoryCapability } from './memory.ts'
 import { notifyCapability } from './notify.ts'
+import { overviewCapability } from './overview.ts'
 import { ragCapability } from './rag.ts'
 import { webDebugCapability } from './webDebug.ts'
 import { webCapability } from './web.ts'
+import { webScreenshotCapability } from './webScreenshot.ts'
 import type { PlanningEnd } from '../planningPhase.ts'
+import { capabilityModelGateReason, type ModelGateReason } from '@/lib/modelToolUse'
+import { FILES_CAPABILITY_ID } from '@/types/agentCapabilities'
 import {
   estimateToolTokens,
   expandCapabilityIds,
   shouldDeferCapabilityTools,
   shapesSession,
   type AgentCapability,
+  type AgentToolSpec,
+  type CapabilityAvailability,
   type CapabilityCommand,
   type CapabilityHost,
   type ResolvedCapability,
+  type ToolAvailability,
 } from './types.ts'
 
 // ── Capability registry ──────────────────────────────────────────────────────
@@ -42,11 +50,14 @@ export { DEFAULT_CAPABILITY_IDS } from '@/types/agentCapabilities'
 
 /** Built-in capabilities, in the order their tools are registered. */
 const BUILT_IN_CAPABILITIES: AgentCapability[] = [
+  filesCapability,
   webDebugCapability,
   webCapability,
+  webScreenshotCapability,
   mediaCapability,
   memoryCapability,
   ragCapability,
+  overviewCapability,
   notifyCapability,
   gameStudioCapability,
   gameStudioQuickCapability,
@@ -70,18 +81,22 @@ export function capabilityCatalog(requestedIds: readonly string[] = []): AgentCa
 export type CapabilityResolution = {
   /** Capabilities contributing to this session, requirements included. */
   resolved: ResolvedCapability[]
+  availability: CapabilityAvailability[]
   extensionFactories: ExtensionFactory[]
   extensionPaths: string[]
-  /** Skills to materialise: every enabled capability's, dormant ones included. */
+  /** Skills to materialise: every built capability's, hidden ones included. */
   skillSources: SkillSource[]
-  /** Skill names to announce in the system prompt (dormant ones stay quiet). */
+  /** Skill names to announce in the system prompt (hidden ones stay quiet). */
   announcedSkillNames: string[]
-  /** Tool names to hide until the `capabilities` tool activates them. */
-  dormantToolNames: string[]
+  hiddenToolNames: string[]
   /** Capability ids whose tools wait for the `capabilities` tool to load them. */
   dormantIds: string[]
-  /** Prompt text for the dormant capabilities, '' when everything is eager. */
-  dormantPromptSection: string
+  followSettings: (
+    session: ToolLoadout,
+    enabledIds: readonly string[],
+    toolSpecs?: readonly AgentToolSpec[],
+  ) => boolean
+  isOn: (id: string) => boolean
   /**
    * Set when one of the capabilities owns the session: the preset's instructions
    * are the whole system prompt and the builtin toolbox is cut to these tools
@@ -94,6 +109,61 @@ export type CapabilityResolution = {
   planHandoff?: string
 }
 
+const MODEL_GATE_TEXT: Record<ModelGateReason, string> = {
+  AGENT_CAPABILITY_NO_TOOL_CALLING: 'This model cannot call tools; choose another model.',
+  AGENT_CAPABILITY_NOT_AGENTIC: 'Needs a model suited to agent work; choose another model.',
+}
+
+// One only the user can switch on is judged on the model alone; the rest shows in Session Settings.
+function unavailableReasonOf(capability: AgentCapability, host: CapabilityHost, wanted: boolean) {
+  const gate = host.modelToolUse && capabilityModelGateReason(capability.id, host.modelToolUse)
+  if (gate) return MODEL_GATE_TEXT[gate]
+  return wanted || capability.requestable ? capability.unavailableReason?.(host) : undefined
+}
+
+function offeredWhenOff(capability: AgentCapability, host: CapabilityHost): boolean {
+  if (shapesSession(capability) || capability.presetOwned || mcpServerIdOf(capability.id)) {
+    return false
+  }
+  return capability.id !== FILES_CAPABILITY_ID || host.ownsPrompt === true
+}
+
+function splitOffTools(
+  built: ResolvedCapability,
+  host: CapabilityHost,
+  into: ToolAvailability[],
+): ResolvedCapability {
+  const capabilityId = built.capability.id
+  const states = built.capability.toolStates?.(host) ?? []
+  const byName = new Map(built.tools.map((tool) => [tool.name, tool]))
+  const off = new Set(
+    states
+      .filter((state) => state.state === 'switched-off' && byName.has(state.name))
+      .map(({ name }) => name),
+  )
+  for (const state of states) {
+    if (state.state !== 'switched-off') into.push({ ...state, capabilityId })
+    else if (off.has(state.name))
+      into.push({ ...state, capabilityId, tool: byName.get(state.name)! })
+  }
+  return { ...built, tools: built.tools.filter((tool) => !off.has(tool.name)) }
+}
+
+async function buildCapability(
+  capability: AgentCapability,
+  host: CapabilityHost,
+): Promise<ResolvedCapability | undefined> {
+  try {
+    const tools = (await capability.buildTools?.(host)) ?? []
+    const builtSkills = (await capability.buildSkills?.(host)) ?? []
+    return { capability, tools, skills: [...(capability.skills ?? []), ...builtSkills] }
+  } catch (error) {
+    // One broken capability must not cost the user the whole turn.
+    logger.warn(`capability '${capability.id}' failed to build: ${error}`, LOG_SOURCE)
+    return undefined
+  }
+}
+
 /**
  * Build the session's capabilities. Tools are built up front (they are needed to
  * size the tool set against the context window), then handed to a per-capability
@@ -104,29 +174,34 @@ export async function resolveCapabilities(
   enabledIds: readonly string[],
 ): Promise<CapabilityResolution> {
   const catalog = capabilityCatalog(enabledIds)
-  const wantedIds = expandCapabilityIds(catalog, enabledIds)
-  const byId = new Map(catalog.map((capability) => [capability.id, capability]))
+  const wantedIds = new Set(expandCapabilityIds(catalog, enabledIds))
+  const shaped = catalog.some(
+    (capability) => wantedIds.has(capability.id) && shapesSession(capability),
+  )
 
   const resolved: ResolvedCapability[] = []
-  for (const id of wantedIds) {
-    const capability = byId.get(id)
-    if (!capability) continue
-    const reason = capability.unavailableReason?.(host)
+  const switchedOff: ResolvedCapability[] = []
+  const availability: CapabilityAvailability[] = []
+  const toolAvailability: ToolAvailability[] = []
+  for (const capability of catalog) {
+    const wanted = wantedIds.has(capability.id)
+    if (!wanted && (shaped || !offeredWhenOff(capability, host))) continue
+    const reason = unavailableReasonOf(capability, host, wanted)
     if (reason) {
-      logger.info(`capability '${id}' unavailable: ${reason}`, LOG_SOURCE)
+      logger.info(`capability '${capability.id}' unavailable: ${reason}`, LOG_SOURCE)
+      availability.push({ capability, state: 'unavailable', tools: [], reason })
       continue
     }
-    let tools: ToolDefinition[] = []
-    let builtSkills: SkillSource[] = []
-    try {
-      tools = (await capability.buildTools?.(host)) ?? []
-      builtSkills = (await capability.buildSkills?.(host)) ?? []
-    } catch (error) {
-      // One broken capability must not cost the user the whole turn.
-      logger.warn(`capability '${id}' failed to build: ${error}`, LOG_SOURCE)
+    if (!wanted && !capability.requestable) {
+      availability.push({ capability, state: 'switched-off', tools: [] })
       continue
     }
-    resolved.push({ capability, tools, skills: [...(capability.skills ?? []), ...builtSkills] })
+    const built = await buildCapability(capability, host)
+    if (!built) continue
+    // A Capability-shaped session asks nothing: its switched-off Tools are dropped, not hidden.
+    const split = splitOffTools(built, host, shaped ? [] : toolAvailability)
+    if (wanted) resolved.push(split)
+    else switchedOff.push(split)
   }
 
   const capabilityToolTokens = estimateToolTokens(resolved.flatMap((entry) => entry.tools))
@@ -138,38 +213,63 @@ export async function resolveCapabilities(
     ? resolved.filter((entry) => entry.capability.lazyEligible && entry.tools.length > 0)
     : []
   const dormantIds = new Set(dormant.map((entry) => entry.capability.id))
+  const takenNames = new Set(resolved.flatMap(({ tools }) => tools.map((tool) => tool.name)))
+  const requestable = switchedOff
+    .map((entry) => ({ ...entry, tools: entry.tools.filter((tool) => !takenNames.has(tool.name)) }))
+    .filter(
+      (entry) =>
+        entry.tools.length > 0 ||
+        toolAvailability.some(
+          (tool) => tool.capabilityId === entry.capability.id && tool.state === 'switched-off',
+        ),
+    )
+  availability.push(
+    ...resolved.map(({ capability, tools }) => ({
+      capability,
+      state: dormantIds.has(capability.id) ? ('held-back' as const) : ('active' as const),
+      tools,
+    })),
+    ...requestable.map(({ capability, tools }) => ({
+      capability,
+      state: 'switched-off' as const,
+      tools,
+    })),
+  )
+  const order = new Map(catalog.map((capability, index) => [capability.id, index]))
+  availability.sort((a, b) => order.get(a.capability.id)! - order.get(b.capability.id)!)
 
-  const extensionFactories: ExtensionFactory[] = resolved.map(({ capability, tools }) => {
-    return (pi) => {
-      for (const tool of tools) pi.registerTool(tool)
-      capability.extend?.(pi, host)
-    }
-  })
+  const requestableTools = toolAvailability.filter((item) => item.state === 'switched-off')
+  const extensionFactories: ExtensionFactory[] = [
+    ...resolved.map(({ capability, tools }): ExtensionFactory => {
+      return (pi) => {
+        for (const tool of tools) pi.registerTool(tool)
+        capability.extend?.(pi, host)
+      }
+    }),
+    ...requestable.map(({ tools }): ExtensionFactory => {
+      return (pi) => {
+        for (const tool of tools) pi.registerTool(tool)
+      }
+    }),
+    ...(requestableTools.length > 0
+      ? [
+          ((pi) => {
+            for (const { tool } of requestableTools) pi.registerTool(tool!)
+          }) satisfies ExtensionFactory,
+        ]
+      : []),
+  ]
   const extensionPaths = resolved.flatMap(
     ({ capability }) => capability.extensionPaths?.(host) ?? [],
   )
 
-  const dormantToolNames = [
-    ...new Set(dormant.flatMap(({ tools }) => tools.map((tool) => tool.name))),
+  const hidden = [...dormant, ...requestable]
+  const hiddenToolNames = [
+    ...new Set([
+      ...hidden.flatMap(({ tools }) => tools.map((tool) => tool.name)),
+      ...requestableTools.map(({ name }) => name),
+    ]),
   ]
-
-  let dormantPromptSection = ''
-  if (dormant.length > 0) {
-    const skillLocations = Object.fromEntries(
-      dormant.map(({ capability, skills }) => [
-        capability.id,
-        skills.map((skill) => `${skill.name}/SKILL.md`),
-      ]),
-    )
-    const core = createCapabilitiesExtension({ resolved, dormant, skillLocations })
-    extensionFactories.push(core.factory)
-    dormantPromptSection = core.promptSection
-    logger.info(
-      `capability tools (~${capabilityToolTokens} tokens) exceed the context budget; ` +
-        `keeping ${[...dormantIds].join(', ')} dormant`,
-      LOG_SOURCE,
-    )
-  }
 
   // A session has one shape. Two capabilities that each define one used to
   // silently first-wins; fail the build instead so a mixed preset is visible.
@@ -183,21 +283,59 @@ export async function resolveCapabilities(
   const planningEnd = shapers[0]?.capability.planningEnd
   const planHandoff = shapers[0]?.capability.planHandoff
 
+  const skillLocations = Object.fromEntries(
+    hidden.map(({ capability, skills }) => [
+      capability.id,
+      skills.map((skill) => `${skill.name}/SKILL.md`),
+    ]),
+  )
+  const core = createCapabilitiesExtension({
+    sessionId: host.sessionId,
+    availability,
+    tools: toolAvailability,
+    skillLocations,
+    promptSection: !ownSession,
+  })
+  extensionFactories.push(core.factory)
+  if (dormant.length > 0) {
+    logger.info(
+      `capability tools (~${capabilityToolTokens} tokens) exceed the context budget; ` +
+        `keeping ${[...dormantIds].join(', ')} dormant`,
+      LOG_SOURCE,
+    )
+  }
+
   return {
     resolved,
+    availability,
     extensionFactories,
     extensionPaths,
     ...(ownSession ? { ownSession } : {}),
     ...(planningEnd ? { planningEnd } : {}),
     ...(planHandoff ? { planHandoff } : {}),
-    skillSources: resolved.flatMap(({ skills }) => skills),
+    skillSources: [...resolved, ...requestable].flatMap(({ skills }) => skills),
     announcedSkillNames: resolved
       .filter(({ capability }) => !dormantIds.has(capability.id))
       .flatMap(({ skills }) => skills.map((skill) => skill.name)),
-    dormantToolNames,
+    hiddenToolNames,
     dormantIds: [...dormantIds],
-    dormantPromptSection,
+    followSettings: (session, ids, toolSpecs) =>
+      core.followSettings(session, new Set(expandCapabilityIds(catalog, ids)), toolSpecs),
+    isOn: core.isOn,
   }
+}
+
+// A requestable Capability is registered on or off, so it counts only in a session one shapes.
+export function capabilityRegistrationKey(enabledIds: readonly string[]): string[] {
+  const catalog = capabilityCatalog(enabledIds)
+  const wanted = new Set(expandCapabilityIds(catalog, enabledIds))
+  if (catalog.some((capability) => wanted.has(capability.id) && shapesSession(capability))) {
+    return [...enabledIds]
+  }
+  const requestable = new Set(
+    catalog.filter((capability) => capability.requestable).map(({ id }) => id),
+  )
+  return enabledIds.filter((id) => !requestable.has(id))
 }
 
 export { CAPABILITIES_TOOL_NAME } from './core.ts'
@@ -218,6 +356,8 @@ export type CapabilityInfo = {
   requires: string[]
   /** Slash commands the capability answers, runnable straight from settings. */
   commands: CapabilityCommand[]
+  /** Set when only a preset naming the capability offers it (see `AgentCapability.presetOwned`). */
+  presetOwned?: boolean
   unavailableReason?: string
 }
 
@@ -235,6 +375,7 @@ export function listCapabilities(
         summary: capability.summary,
         requires: capability.requires ?? [],
         commands: capability.commands ?? [],
+        ...(capability.presetOwned ? { presetOwned: true } : {}),
         ...(reason ? { unavailableReason: reason } : {}),
       }
     })

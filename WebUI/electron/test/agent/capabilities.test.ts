@@ -27,7 +27,10 @@ vi.mock('../../agent/piRuntime.ts', () => ({
   loadPi: async () => ({ defineTool: (definition: unknown) => definition }),
 }))
 
-vi.mock('../../agent/agentBrowser.ts', () => ({ runBrowserAction: vi.fn() }))
+vi.mock('../../agent/agentBrowser.ts', () => ({
+  runBrowserAction: vi.fn(),
+  captureWebsite: vi.fn(),
+}))
 vi.mock('../../adapters/mcp/mcpManager.ts', () => ({
   getMcpServerTools: vi.fn(async () => {
     const { jsonSchema } = await import('ai')
@@ -44,14 +47,18 @@ vi.mock('../../adapters/mcp/mcpManager.ts', () => ({
 const {
   DEFAULT_CAPABILITY_IDS,
   capabilityCatalog,
+  capabilityRegistrationKey,
   listCapabilities,
   resolveCapabilities,
   CAPABILITIES_TOOL_NAME,
 } = await import('../../agent/capabilities/index.ts')
 const { expandCapabilityIds, estimateToolTokens, shouldDeferCapabilityTools } =
   await import('../../agent/capabilities/types.ts')
-const { createCapabilitiesExtension } = await import('../../agent/capabilities/core.ts')
+const { capabilitiesPromptSection, createCapabilitiesExtension } =
+  await import('../../agent/capabilities/core.ts')
+const { hideCapabilityTools } = await import('../../agent/capabilities/hiddenTools.ts')
 const { testables: memoryTestables } = await import('../../agent/capabilities/memory.ts')
+const { turnMediaSource } = await import('../../agent/capabilities/mediaTurnSource')
 
 type Host = Parameters<typeof resolveCapabilities>[0]
 
@@ -81,6 +88,7 @@ const MEDIA_TOOL_SPEC = {
 function hostWith(overrides: Partial<Host> = {}): Host {
   return {
     sessionId: 'session-1',
+    media: turnMediaSource('session-1'),
     workspaceDir: path.join(agentDir, 'workspace'),
     agentDir,
     toolSpecs: [MEDIA_TOOL_SPEC] as Host['toolSpecs'],
@@ -111,6 +119,17 @@ function fakeExtensionApi() {
   }
 }
 
+/** The tool names a session built from `resolution` starts with, the meta-tool aside. */
+function loadedTools(resolution: Awaited<ReturnType<typeof resolveCapabilities>>): string[] {
+  const registry = fakeExtensionApi()
+  for (const factory of resolution.extensionFactories) factory(registry.api as never)
+  hideCapabilityTools(
+    { getActiveToolNames: registry.activeTools, setActiveToolsByName: registry.api.setActiveTools },
+    resolution,
+  )
+  return registry.activeTools().filter((name) => name !== CAPABILITIES_TOOL_NAME)
+}
+
 beforeEach(() => {
   fs.rmSync(path.join(agentDir, 'pi-hermes-memory'), { recursive: true, force: true })
   fs.rmSync(path.join(agentDir, 'projects-memory'), { recursive: true, force: true })
@@ -132,8 +151,8 @@ describe('the capability catalog', () => {
     expect(ids.indexOf('mcp:filesystem')).toBeLessThan(ids.indexOf('media'))
   })
 
-  it('defaults to media, web debugging, document search, web access and notifications, with memory opt-in', () => {
-    expect([...DEFAULT_CAPABILITY_IDS]).toEqual(['media', 'web-debug', 'rag', 'web', 'notify'])
+  it('defaults to files, media, document search, web access and website screenshots', () => {
+    expect([...DEFAULT_CAPABILITY_IDS]).toEqual(['files', 'media', 'rag', 'web', 'web-screenshot'])
   })
 
   it('reports availability and commands for the settings UI', () => {
@@ -155,6 +174,19 @@ describe('the capability catalog', () => {
     const listed = listCapabilities(hostWith()).map(({ id }) => id)
     expect(listed).not.toContain('game-studio')
     expect(listed).not.toContain('game-studio-quick')
+  })
+
+  it('marks the overview capability as preset-owned while still listing it', () => {
+    const overview = listCapabilities(hostWith()).find(({ id }) => id === 'overview')
+    expect(overview?.presetOwned).toBe(true)
+  })
+
+  it('lists website screenshots in the catalog after web access, with label and summary', () => {
+    const entry = listCapabilities(hostWith()).find(({ id }) => id === 'web-screenshot')
+    expect(entry?.label).toBe('Website screenshots')
+    expect(entry?.summary).toMatch(/picture/i)
+    const ids = capabilityCatalog().map(({ id }) => id)
+    expect(ids.indexOf('web')).toBeLessThan(ids.indexOf('web-screenshot'))
   })
 
   it('names exactly the capabilities that end a planning phase', () => {
@@ -228,19 +260,9 @@ describe('resolveCapabilities', () => {
       'web-debug',
       'media',
     ])
-    expect(resolution.extensionFactories).toHaveLength(2)
-    expect(resolution.skillSources.map((skill) => skill.name)).toEqual([
-      'browser-debugging',
-      'media-generation',
-    ])
     expect(resolution.announcedSkillNames).toEqual(['browser-debugging', 'media-generation'])
     expect(resolution.dormantIds).toEqual([])
-    expect(resolution.dormantToolNames).toEqual([])
-    expect(resolution.dormantPromptSection).toBe('')
-
-    const registry = fakeExtensionApi()
-    for (const factory of resolution.extensionFactories) factory(registry.api as never)
-    expect(registry.tools.map((tool) => tool.name)).toEqual(['browser', 'media'])
+    expect(loadedTools(resolution)).toEqual(['browser', 'media'])
   })
 
   // Speech is not a workflow the `media` specialist can pick, so the tools only
@@ -255,13 +277,7 @@ describe('resolveCapabilities', () => {
     })
     const resolution = await resolveCapabilities(host, ['media'])
 
-    const registry = fakeExtensionApi()
-    for (const factory of resolution.extensionFactories) factory(registry.api as never)
-    expect(registry.tools.map((tool) => tool.name)).toEqual([
-      'media',
-      'synthesizeTextToSpeech',
-      'transcribeAudio',
-    ])
+    expect(loadedTools(resolution)).toEqual(['media', 'synthesizeTextToSpeech', 'transcribeAudio'])
     expect(resolution.announcedSkillNames).toContain('speech-audio')
 
     // Speech alone is enough to keep the capability available.
@@ -297,7 +313,10 @@ describe('resolveCapabilities', () => {
     const registry = fakeExtensionApi()
     for (const factory of resolution.extensionFactories) factory(registry.api as never)
     const browser = registry.tools.find((tool) => tool.name === 'browser') as unknown as {
-      execute: (id: string, params: unknown) => Promise<{ content: { text: string }[] }>
+      execute: (
+        id: string,
+        params: unknown,
+      ) => Promise<{ content: { text: string }[]; details?: unknown }>
     }
     const result = await browser.execute('call-1', { action: 'screenshot' })
 
@@ -313,7 +332,81 @@ describe('resolveCapabilities', () => {
       }),
     )
     expect(result.content[0].text).toBe('Saved screenshot to generated/shot.png')
+    // No Session media target: the tool result stays the plain text it was.
+    expect(result.details).toBeUndefined()
     agentTurns.delete(host.sessionId)
+  })
+
+  type BrowserTool = {
+    execute: (
+      id: string,
+      params: unknown,
+    ) => Promise<{ content: { text: string }[]; details?: { items?: unknown[] } }>
+  }
+
+  async function screenshotTool(host: Host): Promise<BrowserTool> {
+    const resolution = await resolveCapabilities(host, ['web-debug'])
+    const registry = fakeExtensionApi()
+    for (const factory of resolution.extensionFactories) factory(registry.api as never)
+    return registry.tools.find((tool) => tool.name === 'browser') as unknown as BrowserTool
+  }
+
+  async function stubScreenshot(name: string): Promise<void> {
+    const { runBrowserAction } = await import('../../agent/agentBrowser.ts')
+    vi.mocked(runBrowserAction).mockResolvedValue({
+      text: `Saved screenshot to ${name}`,
+      screenshotPath: name,
+    })
+  }
+
+  it('carries a Session screenshot as one image Artifact its folder URL serves', async () => {
+    const host = hostWith({
+      sessionMedia: { sessionRef: 'session-1', workspace: 'files', folderId: 'folder-1' },
+    })
+    fs.mkdirSync(host.workspaceDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(host.workspaceDir, 'shot.png'),
+      Buffer.from('89504e470d0a1a0a', 'hex'),
+    )
+    await stubScreenshot('shot.png')
+
+    const result = await (await screenshotTool(host)).execute('shot-call', { action: 'screenshot' })
+
+    expect(result.content[0].text).toBe('Saved screenshot to shot.png')
+    expect(result.details?.items).toHaveLength(1)
+    expect(result.details?.items?.[0]).toMatchObject({
+      type: 'image',
+      state: 'done',
+      mode: 'imageGen',
+      settings: {},
+      imageUrl: 'aipg-media://folders/session-1/folder-1/shot.png',
+      workspacePath: 'shot.png',
+      createdAt: expect.any(Number),
+    })
+  })
+
+  it('copies a Trial Run screenshot into its files folder and serves it from there', async () => {
+    const filesDir = path.join(agentDir, 'trial-agent-files')
+    const host = hostWith({
+      sessionMedia: { workspace: 'trial', agentId: 'trial-agent', filesDir: async () => filesDir },
+    })
+    fs.mkdirSync(host.workspaceDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(host.workspaceDir, 'shot.png'),
+      Buffer.from('89504e470d0a1a0a', 'hex'),
+    )
+    await stubScreenshot('shot.png')
+
+    const result = await (
+      await screenshotTool(host)
+    ).execute('shot-trial', { action: 'screenshot' })
+
+    const item = result.details?.items?.[0] as { imageUrl: string; workspacePath: string }
+    expect(item.imageUrl).toBe('aipg-media://trials/trial-agent/files/shot.png')
+    expect(item.workspacePath).toBe('shot.png')
+    expect(fs.readFileSync(path.join(filesDir, 'shot.png'))).toEqual(
+      fs.readFileSync(path.join(host.workspaceDir, 'shot.png')),
+    )
   })
 
   it('skips a capability that cannot run and says why in the log', async () => {
@@ -322,6 +415,81 @@ describe('resolveCapabilities', () => {
       'web-debug',
     ])
     expect(resolution.resolved.map(({ capability }) => capability.id)).toEqual(['web-debug'])
+  })
+
+  it('registers the webScreenshot tool when website screenshots is enabled', async () => {
+    const resolution = await resolveCapabilities(hostWith(), ['web-screenshot'])
+    expect(resolution.resolved.map(({ capability }) => capability.id)).toEqual(['web-screenshot'])
+    expect(resolution.announcedSkillNames).toEqual([])
+    expect(loadedTools(resolution)).toEqual(['webScreenshot'])
+
+    const registry = fakeExtensionApi()
+    for (const factory of resolution.extensionFactories) factory(registry.api as never)
+    // The tool captures the viewport only: no element targeting, and it says so.
+    const webShot = registry.tools.find((tool) => tool.name === 'webScreenshot') as unknown as {
+      description: string
+      parameters: { properties: Record<string, unknown> }
+    }
+    expect(webShot.description).toContain('visible area (the viewport)')
+    expect(webShot.description).toContain('below the fold')
+    expect(webShot.description).toContain('single element')
+    expect(webShot.parameters.properties.url).toBeDefined()
+    expect(webShot.parameters.properties.width).toBeUndefined()
+    expect(webShot.parameters.properties.height).toBeUndefined()
+    expect(webShot.parameters.properties.text).toBeUndefined()
+    expect(webShot.parameters.properties.selector).toBeUndefined()
+  })
+
+  it('shows a website screenshot to the user without inlining it for the model', async () => {
+    const host = hostWith()
+    const shot = path.join(host.workspaceDir, 'generated', 'shot.png')
+    fs.mkdirSync(path.dirname(shot), { recursive: true })
+    fs.writeFileSync(shot, Buffer.from('89504e470d0a1a0a', 'hex'))
+    const { captureWebsite } = await import('../../agent/agentBrowser.ts')
+    vi.mocked(captureWebsite).mockResolvedValue({
+      text: 'Saved screenshot to generated/shot.png',
+      screenshotPath: 'generated/shot.png',
+    })
+    const send = vi.fn()
+    const { setKernelEventWindow } = await import('../../kernel/kernelBus')
+    setKernelEventWindow({ isDestroyed: () => false, webContents: { send } } as never)
+    const { agentTurns } = await import('../../agent/piAgentState')
+    agentTurns.set(host.sessionId, {
+      sessionId: host.sessionId,
+      turnId: 'turn-1',
+      abort: new AbortController(),
+      live: null,
+    })
+
+    const resolution = await resolveCapabilities(host, ['web-screenshot'])
+    const registry = fakeExtensionApi()
+    for (const factory of resolution.extensionFactories) factory(registry.api as never)
+    const webScreenshot = registry.tools.find(
+      (tool) => tool.name === 'webScreenshot',
+    ) as unknown as {
+      execute: (
+        id: string,
+        params: unknown,
+      ) => Promise<{ content: { text: string }[]; details?: unknown }>
+    }
+    const result = await webScreenshot.execute('call-1', { url: 'https://example.com' })
+
+    expect(send).toHaveBeenCalledWith(
+      'kernel:event',
+      expect.objectContaining({
+        type: 'agent-tool-image',
+        sessionId: host.sessionId,
+        turnId: 'turn-1',
+        toolCallId: 'call-1',
+        dataUri: expect.stringMatching(/^data:image\/png;base64,/),
+        label: 'generated/shot.png',
+      }),
+    )
+    expect(result.content[0].text).toBe('Saved screenshot to generated/shot.png')
+    expect(result.content).toHaveLength(1)
+    // No Session media target: the tool result stays the plain text it was.
+    expect(result.details).toBeUndefined()
+    agentTurns.delete(host.sessionId)
   })
 
   it('pulls in required capabilities when a skills bundle is enabled', async () => {
@@ -389,9 +557,12 @@ describe('resolveCapabilities', () => {
 
   it('attaches MCP servers as capabilities of their own', async () => {
     const resolution = await resolveCapabilities(hostWith(), ['mcp:web'])
-    const registry = fakeExtensionApi()
-    for (const factory of resolution.extensionFactories) factory(registry.api as never)
-    expect(registry.tools.map((tool) => tool.name)).toEqual(['search'])
+    expect(loadedTools(resolution)).toEqual(['mcp__web__search'])
+  })
+
+  it('names agent MCP tools per server, so two servers can share a tool name', async () => {
+    const resolution = await resolveCapabilities(hostWith(), ['mcp:web', 'mcp:shop'])
+    expect(loadedTools(resolution)).toEqual(['mcp__web__search', 'mcp__shop__search'])
   })
 
   it('parks lazy-eligible tools when the context window is tight', async () => {
@@ -402,10 +573,10 @@ describe('resolveCapabilities', () => {
     ])
 
     expect(resolution.dormantIds).toEqual(['web-debug', 'media'])
-    expect(resolution.dormantToolNames).toEqual(['browser', 'media'])
+    expect(resolution.hiddenToolNames).toEqual(['browser', 'media'])
     // Dormant capabilities are described in one line each instead of a schema,
     // and their skills are not advertised until they are activated.
-    expect(resolution.dormantPromptSection).toContain('<capability id="media">')
+    expect(capabilitiesPromptSection(resolution.availability)).toContain('<capability id="media">')
     expect(resolution.announcedSkillNames).toEqual(['html-game-studio'])
     expect(resolution.skillSources.map((skill) => skill.name)).toContain('media-generation')
 
@@ -426,6 +597,57 @@ describe('resolveCapabilities', () => {
   })
 })
 
+describe('the switched-off section of the instructions', () => {
+  const switchedOff = (id: string, label: string, summary: string, tools: string[]) => ({
+    capability: { id, label, summary },
+    tools: tools.map((name) => ({ name })),
+    state: 'switched-off' as const,
+  })
+
+  it('says what a requestable Capability does, so a request can be matched to it', () => {
+    const section = capabilitiesPromptSection([
+      switchedOff('web-screenshot', 'Website screenshots', 'Open a web page and save a picture.', [
+        'web_screenshot',
+      ]),
+    ] as never)
+
+    expect(section).toContain(
+      '<capability id="web-screenshot">Website screenshots: Open a web page and save a picture.</capability>',
+    )
+    expect(section).toContain('Before telling the user you cannot do something')
+  })
+
+  it('offers Channel notifications for a request to have a file sent', () => {
+    const notify = capabilityCatalog(['notify']).find((capability) => capability.id === 'notify')
+    expect(notify?.summary).toMatch(/messages and files/)
+    expect(notify?.summary).toMatch(/sent to them on a Channel/)
+  })
+
+  it('says what a switched-off Tool does', () => {
+    const section = capabilitiesPromptSection([], [], [
+      {
+        name: 'generateImage',
+        label: 'Generate media',
+        state: 'switched-off',
+        capabilityId: 'media',
+        summary: 'creates a new image or video from a text prompt',
+      },
+    ] as never)
+
+    expect(section).toContain(
+      '<tool id="generateImage">Generate media: creates a new image or video from a text prompt</tool>',
+    )
+  })
+
+  it('names only the label of one the user alone can switch on', () => {
+    const section = capabilitiesPromptSection([
+      switchedOff('files', 'Files and shell', 'Read and write files.', []),
+    ] as never)
+
+    expect(section).not.toContain('Read and write files.')
+  })
+})
+
 describe('the capabilities meta-tool', () => {
   const resolvedEntry = (id: string, toolNames: string[]) => ({
     capability: { id, label: id, summary: `${id} summary` },
@@ -438,18 +660,25 @@ describe('the capabilities meta-tool', () => {
     dormantIds: string[],
     params: Record<string, unknown>,
   ) {
-    const resolved = [resolvedEntry('media', ['media']), resolvedEntry('web-debug', ['browser'])]
-    const dormant = resolved.filter(({ capability }) => dormantIds.includes(capability.id))
+    const availability = [
+      resolvedEntry('media', ['media']),
+      resolvedEntry('web-debug', ['browser']),
+    ].map(({ capability, tools }) => ({
+      capability,
+      tools,
+      state: dormantIds.includes(capability.id) ? 'held-back' : 'active',
+    }))
     // The session starts with the eager capabilities' tools already active.
     api.api.setActiveTools(
-      resolved
-        .filter(({ capability }) => !dormantIds.includes(capability.id))
+      availability
+        .filter(({ state }) => state === 'active')
         .flatMap(({ tools }) => tools.map((tool) => tool.name)),
     )
     const extension = createCapabilitiesExtension({
-      resolved: resolved as never,
-      dormant: dormant as never,
+      sessionId: 'session-1',
+      availability: availability as never,
       skillLocations: { media: ['media-skill/SKILL.md'] },
+      promptSection: true,
     })
     extension.factory(api.api as never)
     const tool = api.tools.find(
@@ -479,7 +708,7 @@ describe('the capabilities meta-tool', () => {
   it('answers instead of failing when there is nothing to activate', async () => {
     const api = fakeExtensionApi()
     expect(await callTool(api, ['media'], { action: 'activate', id: 'web-debug' })).toContain(
-      'No dormant capability',
+      'already loaded',
     )
     expect(await callTool(api, ['media'], { action: 'activate' })).toContain('needs an "id"')
   })
@@ -526,5 +755,29 @@ describe('the memory capability', () => {
     fs.writeFileSync(path.join(dir, 'SKILL.md'), 'no frontmatter here\n')
     expect(memoryTestables.readGeneratedSkills(hostWith())).toEqual([])
     expect(memoryTestables.readSkillFile(path.join(dir, 'missing.md'))).toBeUndefined()
+  })
+})
+
+describe('what identifies a session', () => {
+  it('ignores switching a requestable Capability, which is registered either way', () => {
+    expect(capabilityRegistrationKey(['media', 'web', 'notify'])).toEqual(
+      capabilityRegistrationKey(['media']),
+    )
+  })
+
+  it('ignores a yes to Media generation, which is registered either way', () => {
+    expect(capabilityRegistrationKey(['web', 'media'])).toEqual(capabilityRegistrationKey(['web']))
+  })
+
+  it('counts a Capability only a rebuild can add', () => {
+    expect(capabilityRegistrationKey(['media', 'memory'])).not.toEqual(
+      capabilityRegistrationKey(['media']),
+    )
+  })
+
+  it('counts everything in a session a Capability shapes, which registers nothing switched off', () => {
+    expect(capabilityRegistrationKey(['game-studio', 'web'])).not.toEqual(
+      capabilityRegistrationKey(['game-studio']),
+    )
   })
 })

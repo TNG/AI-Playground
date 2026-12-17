@@ -92,8 +92,9 @@
 
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import { storeToRefs } from 'pinia'
 import StepBadge from '@/components/StepBadge.vue'
-import { useLocalWebSetup } from '@/assets/js/store/useLocalWebSetup'
+import { useLocalWebSetup } from '@/assets/js/store/localWebSetup'
 
 const emit = defineEmits<{ verified: [] }>()
 
@@ -109,9 +110,8 @@ const {
   hasSavedPassword,
   portError,
   canVerify,
-  runVerify,
-  loadSavedIntoForm,
-} = setup
+} = storeToRefs(setup)
+const { runVerify, loadSavedIntoForm } = setup
 
 async function onVerify() {
   await runVerify()

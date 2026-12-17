@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { skipOpenVinoOnNvidia } from './hardware'
 
 // Text-to-Speech preset on the Kokoro (OpenVINO) engine: install backends, confirm
 // OpenVINO is offered in this product mode (Kokoro runs on OVMS), switch the TTS
@@ -12,7 +13,9 @@ const TTS_PRESET = 'Text to Speech'
 const KOKORO_ENGINE = 'Kokoro (OpenVINO)'
 const PROMPT = 'Hello from the AI Playground end-to-end test suite.'
 
-test.describe('Text to Speech (Kokoro)', () => {
+test.describe('Text to Speech (Kokoro)', { tag: '@openvino' }, () => {
+  skipOpenVinoOnNvidia('Kokoro TTS')
+
   test('synthesizes audio with the Kokoro OpenVINO engine', async ({ app }) => {
     // Install + OVMS speech-model download + a synthesis turn exceed the default timeout.
     test.setTimeout(40 * 60_000)
@@ -22,10 +25,10 @@ test.describe('Text to Speech (Kokoro)', () => {
     // Kokoro needs OpenVINO. Probe it via the agentic preset's backend picker: it
     // lists OpenVINO only in Intel/OpenVINO product modes (filtered out in NVIDIA
     // mode), so an absent OpenVINO backend is our skip signal.
-    await app.main.selectPreset('Chat', 'Assistant')
-    await app.settings.open('Chat')
-    const backends = await app.settings.availableBackends('Chat')
-    await app.settings.close('Chat')
+    await app.main.selectPreset('Assistant', 'Assistant')
+    await app.settings.open()
+    const backends = await app.settings.availableBackends()
+    await app.settings.close()
     test.skip(
       !backends.includes('OpenVINO'),
       'OpenVINO is not installable in this product mode — Kokoro TTS is unavailable',
@@ -34,9 +37,9 @@ test.describe('Text to Speech (Kokoro)', () => {
     await test.step('Select the Text to Speech preset and switch to the Kokoro engine', async () => {
       const available = await app.main.selectPreset('Audio', TTS_PRESET)
       expect(available, `Preset "${TTS_PRESET}" must be available`).toBe(true)
-      await app.settings.open('Audio')
-      await app.settings.selectTtsEngine(KOKORO_ENGINE, 'Audio')
-      await app.settings.close('Audio')
+      await app.settings.open()
+      await app.settings.selectTtsEngine(KOKORO_ENGINE)
+      await app.settings.close()
     })
 
     await test.step('Synthesize speech with Kokoro and expect a playable audio result', async () => {

@@ -1,4 +1,5 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
+import { computed, ref } from 'vue'
 import { sharedUseOptions } from '../demoAwareStorage'
 import { updateLocalSettingsReported } from '@/lib/localSettingsUpdate'
 import { allowsToolCalling } from '@/lib/toolCallingPolicy'

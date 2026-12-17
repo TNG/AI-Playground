@@ -12,13 +12,14 @@ const DEFAULT_RESERVE = 16384
 const DEFAULT_KEEP = 20000
 const OUTPUT_TOKEN_TARGET = { local: 32768, cloud: 16384 } as const
 
-function slackFor(window: number): number {
+/** Room kept free of prompt and output alike, so an estimate that runs short still fits n_ctx. */
+export function contextSlackFor(window: number): number {
   return Math.min(4096, Math.floor(window / 8))
 }
 
 export function compactionSettingsForWindow(contextWindow: number): AgentCompactionSettings {
   const window = Math.max(1, Math.floor(contextWindow))
-  const slack = slackFor(window)
+  const slack = contextSlackFor(window)
   const reserveTokens = Math.min(DEFAULT_RESERVE, Math.max(1, Math.floor(window / 4)))
   const keepCap = Math.min(DEFAULT_KEEP, Math.max(1, Math.floor(window / 3)))
   const keepRecentTokens = Math.max(1, Math.min(keepCap, window - reserveTokens - slack))
@@ -36,6 +37,6 @@ export function compactionSettingsForWindow(contextWindow: number): AgentCompact
 export function outputTokenBudget(contextWindow: number, source: 'local' | 'cloud'): number {
   const window = Math.max(1, Math.floor(contextWindow))
   const { keepRecentTokens } = compactionSettingsForWindow(window)
-  const roomAfterCompact = Math.max(1, window - keepRecentTokens - slackFor(window))
+  const roomAfterCompact = Math.max(1, window - keepRecentTokens - contextSlackFor(window))
   return Math.min(OUTPUT_TOKEN_TARGET[source], Math.floor(window / 2), roomAfterCompact)
 }

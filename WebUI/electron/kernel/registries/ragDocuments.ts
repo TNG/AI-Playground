@@ -3,6 +3,7 @@ import { ipcFail } from '../typedIpc'
 import type {
   migrateRagDocumentSection,
   readRagDocumentSection,
+  saveRagUpload,
   writeRagDocumentSection,
 } from '../../persist/ragDocumentFiles'
 
@@ -11,6 +12,7 @@ export type RagDocumentsDeps = {
   readRagDocumentSection: typeof readRagDocumentSection
   migrateRagDocumentSection: typeof migrateRagDocumentSection
   writeRagDocumentSection: typeof writeRagDocumentSection
+  saveRagUpload: typeof saveRagUpload
 }
 
 export function buildRagDocumentsRegistry(deps: RagDocumentsDeps) {
@@ -41,6 +43,14 @@ export function buildRagDocumentsRegistry(deps: RagDocumentsDeps) {
       try {
         await deps.writeRagDocumentSection(value)
         return { success: true as const }
+      } catch (e) {
+        return ipcFail(e)
+      }
+    },
+
+    'ragDocuments:upload': async (_event, name, bytes) => {
+      try {
+        return { success: true as const, path: await deps.saveRagUpload(name, bytes) }
       } catch (e) {
         return ipcFail(e)
       }

@@ -19,6 +19,8 @@ export type WorkspaceMediaFileDeps = {
   reveal: (filePath: string) => unknown
   drag: (sender: WebContents, filePath: string) => unknown
   saveCopy: (sender: WebContents, filePath: string) => unknown
+  /** On a thin client, a local copy of the app copy (the workspace is the workstation's). */
+  thinClientCopy?: (appCopy: string) => Promise<string> | null
 }
 
 function isInside(root: string, candidate: string): boolean {
@@ -70,7 +72,10 @@ export function workspaceMediaFileActions(deps: WorkspaceMediaFileDeps) {
     action: AgentMediaFileAction,
   ): Promise<IpcMutationResult> => {
     try {
-      const filePath = (await workspaceFile(deps, ref)) ?? appCopyFile(deps, ref.appCopy)
+      const filePath =
+        (await deps.thinClientCopy?.(ref.appCopy)) ??
+        (await workspaceFile(deps, ref)) ??
+        appCopyFile(deps, ref.appCopy)
       if (!filePath) return { success: false, error: 'The file no longer exists.' }
       if (action === 'open') await deps.open(filePath)
       else if (action === 'reveal') await deps.reveal(filePath)

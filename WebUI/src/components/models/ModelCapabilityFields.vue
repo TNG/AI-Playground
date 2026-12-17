@@ -7,7 +7,14 @@ import { Input } from '@/components/ui/aipgInput'
 import { Label } from '@/components/ui/label'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useI18N } from '@/assets/js/store/i18n'
+import {
+  CLOUD_THINKING_OFF_LABEL_KEYS,
+  CLOUD_THINKING_OFF_MECHANISMS,
+  CLOUD_THINKING_OFF_SHAPES,
+  type CloudThinkingOffShape,
+} from '@/lib/cloudReasoning'
 import { ovmsToolParsers } from '@/types/shared'
+import CapabilityTriState from '@/components/models/CapabilityTriState.vue'
 import type { ModelCapabilityValues, ModelServiceBackend } from '@/assets/js/models/types'
 import DropDownNew from '@/components/DropDownNew.vue'
 
@@ -36,6 +43,31 @@ function setFlag(key: keyof ModelCapabilityValues, value: boolean) {
   set(key, (value ? true : undefined) as ModelCapabilityValues[typeof key])
 }
 
+// The four capability-row categories are tri-state: `undefined` is "not
+// specified" (a visible state of its own), not "no", so the user can say both
+// yes and no — and un-say either, falling back to whatever the catalog says.
+type TriStateFlag =
+  'supportsVision' | 'supportsToolCalling' | 'supportsReasoning' | 'supportsAgentic'
+
+function setTriState(key: TriStateFlag, value: boolean | undefined) {
+  if (key === 'supportsVision') {
+    setVision(value === true)
+    return
+  }
+  set(key, value)
+}
+
+const triStateFields = computed(() => [
+  { flag: 'supportsVision' as const, label: i18nState.MODEL_MANAGER_CAP_VISION, hint: '' },
+  { flag: 'supportsToolCalling' as const, label: i18nState.MODEL_MANAGER_CAP_TOOLS, hint: '' },
+  { flag: 'supportsReasoning' as const, label: i18nState.MODEL_MANAGER_CAP_REASONING, hint: '' },
+  {
+    flag: 'supportsAgentic' as const,
+    label: i18nState.MODEL_MANAGER_CAP_AGENTIC,
+    hint: i18nState.MODEL_MANAGER_CAP_AGENTIC_HINT,
+  },
+])
+
 // Vision and its projector are set together: an mmproj left behind by an
 // un-ticked Vision box turns vision back on by itself, since `refreshModels`
 // infers the capability from the projector.
@@ -49,6 +81,7 @@ function setVision(value: boolean) {
 
 const isOpenVino = computed(() => props.serviceBackend === 'openvino')
 const isLlamaCpp = computed(() => props.serviceBackend === 'llama_cpp')
+const isCloud = computed(() => props.serviceBackend === 'cloud')
 
 const mmproj = computed({
   get: () => props.modelValue.mmproj ?? '',
@@ -88,35 +121,56 @@ const toolParserItems = computed(() => [
   { label: i18nState.MODEL_MANAGER_CAP_TOOL_PARSER_DEFAULT, value: '', active: true },
   ...ovmsToolParsers.map((parser) => ({ label: parser, value: parser, active: true })),
 ])
+
+// Same shape as the tool parser: '' (auto) is how the override is cleared. Built
+// from the shared label map so this list and the cloud provider form's cannot
+// drift apart. "Automatic" follows the provider's setup-form default when one
+// is set — the hint below says so.
+const thinkingOffItems = computed(() => [
+  { label: i18nState.MODEL_MANAGER_CAP_THINKING_OFF_AUTO, value: '', active: true },
+  ...CLOUD_THINKING_OFF_MECHANISMS.map((value) => ({
+    label: i18nState[CLOUD_THINKING_OFF_LABEL_KEYS[value]],
+    value,
+    active: true,
+  })),
+])
+
+// The model's own checkbox bundle — where the write-back of a server's
+// rejection lands. Absent key = on, like the provider form; setting every box
+// back on clears the override, so "reset to defaults" and unticking here agree.
+const thinkingOffToggles = computed(() => props.modelValue.thinkingOffToggles ?? {})
+
+function setThinkingOffToggle(shape: CloudThinkingOffShape, value: boolean | 'indeterminate') {
+  if (value !== true && value !== false) return
+  const next = { ...thinkingOffToggles.value }
+  if (value) delete next[shape]
+  else next[shape] = false
+  set('thinkingOffToggles', Object.keys(next).length > 0 ? next : undefined)
+}
 </script>
 
 <template>
   <div class="flex flex-col gap-3">
+    <!-- The four capability-row categories. Tri-state because `undefined` is a
+         meaning of its own ("nobody said", marked with a question mark), not
+         a hidden "no". -->
+    <div v-for="field in triStateFields" :key="field.flag" class="flex flex-col gap-1">
+      <div class="flex items-center justify-between gap-3">
+        <Label :id="`${prefix}-${field.flag}-label`" class="text-sm">
+          {{ field.label }}
+        </Label>
+        <CapabilityTriState
+          :labelled-by="`${prefix}-${field.flag}-label`"
+          :model-value="modelValue[field.flag]"
+          @update:model-value="(value) => setTriState(field.flag, value)"
+        />
+      </div>
+      <p v-if="field.hint" class="text-xs text-muted-foreground">
+        {{ field.hint }}
+      </p>
+    </div>
+
     <div class="grid grid-cols-2 gap-3">
-      <div class="flex items-center gap-2">
-        <Checkbox
-          :id="`${prefix}-vision`"
-          :model-value="modelValue.supportsVision === true"
-          @update:model-value="(v) => setVision(v === true)"
-        />
-        <Label :for="`${prefix}-vision`">{{ languages.MODEL_MANAGER_CAP_VISION }}</Label>
-      </div>
-      <div class="flex items-center gap-2">
-        <Checkbox
-          :id="`${prefix}-tools`"
-          :model-value="modelValue.supportsToolCalling === true"
-          @update:model-value="(v) => setFlag('supportsToolCalling', v === true)"
-        />
-        <Label :for="`${prefix}-tools`">{{ languages.MODEL_MANAGER_CAP_TOOLS }}</Label>
-      </div>
-      <div class="flex items-center gap-2">
-        <Checkbox
-          :id="`${prefix}-reasoning`"
-          :model-value="modelValue.supportsReasoning === true"
-          @update:model-value="(v) => setFlag('supportsReasoning', v === true)"
-        />
-        <Label :for="`${prefix}-reasoning`">{{ languages.MODEL_MANAGER_CAP_REASONING }}</Label>
-      </div>
       <div class="flex items-center gap-2">
         <Checkbox
           :id="`${prefix}-thinking`"
@@ -135,9 +189,9 @@ const toolParserItems = computed(() => [
       </div>
     </div>
 
-    <!-- Coding, agentic and large MoE are the boxes whose label cannot carry their
-         meaning: coding and agentic decide which presets offer the model, and large
-         MoE is a hardware gate that can hide it everywhere. So they sit outside the
+    <!-- Coding and large MoE are the boxes whose label cannot carry their
+         meaning: coding decides which presets offer the model, and large MoE is
+         a hardware gate that can hide it everywhere. So they sit outside the
          grid, each with its hint always on screen — a hint shown only once the box
          is ticked comes too late to inform the decision. -->
     <div class="flex flex-col gap-1">
@@ -151,20 +205,6 @@ const toolParserItems = computed(() => [
       </div>
       <p class="text-xs text-muted-foreground">
         {{ languages.MODEL_MANAGER_CAP_CODING_HINT }}
-      </p>
-    </div>
-
-    <div class="flex flex-col gap-1">
-      <div class="flex items-center gap-2">
-        <Checkbox
-          :id="`${prefix}-agentic`"
-          :model-value="modelValue.supportsAgentic === true"
-          @update:model-value="(v) => setFlag('supportsAgentic', v === true)"
-        />
-        <Label :for="`${prefix}-agentic`">{{ languages.MODEL_MANAGER_CAP_AGENTIC }}</Label>
-      </div>
-      <p class="text-xs text-muted-foreground">
-        {{ languages.MODEL_MANAGER_CAP_AGENTIC_HINT }}
       </p>
     </div>
 
@@ -209,6 +249,80 @@ const toolParserItems = computed(() => [
         {{ languages.MODEL_MANAGER_CAP_MAX_CONTEXT }}
       </Label>
       <Input :id="`${prefix}-context`" type="number" min="1" v-model="contextSize" />
+    </div>
+
+    <!-- Cloud models: which request parameter switches the model's thinking off.
+          The auto dialect covers the known providers (z.ai, OpenRouter, ...); a
+          custom gateway reads none of them, and this is the user's word about
+          what their server actually accepts. -->
+    <div v-if="isCloud" class="flex flex-col gap-2">
+      <Label :id="`${prefix}-thinking-off-label`" class="text-sm font-medium">
+        {{ languages.MODEL_MANAGER_CAP_THINKING_OFF }}
+      </Label>
+      <div role="group" :aria-labelledby="`${prefix}-thinking-off-label`">
+        <DropDownNew
+          :items="thinkingOffItems"
+          :value="modelValue.thinkingOffParam ?? ''"
+          @change="
+            (value: string) =>
+              set(
+                'thinkingOffParam',
+                (value || undefined) as ModelCapabilityValues['thinkingOffParam'],
+              )
+          "
+        />
+      </div>
+      <p class="text-xs text-muted-foreground">
+        {{ languages.MODEL_MANAGER_CAP_THINKING_OFF_HINT }}
+      </p>
+
+      <!-- The model's own checkbox bundle: what a thinking-off turn sends for
+           this model regardless of the provider's checkboxes. The app writes
+           here what the server rejected, so the learned state is this list. -->
+      <div class="flex flex-col gap-1.5 pt-1">
+        <Label :id="`${prefix}-thinking-off-bundle-label`" class="text-sm font-medium">
+          {{ languages.MODEL_MANAGER_CAP_THINKING_OFF_BUNDLE }}
+        </Label>
+        <div
+          class="grid grid-cols-2 gap-x-4 gap-y-1.5"
+          role="group"
+          :aria-labelledby="`${prefix}-thinking-off-bundle-label`"
+        >
+          <label
+            v-for="shape in CLOUD_THINKING_OFF_SHAPES"
+            :key="shape"
+            class="flex cursor-pointer items-center gap-2 text-sm"
+          >
+            <Checkbox
+              :model-value="thinkingOffToggles[shape] !== false"
+              @update:model-value="setThinkingOffToggle(shape, $event)"
+            />
+            <span>{{ languages[CLOUD_THINKING_OFF_LABEL_KEYS[shape]] }}</span>
+          </label>
+        </div>
+        <p class="text-xs text-muted-foreground">
+          {{ languages.MODEL_MANAGER_CAP_THINKING_OFF_BUNDLE_HINT }}
+        </p>
+      </div>
+
+      <!-- The ask direction's learned state: a server that rejected the
+           thinking-on request. Informational — it is what the app learned, and
+           unticking it sends the ask again. -->
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-2">
+          <Checkbox
+            :id="`${prefix}-thinking-ask-rejected`"
+            :model-value="modelValue.thinkingAskRejected === true"
+            @update:model-value="(v) => setFlag('thinkingAskRejected', v === true)"
+          />
+          <Label :for="`${prefix}-thinking-ask-rejected`">
+            {{ languages.MODEL_MANAGER_CAP_THINKING_ASK_REJECTED }}
+          </Label>
+        </div>
+        <p class="text-xs text-muted-foreground">
+          {{ languages.MODEL_MANAGER_CAP_THINKING_ASK_REJECTED_HINT }}
+        </p>
+      </div>
     </div>
 
     <!-- OVMS picks 'hermes3' when unset. A wrong parser silently breaks tool

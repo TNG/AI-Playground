@@ -1,9 +1,14 @@
+import type { DeviceChoice } from '@/lib/deviceChoice'
 import type { RequiredModel } from '@/lib/presetSchemas'
 import type { IpcOkWith } from '@/types/ipcChannels'
 import { resolveSdCppImageModels, type SdCppImageModels } from '../adapters/backends/sdcppPhison.ts'
 
 type SdCppImageService = {
-  startImageServer(models: SdCppImageModels, onProgress?: () => void): Promise<string>
+  startImageServer(
+    models: SdCppImageModels,
+    onProgress?: () => void,
+    device?: DeviceChoice,
+  ): Promise<string>
 }
 
 function isSdCppImageService(service: unknown): service is SdCppImageService {
@@ -21,6 +26,7 @@ export async function ensureSdCppImageServerReady(
   requiredModels: RequiredModel[],
   onProgress: () => void,
   modelDir: (type: string) => string | undefined,
+  device?: DeviceChoice,
 ): Promise<IpcOkWith<{ url: string }>> {
   if (!isSdCppImageService(service)) {
     return {
@@ -36,7 +42,7 @@ export async function ensureSdCppImageServerReady(
     }
   }
   try {
-    return { success: true, url: await service.startImageServer(models, onProgress) }
+    return { success: true, url: await service.startImageServer(models, onProgress, device) }
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : String(error) }
   }

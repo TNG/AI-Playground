@@ -10,6 +10,8 @@ import {
 import { LOG_SOURCE } from './piAgentLog.ts'
 
 const TURN_CANCELLED = 'Agent turn cancelled.'
+const MODEL_DOWNLOAD_INCOMPLETE =
+  'The model download did not finish. Send the message again to resume it.'
 
 function needsVision(config: AgentModeTurnConfig, prompt: string): boolean {
   return config.modelConfig.supportsVision === true && promptHasImageAttachment(prompt)
@@ -22,12 +24,15 @@ async function missingReadinessModels(
 ): Promise<unknown[]> {
   if (config.modelConfig.source === 'cloud' || !config.readiness) return []
   try {
-    const reply = await requestRenderer<{ models?: unknown[] }>({
-      kind: 'chat-check-models',
-      serviceName: config.readiness.serviceName,
-      llmModelName: config.readiness.llmModelName,
-      needsVision: needsVision(config, prompt),
-    })
+    const reply = await requestRenderer<{ models?: unknown[] }>(
+      {
+        kind: 'chat-check-models',
+        serviceName: config.readiness.serviceName,
+        llmModelName: config.readiness.llmModelName,
+        needsVision: needsVision(config, prompt),
+      },
+      { owner: { conversationKey: config.sessionId } },
+    )
     return reply.models ?? []
   } catch (error) {
     // An unanswerable check must not cost a turn whose model may well be on disk.
@@ -60,6 +65,11 @@ export async function downloadedMissingReadinessModels(
       throw new Error(MODEL_DOWNLOAD_DECLINED)
     }
     throw error
+  }
+  // A download that reported success without its files would otherwise surface as the
+  // model server's "Model file not found".
+  if ((await untilAborted(missingReadinessModels(config, prompt), signal)).length > 0) {
+    throw new Error(MODEL_DOWNLOAD_INCOMPLETE)
   }
   return true
 }

@@ -14,6 +14,7 @@ let tmpRoot = ''
 vi.mock('../../persist/userDataPaths.ts', () => ({
   getRagDocumentsFile: () => files.real,
   getRagDocumentsDemoFile: () => files.demo,
+  getRagUploadsDir: () => path.join(tmpRoot, 'rag', 'uploads'),
 }))
 
 vi.mock('../../observability/logger', () => ({
@@ -24,6 +25,7 @@ const {
   migrateRagDocumentSection,
   readRagDocumentSection,
   resetRagDocumentFilesForTest,
+  saveRagUpload,
   setRagDocumentFilesDeps,
   wipeDemoRagDocuments,
   writeRagDocumentSection,
@@ -142,9 +144,35 @@ describe('the kernel rag documents file store', () => {
     expect(real?.ragList).toEqual(DOCUMENTS)
   })
 
+  it('keeps the list an earlier version stored, for the chat presets that still use it', async () => {
+    await fs.mkdir(path.dirname(files.real), { recursive: true })
+    const stored = JSON.stringify({ schemaVersion: 1, documents: DOCUMENTS })
+    await fs.writeFile(files.real, stored, 'utf8')
+
+    expect(await readRagDocumentSection()).toEqual({ ragList: DOCUMENTS })
+    expect(await fs.readFile(files.real, 'utf8')).toBe(stored)
+  })
+
   it('creates the rag directory on first write', async () => {
     await writeRagDocumentSection({ ragList: [] })
     const section = await readRagDocumentSection()
     expect(section).toEqual({ ragList: [] })
+  })
+})
+
+describe('documents a thin client uploads', () => {
+  it('keeps the bytes under the uploads folder, named as sent, for the indexer to read', async () => {
+    const saved = await saveRagUpload('notes.md', new TextEncoder().encode('# notes'))
+
+    expect(saved.startsWith(path.join(tmpRoot, 'rag', 'uploads'))).toBe(true)
+    expect(path.basename(saved)).toBe('notes.md')
+    expect(await fs.readFile(saved, 'utf8')).toBe('# notes')
+  })
+
+  it('never writes outside its folder, whatever the name says', async () => {
+    const saved = await saveRagUpload(String.raw`..\..\evil.txt`, new Uint8Array([1]))
+    expect(path.basename(saved)).toBe('evil.txt')
+    expect(path.dirname(path.dirname(saved))).toBe(path.join(tmpRoot, 'rag', 'uploads'))
+    await expect(saveRagUpload('..', new Uint8Array([1]))).rejects.toThrow('invalid document name')
   })
 })

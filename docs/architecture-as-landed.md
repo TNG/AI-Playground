@@ -1,5 +1,8 @@
 # Architecture as landed — processes, persistence, common sequences
 
+> The Home Agent named below has since been replaced by Channels, which reach ordinary Sessions
+> ([ADR 0010](./adr/0010-channels-reach-sessions.md)); its `/imgGen` command and `/load` summarization are gone.
+
 **This is the implementation after migration steps 1–15**, not the target in
 [`architecture-target.md`](./architecture-target.md). That file's §2 "Today" diagram is the
 draft-time symptom picture (chat `streamText` in the renderer, media as UI mutation). Steps 1–7
@@ -172,6 +175,26 @@ flowchart LR
 `toRaw` is shallow. Nested message objects stay proxied, which is why persist uses JSON clone
 rather than `toRaw`. The setup wizard's `toRaw(pendingPreferredDevice)` is enough for one
 device object.
+
+All-users installs:
+
+- `settings.json` sits under each account's `%LOCALAPPDATA%`, so the machine-level keys
+  (Administrative Control, `productMode`, `disabledBackends`, `preferredDevice`,
+  `llamaCppBuildVariant`) are mirrored in HKLM (`machineSettingsPolicy.ts`) and overlaid by
+  `loadSettings`, so an admin's change reaches every account; without it a second account
+  started with no product mode, which reads as Studio.
+- The Setup Wizard writes the keys that differ when it closes (Continue or Close), behind UAC,
+  folded into the `demoMode:save` prompt when Administrative Control changed too. An account that
+  cannot approve UAC gets a toast and keeps the machine's setup. A locked Administrative Control
+  also skips the first-run wizard.
+
+File writes:
+
+- `atomicWriteText` (under `atomicWriteJson` and the history rewrite) retries its rename on
+  `EPERM`/`EACCES`/`EBUSY` for about a second: Windows refuses to replace a file another handle
+  holds open, and reads such as opening or listing Sessions don't wait on the write chains.
+- `mutateSession` writes only when the mutation returns a new object, so opening a Session
+  (`harnessSessionFor`) does not rewrite `session.json`.
 
 ---
 

@@ -1,0 +1,38 @@
+import { shell } from 'electron'
+import {
+  hermesDashboardProblemOf,
+  type HermesBackendService,
+} from '../../adapters/backends/hermesBackendService'
+import type { HermesIdleTargetRequest } from '@/types/agentIpc'
+import type { HermesInvokeName, InvokeHandlerMap } from '../ipcRegistries'
+import { ipcFail } from '../typedIpc'
+
+export type HermesDeps = {
+  hermesService: () => HermesBackendService | null
+  setIdleTarget: (request: HermesIdleTargetRequest | null) => Promise<void>
+  openDashboard: (
+    harnessSessionId: string | undefined,
+    openUrl: (url: string) => Promise<void>,
+  ) => Promise<void>
+}
+
+export function buildHermesRegistry(deps: HermesDeps) {
+  return {
+    'hermes:openDashboard': async (_event, harnessSessionId) => {
+      if (!deps.hermesService()) {
+        return { success: false as const, error: 'Hermes Agent is not available' }
+      }
+      try {
+        await deps.openDashboard(harnessSessionId, (url) => shell.openExternal(url))
+        return { success: true as const }
+      } catch (e) {
+        const problem = hermesDashboardProblemOf(e)
+        return { ...ipcFail(e), ...(problem ? { problem } : {}) }
+      }
+    },
+    'hermes:setIdleTarget': async (_event, request) => {
+      await deps.setIdleTarget(request)
+      return { success: true as const }
+    },
+  } satisfies InvokeHandlerMap<HermesInvokeName>
+}

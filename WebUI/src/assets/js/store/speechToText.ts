@@ -1,9 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { acceptHMRUpdate } from 'pinia'
+import { rethrowCancellationAs } from '../errors/appError'
 import { demoAwareStorage } from '../demoAwareStorage'
 import { useBackendServices } from './backendServices'
+import { useTextInference } from './textInference'
 import { useModels } from './models'
+import { OVMS_STT_DEVICE_KEY } from '@/lib/deviceChoice'
 import { notify, requestDownload } from '@/assets/js/permissions/permissions'
 import * as toast from '@/assets/js/toast'
 import { useSetupWizard } from './setupWizard'
@@ -45,7 +48,7 @@ export type TranscriptionEndpoint = {
  * silently starting a recording when the download finishes captures whatever
  * happens to be said next — which then gets transcribed as gibberish. Callers
  * that only transcribe already-captured audio (the transcribeAudio tool, the
- * Home Agent voice pipeline) can ignore it and proceed.
+ * Channel voice pipeline) can ignore it and proceed.
  */
 export type SttReadyResult = { downloadPrompted: boolean }
 
@@ -80,9 +83,24 @@ export const useSpeechToText = defineStore(
     const models = useModels()
     const setupWizard = useSetupWizard()
     const productMode = useProductMode()
+    const textInference = useTextInference()
 
     /**
-     * App-wide fallback transcription endpoint. Shared by both the Home Agent
+     * The Session's device picks for STT, applied before a server is (re)started:
+     * the pick applies at the Session's next use; a server already running on a
+     * different device is bounced by the apply call itself. Best-effort — a
+     * failure falls back to the machine selection rather than blocking speech.
+     */
+    async function applySessionSttDevice(key: string): Promise<void> {
+      try {
+        await backendServices.applySessionDevice(key, textInference.sessionDeviceChoice(key))
+      } catch {
+        // The wrapper logged; speech continues on the machine selection.
+      }
+    }
+
+    /**
+     * App-wide fallback transcription endpoint. Shared by both the Channel
      * voice-message pipeline and the regular mic-STT path so transcription
      * works even without OVMS installed.
      */
@@ -237,15 +255,16 @@ export const useSpeechToText = defineStore(
           const missing = await models.getMissingTranscriptionModel(selectedStandaloneModel.value)
           if (missing.length > 0) {
             downloadPrompted = true
-            await requestDownload(missing).catch(() => {
-              throw new Error('Whisper model download was cancelled')
-            })
+            await requestDownload(missing).catch(
+              rethrowCancellationAs('Whisper model download was cancelled'),
+            )
           }
         }
         // Re-read the service: the download popup above can take minutes, during
         // which serviceInfoUpdate may have changed the status (or the user may have
         // stopped/started it), making the captured `svc` snapshot stale.
         const current = backendServices.info.find((s) => s.serviceName === 'whisper-backend') ?? svc
+        await applySessionSttDevice('whisper-backend')
         if (current.status !== 'running') {
           await backendServices.startService('whisper-backend')
         }
@@ -258,7 +277,7 @@ export const useSpeechToText = defineStore(
 
     /**
      * Dialog-free variant of {@link ensureStandaloneReady} for unattended paths
-     * (the Home Agent's remote voice notes): start the sidecar if it is installed
+     * (voice messages from a Channel): start the sidecar if it is installed
      * and its model is already on disk, and otherwise do nothing. Never prompts —
      * a remote sender cannot answer a download popup on the host.
      */
@@ -272,6 +291,7 @@ export const useSpeechToText = defineStore(
         if (!modelExists) return
         // Re-read after the await, for the same reason as in ensureStandaloneReady.
         const current = backendServices.info.find((s) => s.serviceName === 'whisper-backend') ?? svc
+        await applySessionSttDevice('whisper-backend')
         if (current.status !== 'running') {
           await backendServices.startService('whisper-backend')
         }
@@ -339,9 +359,9 @@ export const useSpeechToText = defineStore(
           const missing = await models.getMissingTranscriptionModel(model)
           if (missing.length > 0) {
             downloadPrompted = true
-            await requestDownload(missing).catch(() => {
-              throw new Error('Whisper model download was cancelled')
-            })
+            await requestDownload(missing).catch(
+              rethrowCancellationAs('Whisper model download was cancelled'),
+            )
           }
         }
 
@@ -349,6 +369,7 @@ export const useSpeechToText = defineStore(
         // is up: the model is picked per launch, so a server left running with the
         // previously selected model would otherwise keep serving it. The backend
         // no-ops when the running model already matches and restarts when it doesn't.
+        await applySessionSttDevice(OVMS_STT_DEVICE_KEY)
         await backendServices.startTranscriptionServer(model)
         return { downloadPrompted }
       } finally {
@@ -367,7 +388,7 @@ export const useSpeechToText = defineStore(
       const engine = effectiveSttEngine.value
       // Standalone only when the sidecar can actually serve: installed-without-
       // its-model would otherwise return the sidecar URL and skip a configured
-      // external fallback (Home Agent's dialog-free path never prompts a download).
+      // external fallback (a Channel's dialog-free path never prompts a download).
       if (engine === 'standalone') {
         const endpoint = await resolveStandaloneEndpointIfReady()
         if (endpoint) return endpoint
@@ -421,6 +442,7 @@ export const useSpeechToText = defineStore(
 
       try {
         // Idempotent for the model already being served; restarts on a switch.
+        await applySessionSttDevice(OVMS_STT_DEVICE_KEY)
         await backendServices.startTranscriptionServer(model)
       } catch (error) {
         console.error('Failed to ensure transcription server is running:', error)
@@ -544,6 +566,7 @@ export const useSpeechToText = defineStore(
             }
             // Model downloaded, start transcription server
             try {
+              await applySessionSttDevice(OVMS_STT_DEVICE_KEY)
               await backendServices.startTranscriptionServer(model)
               enabled.value = true
               toast.success('Speech To Text enabled')
@@ -556,6 +579,7 @@ export const useSpeechToText = defineStore(
 
         // All requirements met, start transcription server
         try {
+          await applySessionSttDevice(OVMS_STT_DEVICE_KEY)
           await backendServices.startTranscriptionServer(model)
           enabled.value = true
           toast.success('Speech To Text enabled')

@@ -185,6 +185,10 @@ class HFPlaygroundDownloader:
         self.download_stop = False
         self.completed = False
         self.error = None
+        if not model_path:
+            raise ValueError(
+                f"No model directory configured for {backend} type {model_type}"
+            )
         self.save_path = path.abspath(model_path)
         logging.info(f"save_path: {self.save_path}")
         self.save_path_tmp = path.abspath(
@@ -460,11 +464,19 @@ class HFPlaygroundDownloader:
         self.completed = True
         if report_thread is not None:
             report_thread.join()
+        # A stopped download did not finish: report nothing, so the request's stream ends
+        # incomplete instead of telling the caller the model is ready. The partial files
+        # stay in save_path_tmp, as after a failure, so the next download resumes them.
+        if self.download_stop:
+            return
+        if self.error is None:
+            try:
+                self.move_to_desired_position()
+            except Exception as ex:
+                self.error = ex
+        # Only after the move: the caller loads the model as soon as it hears "completed".
         if self.on_download_completed is not None:
             self.on_download_completed(self.repo_id, self.error)
-        if not self.download_stop and self.error is None:
-            self.move_to_desired_position()
-        # On failure or user stop, keep save_path_tmp so partial files can resume later.
 
     def move_to_desired_position(self, retriable: bool = True):
         desired_repo_root_dir_name = os.path.join(
@@ -566,18 +578,12 @@ class HFPlaygroundDownloader:
         if self.hf_token is not None:
             headers["Authorization"] = f"Bearer {self.hf_token}"
 
-        self.file_queue = queue.Queue()
         self.repo_id = repo_id
-        self.save_path = path.join(utils.get_model_path(model_type, backend))
-        self.save_path_tmp = path.abspath(
-            path.join(self.save_path, getTmpPath(repo_id))
-        )
 
         try:
             file_list = list()
             self.populate_file_list(file_list, repo_id, model_type)
-            self.build_queue(file_list)
-            file = self.file_queue.get_nowait()
+            file = file_list[0]
         except Exception as ex:
             print(f"Error checking access for {repo_id}: {ex}")
             return False
@@ -625,6 +631,10 @@ class HFPlaygroundDownloader:
                                             f"thread {Thread.native_id} exit by user stop"
                                         )
                                         break
+                        # A connection the server closed early ends the stream without an
+                        # exception; retrying resumes from what is on disk.
+                        if not self.download_stop and file.disk_file_size < file.size:
+                            raise DownloadException(file.url)
                         break
                     except Exception:
                         traceback.print_exc()

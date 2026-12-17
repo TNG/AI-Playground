@@ -28,6 +28,8 @@ export type Model = ModelCapabilityValues & {
   downloaded: boolean
   type: ModelType
   backend?: LlmBackend
+  displayName?: string // Overrides the family name derived from the file name
+  quant?: string // Overrides the quant derived from the file name
   inferenceDefaults?: InferenceDefaults // Sampling/reasoning settings the publisher recommends
   llamaCppArgs?: string // Extra llama-server flags this model wants (llama.cpp only)
   reasoningParser?: string // OVMS `--reasoning_parser`; qwen3 when omitted
@@ -57,6 +59,27 @@ export const useModels = defineStore(
     const models = ref<Model[]>([])
     const backendServices = useBackendServices()
     const modelPreferences = useModelPreferences()
+
+    // Memory-only: an unsaved mirror-URL edit must not outlive the app session
+    // (deliberately outside the persist pick), but does survive App Settings
+    // closing mid-setup. Seeded lazily because persistence patches state after
+    // this setup runs — an eager ref would capture the pre-hydration default.
+    const mirrorUrlDraft = ref<string | null>(null)
+
+    function seededMirrorUrl(): string {
+      if (mirrorUrlDraft.value === null) mirrorUrlDraft.value = hfEndpoint.value
+      return mirrorUrlDraft.value
+    }
+
+    function setMirrorUrlDraft(url: string) {
+      mirrorUrlDraft.value = url
+    }
+
+    /** Discard is an explicit re-seed: back to the applied endpoint, even after
+     *  the draft has drifted from it. */
+    function discardMirrorUrlDraft() {
+      mirrorUrlDraft.value = hfEndpoint.value
+    }
 
     // Store custom model metadata (for models not in models.json)
     const customModelMetadata = ref<Record<string, Partial<Model>>>({})
@@ -162,6 +185,8 @@ export const useModels = defineStore(
             backend,
             supportsVision:
               capabilities.supportsVision ?? ((capabilities.mmproj ?? mmproj) ? true : undefined),
+            displayName: predefinedModel?.displayName,
+            quant: predefinedModel?.quant,
             // These sit outside `ModelCapabilityValues`: publisher recommendations
             // the catalog owns, so Model Management shows them read-only.
             inferenceDefaults:
@@ -287,7 +312,7 @@ export const useModels = defineStore(
       // Map ComfyUI model types
       if (backend === 'comfyui') {
         // ComfyUI types map directly to ModelPaths keys (checkpoints, vae, lora, etc.)
-        return pathsToUse[type] || pathsToUse['checkpoints'] || ''
+        return pathsToUse[type === 'checkpoint' ? 'checkpoints' : type] || ''
       }
 
       // Map LLM backends
@@ -544,6 +569,7 @@ export const useModels = defineStore(
       const parsedResponse = (await response.json()) as ApiResponse & {
         data: CheckModelAlreadyLoadedResult[]
       }
+      if (parsedResponse.code !== 0) throw new Error(parsedResponse.message)
 
       // Backend doesn't return model_path in response, so we need to add it back
       return parsedResponse.data.map((result, index) => ({
@@ -568,6 +594,9 @@ export const useModels = defineStore(
       hfEndpointIsValid: computed(() => isValidUrl(hfEndpoint.value)),
       verifyHfEndpoint,
       updateHfEndpoint,
+      seededMirrorUrl,
+      setMirrorUrlDraft,
+      discardMirrorUrlDraft,
       paths,
       customModelMetadata,
       addModel,

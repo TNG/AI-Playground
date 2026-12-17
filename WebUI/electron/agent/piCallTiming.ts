@@ -1,4 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { appLoggerInstance } from '../observability/logger.ts'
+import type { LlamaCppTimings } from '../chat/turnEngine.ts'
+import { callTimer } from './callTiming.ts'
 import {
   recordAgentCallStats,
   type InferenceCallStats,
@@ -11,14 +14,11 @@ import {
 // mid-token. This wrapper counts matching local calls from dispatch until the
 // body is drained (same lifetime as chatInferenceStreamsActive).
 //
-// Timings stay opt-in: Laminar's observer is layered on the same wrapper and
-// only records calls to the endpoint this session registered.
+// Timings are read off calls to the endpoint this session registered, for the
+// metrics footer of the turn that made the call and for Laminar.
 
 const logger = appLoggerInstance
 const LOG_SOURCE = 'laminar'
-
-/** Enough to hold the final SSE event, which carries usage and timings. */
-const TAIL_LIMIT = 16_384
 
 let installed = false
 let innerFetch: typeof fetch | null = null
@@ -26,6 +26,15 @@ let occupancyEndpoint: (() => string) | null = null
 let timingsEndpoint: (() => string) | null = null
 let timingsEnabled = false
 let activeCalls = 0
+const turnCalls = new AsyncLocalStorage<LlamaCppTimings[]>()
+
+/** Runs one turn's model calls, collecting each call's timings into `calls`. */
+export function collectAgentCallTimings<T>(
+  calls: LlamaCppTimings[],
+  work: () => Promise<T>,
+): Promise<T> {
+  return turnCalls.run(calls, work)
+}
 
 export function piAgentCallsActive(): number {
   return activeCalls
@@ -93,13 +102,14 @@ function install(): void {
     if (!occupancy && !timings) return original(input, init)
 
     if (occupancy) beginOccupancy()
+    const calls = turnCalls.getStore()
     const startedAt = Date.now()
     try {
       const response = await original(input, init)
       try {
         const timeThis = timings && response.ok && Boolean(response.body)
         if (!occupancy && !timeThis) return response
-        return wrapAgentResponse(response, { occupancy, timings: timeThis, startedAt })
+        return wrapAgentResponse(response, { occupancy, timings: timeThis, startedAt, calls })
       } catch (error) {
         logger.warn(`could not observe a model call: ${error}`, LOG_SOURCE)
         if (occupancy) endOccupancy()
@@ -120,7 +130,7 @@ function requestUrl(input: Parameters<typeof fetch>[0]): string {
 
 function wrapAgentResponse(
   response: Response,
-  opts: { occupancy: boolean; timings: boolean; startedAt: number },
+  opts: { occupancy: boolean; timings: boolean; startedAt: number; calls?: LlamaCppTimings[] },
 ): Response {
   if (!response.body) {
     if (opts.occupancy) endOccupancy()
@@ -132,28 +142,26 @@ function wrapAgentResponse(
     settled = true
     if (opts.occupancy) endOccupancy()
   }
-  let firstChunkAt = 0
-  let tail = ''
-  const decoder = new TextDecoder()
+  const timer = opts.timings ? callTimer(opts.startedAt) : undefined
   const reader = response.body.getReader()
   const tracked = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const { done, value } = await reader.read()
         if (done) {
-          if (opts.timings) {
-            const stats = summarize(tail, opts.startedAt, firstChunkAt, Date.now())
-            if (stats) recordAgentCallStats(stats)
+          const timings = timer?.end()
+          if (timings) {
+            opts.calls?.push(timings)
+            recordAgentCallStats(callStats(timings))
           }
           settle()
           controller.close()
           return
         }
-        if (!firstChunkAt) firstChunkAt = Date.now()
-        if (opts.timings && value) {
-          tail = (tail + decoder.decode(value, { stream: true })).slice(-TAIL_LIMIT)
+        if (value) {
+          timer?.write(value)
+          controller.enqueue(value)
         }
-        if (value) controller.enqueue(value)
       } catch (error) {
         settle()
         controller.error(error)
@@ -171,66 +179,12 @@ function wrapAgentResponse(
   })
 }
 
-type FinalChunk = {
-  usage?: { prompt_tokens?: number; completion_tokens?: number }
-  timings?: {
-    cache_n?: number
-    prompt_ms?: number
-    prompt_per_second?: number
-    predicted_ms?: number
-    predicted_per_second?: number
-  }
-}
-
-/**
- * llama.cpp's own numbers when it sent them (it separates prefill from
- * generation and reports the prompt cache hit); otherwise the same split
- * measured from the outside — prompt tokens over the wait for the first byte,
- * completion tokens over the rest.
- */
-function summarize(
-  tail: string,
-  startedAt: number,
-  firstChunkAt: number,
-  endedAt: number,
-): InferenceCallStats | null {
-  const final = lastEvent(tail)
-  if (!final) return null
-  if (final.timings?.predicted_per_second !== undefined) {
-    return {
-      prefillTokensPerSecond: final.timings.prompt_per_second,
-      generationTokensPerSecond: final.timings.predicted_per_second,
-      promptMs: final.timings.prompt_ms,
-      predictedMs: final.timings.predicted_ms,
-      cacheTokens: final.timings.cache_n,
-    }
-  }
-  if (!final.usage || !firstChunkAt) return null
-  const promptMs = firstChunkAt - startedAt
-  const predictedMs = endedAt - firstChunkAt
-  const perSecond = (tokens: number | undefined, ms: number) =>
-    tokens && ms > 0 ? (tokens / ms) * 1000 : undefined
+function callStats(timings: LlamaCppTimings): InferenceCallStats {
   return {
-    prefillTokensPerSecond: perSecond(final.usage.prompt_tokens, promptMs),
-    generationTokensPerSecond: perSecond(final.usage.completion_tokens, predictedMs),
-    promptMs,
-    predictedMs,
+    prefillTokensPerSecond: timings.prompt_per_second,
+    generationTokensPerSecond: timings.predicted_per_second,
+    promptMs: timings.prompt_ms,
+    predictedMs: timings.predicted_ms,
+    cacheTokens: timings.cache_n,
   }
-}
-
-/** The last SSE event in the tail that parses as JSON — `[DONE]` does not. */
-function lastEvent(tail: string): FinalChunk | null {
-  const lines = tail.split('\n')
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i].trim()
-    if (!line.startsWith('data:')) continue
-    const payload = line.slice('data:'.length).trim()
-    if (!payload.startsWith('{')) continue
-    try {
-      return JSON.parse(payload) as FinalChunk
-    } catch {
-      // A truncated first line of the tail: keep looking further back.
-    }
-  }
-  return null
 }

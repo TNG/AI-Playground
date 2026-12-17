@@ -9,11 +9,18 @@ import { defineConfig } from '@playwright/test'
 // Python env setup), which can take several minutes.
 export default defineConfig({
   testDir: './e2e',
+  // Delete the Sessions the run created — see e2e/globalTeardown.ts for why.
+  globalTeardown: './e2e/globalTeardown.ts',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
-  reporter: [['list'], ['html', { outputFolder: 'playwright-report-e2e', open: 'never' }]],
+  reporter: [
+    ['list'],
+    ['html', { outputFolder: 'playwright-report-e2e', open: 'never' }],
+    // test-results/failures/ and failures.zip: what to copy off a machine, not the traces.
+    ['./e2e/failureDigestReporter.ts'],
+  ],
   timeout: 15 * 60_000,
   expect: {
     timeout: 30_000,
@@ -23,7 +30,8 @@ export default defineConfig({
     // rendering weirdness (e.g. duplicated reasoning) worth inspecting after the
     // fact via `npx playwright show-trace`.
     trace: 'on',
-    screenshot: 'only-on-failure',
+    // A last look at every test, passed or not, in its test-results folder and the HTML report.
+    screenshot: 'on',
     video: 'retain-on-failure',
   },
   webServer: {

@@ -58,24 +58,24 @@
     <!-- External endpoint config: enabled via the checkbox in App Settings; the
          endpoint itself is configured here. Any OpenAI-compatible transcription
          server (e.g. a local whisper.cpp whisper-server). -->
-    <template v-if="speechToText.selectedSttEngine === 'external'">
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_BASE_URL }}</Label>
+    <div v-if="speechToText.selectedSttEngine === 'external'" class="grid grid-cols-2 gap-4">
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.SETTINGS_SPEECH_BASE_URL }}</Label>
         <Input v-model="speechToText.fallback.baseUrl" placeholder="http://127.0.0.1:2022/v1" />
       </div>
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.MODEL }}</Label>
         <Input v-model="speechToText.fallback.model" placeholder="whisper-1" />
       </div>
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_API_KEY }}</Label>
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.SETTINGS_SPEECH_API_KEY }}</Label>
         <Input
           v-model="speechToText.fallback.apiKey"
           type="password"
           :placeholder="languages.SETTINGS_SPEECH_OPTIONAL"
         />
       </div>
-    </template>
+    </div>
   </div>
 </template>
 

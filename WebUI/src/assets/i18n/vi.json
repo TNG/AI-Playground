@@ -467,6 +467,7 @@
   "SETTINGS_SPEECH_STT_ENDPOINT_INFO": "Máy chủ chuyển giọng nói thành văn bản tương thích OpenAI, ví dụ whisper-server của whisper.cpp chạy cục bộ với --inference-path \"/v1/audio/transcriptions\" (URL gốc như http://127.0.0.1:2022/v1). Bật nó cũng giúp preset chuyển giọng nói thành văn bản dùng được ở chế độ NVIDIA.",
   "SETTINGS_SPEECH_TTS_HEADING": "Chuyển văn bản thành giọng nói",
   "SETTINGS_SPEECH_STT_HEADING": "Chuyển giọng nói thành văn bản",
+  "SETTINGS_SPEECH_CUSTOM_VOICES": "Giọng nói tùy chỉnh",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Đặt lại cài đặt giọng nói về mặc định",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Đã đặt lại cài đặt giọng nói về mặc định",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Cài đặt backend chuyển văn bản thành giọng nói từ Cài đặt → Quản lý cài đặt để bật tổng hợp giọng nói.",

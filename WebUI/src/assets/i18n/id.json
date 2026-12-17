@@ -467,6 +467,7 @@
   "SETTINGS_SPEECH_STT_ENDPOINT_INFO": "Server transkripsi yang kompatibel dengan OpenAI, misalnya whisper-server whisper.cpp lokal dengan --inference-path \"/v1/audio/transcriptions\" (URL dasar seperti http://127.0.0.1:2022/v1). Mengaktifkannya juga membuat preset Speech to Text tersedia dalam mode NVIDIA.",
   "SETTINGS_SPEECH_TTS_HEADING": "Teks ke bicara",
   "SETTINGS_SPEECH_STT_HEADING": "Bicara ke teks",
+  "SETTINGS_SPEECH_CUSTOM_VOICES": "Suara kustom",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Resetel pengaturan suara ke bawaan",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Pengaturan suara direset ke bawaan",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Instal backend teks ke bicara dari Pengaturan → Manajemen Instalasi untuk mengaktifkan sintesis suara.",

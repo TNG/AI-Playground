@@ -467,6 +467,7 @@
   "SETTINGS_SPEECH_STT_ENDPOINT_INFO": "OpenAI 호환 전사 서버(예: --inference-path \"/v1/audio/transcriptions\"를 지정한 로컬 whisper.cpp whisper-server, 기본 URL 예: http://127.0.0.1:2022/v1). 사용하도록 설정하면 NVIDIA 모드에서도 음성 텍스트 변환 프리셋을 사용할 수 있습니다.",
   "SETTINGS_SPEECH_TTS_HEADING": "텍스트 음성 변환",
   "SETTINGS_SPEECH_STT_HEADING": "음성 텍스트 변환",
+  "SETTINGS_SPEECH_CUSTOM_VOICES": "사용자 지정 음성",
   "SETTINGS_SPEECH_RESET_DEFAULT": "음성 설정을 기본값으로 재설정",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "음성 설정을 기본값으로 재설정했습니다",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "설정 → 설치 관리에서 텍스트 음성 변환 백엔드를 설치하여 음성 합성을 활성화하세요.",

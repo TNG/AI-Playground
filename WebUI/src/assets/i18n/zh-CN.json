@@ -467,6 +467,7 @@
   "SETTINGS_SPEECH_STT_ENDPOINT_INFO": "兼容 OpenAI 的转录服务器，例如使用 --inference-path \"/v1/audio/transcriptions\" 的本地 whisper.cpp whisper-server（基础 URL 例如 http://127.0.0.1:2022/v1）。启用后，语音转文本预设在 NVIDIA 模式下也可用。",
   "SETTINGS_SPEECH_TTS_HEADING": "文字转语音",
   "SETTINGS_SPEECH_STT_HEADING": "语音转文字",
+  "SETTINGS_SPEECH_CUSTOM_VOICES": "自定义声音",
   "SETTINGS_SPEECH_RESET_DEFAULT": "将语音设置重置为默认值",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "已将语音设置重置为默认值",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "从 设置 → 安装管理 安装文字转语音后端以启用语音合成。",

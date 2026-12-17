@@ -467,6 +467,7 @@
   "SETTINGS_SPEECH_STT_ENDPOINT_INFO": "Ein OpenAI-kompatibler Transkriptionsserver, z. B. ein lokaler whisper.cpp-whisper-server mit --inference-path \"/v1/audio/transcriptions\" (Basis-URL wie http://127.0.0.1:2022/v1). Wenn aktiviert, ist das Speech-to-Text-Preset auch im NVIDIA-Modus verfügbar.",
   "SETTINGS_SPEECH_TTS_HEADING": "Text-zu-Sprache",
   "SETTINGS_SPEECH_STT_HEADING": "Sprache-zu-Text",
+  "SETTINGS_SPEECH_CUSTOM_VOICES": "Benutzerdefinierte Stimmen",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Spracheinstellungen auf Standard zurücksetzen",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Spracheinstellungen auf Standard zurückgesetzt",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Installieren Sie das Text-zu-Sprache-Backend über Einstellungen → Installationsverwaltung, um die Sprachsynthese zu aktivieren.",

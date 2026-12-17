@@ -467,6 +467,7 @@
   "SETTINGS_SPEECH_STT_ENDPOINT_INFO": "OpenAI uyumlu bir yazıya dökme sunucusu; örneğin --inference-path \"/v1/audio/transcriptions\" ile çalışan yerel bir whisper.cpp whisper-server (temel URL örneği: http://127.0.0.1:2022/v1). Etkinleştirmek, Konuşmadan Metne hazır ayarını NVIDIA modunda da kullanılabilir yapar.",
   "SETTINGS_SPEECH_TTS_HEADING": "Metinden konuşmaya",
   "SETTINGS_SPEECH_STT_HEADING": "Konuşmadan metne",
+  "SETTINGS_SPEECH_CUSTOM_VOICES": "Özel sesler",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Konuşma ayarlarını varsayılana sıfırla",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Konuşma ayarları varsayılana sıfırlandı",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Konuşma sentezini etkinleştirmek için Metinden konuşmaya arka ucunu Ayarlar → Kurulum Yönetimi'nden yükleyin.",

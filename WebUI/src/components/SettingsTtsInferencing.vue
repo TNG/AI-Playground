@@ -46,31 +46,31 @@
 
     <!-- Enabled via the checkbox in App Settings; the endpoint itself is configured
          here. Points at any OpenAI-compatible /v1/audio/speech server. -->
-    <template v-if="textToSpeech.selectedEngine === 'external'">
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_BASE_URL }}</Label>
+    <div v-if="textToSpeech.selectedEngine === 'external'" class="grid grid-cols-2 gap-4">
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.SETTINGS_SPEECH_BASE_URL }}</Label>
         <Input v-model="textToSpeech.fallback.baseUrl" placeholder="http://127.0.0.1:8080/v1" />
       </div>
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.MODEL }}</Label>
         <Input v-model="textToSpeech.fallback.model" placeholder="tts-1" />
       </div>
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_VOICE }}</Label>
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.SETTINGS_SPEECH_VOICE }}</Label>
         <Input
           v-model="textToSpeech.fallback.voice"
           :placeholder="languages.SETTINGS_SPEECH_OPTIONAL"
         />
       </div>
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_API_KEY }}</Label>
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.SETTINGS_SPEECH_API_KEY }}</Label>
         <Input
           v-model="textToSpeech.fallback.apiKey"
           type="password"
           :placeholder="languages.SETTINGS_SPEECH_OPTIONAL"
         />
       </div>
-    </template>
+    </div>
   </div>
 </template>
 

@@ -467,6 +467,7 @@
   "SETTINGS_SPEECH_STT_ENDPOINT_INFO": "OpenAI 互換の文字起こしサーバー。例: --inference-path \"/v1/audio/transcriptions\" を指定したローカルの whisper.cpp whisper-server（ベース URL の例: http://127.0.0.1:2022/v1）。有効にすると、NVIDIA モードでも音声テキスト変換プリセットが使えるようになります。",
   "SETTINGS_SPEECH_TTS_HEADING": "テキスト読み上げ",
   "SETTINGS_SPEECH_STT_HEADING": "音声書き起こし",
+  "SETTINGS_SPEECH_CUSTOM_VOICES": "カスタム音声",
   "SETTINGS_SPEECH_RESET_DEFAULT": "音声設定をデフォルトに戻す",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "音声設定をデフォルトに戻しました",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "設定 → インストール管理 からテキスト読み上げバックエンドをインストールして、音声合成を有効にしてください。",

@@ -358,7 +358,7 @@ export class SpecificSettingsPage {
 
   /**
    * Create a custom ("designed") TTS voice from the Text-to-Speech preset's Attributes tab
-   * (SettingsTtsAttributes.vue "Create a custom voice" form): fill the name + description, then
+   * (SettingsTtsVoiceEditor.vue "Create a custom voice" form): fill the name + description, then
    * "Save & preview" — which synthesizes the voice's own introduction, plays it, and
    * only then saves the voice with that WAV as its preview.
    * Confirms it lands in the "Your voices" list. Saving makes the new voice the
@@ -486,7 +486,7 @@ export class SpecificSettingsPage {
   }
 
   /**
-   * The "Voice" picker in the Text-to-Speech attributes (SettingsTtsAttributes.vue): its row
+   * The "Voice" picker in the Text-to-Speech attributes (SettingsTtsVoicePickers.vue): its row
    * is a group named exactly "Voice", so it can't drift onto the "Your voices" list.
    */
   private ttsVoiceTrigger(): Locator {

@@ -467,6 +467,7 @@
   "SETTINGS_SPEECH_STT_ENDPOINT_INFO": "Serwer transkrypcji zgodny z OpenAI, np. lokalny whisper-server z whisper.cpp z --inference-path \"/v1/audio/transcriptions\" (bazowy URL np. http://127.0.0.1:2022/v1). Włączenie go udostępnia też preset zamiany mowy na tekst w trybie NVIDIA.",
   "SETTINGS_SPEECH_TTS_HEADING": "Synteza mowy",
   "SETTINGS_SPEECH_STT_HEADING": "Rozpoznawanie mowy",
+  "SETTINGS_SPEECH_CUSTOM_VOICES": "Własne głosy",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Przywróć ustawienia mowy do wartości domyślnych",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Przywrócono domyślne ustawienia mowy",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Zainstaluj backend syntezy mowy z Ustawienia → Zarządzanie instalacją, aby włączyć syntezę mowy.",

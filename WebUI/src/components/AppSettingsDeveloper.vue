@@ -1,6 +1,5 @@
 <template>
-  <div class="flex flex-col gap-3 pt-4">
-    <SettingsHeading>{{ languages.SETTINGS_DEVELOPER }}</SettingsHeading>
+  <div class="flex flex-col gap-3">
     <div class="flex flex-col">
       <AppSettingsRow
         v-slot="{ id }"

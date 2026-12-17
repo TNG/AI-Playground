@@ -1,6 +1,5 @@
 <template>
   <div class="flex flex-col gap-3">
-    <SettingsHeading>{{ languages.SETTINGS_REMOTE_KERNEL }}</SettingsHeading>
     <p class="text-xs text-muted-foreground">{{ languages.SETTINGS_REMOTE_KERNEL_INFO }}</p>
 
     <p

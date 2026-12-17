@@ -19,21 +19,48 @@
           orientation="vertical"
           activation-mode="manual"
           class="flex flex-1 min-w-0"
-          @update:model-value="(tab) => ui.setAppSettingsTab(tab as AppSettingsTab)"
+          @update:model-value="onTabUpdate"
         >
-          <TabsList
-            class="flex w-56 shrink-0 flex-col gap-1 border-r border-border bg-muted/30 p-3"
-          >
-            <TabsTrigger
-              v-for="tab in tabs"
-              :key="tab.id"
-              :value="tab.id"
-              class="flex items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground data-[state=active]:bg-primary/15 data-[state=active]:text-foreground data-[state=active]:font-medium"
+          <div class="flex w-56 shrink-0 flex-col gap-1 border-r border-border bg-muted/30 p-3">
+            <!-- display:contents lays the triggers out in the column so the jump nav can sit between them. -->
+            <TabsList class="contents">
+              <TabsTrigger
+                v-for="tab in tabs"
+                :key="tab.id"
+                :value="tab.id"
+                :class="tabOrders[tab.id]"
+                :aria-expanded="tab.id === 'app' ? ui.appSettingsGroupsExpanded : undefined"
+                class="flex items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground data-[state=active]:bg-primary/15 data-[state=active]:text-foreground data-[state=active]:font-medium"
+              >
+                <component :is="tab.icon" class="size-4 shrink-0" />
+                {{ tab.label }}
+                <ChevronDownIcon
+                  v-if="tab.id === 'app'"
+                  class="ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform"
+                  :class="ui.appSettingsGroupsExpanded ? '' : '-rotate-90'"
+                />
+              </TabsTrigger>
+            </TabsList>
+            <nav
+              v-if="ui.appSettingsTab === 'app' && ui.appSettingsGroupsExpanded"
+              :aria-label="languages.SETTINGS_APP_JUMP_TO_GROUP"
+              class="order-2 flex flex-col"
             >
-              <component :is="tab.icon" class="size-4 shrink-0" />
-              {{ tab.label }}
-            </TabsTrigger>
-          </TabsList>
+              <button
+                v-for="group in groups"
+                :key="group.id"
+                type="button"
+                class="rounded-md px-3 py-1.5 pl-8 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                :class="
+                  activeGroupId === group.id ? 'bg-primary/15 font-medium text-foreground' : ''
+                "
+                :aria-current="activeGroupId === group.id ? 'true' : undefined"
+                @click="jumpToGroup(group.id)"
+              >
+                {{ groupLabels[group.id] }}
+              </button>
+            </nav>
+          </div>
 
           <div class="flex flex-1 min-w-0 flex-col">
             <div class="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
@@ -55,28 +82,42 @@
               </Button>
             </div>
 
-            <TabsContent value="app" class="flex-1 min-h-0 overflow-y-auto px-6 outline-none">
-              <div class="flex flex-col divide-y divide-border">
-                <section
-                  v-for="section in sections"
-                  :key="section.id"
-                  :aria-label="sectionLabels[section.id]"
-                  class="py-6"
+            <TabsContent value="app" class="flex min-h-0 flex-1 flex-col outline-none">
+              <div
+                ref="appPaneEl"
+                class="min-h-0 flex-1 overflow-y-auto px-6"
+                @scroll.passive="onPaneScroll"
+              >
+                <div
+                  v-for="(group, index) in groups"
+                  :key="group.id"
+                  :ref="(el) => setGroupEl(group.id, el)"
+                  class="flex flex-col divide-y divide-border pt-6"
+                  :class="index > 0 ? 'mt-6 border-t border-border' : ''"
                 >
-                  <SettingsHeading v-if="section.heading">
-                    {{ sectionLabels[section.id] }}
-                  </SettingsHeading>
-                  <template v-for="part in section.parts" :key="part.id">
-                    <DemoModeBlocker v-if="part.blocked">
-                      <component :is="partComponents[part.id]" />
-                    </DemoModeBlocker>
-                    <component
-                      :is="partComponents[part.id]"
-                      v-else
-                      v-bind="part.id === 'demoMode' ? { disabled: part.disabled } : {}"
-                    />
-                  </template>
-                </section>
+                  <SettingsHeading group>{{ groupLabels[group.id] }}</SettingsHeading>
+                  <section
+                    v-for="(section, sectionIndex) in group.sections"
+                    :key="section.id"
+                    :aria-label="sectionLabels[section.id]"
+                    class="py-6"
+                    :class="sectionIndex === 0 && !section.heading ? 'pt-0' : ''"
+                  >
+                    <SettingsHeading v-if="section.heading">
+                      {{ sectionLabels[section.id] }}
+                    </SettingsHeading>
+                    <template v-for="part in section.parts" :key="part.id">
+                      <DemoModeBlocker v-if="part.blocked">
+                        <component :is="partComponents[part.id]" />
+                      </DemoModeBlocker>
+                      <component
+                        :is="partComponents[part.id]"
+                        v-else
+                        v-bind="part.id === 'demoMode' ? { disabled: part.disabled } : {}"
+                      />
+                    </template>
+                  </section>
+                </div>
               </div>
             </TabsContent>
             <TabsContent
@@ -96,7 +137,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch, type Component } from 'vue'
+import { computed, ref, watch, type Component } from 'vue'
 import {
   DialogContent,
   DialogRoot,
@@ -107,6 +148,7 @@ import {
   TabsTrigger,
 } from 'reka-ui'
 import {
+  ChevronDownIcon,
   CircleStackIcon,
   Cog6ToothIcon,
   PuzzlePieceIcon,
@@ -136,7 +178,9 @@ import ComponentManager from '@/components/ComponentManager.vue'
 import { Spinner } from '@/components/ui/spinner'
 import { Button } from '@/components/ui/button'
 import {
+  appSettingsGroups,
   appSettingsSections,
+  type AppSettingsGroupId,
   type AppSettingsPartId,
   type AppSettingsSectionId,
 } from '@/lib/appSettingsSections'
@@ -176,18 +220,28 @@ const sections = computed(() =>
     hasDemoPasscode: demoMode.hasPasscode,
   }),
 )
+const groups = computed(() => appSettingsGroups(sections.value))
+
+const groupLabels = computed<Record<AppSettingsGroupId, string>>(() => ({
+  general: languages.SETTINGS_GROUP_GENERAL,
+  huggingFace: languages.SETTINGS_GROUP_HUGGINGFACE,
+  tools: languages.SETTINGS_GROUP_TOOLS,
+  permissions: languages.SETTINGS_PERMISSIONS,
+  remoteKernel: languages.SETTINGS_REMOTE_KERNEL,
+  advanced: languages.SETTINGS_ADVANCED,
+}))
+
 const sectionLabels = computed<Record<AppSettingsSectionId, string>>(() => ({
   language: languages.SETTINGS_BASIC_LANGUAGE,
   theme: languages.COM_THEME,
-  promptBarStyle: languages.SETTINGS_PROMPT_BAR_STYLE,
+  promptBar: languages.SETTINGS_PROMPT_BAR,
   huggingFace: languages.SETTINGS_MODEL_HUGGINGFACE_SETTINGS,
   speech: languages.SETTINGS_SPEECH,
-  mediaModes: languages.SETTINGS_MEDIA_MODES,
   mcp: languages.SETTINGS_MCP_SERVERS,
   permissions: languages.SETTINGS_PERMISSIONS,
   hide: languages.SETTINGS_HIDE_MESSAGES,
   remoteKernel: languages.SETTINGS_REMOTE_KERNEL,
-  advanced: languages.SETTINGS_ADVANCED,
+  advanced: languages.SETTINGS_DEVELOPER,
 }))
 
 const tabs = computed(() => [
@@ -199,7 +253,75 @@ const tabs = computed(() => [
   },
   { id: 'models' as const, label: languages.SETTINGS_TAB_MODEL_LIBRARY, icon: CircleStackIcon },
 ])
+// The flex order that puts the jump list between the App and Components triggers.
+const tabOrders: Record<AppSettingsTab, string> = {
+  app: 'order-1',
+  components: 'order-3',
+  models: 'order-4',
+}
 const activeLabel = computed(() => tabs.value.find((tab) => tab.id === ui.appSettingsTab)?.label)
+
+// An active App trigger re-emits on re-click and toggles the list; the guard stops Enter key repeat.
+let lastGroupToggleAt = 0
+function onTabUpdate(tab: string | number) {
+  const unchanged = tab === ui.appSettingsTab
+  ui.setAppSettingsTab(tab as AppSettingsTab)
+  if (unchanged && tab === 'app') {
+    const now = performance.now()
+    if (now - lastGroupToggleAt > 250) ui.toggleAppSettingsGroups()
+    lastGroupToggleAt = now
+  }
+}
+
+const appPaneEl = ref<HTMLElement | null>(null)
+// The App pane unmounts on every tab switch; this keeps its scroll position across them.
+const savedScrollTop = ref(0)
+const groupEls = new Map<AppSettingsGroupId, HTMLElement>()
+
+watch(appPaneEl, (el) => {
+  if (el) el.scrollTop = savedScrollTop.value
+})
+
+function onPaneScroll() {
+  const container = appPaneEl.value
+  if (!container) return
+  savedScrollTop.value = container.scrollTop
+  updateActiveGroup()
+}
+
+function setGroupEl(id: AppSettingsGroupId, el: unknown) {
+  if (el instanceof HTMLElement) groupEls.set(id, el)
+  else groupEls.delete(id)
+}
+
+// The jump list highlights the group whose top last passed the pane's top edge.
+const activeGroupId = ref<AppSettingsGroupId | undefined>()
+// A smooth jump sweeps over the groups in between; the spy would flicker through them.
+const JUMP_SETTLE_MS = 600
+let spySuppressedUntil = 0
+
+function jumpToGroup(id: AppSettingsGroupId) {
+  const container = appPaneEl.value
+  const el = groupEls.get(id)
+  if (!container || !el) return
+  spySuppressedUntil = performance.now() + JUMP_SETTLE_MS
+  activeGroupId.value = id
+  const top =
+    el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
+  container.scrollTo({ top, behavior: 'smooth' })
+}
+
+function updateActiveGroup() {
+  const container = appPaneEl.value
+  if (!container || performance.now() < spySuppressedUntil) return
+  const paneTop = container.getBoundingClientRect().top
+  let current: AppSettingsGroupId | undefined
+  for (const group of groups.value) {
+    const el = groupEls.get(group.id)
+    if (el && el.getBoundingClientRect().top <= paneTop + 8) current = group.id
+  }
+  if (current && current !== activeGroupId.value) activeGroupId.value = current
+}
 
 function requestClose() {
   emit('close')
@@ -207,7 +329,14 @@ function requestClose() {
 
 watch(
   () => props.isVisible,
-  (visible) => agentMode.setSettingsShowing(visible),
+  (visible) => {
+    agentMode.setSettingsShowing(visible)
+    if (visible) {
+      activeGroupId.value = groups.value[0]?.id
+      spySuppressedUntil = 0
+      savedScrollTop.value = 0
+    }
+  },
   { immediate: true },
 )
 </script>

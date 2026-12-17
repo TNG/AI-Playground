@@ -1,6 +1,5 @@
 <template>
   <div class="flex flex-col gap-3">
-    <SettingsHeading>{{ languages.SETTINGS_MCP_SERVERS }}</SettingsHeading>
     <p class="text-xs text-muted-foreground">{{ languages.SETTINGS_MCP_SERVERS_HINT }}</p>
 
     <TooltipProvider :delay-duration="200">
@@ -138,7 +137,6 @@ import * as toast from '@/assets/js/toast'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import McpServerDialog from '@/components/McpServerDialog.vue'
-import SettingsHeading from '@/components/SettingsHeading.vue'
 import WorkstationOnly from '@/components/WorkstationOnly.vue'
 import {
   DropdownMenu,

@@ -87,17 +87,16 @@ test.describe('App shell', () => {
       await shell.ensureSettingsClosed()
     })
 
-    await test.step('App Settings holds its eight sections in order', async () => {
+    await test.step('App Settings holds its sections in order', async () => {
       const shell = app.shell
       await shell.openAppSettings()
       const panel = shell.settingsPanel('App Settings')
       const sections = [
         'Language',
         'Theme',
-        'Prompt bar style',
+        'Prompt Bar',
         'HuggingFace Settings',
         'Speech',
-        'Media Modes',
         'Permissions',
         'Advanced',
       ].map((name) => panel.getByRole('region', { name, exact: true }))
@@ -129,7 +128,7 @@ test.describe('App shell', () => {
           'Enable Text-to-Speech endpoint in Chat',
           'Enable Speech-to-Text endpoint in Chat',
         ],
-        'Media Modes': ['Media Modes'],
+        'Prompt Bar': ['Media Modes'],
         Advanced: ['Open Developer Console on Startup', 'Keep Models Loaded'],
       }
       for (const [section, names] of Object.entries(switches)) {

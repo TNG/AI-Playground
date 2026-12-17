@@ -27,6 +27,7 @@ export const useUIStore = defineStore('ui', () => {
   const agentLibraryView = ref<AgentLibraryView | null>(null)
   const appSettingsOpen = ref(false)
   const appSettingsTab = ref<AppSettingsTab>('app')
+  const appSettingsGroupsExpanded = ref(true)
   const componentManagerSubView = ref<ComponentManagerSubView | null>(null)
   // The theme panel docks beside everything above rather than covering it.
   const themePanelOpen = ref(false)
@@ -51,6 +52,10 @@ export const useUIStore = defineStore('ui', () => {
     appSettingsOpen.value = true
   }
 
+  function toggleAppSettingsGroups() {
+    appSettingsGroupsExpanded.value = !appSettingsGroupsExpanded.value
+  }
+
   function setAppSettingsTab(tab: AppSettingsTab) {
     appSettingsTab.value = tab
     if (tab !== 'components') componentManagerSubView.value = null
@@ -64,6 +69,8 @@ export const useUIStore = defineStore('ui', () => {
 
   function closeAppSettings() {
     appSettingsOpen.value = false
+    // Every fresh open starts with the App tab's jump list expanded.
+    appSettingsGroupsExpanded.value = true
   }
 
   function openThemePanel() {
@@ -180,7 +187,9 @@ export const useUIStore = defineStore('ui', () => {
     sessionsPanelCollapsed,
     appSettingsOpen,
     appSettingsTab,
+    appSettingsGroupsExpanded,
     openAppSettings,
+    toggleAppSettingsGroups,
     setAppSettingsTab,
     toggleAppSettings,
     closeAppSettings,

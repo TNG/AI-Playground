@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { appSettingsSections } from './appSettingsSections'
+import { appSettingsGroups, appSettingsSections } from './appSettingsSections'
 
 describe('appSettingsSections', () => {
-  it('lists the eleven sections in order outside demo mode, nothing blocked', () => {
+  it('lists the ten sections in order outside demo mode, nothing blocked', () => {
     const sections = appSettingsSections({
       demoMode: false,
       hasDemoPasscode: false,
@@ -11,13 +11,24 @@ describe('appSettingsSections', () => {
     expect(sections.map((section) => section.id)).toEqual([
       'language',
       'theme',
-      'promptBarStyle',
+      'promptBar',
+      'hide',
       'huggingFace',
       'speech',
-      'mediaModes',
       'mcp',
       'permissions',
-      'hide',
+      'remoteKernel',
+      'advanced',
+    ])
+    expect(sections.map((section) => section.group)).toEqual([
+      'general',
+      'general',
+      'general',
+      'general',
+      'huggingFace',
+      'tools',
+      'tools',
+      'permissions',
       'remoteKernel',
       'advanced',
     ])
@@ -42,12 +53,12 @@ describe('appSettingsSections', () => {
     expect(parts).toEqual([
       { id: 'language', blocked: true, disabled: false },
       { id: 'promptBarStyle', blocked: false, disabled: false },
+      { id: 'mediaModes', blocked: true, disabled: false },
+      { id: 'hideMessages', blocked: false, disabled: false },
       { id: 'huggingFace', blocked: true, disabled: false },
       { id: 'speech', blocked: true, disabled: false },
-      { id: 'mediaModes', blocked: true, disabled: false },
       { id: 'mcp', blocked: true, disabled: false },
       { id: 'permissions', blocked: true, disabled: false },
-      { id: 'hideMessages', blocked: false, disabled: false },
       { id: 'remoteKernel', blocked: true, disabled: false },
       { id: 'developer', blocked: true, disabled: false },
       { id: 'demoMode', blocked: false, disabled: false },
@@ -79,5 +90,48 @@ describe('appSettingsSections', () => {
     for (const section of appSettingsSections(state)) {
       expect(section.parts.length, section.id).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('appSettingsGroups', () => {
+  it('groups the sections in rail order', () => {
+    const groups = appSettingsGroups(
+      appSettingsSections({ demoMode: false, hasDemoPasscode: false }),
+    )
+
+    expect(groups.map((group) => group.id)).toEqual([
+      'general',
+      'huggingFace',
+      'tools',
+      'permissions',
+      'remoteKernel',
+      'advanced',
+    ])
+    expect(groups.map((group) => group.sections.map((section) => section.id))).toEqual([
+      ['language', 'theme', 'promptBar', 'hide'],
+      ['huggingFace'],
+      ['speech', 'mcp'],
+      ['permissions'],
+      ['remoteKernel'],
+      ['advanced'],
+    ])
+  })
+
+  it('keeps General, short the hidden Theme section, in demo mode', () => {
+    const groups = appSettingsGroups(appSettingsSections({ demoMode: true, hasDemoPasscode: true }))
+
+    expect(groups.map((group) => group.id)).toEqual([
+      'general',
+      'huggingFace',
+      'tools',
+      'permissions',
+      'remoteKernel',
+      'advanced',
+    ])
+    expect(groups[0].sections.map((section) => section.id)).toEqual([
+      'language',
+      'promptBar',
+      'hide',
+    ])
   })
 })

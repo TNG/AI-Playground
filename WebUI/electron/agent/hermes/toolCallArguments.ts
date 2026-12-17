@@ -79,11 +79,7 @@ function toolCallCollector(streaming: boolean) {
   }
 }
 
-/**
- * Hermes re-sorts tool-call argument keys before resending history, so the chat template renders
- * the parameters in another order than the model wrote them and llama-server re-reads every
- * generated token from there. Only strings that parse to the same JSON are swapped back.
- */
+/** Only strings that parse to the same JSON are swapped back; see docs/local-inference.md. */
 export function createToolCallArgumentMemory(
   maxBytes = MAX_REMEMBERED_BYTES,
 ): ToolCallArgumentMemory {

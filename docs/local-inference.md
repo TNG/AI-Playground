@@ -102,52 +102,35 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
 - Don't add `--reasoning-preserve` — Pi already resends every stored thinking block as
   `reasoning_content`, and Qwen3.8's template keeps them when `preserve_thinking` is unset, which
   is exactly what the flag's default leaves it.
-- Qwen3.6's template drops every earlier turn's thinking unless `preserve_thinking` is true, so
-  each new user message re-read the conversation from the first answer (26k tokens, ~4 min for
-  "say hi" on Arc). Its llama.cpp entries set `--chat-template-kwargs '{"preserve_thinking":true}'`
-  (Qwen trained 3.6 on kept thinking and recommends it for agents); the server flag covers Pi,
-  Hermes and chat at once. The OpenVINO entry is not covered — OVMS takes no per-model template
-  flag and its cache reuse was never measured. Qwen3.5 and gpt-oss drop thinking with no switch,
-  and aren't trained to keep it, so we leave them.
+- Qwen3.6's llama.cpp entries set `--chat-template-kwargs '{"preserve_thinking":true}'`, or its
+  template drops earlier thinking and every message re-reads the conversation; OVMS can't take it.
+- Qwen3.5 and gpt-oss drop earlier thinking with no switch and aren't trained to keep it; leave them.
+- `buildLlmServerArgs` merges every `--chat-template-kwargs` into one (later keys win), since
+  llama-server keeps only the last and a user's own would drop the model's.
 
 ### Prompt-prefix stability
 
 - Never rewrite history mid-prompt (dropping reasoning, re-summarizing, renumbering tool ids) — it
   moves the KV-cache divergence point to the front; at ~130 tok/s prefill (27B on Arc B390) a
   smaller rewritten prompt took longer than the full one that reused its cache.
-- Hermes re-sorts tool-call argument keys before resending history, so the template renders
-  `write_file`'s `content` before the `path` the model wrote first and llama-server re-reads the
-  whole generated file. The Hermes proxy remembers each call's arguments by id from the reply and
-  swaps them back when the resent string parses to the same JSON (`toolCallArguments.ts`); a
-  changed string, such as a Hermes repair, passes as sent.
-- The chat template writes array and object tool arguments back as compact JSON, so a reply that
-  spread one over lines is re-read from that point; it costs that reply's tokens, not the history.
-- The Hermes proxy pins every llama.cpp request except session titles to slot 0 (`id_slot`).
-  Hermes interrupts its background review when the user writes and sends the next request at
-  once, while llama-server is still cancelling the review; an unpinned request skips that busy
-  slot and re-read the whole conversation in an empty one (5–8 min at 45–56k tokens). A pinned
-  request waits in llama-server's queue for the slot instead.
-- llama-server runs with `--no-cache-idle-slots`: with unified KV the default empties every idle
-  slot into the RAM prompt cache whenever any request starts (a session title), and a request
-  pinned to an emptied slot never reloads it, so the next turn re-read everything. Hermes pins
-  only while the live server has the flag (`llmServerKeepsIdleSlots`) — the aiDAPTIV build is
-  launched without it, as its fork may not know it, and a user can turn it back on by hand.
-- A media swap saves every filled idle slot to `userData/llm-slot-cache` before stopping
-  llama-server (`stopForMedia`, `--slot-save-path`), and the next start restores each into its own
-  slot and deletes the file (`llamaSlotCarryOver.ts`, `[Slot carry-over]` lines in the llama-server
-  log) — 48k tokens took 4.4 s to save and 0.7 s to restore instead of a ~5.5 min re-read. Quitting
-  and relaunches for a model or flag change save nothing.
-- A slot file holds no context checkpoints and no MTP draft state: drafting still works after a
-  restore, but a request that diverges inside the restored tokens (~1 step in 8, a tokenization
-  split in the last reply) re-reads everything, as before.
-- The files live until the next start rather than the end of the media run — a turn that ends on
-  an image restarts the server only with the next message, which still wants them. Each save
-  replaces the server's earlier files, a start drops other servers' files, and app start clears
-  the folder, so it holds at most one server's slots (~1 GB at 48k tokens).
-- Every non-debug llama-server line also goes to `llama-server-YYYY-MM-DD.log` beside the app log
-  (UTC-stamped, 50 MiB total), and the Bug Report includes the Session's span of it: slot choice
-  and prompt-cache reuse are info lines, which never reach the app log file. Each server start
-  opens with its command line (`--api-key` values redacted).
+- Hermes re-sorts tool-call argument keys; the proxy swaps each call's original string back by id
+  when it parses to the same JSON (`toolCallArguments.ts`), so a written file isn't re-read.
+- The Hermes proxy pins its llama.cpp requests to slot 0 (`id_slot`), so a message sent while the
+  background review is cancelling waits for that slot instead of re-reading in an empty one.
+- Requests with `reasoning_effort: 'none'` (Hermes' session titles) aren't pinned; with `-np 1`
+  the title still evicts the conversation. All Hermes Sessions share slot 0.
+- llama-server runs with `--no-cache-idle-slots`, or any request empties the idle slots a pinned
+  request expects; Hermes pins only while the live server has it (`llmServerKeepsIdleSlots`).
+- A media swap saves filled idle slots to `userData/llm-slot-cache` and the next start restores
+  them (`llamaSlotCarryOver.ts`): 48k tokens restore in under 1 s instead of a ~5 min re-read.
+- Slot files are keyed by the full launch line and device, so any flag change discards them;
+  app start clears the folder, so it holds at most one server's slots (~1 GB at 48k tokens).
+- Slot files stay until the next server start, not the media run's end: a turn ending on an image
+  restarts the server only with the next message.
+- A slot file holds no context checkpoints or MTP draft state, so a request that diverges inside
+  the restored tokens re-reads everything.
+- Non-debug llama-server lines go to `llama-server-YYYY-MM-DD.log` (50 MiB total) for the Bug
+  Report, since slot choice and cache reuse are info lines the app log drops.
 
 ## Pi agent requests
 

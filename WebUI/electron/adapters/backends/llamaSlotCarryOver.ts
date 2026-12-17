@@ -2,16 +2,9 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import * as filesystem from 'fs-extra'
 
-/**
- * Carries llama-server's slots over a media swap through `--slot-save-path`: each filled idle slot
- * is saved before the server stops and restored into the same slot after it starts again. A slot
- * file holds no context checkpoints and no draft-model state, so a next request that diverges
- * inside the restored tokens still re-reads everything.
- */
 export type SlotCarryOver = {
-  /** The `--slot-save-path` directory. */
   dir: string
-  /** Names the files after the model and launch flags, so a different server never restores them. */
+  /** Names the files after the exact launch, so a different server never restores them. */
   key: string
   baseUrl: string
   log: (line: string) => void
@@ -20,20 +13,17 @@ export type SlotCarryOver = {
 
 const ACTION_TIMEOUT_MS = 60_000
 
-export function slotCarryOverKey(server: {
-  modelPath: string
-  contextSize: number
-  modelArgs: string
-}): string {
+export function slotCarryOverKey(server: { args: string[]; deviceId: string }): string {
+  const launch = server.args.map((arg, i) => (server.args[i - 1] === '--port' ? '' : arg))
   return createHash('sha256')
-    .update(`${server.modelPath}\n${server.contextSize}\n${server.modelArgs}`)
+    .update(JSON.stringify([server.deviceId, ...launch]))
     .digest('hex')
     .slice(0, 16)
 }
 
 /** Saves every idle slot that holds tokens, replacing what this server saved before. */
 export async function saveIdleSlots(carry: SlotCarryOver): Promise<void> {
-  await removeSavedSlots(carry.dir, (name) => name.startsWith(`${carry.key}-`))
+  await removeSavedSlots(carry.dir, (name) => isOwnFile(carry.key, name))
   let slots: { id: number; busy: boolean }[]
   try {
     slots = await listSlots(carry)
@@ -68,8 +58,8 @@ export async function restoreSavedSlots(carry: SlotCarryOver): Promise<void> {
 }
 
 /** Deletes every saved slot but this server's: a model switch or a failed relaunch left them. */
-export async function removeOtherSavedSlots(dir: string, key: string): Promise<void> {
-  await removeSavedSlots(dir, (name) => !name.startsWith(`${key}-`))
+export async function removeOtherSavedSlots(carry: SlotCarryOver): Promise<void> {
+  await removeSavedSlots(carry.dir, (name) => !isOwnFile(carry.key, name))
 }
 
 async function saveSlot(carry: SlotCarryOver, id: number): Promise<void> {
@@ -95,17 +85,28 @@ function slotFileName(key: string, id: number): string {
   return `${key}-slot${id}.bin`
 }
 
+function isOwnFile(key: string, name: string): boolean {
+  return name.startsWith(`${key}-slot`)
+}
+
+function savedSlotId(key: string, name: string): number | undefined {
+  const match = /^(.+)-slot(\d+)\.bin$/.exec(name)
+  return match?.[1] === key ? Number(match[2]) : undefined
+}
+
+function listDir(dir: string): Promise<string[]> {
+  return filesystem.readdir(dir).catch(() => [] as string[])
+}
+
 async function savedSlotFiles(carry: SlotCarryOver): Promise<{ id: number; name: string }[]> {
-  const pattern = new RegExp(`^${carry.key}-slot(\\d+)\\.bin$`)
-  const names = await filesystem.readdir(carry.dir).catch(() => [] as string[])
-  return names.flatMap((name) => {
-    const match = pattern.exec(name)
-    return match ? [{ id: Number(match[1]), name }] : []
+  return (await listDir(carry.dir)).flatMap((name) => {
+    const id = savedSlotId(carry.key, name)
+    return id === undefined ? [] : [{ id, name }]
   })
 }
 
 async function removeSavedSlots(dir: string, remove: (name: string) => boolean): Promise<void> {
-  const names = await filesystem.readdir(dir).catch(() => [] as string[])
+  const names = await listDir(dir)
   await Promise.all(
     names
       .filter(remove)

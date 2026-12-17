@@ -7,6 +7,7 @@ vi.mock('electron', () => ({
 
 const {
   buildLlmServerArgs,
+  mergeChatTemplateKwargs,
   parseLlamaCppBuildNumber,
   sanitizeUserLlamaCppParameters,
   splitParameterString,
@@ -95,6 +96,7 @@ describe('buildLlmServerArgs', () => {
     modelPath: '/models/qwen.gguf',
     port: 39100,
     contextSize: 32768,
+    appParameters: [] as string[],
     modelParameters: [] as string[],
     userParameters: [] as string[],
   }
@@ -127,6 +129,27 @@ describe('buildLlmServerArgs', () => {
     })
     expect(args.indexOf('--no-cache-idle-slots')).toBeLessThan(args.indexOf('--cache-idle-slots'))
     expect(args.indexOf('--no-cache-idle-slots')).toBe(args.indexOf('32768') + 1)
+  })
+
+  it('merges a user’s chat-template kwargs into the model’s instead of dropping them', () => {
+    const args = buildLlmServerArgs({
+      ...base,
+      modelParameters: sanitizeUserLlamaCppParameters(
+        `--spec-default --chat-template-kwargs '{"preserve_thinking":true,"x":1}'`,
+      ),
+      userParameters: ['--chat-template-kwargs={"x":2}', '--jinja'],
+    })
+    expect(args.filter((arg) => arg.startsWith('--chat-template-kwargs'))).toHaveLength(1)
+    expect(JSON.parse(args[args.indexOf('--chat-template-kwargs') + 1])).toEqual({
+      preserve_thinking: true,
+      x: 2,
+    })
+    expect(args).toContain('--jinja')
+  })
+
+  it('leaves chat-template kwargs alone when one is not a JSON object', () => {
+    const flags = ['--chat-template-kwargs', '{"a":1}', '--chat-template-kwargs', 'oops']
+    expect(mergeChatTemplateKwargs(flags)).toEqual(flags)
   })
 
   it('is the plain command line when no model asks for anything', () => {

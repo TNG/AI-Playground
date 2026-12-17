@@ -245,7 +245,7 @@ export function buildLlmServerArgs(options: {
   modelPath: string
   port: number
   contextSize: number
-  appParameters?: string[]
+  appParameters: string[]
   modelParameters: string[]
   userParameters: string[]
 }): string[] {
@@ -256,12 +256,49 @@ export function buildLlmServerArgs(options: {
     options.port.toString(),
     '--ctx-size',
     options.contextSize.toString(),
-    ...(options.appParameters ?? []),
-    ...options.modelParameters,
-    ...options.userParameters,
+    ...mergeChatTemplateKwargs([
+      ...options.appParameters,
+      ...options.modelParameters,
+      ...options.userParameters,
+    ]),
     '--host',
     '127.0.0.1',
   ]
+}
+
+const CHAT_TEMPLATE_KWARGS = '--chat-template-kwargs'
+
+/**
+ * llama-server keeps only the last `--chat-template-kwargs`, so a user's own would silently drop a
+ * model's `preserve_thinking`; merge them into one, later keys winning. Unparseable JSON is left alone.
+ */
+export function mergeChatTemplateKwargs(args: string[]): string[] {
+  const values: Record<string, unknown>[] = []
+  const rest: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const inline = args[i].startsWith(`${CHAT_TEMPLATE_KWARGS}=`)
+    if (args[i] !== CHAT_TEMPLATE_KWARGS && !inline) {
+      rest.push(args[i])
+      continue
+    }
+    const raw = inline ? args[i].slice(CHAT_TEMPLATE_KWARGS.length + 1) : args[++i]
+    const parsed = parseJsonObject(raw)
+    if (!parsed) return args
+    values.push(parsed)
+  }
+  if (values.length < 2) return args
+  return [...rest, CHAT_TEMPLATE_KWARGS, JSON.stringify(Object.assign({}, ...values))]
+}
+
+function parseJsonObject(raw: string | undefined): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(raw ?? '')
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined
+  } catch {
+    return undefined
+  }
 }
 
 interface LlamaServerProcess {
@@ -1422,10 +1459,6 @@ export class LlamaCppBackendService implements ApiService {
     return this.stopServers({ keepSlots: false })
   }
 
-  /**
-   * Frees the GPU for a media run, first saving llama-server's slots so the next start restores
-   * them instead of re-reading the conversation (~5 min at 45k tokens on Arc B390).
-   */
   async stopForMedia(): Promise<BackendStatus> {
     return this.stopServers({ keepSlots: true })
   }
@@ -1446,12 +1479,7 @@ export class LlamaCppBackendService implements ApiService {
     return 'stopped'
   }
 
-  /**
-   * Keeps idle slots filled — with unified KV the default empties every idle slot into the RAM
-   * prompt cache whenever any request starts, and a request pinned to an emptied slot (Hermes'
-   * `id_slot`) never reloads it — and lets a media swap save them to disk. The aiDAPTIV fork may
-   * not know either flag, and an unknown flag aborts the launch.
-   */
+  // The aiDAPTIV fork may not know these flags, and an unknown flag aborts the launch.
   private cacheParameters(): string[] {
     if (llamaCppPhison.isSsdOffloadVariant(this.llamaCppBuildVariant)) return []
     filesystem.ensureDirSync(this.slotCarryOverDir())
@@ -1726,11 +1754,12 @@ export class LlamaCppBackendService implements ApiService {
 
       this.appLogger.info(`LLM server ready for model: ${modelRepoId}`, this.name)
       this.llmSlotCarryOverKey = args.includes('--slot-save-path')
-        ? slotCarryOverKey({ modelPath, contextSize: ctxSize, modelArgs: modelArgs ?? '' })
+        ? slotCarryOverKey({ args, deviceId: launchDevice?.id ?? '' })
         : null
       if (this.llmSlotCarryOverKey) {
-        await removeOtherSavedSlots(this.slotCarryOverDir(), this.llmSlotCarryOverKey)
-        await restoreSavedSlots(this.slotCarryOver(port, this.llmSlotCarryOverKey))
+        const carry = this.slotCarryOver(port, this.llmSlotCarryOverKey)
+        await removeOtherSavedSlots(carry)
+        await restoreSavedSlots(carry)
       }
       return llamaProcess
     } catch (error) {
@@ -1962,8 +1991,6 @@ export class LlamaCppBackendService implements ApiService {
    * neither. The trailing partial line is held back until it completes or
    * `flush()` is called at exit — a process that aborts mid-line still gets its
    * last words read.
-   *
-   * Non-debug lines also go to `llama-server-YYYY-MM-DD.log` for the Bug Report.
    */
   private captureServerOutput(
     label: string,

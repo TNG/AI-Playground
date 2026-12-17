@@ -112,9 +112,7 @@ export function rewriteCompletionBody(
       enable_thinking: false,
     }
   }
-  // llama-server skips a slot it is still cancelling, so the request Hermes sends right after
-  // interrupting its background review would re-read the whole conversation in an empty slot. A
-  // request naming the slot waits in llama-server's queue until that slot is released instead.
+  // A named slot waits while llama-server cancels the background review; an unnamed one starts empty.
   const slot = body.reasoning_effort === 'none' ? undefined : target.conversationSlot?.()
   if (slot !== undefined) rewritten.id_slot = slot
   // Hermes sends `medium` when no effort is configured, and templates that take only some levels

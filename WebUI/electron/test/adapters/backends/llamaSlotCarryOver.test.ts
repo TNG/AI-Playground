@@ -117,16 +117,21 @@ describe('slot carry-over', () => {
     }
     const server = fakeServer(dir, [])
 
-    await removeOtherSavedSlots(dir, 'k1')
+    await removeOtherSavedSlots(carry(server.fetchStub, 'k1'))
     expect(await filesystem.readdir(dir)).toEqual(['k1-slot0.bin'])
     await restoreSavedSlots(carry(server.fetchStub, 'k3'))
     expect(server.calls).toEqual([])
   })
 
   it('names the files after the server they came from', () => {
-    const server = { modelPath: '/m/q.gguf', contextSize: 131072, modelArgs: '--spec-default' }
-    expect(slotCarryOverKey(server)).toBe(slotCarryOverKey({ ...server }))
-    expect(slotCarryOverKey(server)).not.toBe(slotCarryOverKey({ ...server, contextSize: 65536 }))
-    expect(slotCarryOverKey(server)).toMatch(/^[0-9a-f]{16}$/)
+    const launch = (port: string, ...flags: string[]) => ({
+      args: ['--model', '/m/q.gguf', '--port', port, '--ctx-size', '131072', ...flags],
+      deviceId: 'GPU.0',
+    })
+    const key = slotCarryOverKey(launch('39100'))
+    expect(slotCarryOverKey(launch('39101'))).toBe(key)
+    expect(slotCarryOverKey(launch('39100', '-ctk', 'q8_0'))).not.toBe(key)
+    expect(slotCarryOverKey({ ...launch('39100'), deviceId: 'GPU.1' })).not.toBe(key)
+    expect(key).toMatch(/^[0-9a-f]{16}$/)
   })
 })

@@ -84,10 +84,7 @@ export function llmServerAcceptsImages(backend: LocalLlmBackend): boolean {
   return args === null || args.includes('--mmproj')
 }
 
-/**
- * Whether the live llama-server keeps idle slots filled (`--no-cache-idle-slots`, the last of the
- * pair winning), so a request may be pinned to one without losing its cache. False before a launch.
- */
+/** Whether the live llama-server keeps idle slots filled, so a request may be pinned to one. */
 export function llmServerKeepsIdleSlots(): boolean {
   const service = lookup?.(SERVICE_NAME.llamaCPP) as LlmServiceShape | undefined
   const args = service?.llmServerArgs?.() ?? []

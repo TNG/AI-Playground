@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col gap-4">
-    <section class="rounded-md border border-border">
-      <SettingsHeading class="px-3 py-2">
+    <section class="rounded-md border border-border" :aria-labelledby="ttsHeadingId">
+      <SettingsHeading :id="ttsHeadingId" class="px-3 py-2">
         {{ languages.SETTINGS_SPEECH_TTS_HEADING }}
       </SettingsHeading>
       <div class="flex flex-col gap-4 border-t border-border p-3">
@@ -21,8 +21,12 @@
       </div>
     </section>
 
-    <section v-if="textToSpeech.selectedEngine === 'qwen3'" class="rounded-md border border-border">
-      <SettingsHeading class="px-3 py-2">
+    <section
+      v-if="textToSpeech.selectedEngine === 'qwen3'"
+      class="rounded-md border border-border"
+      :aria-labelledby="voicesHeadingId"
+    >
+      <SettingsHeading :id="voicesHeadingId" class="px-3 py-2">
         {{ languages.SETTINGS_SPEECH_CUSTOM_VOICES }}
       </SettingsHeading>
       <div class="flex flex-col gap-4 border-t border-border p-3">
@@ -30,8 +34,8 @@
       </div>
     </section>
 
-    <section class="rounded-md border border-border">
-      <SettingsHeading class="px-3 py-2">
+    <section class="rounded-md border border-border" :aria-labelledby="sttHeadingId">
+      <SettingsHeading :id="sttHeadingId" class="px-3 py-2">
         {{ languages.SETTINGS_SPEECH_STT_HEADING }}
       </SettingsHeading>
       <div class="flex flex-col gap-4 border-t border-border p-3">
@@ -59,6 +63,7 @@
 </template>
 
 <script setup lang="ts">
+import { useId } from 'vue'
 import * as toast from '@/assets/js/toast'
 import { useSpeechSettingsReset } from '@/assets/js/activeAudioPreset'
 import { useSpeechToText } from '@/assets/js/store/speechToText'
@@ -77,6 +82,11 @@ const speechToText = useSpeechToText()
 const textToSpeech = useTextToSpeech()
 const languages = useI18N().state
 const { resetAllSpeechSettings } = useSpeechSettingsReset()
+
+// Naming the cards lets the e2e page object scope by card (MachineSettingsGroup pattern).
+const ttsHeadingId = useId()
+const voicesHeadingId = useId()
+const sttHeadingId = useId()
 
 function resetSpeech() {
   resetAllSpeechSettings()

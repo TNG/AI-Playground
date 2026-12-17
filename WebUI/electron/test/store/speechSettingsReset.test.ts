@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-// App Settings → Speech ships a preset-free reset: useSpeechSettingsReset's
-// preset-gated member stays for the session tabs, while resetAllSpeechSettings
-// resets both sides with no audio preset active. Created voices and the external
+// App Settings → Speech owns the speech reset: resetAllSpeechSettings snaps
+// both sides with no audio preset active. Created voices and the external
 // endpoint credentials are user data (ADR-0004) and must survive it.
 
 vi.mock('@/assets/js/speech/speechIO', () => ({ stopSpeaking: vi.fn() }))
@@ -66,8 +65,7 @@ vi.mock('@/assets/js/demoAwareStorage', () => ({
 const { useTextToSpeech } = await import('@/assets/js/store/textToSpeech')
 const { useSpeechToText } = await import('@/assets/js/store/speechToText')
 const { useQwen3TextToSpeech } = await import('@/assets/js/store/qwen3TextToSpeech')
-const { useActiveAudioPreset, useSpeechSettingsReset } =
-  await import('@/assets/js/activeAudioPreset')
+const { useSpeechSettingsReset } = await import('@/assets/js/activeAudioPreset')
 const { stopSpeaking } = await import('@/assets/js/speech/speechIO')
 const { DEFAULT_WHISPER_OVMS_MODEL, DEFAULT_WHISPER_STANDALONE_MODEL } =
   await import('@/assets/js/whisperConstants')
@@ -113,13 +111,6 @@ beforeEach(() => {
 })
 
 describe('useSpeechSettingsReset', () => {
-  it('keeps refusing the preset-gated reset when no audio preset is active', () => {
-    const { isTtsPreset, isSttPreset } = useActiveAudioPreset()
-    expect(isTtsPreset.value).toBe(false)
-    expect(isSttPreset.value).toBe(false)
-    expect(useSpeechSettingsReset().resetSpeechSettings()).toBe(false)
-  })
-
   it('resetAllSpeechSettings snaps both sides with no audio preset active', () => {
     driftEverything()
 

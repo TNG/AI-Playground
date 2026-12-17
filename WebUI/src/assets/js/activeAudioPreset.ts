@@ -22,31 +22,15 @@ export function useActiveAudioPreset() {
 }
 
 /**
- * Resets the active speech preset's engine settings, which are every Session's (ADR-0004).
+ * Resets the speech engine settings, which are every Session's (ADR-0004).
  * Created voices and endpoint credentials are user data, so they survive.
  */
 export function useSpeechSettingsReset() {
   const textToSpeech = useTextToSpeech()
   const qwen3Tts = useQwen3TextToSpeech()
   const speechToText = useSpeechToText()
-  const { isTtsPreset, isSttPreset } = useActiveAudioPreset()
 
-  function resetSpeechSettings(): boolean {
-    if (isTtsPreset.value) {
-      // Stop the clip before swapping the voice under it.
-      stopSpeaking()
-      textToSpeech.resetToDefaults()
-      qwen3Tts.resetToDefaults()
-      return true
-    }
-    if (isSttPreset.value) {
-      speechToText.resetToDefaults()
-      return true
-    }
-    return false
-  }
-
-  /** The App Settings variant: resets both sides with no audio preset active. */
+  /** Resets both sides with no audio preset active (App Settings → Speech). */
   function resetAllSpeechSettings(): void {
     stopSpeaking()
     textToSpeech.resetToDefaults()
@@ -54,7 +38,7 @@ export function useSpeechSettingsReset() {
     speechToText.resetToDefaults()
   }
 
-  return { resetSpeechSettings, resetAllSpeechSettings }
+  return { resetAllSpeechSettings }
 }
 
 /**

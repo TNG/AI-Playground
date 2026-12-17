@@ -115,8 +115,12 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
   smaller rewritten prompt took longer than the full one that reused its cache.
 - Hermes re-sorts tool-call argument keys; the proxy swaps each call's original string back by id
   when it parses to the same JSON (`toolCallArguments.ts`), so a written file isn't re-read.
-- The Hermes proxy pins its llama.cpp requests to slot 0 (`id_slot`), so a message sent while the
-  background review is cancelling waits for that slot instead of re-reading in an empty one.
+- The Hermes proxy pins its llama.cpp requests to slot 0 (`id_slot`), so a message sent while a
+  stopped request is still cancelling waits for that slot instead of re-reading in an empty one.
+- AIPG's Hermes config turns the after-turn background review off for every model
+  (`auxiliary.background_review.enabled: false`): an invisible extra turn over the whole
+  conversation that ran for minutes per step locally. Memories and skills are saved only when the
+  model does so in the turn.
 - Only requests that declare tools are pinned: Hermes' conversation, its background review and
   its retries do; titles, compression summaries and vision/approval calls (`call_llm`) don't, so
   they never replace slot 0. With `-np 1` they still evict it. All Hermes Sessions share slot 0.

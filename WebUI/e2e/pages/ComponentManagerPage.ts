@@ -1,30 +1,25 @@
 import { type Locator, type Page, expect } from '@playwright/test'
 import type { BackendDisplayName } from '../backends'
+import { AppShellPage } from './AppShellPage'
 
 /**
- * Page object for App Settings' Component Manager tab (`components/ComponentManager.vue`)
- * and its title-bar entry point.
+ * Page object for App Settings' Component Manager tab (`components/ComponentManager.vue`).
  *
  * Everything is located by role + accessible name: the tab is a `tabpanel` named
  * "Component Manager", each Component is a `group` named after it, its switch is
- * `Enable <name>`, and the header shortcut is a button named "Component Manager"
- * that stays pressed only while this tab shows.
+ * `Enable <name>`.
  */
 type ComponentRowName = BackendDisplayName | 'Hybrid Cloud'
 
 export class ComponentManagerPage {
-  constructor(private readonly page: Page) {}
+  private readonly shell: AppShellPage
 
-  get openButton(): Locator {
-    return this.page.getByRole('banner').getByRole('button', { name: 'Component Manager' })
-  }
-
-  get settingsDialog(): Locator {
-    return this.page.getByRole('dialog', { name: 'App Settings' })
+  constructor(private readonly page: Page) {
+    this.shell = new AppShellPage(page)
   }
 
   get tabPanel(): Locator {
-    return this.settingsDialog.getByRole('tabpanel', { name: 'Component Manager', exact: true })
+    return this.shell.settingsPanel('Component Manager')
   }
 
   /** The health line: running, with updates, needing attention. */
@@ -93,7 +88,7 @@ export class ComponentManagerPage {
     )
   }
 
-  /** The row's existing options menu (reinstall, version change, settings, Channels setup). */
+  /** The row's existing options menu (reinstall, version change, settings, Channels tab). */
   optionsButton(name: BackendDisplayName): Locator {
     return this.row(name).getByRole('button', { name: `${name} options`, exact: true })
   }
@@ -114,11 +109,6 @@ export class ComponentManagerPage {
     await this.page.keyboard.press('Escape')
   }
 
-  /** The Channels setup sub-view, shown in place of the list. */
-  get channelsView(): Locator {
-    return this.tabPanel.getByRole('heading', { name: 'Channel Setup', exact: true })
-  }
-
   /** The Hybrid Cloud provider setup sub-view. */
   get cloudView(): Locator {
     return this.tabPanel.getByRole('heading', { name: 'Hybrid Cloud Setup', exact: true })
@@ -129,24 +119,11 @@ export class ComponentManagerPage {
     return this.tabPanel.getByRole('button', { name: '← Back', exact: true })
   }
 
-  /** The title-bar Channels gear, the same entry point as the Permissions link. */
-  get channelsGear(): Locator {
-    return this.page.getByRole('button', { name: 'Revisit Channel setup', exact: true })
-  }
-
   /** A Component's options menu, opened by its gear. */
   async openOptions(name: BackendDisplayName): Promise<void> {
     await this.row(name)
       .getByRole('button', { name: `Configure ${name} providers`, exact: true })
       .click()
-  }
-
-  /** Open the Channels setup from the title-bar gear. */
-  async openChannelsFromGear(): Promise<void> {
-    await this.close()
-    await this.channelsGear.click()
-    await expect(this.tabPanel).toBeVisible()
-    await expect(this.channelsView).toBeVisible()
   }
 
   /** Open the Hybrid Cloud provider setup from its row's options menu. */
@@ -159,17 +136,14 @@ export class ComponentManagerPage {
     await expect(this.cloudView).toBeVisible()
   }
 
-  /** Open the tab from the header button. Idempotent. */
+  /** Open App Settings on this tab. Idempotent. */
   async open(): Promise<void> {
     if (await this.isOpen()) return
-    await this.openButton.click()
-    await expect(this.tabPanel).toBeVisible()
+    await this.shell.openSettingsTab('Component Manager')
   }
 
   async close(): Promise<void> {
-    if (!(await this.isOpen())) return
-    await this.settingsDialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(this.settingsDialog).toBeHidden()
+    if (await this.isOpen()) await this.shell.ensureSettingsClosed()
   }
 
   isOpen(): Promise<boolean> {

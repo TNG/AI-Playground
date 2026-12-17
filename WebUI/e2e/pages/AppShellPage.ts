@@ -1,6 +1,6 @@
 import { type Locator, type Page, expect } from '@playwright/test'
 
-export type AppSettingsTab = 'App Settings' | 'Component Manager' | 'Model Library'
+export type AppSettingsTab = 'App Settings' | 'Component Manager' | 'Channels' | 'Model Library'
 
 /**
  * Page object for the running app shell (header / settings), used to assert the
@@ -153,6 +153,13 @@ export class AppShellPage {
     if (await this.isSettingsOpen()) return
     await this.appSettingsButton.click()
     await expect(this.settingsDialog).toBeVisible()
+  }
+
+  /** Open App Settings on `tab`. */
+  async openSettingsTab(tab: AppSettingsTab): Promise<void> {
+    await this.openAppSettings()
+    await this.settingsTab(tab).click()
+    await expect(this.settingsPanel(tab)).toBeVisible()
   }
 
   /**

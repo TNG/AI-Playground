@@ -1,62 +1,51 @@
 import { type Page, type Locator, test, expect } from '@playwright/test'
+import { AppShellPage } from './AppShellPage'
 
 /**
- * Page object for the Channel setup page (ChannelsSetupPage.vue) and the
- * title-bar master toggle (ChannelsToggle.vue). Scoped to the "Local web chat"
+ * Page object for the Channel setup page (ChannelsSetupPage.vue). Scoped to the "Local web chat"
  * channel — the browser-served, LAN-reachable third option alongside Telegram
  * and Slack.
  */
 export class ChannelsPage {
-  constructor(private readonly window: Page) {}
+  private readonly shell: AppShellPage
 
+  constructor(private readonly window: Page) {
+    this.shell = new AppShellPage(window)
+  }
+
+  /** The wizard's Channel setup page, or App Settings' Channels tab. */
   private get heading(): Locator {
-    return this.window.getByRole('heading', { name: 'Channel Setup' })
-  }
-
-  private get setupCog(): Locator {
-    return this.window.getByRole('button', { name: 'Revisit Channel setup' })
-  }
-
-  private get masterToggle(): Locator {
-    return this.window.getByRole('switch', { name: /^Channels: (on|off)$/ })
+    return this.window
+      .getByRole('heading', { name: 'Channel Setup' })
+      .or(this.shell.settingsPanel('Channels'))
   }
 
   /** Reach the Channel setup page — either it's already showing (we were
-   *  routed here straight after installing the backend) or we open it from the
-   *  title-bar gear, which now lands on the Component Manager's sub-view. */
+   *  routed here straight after installing the backend) or we open App Settings'
+   *  Channels tab. */
   async open(): Promise<void> {
     await test.step('Open Channel setup', async () => {
       if (await this.heading.isVisible().catch(() => false)) return
-      await this.closeSettingsIfOpen()
-      await expect(this.setupCog).toBeEnabled({ timeout: 120_000 })
-      await this.setupCog.click()
-      await expect(this.heading).toBeVisible({ timeout: 30_000 })
+      await this.shell.openSettingsTab('Channels')
     })
   }
 
   /**
-   * Leave the setup page via the footer primary button ("Continue" / "Done").
-   * In the wizard that returns to the running app; in the Component Manager tab
-   * Done returns to the Component list and App Settings stays open, so close it
-   * to leave the main view as this page object's callers expect.
+   * Leave the setup page: in the wizard via the footer primary button ("Continue" / "Done"),
+   * which returns to the running app; in App Settings' Channels tab by closing the dialog.
    */
   async finishSetup(): Promise<void> {
     await test.step('Finish Channel setup', async () => {
       const primary = this.window.getByRole('button', { name: /^(Continue|Done)$/ })
-      if (await primary.isVisible().catch(() => false)) await primary.click()
+      if (await primary.isVisible().catch(() => false)) {
+        await primary.click()
+        await expect(this.heading).toBeHidden({ timeout: 30_000 })
+        await this.shell.ensureSettingsClosed()
+        return
+      }
+      await this.shell.ensureSettingsClosed()
       await expect(this.heading).toBeHidden({ timeout: 30_000 })
-      await this.closeSettingsIfOpen()
     })
-  }
-
-  private get settingsDialog(): Locator {
-    return this.window.getByRole('dialog', { name: 'App Settings' })
-  }
-
-  private async closeSettingsIfOpen(): Promise<void> {
-    if (!(await this.settingsDialog.isVisible().catch(() => false))) return
-    await this.settingsDialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(this.settingsDialog).toBeHidden({ timeout: 30_000 })
   }
 
   /**
@@ -101,17 +90,6 @@ export class ChannelsPage {
       // Verification (re)starts the Python HTTP server and, on success, emits
       // `verified` → the panel collapses to the connected summary.
       await expect(this.window.getByText('Connected & verified')).toBeVisible({ timeout: 60_000 })
-    })
-  }
-
-  /** Ensure the title-bar master switch is on so verified channels actually run. */
-  async ensureMasterOn(): Promise<void> {
-    await test.step('Turn the Channels master switch on', async () => {
-      await expect(this.masterToggle).toBeEnabled({ timeout: 60_000 })
-      if ((await this.masterToggle.getAttribute('aria-checked')) !== 'true') {
-        await this.masterToggle.click()
-      }
-      await expect(this.masterToggle).toHaveAttribute('aria-checked', 'true')
     })
   }
 }

@@ -23,10 +23,8 @@ import type { AgentAnswerOrigin } from '@/types/agentIpc'
 export type ChannelsState = {
   /** The Home Agent backend is running. */
   available: boolean
-  /** The title-bar switch. */
-  masterEnabled: boolean
   prefs: Record<ChannelKind, ChannelPrefs>
-  /** Fielding remote traffic: available, switched on, enabled and verified. */
+  /** Fielding remote traffic: available, enabled and verified. */
   active: Record<ChannelKind, boolean>
 }
 
@@ -36,9 +34,10 @@ export type ChannelQueuesState = {
   sending: string[]
 }
 
-/** The window's legacy copy of the switch and prefs, taken once when main has none. */
+/** The window's legacy copy of the prefs, taken once when main has none. */
 export type ChannelsLegacyState = {
-  masterEnabled: boolean
+  /** The removed all-Channels switch; false pauses the prefs taken over. */
+  masterEnabled?: boolean
   prefs: Partial<Record<ChannelKind, ChannelPrefs>>
 }
 

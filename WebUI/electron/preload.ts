@@ -652,7 +652,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   channelHost: {
     getState: () => invoke('channelHost:getState'),
-    setMaster: (on: boolean) => invoke('channelHost:setMaster', on),
     setEnabled: (kind: ChannelKind, on: boolean) => invoke('channelHost:setEnabled', kind, on),
     setVerified: (kind: ChannelKind) => invoke('channelHost:setVerified', kind),
     saveConfig: (kind: ChannelKind, config: Record<string, string>) =>

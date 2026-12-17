@@ -55,11 +55,11 @@ describe('App Settings and the Agent Library', () => {
     const ui = useUIStore()
     ui.openAgentLibrary({ agentId: 't1' })
 
-    ui.toggleModelLibrary()
+    ui.openModelLibrary()
 
     expect(ui.appSettingsOpen).toBe(true)
     expect(ui.appSettingsTab).toBe('models')
-    expect(ui.frontmost).toBe('models')
+    expect(ui.frontmost).toBe('settings')
     expect(ui.agentLibrary).toEqual({ agentId: 't1' })
   })
 
@@ -91,52 +91,21 @@ describe('App Settings and the Agent Library', () => {
 describe('The Model Library tab', () => {
   beforeEach(() => setActivePinia(createPinia()))
 
-  it('opens App Settings on the Model Library tab from its button', () => {
+  it('closes App Settings when the gear is clicked on the Model Library tab', () => {
     const ui = useUIStore()
+    ui.openModelLibrary()
 
-    ui.toggleModelLibrary()
-
-    expect(ui.appSettingsOpen).toBe(true)
-    expect(ui.appSettingsTab).toBe('models')
-    expect(ui.frontmost).toBe('models')
-  })
-
-  it('closes App Settings when its pressed button is clicked again', () => {
-    const ui = useUIStore()
-    ui.toggleModelLibrary()
-
-    ui.toggleModelLibrary()
+    ui.toggleAppSettings()
 
     expect(ui.appSettingsOpen).toBe(false)
     expect(ui.frontmost).toBeNull()
   })
 
-  it('switches to the Model Library tab when its button is clicked over another tab', () => {
-    const ui = useUIStore()
-    ui.toggleAppSettings()
-
-    ui.toggleModelLibrary()
-
-    expect(ui.appSettingsOpen).toBe(true)
-    expect(ui.appSettingsTab).toBe('models')
-  })
-
-  it('switches to the App tab when the gear is clicked over the Model Library', () => {
-    const ui = useUIStore()
-    ui.toggleModelLibrary()
-
-    ui.toggleAppSettings()
-
-    expect(ui.appSettingsOpen).toBe(true)
-    expect(ui.appSettingsTab).toBe('app')
-    expect(ui.frontmost).toBe('settings')
-  })
-
-  it('names App Settings frontmost on any tab but the Model Library', () => {
+  it('names App Settings frontmost on every tab', () => {
     const ui = useUIStore()
     ui.openAppSettings()
 
-    ui.setAppSettingsTab('components')
+    ui.setAppSettingsTab('models')
 
     expect(ui.frontmost).toBe('settings')
   })
@@ -189,23 +158,23 @@ describe('The App tab group jump list', () => {
     expect(ui.appSettingsGroupsExpanded).toBe(true)
   })
 
-  it('starts expanded on a fresh open through the Component Manager button', () => {
+  it('starts expanded on a fresh open on the Component Manager tab', () => {
     const ui = useUIStore()
     ui.openAppSettings()
     ui.toggleAppSettingsGroups()
     ui.closeAppSettings()
 
-    ui.toggleComponentManager()
+    ui.openComponentManager()
 
     expect(ui.appSettingsGroupsExpanded).toBe(true)
   })
 
-  it('keeps its state when the Component Manager opens while the dialog is showing', () => {
+  it('keeps its state when the Channels tab opens while the dialog is showing', () => {
     const ui = useUIStore()
     ui.openAppSettings()
     ui.toggleAppSettingsGroups()
 
-    ui.openComponentManagerChannels()
+    ui.openChannelsSettings()
 
     expect(ui.appSettingsGroupsExpanded).toBe(false)
   })
@@ -279,78 +248,31 @@ describe('The theme panel', () => {
   })
 })
 
-describe('The Component Manager tab', () => {
+describe('The Channels tab', () => {
   beforeEach(() => setActivePinia(createPinia()))
 
-  it('opens App Settings on the Component Manager tab from the header button', () => {
+  it('opens App Settings on the Channels tab', () => {
     const ui = useUIStore()
 
-    ui.toggleComponentManager()
+    ui.openChannelsSettings()
 
     expect(ui.appSettingsOpen).toBe(true)
-    expect(ui.appSettingsTab).toBe('components')
-    expect(ui.componentManagerShowing).toBe(true)
+    expect(ui.appSettingsTab).toBe('channels')
+    expect(ui.frontmost).toBe('settings')
   })
 
-  it('closes App Settings when its pressed button is clicked again', () => {
-    const ui = useUIStore()
-    ui.toggleComponentManager()
-
-    ui.toggleComponentManager()
-
-    expect(ui.appSettingsOpen).toBe(false)
-    expect(ui.componentManagerShowing).toBe(false)
-  })
-
-  it('switches to the Component Manager tab when its button is clicked over another tab', () => {
+  it('switches to the Channels tab from the Permissions link over the App tab', () => {
     const ui = useUIStore()
     ui.openAppSettings('app')
 
-    ui.toggleComponentManager()
+    ui.openChannelsSettings()
 
-    expect(ui.appSettingsOpen).toBe(true)
-    expect(ui.appSettingsTab).toBe('components')
-    expect(ui.componentManagerShowing).toBe(true)
-  })
-
-  it('is not pressed while another App Settings tab or no dialog shows', () => {
-    const ui = useUIStore()
-
-    expect(ui.componentManagerShowing).toBe(false)
-
-    ui.openAppSettings('app')
-
-    expect(ui.componentManagerShowing).toBe(false)
-
-    ui.openModelLibrary()
-
-    expect(ui.componentManagerShowing).toBe(false)
+    expect(ui.appSettingsTab).toBe('channels')
   })
 })
 
-describe('The Component Manager sub-views', () => {
+describe('The Hybrid Cloud setup in the Component Manager', () => {
   beforeEach(() => setActivePinia(createPinia()))
-
-  it('opens the Channels setup inside the tab from the title-bar gear', () => {
-    const ui = useUIStore()
-
-    ui.openComponentManagerChannels()
-
-    expect(ui.appSettingsOpen).toBe(true)
-    expect(ui.appSettingsTab).toBe('components')
-    expect(ui.componentManagerSubView).toBe('channels')
-    expect(ui.componentManagerShowing).toBe(true)
-  })
-
-  it('opens the Channels setup inside the tab from the Permissions link over the App tab', () => {
-    const ui = useUIStore()
-    ui.openAppSettings('app')
-
-    ui.openComponentManagerChannels()
-
-    expect(ui.appSettingsTab).toBe('components')
-    expect(ui.componentManagerSubView).toBe('channels')
-  })
 
   it('opens the Hybrid Cloud provider setup inside the tab', () => {
     const ui = useUIStore()
@@ -359,37 +281,37 @@ describe('The Component Manager sub-views', () => {
 
     expect(ui.appSettingsOpen).toBe(true)
     expect(ui.appSettingsTab).toBe('components')
-    expect(ui.componentManagerSubView).toBe('cloud')
+    expect(ui.cloudSetupOpen).toBe(true)
   })
 
-  it('returns to the Component list when a sub-view closes, leaving the tab open', () => {
+  it('returns to the Component list when the setup closes, leaving the tab open', () => {
     const ui = useUIStore()
-    ui.openComponentManagerChannels()
+    ui.openComponentManagerCloud()
 
-    ui.closeComponentManagerSubView()
+    ui.closeCloudSetup()
 
     expect(ui.appSettingsOpen).toBe(true)
     expect(ui.appSettingsTab).toBe('components')
-    expect(ui.componentManagerSubView).toBeNull()
+    expect(ui.cloudSetupOpen).toBe(false)
   })
 
-  it('shows the Component list again when the tab is reopened from the header', () => {
+  it('shows the Component list again when the tab is reopened', () => {
     const ui = useUIStore()
-    ui.openComponentManagerChannels()
+    ui.openComponentManagerCloud()
 
-    ui.toggleComponentManager()
-    ui.toggleComponentManager()
+    ui.closeAppSettings()
+    ui.openComponentManager()
 
     expect(ui.appSettingsOpen).toBe(true)
-    expect(ui.componentManagerSubView).toBeNull()
+    expect(ui.cloudSetupOpen).toBe(false)
   })
 
-  it('leaves a sub-view when another App Settings tab is shown', () => {
+  it('leaves the setup when another App Settings tab is shown', () => {
     const ui = useUIStore()
-    ui.openComponentManagerChannels()
+    ui.openComponentManagerCloud()
 
     ui.setAppSettingsTab('models')
 
-    expect(ui.componentManagerSubView).toBeNull()
+    expect(ui.cloudSetupOpen).toBe(false)
   })
 })

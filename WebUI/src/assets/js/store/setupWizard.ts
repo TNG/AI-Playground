@@ -7,6 +7,7 @@ import {
 } from './backendServices'
 import { useProductMode } from './productMode'
 import { useGlobalSetup } from './globalSetup'
+import { useUIStore } from './ui'
 import { usePresets, type ChatPreset } from './presets'
 import { backendToService } from './textInference'
 import { usePresetSwitching } from './presetSwitching'
@@ -92,6 +93,7 @@ export const useSetupWizard = defineStore('setupWizard', () => {
   const textToSpeech = useTextToSpeech()
   const channelStore = useChannels()
   const cloudMode = useCloudMode()
+  const ui = useUIStore()
   const errors = useErrors()
   const i18nState = useI18N().state
 
@@ -679,7 +681,12 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     globalSetup.loadingState = 'setupWizard'
   }
 
+  /** Channel setup where the user is: the wizard's page while it shows, else App Settings' tab. */
   async function openChannelsSetup() {
+    if (globalSetup.loadingState !== 'setupWizard') {
+      ui.openChannelsSettings()
+      return
+    }
     if (!productModeStore.hardwareRecommendation) {
       await productModeStore.detectRecommendation()
     }
@@ -691,7 +698,6 @@ export const useSetupWizard = defineStore('setupWizard', () => {
     wizardDirty.value = false
     channelsSetupOrigin.value = 'edit'
     wizardPage.value = 'channelsSetup'
-    globalSetup.loadingState = 'setupWizard'
   }
 
   let initialLoadingPollHandle: ReturnType<typeof setTimeout> | null = null

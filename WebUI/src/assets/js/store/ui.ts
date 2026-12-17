@@ -7,13 +7,10 @@ import type { ChannelKind } from '@/assets/js/store/channels/types'
 /** `sessionRef` narrows the Library to the Agents scheduled in that Session. */
 export type AgentLibraryView = { agentId?: string; sessionRef?: string; showTrialRun?: boolean }
 
-export type AppSettingsTab = 'app' | 'components' | 'models'
-
-/** The setup screens the Component Manager shows in place of its list. */
-export type ComponentManagerSubView = 'channels' | 'cloud'
+export type AppSettingsTab = 'app' | 'components' | 'channels' | 'models'
 
 /** The surface over the Session whose title-bar button shows pressed. */
-export type FrontmostSurface = 'settings' | 'models' | 'agent'
+export type FrontmostSurface = 'settings' | 'agent'
 
 /** Runs `leave` now, later (after the user confirms), or never (they cancel). */
 export type LeaveGuard = (leave: () => void) => void
@@ -28,18 +25,16 @@ export const useUIStore = defineStore('ui', () => {
   const appSettingsOpen = ref(false)
   const appSettingsTab = ref<AppSettingsTab>('app')
   const appSettingsGroupsExpanded = ref(true)
-  const componentManagerSubView = ref<ComponentManagerSubView | null>(null)
+  // The Hybrid Cloud setup the Component Manager shows in place of its list.
+  const cloudSetupOpen = ref(false)
   // The theme panel docks beside everything above rather than covering it.
   const themePanelOpen = ref(false)
   // Registered by the panel, so this store stays free of the theme store's dependencies.
   let themePanelLeaveGuard: LeaveGuard = (leave) => leave()
 
   const agentLibrary = computed(() => agentLibraryView.value)
-  const componentManagerShowing = computed(
-    () => appSettingsOpen.value && appSettingsTab.value === 'components',
-  )
   const frontmost = computed<FrontmostSurface | null>(() => {
-    if (appSettingsOpen.value) return appSettingsTab.value === 'models' ? 'models' : 'settings'
+    if (appSettingsOpen.value) return 'settings'
     return agentLibraryView.value ? 'agent' : null
   })
 
@@ -48,7 +43,7 @@ export const useUIStore = defineStore('ui', () => {
 
   function openAppSettings(tab: AppSettingsTab = 'app') {
     appSettingsTab.value = tab
-    if (tab !== 'components') componentManagerSubView.value = null
+    if (tab !== 'components') cloudSetupOpen.value = false
     appSettingsOpen.value = true
   }
 
@@ -58,10 +53,9 @@ export const useUIStore = defineStore('ui', () => {
 
   function setAppSettingsTab(tab: AppSettingsTab) {
     appSettingsTab.value = tab
-    if (tab !== 'components') componentManagerSubView.value = null
+    if (tab !== 'components') cloudSetupOpen.value = false
   }
 
-  /** The gear's toggle: pressed only while App Settings shows a tab other than the Model Library. */
   function toggleAppSettings() {
     if (frontmost.value === 'settings') closeAppSettings()
     else openAppSettings()
@@ -90,32 +84,22 @@ export const useUIStore = defineStore('ui', () => {
     openAppSettings('models')
   }
 
-  function toggleModelLibrary() {
-    if (frontmost.value === 'models') closeAppSettings()
-    else openModelLibrary()
-  }
-
-  function openComponentManager(subView: ComponentManagerSubView | null = null) {
+  function openComponentManager(cloudSetup = false) {
     appSettingsOpen.value = true
     appSettingsTab.value = 'components'
-    componentManagerSubView.value = subView
+    cloudSetupOpen.value = cloudSetup
   }
 
-  function openComponentManagerChannels() {
-    openComponentManager('channels')
+  function openChannelsSettings() {
+    openAppSettings('channels')
   }
 
   function openComponentManagerCloud() {
-    openComponentManager('cloud')
+    openComponentManager(true)
   }
 
-  function closeComponentManagerSubView() {
-    componentManagerSubView.value = null
-  }
-
-  function toggleComponentManager() {
-    if (componentManagerShowing.value) closeAppSettings()
-    else openComponentManager()
+  function closeCloudSetup() {
+    cloudSetupOpen.value = false
   }
 
   function setAgentLibraryView(view: AgentLibraryView) {
@@ -198,16 +182,13 @@ export const useUIStore = defineStore('ui', () => {
     closeThemePanel,
     setThemePanelLeaveGuard,
     frontmost,
-    componentManagerShowing,
-    componentManagerSubView,
+    cloudSetupOpen,
     lastChannelsSetupTab,
     openModelLibrary,
-    toggleModelLibrary,
     openComponentManager,
-    openComponentManagerChannels,
+    openChannelsSettings,
     openComponentManagerCloud,
-    closeComponentManagerSubView,
-    toggleComponentManager,
+    closeCloudSetup,
     agentLibrary,
     libraryTabOf,
     rememberLibraryTab,

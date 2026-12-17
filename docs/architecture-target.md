@@ -1202,8 +1202,8 @@ flowchart TD
 ### 8.4 Planned, postponed: stored-settings turns and Agent Runs in the kernel
 
 **Where it stands.** Channels now poll and route in the kernel (`electron/channels/`): one
-dispatcher, the router and its per-Session queue in main, the Channels switch and setup as main
-state every window projects. What it cannot do yet is reach a Session on its own. Sending a turn,
+dispatcher, the router and its per-Session queue in main, each Channel's setup as main state
+every window projects. What it cannot do yet is reach a Session on its own. Sending a turn,
 starting an Agent Run, a Follow-up and a stop are calls to the workstation's window
 (`channelHost:portAsk`), and the router reads Session activity from a mirror that window keeps
 (`electron/channels/windowPort.ts` ↔ `src/lib/channelWindowPort.ts`). That is the last place where

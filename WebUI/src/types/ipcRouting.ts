@@ -308,7 +308,6 @@ export const INVOKE_ROUTES = {
   'remoteKernel:pair': 'local',
   'remoteKernel:forgetHost': 'local',
   'channelHost:getState': 'remote',
-  'channelHost:setMaster': 'remote',
   'channelHost:setEnabled': 'remote',
   'channelHost:setVerified': 'remote',
   'channelHost:saveConfig': 'remote',

@@ -87,7 +87,7 @@ export type NotificationTemplates = {
 
 /** What main needs from the window to deliver a Notification (docs/adr/0010). */
 export type NotificationConfig = {
-  /** The enabled, verified Channels; empty while the Channels toggle is off. */
+  /** The enabled, verified Channels. */
   channels: ChannelKind[]
   /** The Session open in the window, shown or not; null when none is. */
   sessionOnScreen: string | null

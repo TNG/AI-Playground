@@ -16,10 +16,7 @@ test('the Component Manager shows the machine as it is and toggles a Component',
   test.setTimeout(40 * 60_000)
   await app.installAllBackends()
 
-  await test.step('the header server button opens App Settings on the Component Manager tab', async () => {
-    await expect(app.components.openButton).toBeVisible()
-    await expect(app.components.openButton).toHaveAttribute('aria-pressed', 'false')
-
+  await test.step('App Settings opens on the Component Manager tab', async () => {
     await app.components.open()
 
     await expect(app.shell.settingsTab('Component Manager')).toHaveAttribute(
@@ -28,7 +25,6 @@ test('the Component Manager shows the machine as it is and toggles a Component',
     )
     await expect(app.components.tabPanel).toBeVisible()
     await expect(app.components.tabPanel).not.toHaveText('Work in progress')
-    await expect(app.components.openButton).toHaveAttribute('aria-pressed', 'true')
   })
 
   await test.step('the health line summarises the Components', async () => {
@@ -216,28 +212,12 @@ test('the Component Manager shows the machine as it is and toggles a Component',
       timeout: 240_000,
     })
   })
-
-  await test.step('the header button toggles App Settings and is pressed only on this tab', async () => {
-    await app.components.openButton.click()
-    await expect(app.shell.settingsDialog).toBeHidden()
-    await expect(app.components.openButton).toHaveAttribute('aria-pressed', 'false')
-
-    await app.components.open()
-    await app.shell.settingsTab('Model Library').click()
-    await expect(app.components.openButton).toHaveAttribute('aria-pressed', 'false')
-
-    await app.components.openButton.click()
-    await expect(app.components.tabPanel).toBeVisible()
-
-    await app.components.close()
-  })
 })
 
-// The two setup screens that used to replace the app with the first-run wizard
-// now render inside the tab, with Back returning to the Component list. Their
-// entry points (the title-bar Channels gear and the Permissions link) land on the
-// same Channels sub-view.
-test('Channels and Hybrid Cloud setup open inside the Component Manager tab', async ({
+// The Hybrid Cloud setup renders inside the Component Manager tab, with Back
+// returning to the Component list. Channels have their own App Settings tab,
+// reached from the Permissions link.
+test('Hybrid Cloud setup opens inside the Component Manager tab, Channels in their own tab', async ({
   app,
   window,
 }) => {
@@ -261,35 +241,22 @@ test('Channels and Hybrid Cloud setup open inside the Component Manager tab', as
     await expect(app.components.healthLine).toBeVisible()
   })
 
-  await test.step('the title-bar Channels gear opens the Channels setup inside the tab', async () => {
-    if (!channelsAvailable) return
-
-    await app.components.openChannelsFromGear()
-    await expect(app.components.channelsView).toBeVisible()
-
-    await app.components.backButton.click()
-    await expect(app.components.channelsView).toBeHidden()
-    await expect(app.components.healthLine).toBeVisible()
-  })
-
-  await test.step('the Permissions "Set up Channels" link lands on the same sub-view', async () => {
+  await test.step('the Permissions "Set up Channels" link lands on the Channels tab', async () => {
     if (!channelsAvailable) return
 
     await app.shell.openAppSettings()
     await app.shell.settingsTab('App Settings').click()
 
     // The link only shows while no Channel is configured; a previous run may have
-    // configured one (that config outlives the app window), in which case the gear
-    // above is the entry point this test already covered.
+    // configured one (that config outlives the app window).
     const link = app.shell
       .settingsPanel('App Settings')
       .getByRole('button', { name: 'Set up Channels', exact: true })
     if (!(await link.isVisible().catch(() => false))) return
 
     await link.click()
-    await expect(app.components.tabPanel).toBeVisible()
-    await expect(app.components.channelsView).toBeVisible()
+    await expect(app.shell.settingsPanel('Channels')).toBeVisible()
 
-    await app.components.close()
+    await app.shell.ensureSettingsClosed()
   })
 })

@@ -32,45 +32,9 @@
     <div class="flex items-center">
       <DemoModeIndicator />
     </div>
-    <div class="flex justify-between items-center gap-5">
-      <ChannelsToggle
-        v-if="globalSetup.loadingState === 'running' && showChannelsToggle"
-        class="self-center"
-      />
+    <div class="flex justify-between items-center gap-5 self-stretch">
       <TrialRunIndicator v-if="globalSetup.loadingState === 'running'" />
       <TooltipProvider :delay-duration="200">
-        <Tooltip v-if="globalSetup.loadingState === 'running' && !demoMode.lockSettings">
-          <TooltipTrigger as-child>
-            <button
-              type="button"
-              :aria-label="languages.SETTINGS_TAB_COMPONENT_MANAGER"
-              :aria-pressed="uiStore.componentManagerShowing"
-              class="-m-1 rounded-md p-1 transition-colors"
-              :class="{ 'bg-primary/20': uiStore.componentManagerShowing }"
-              @click="uiStore.toggleComponentManager()"
-            >
-              <ServerStackIcon class="size-6 text-foreground"></ServerStackIcon>
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{{
-            languages.SETTINGS_TAB_COMPONENT_MANAGER
-          }}</TooltipContent>
-        </Tooltip>
-        <Tooltip v-if="globalSetup.loadingState === 'running'">
-          <TooltipTrigger as-child>
-            <button
-              type="button"
-              :aria-label="languages.MODEL_MANAGER_OPEN"
-              :aria-pressed="uiStore.frontmost === 'models'"
-              class="-m-1 rounded-md p-1 transition-colors"
-              :class="{ 'bg-primary/20': uiStore.frontmost === 'models' }"
-              @click="uiStore.toggleModelLibrary()"
-            >
-              <CircleStackIcon class="size-6 text-foreground"></CircleStackIcon>
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{{ languages.SETTINGS_TAB_MODEL_LIBRARY }}</TooltipContent>
-        </Tooltip>
         <Tooltip
           v-if="
             globalSetup.loadingState === 'running' &&
@@ -125,6 +89,7 @@
       >
         ?
       </button>
+      <div v-if="!demoMode.kiosk" aria-hidden="true" class="w-px self-stretch bg-border" />
       <button
         v-if="!demoMode.kiosk"
         :title="languages.COM_MINI"
@@ -327,7 +292,7 @@ import InstallationProgressDialog from '@/components/InstallationProgressDialog.
 import MaskEditorDialog from '@/components/MaskEditorDialog.vue'
 import CameraCaptureDialog from '@/components/CameraCaptureDialog.vue'
 import DemoModeIndicator from '@/components/DemoModeIndicator.vue'
-import { CircleStackIcon, Cog6ToothIcon, ServerStackIcon } from '@heroicons/vue/24/solid'
+import { Cog6ToothIcon } from '@heroicons/vue/24/solid'
 import { Bot } from 'lucide-vue-next'
 import AgentLibrary from '@/views/AgentLibrary.vue'
 import TrialRunIndicator from '@/components/TrialRunIndicator.vue'
@@ -352,14 +317,11 @@ import * as toast from '@/assets/js/toast'
 import DemoModeOverlayDriverJsRef from './components/DemoModeOverlayDriverJs.vue'
 import DemoModeNotificationDots from '@/components/DemoModeNotificationDots.vue'
 import DemoModeAutoresetDialog from '@/components/DemoModeAutoresetDialog.vue'
-import ChannelsToggle from '@/components/ChannelsToggle.vue'
 import ContextualHelpLayer from '@/components/ContextualHelpLayer.vue'
 import { useContextualHelp } from '@/assets/js/store/contextualHelp'
 import { usePresetSwitching } from '@/assets/js/store/presetSwitching'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
-import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useHermesModelSync } from '@/assets/js/store/hermesModelSync'
-import { usesSessionSettings } from '@/lib/agentSessionSettings'
 import { useModePromptHandlers } from '@/lib/useModePromptHandlers'
 import { useSessions } from '@/assets/js/store/sessions'
 import { useSessionTabs } from '@/assets/js/store/sessionTabs'
@@ -390,7 +352,6 @@ const uiStore = useUIStore()
 const setupWizardStore = useSetupWizard()
 const presetSwitching = usePresetSwitching()
 const oemBranding = useOemBranding()
-const agentMode = useAgentMode()
 useHermesModelSync()
 const sessions = useSessions()
 const sessionTabs = useSessionTabs()
@@ -419,13 +380,6 @@ watch(
     uiStore.closeThemePanel()
   },
 )
-
-// Assistant sessions can notify over Channels; the games presets cannot.
-const showChannelsToggle = computed(() => {
-  const mode = promptStore.getCurrentMode()
-  if (mode === 'chat' || mode === 'imageGen') return true
-  return mode === 'agent' && usesSessionSettings(agentMode.activeAgentPreset)
-})
 
 const demoModeOverlayDriverJs = ref<InstanceType<typeof DemoModeOverlayDriverJsRef>>()
 const threadView = ref<InstanceType<typeof Chat> | null>(null)

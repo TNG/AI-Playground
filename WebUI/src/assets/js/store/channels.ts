@@ -57,7 +57,7 @@ function emptyPrefs(): ChannelPrefs {
   return { verified: false, identity: null, enabled: false }
 }
 
-// The switch and prefs this window kept before the kernel did; handed to main once.
+// The prefs this window kept before the kernel did; handed to main once.
 const LEGACY_STORAGE_KEY = 'channels'
 const LEGACY_HOME_AGENT_KEY = 'homeAgent'
 
@@ -70,15 +70,15 @@ function legacyState(): ChannelsLegacyState | null {
           channelPrefs?: ChannelsLegacyState['prefs']
         })
       : null
+    if (!stored?.channelPrefs) return null
     const homeAgentRaw = demoAwareStorage.getItem(LEGACY_HOME_AGENT_KEY)
     const homeAgentMaster = homeAgentRaw
       ? (JSON.parse(homeAgentRaw) as { masterEnabled?: unknown }).masterEnabled
       : undefined
-    const master = stored?.masterEnabled ?? homeAgentMaster
-    if (typeof master !== 'boolean' && !stored?.channelPrefs) return null
+    const master = stored.masterEnabled ?? homeAgentMaster
     return {
-      masterEnabled: typeof master === 'boolean' ? master : true,
-      prefs: stored?.channelPrefs ?? {},
+      ...(typeof master === 'boolean' ? { masterEnabled: master } : {}),
+      prefs: stored.channelPrefs,
     }
   } catch {
     return null
@@ -87,7 +87,7 @@ function legacyState(): ChannelsLegacyState | null {
 
 /**
  * The Channels as this window shows them. The kernel reads and routes every message and owns
- * the switch and each Channel's setup; this window projects that, and keeps what only a window
+ * each Channel's setup; this window projects that, and keeps what only a window
  * can do for a Channel turn it runs: the speech engine and the download questions.
  */
 export const useChannels = defineStore('channels', () => {
@@ -97,7 +97,6 @@ export const useChannels = defineStore('channels', () => {
   const globalSetup = useGlobalSetup()
   const models = useModels()
 
-  const masterEnabled = ref(true)
   const isAvailable = ref(false)
   const channelPrefs = reactive<Record<ChannelKind, ChannelPrefs>>({
     telegram: emptyPrefs(),
@@ -113,7 +112,6 @@ export const useChannels = defineStore('channels', () => {
 
   function apply(state: ChannelsState | null | undefined): void {
     if (!state) return
-    masterEnabled.value = state.masterEnabled
     isAvailable.value = state.available
     for (const kind of channelKinds()) {
       Object.assign(channelPrefs[kind], state.prefs[kind] ?? emptyPrefs())
@@ -241,7 +239,7 @@ export const useChannels = defineStore('channels', () => {
     channels[kind].config = {}
   }
 
-  /** A successful test: the Channel defaults to enabled, so it starts running (switch permitting). */
+  /** A successful test: the Channel defaults to enabled, so it starts running. */
   function setVerified(kind: ChannelKind): void {
     channelPrefs[kind].verified = true
     channelPrefs[kind].enabled = true
@@ -271,19 +269,6 @@ export const useChannels = defineStore('channels', () => {
       .setEnabled(kind, on)
       .then((result) => failed(result, `setEnabled(${kind})`))
       .catch((e: unknown) => reportSilently(`channels.setChannelEnabled(${kind}) failed:`, e))
-  }
-
-  /** Master Channels on/off — the single title-bar toggle. */
-  function setMasterEnabled(on: boolean): void {
-    masterEnabled.value = on
-    void window.electronAPI.channelHost
-      .setMaster(on)
-      .then((result) => failed(result, 'setMaster'))
-      .catch((e: unknown) => reportSilently('channels.setMasterEnabled failed:', e))
-  }
-
-  function toggleMaster(): void {
-    setMasterEnabled(!masterEnabled.value)
   }
 
   /** The kernel's state, the legacy copy handed over once, and the saved secrets for the forms. */
@@ -350,7 +335,6 @@ export const useChannels = defineStore('channels', () => {
   const slackUserId = computed(() => channelPrefs.slack.identity ?? '')
 
   return {
-    masterEnabled,
     channelPrefs,
     notificationChannels,
     notificationsReady,
@@ -362,8 +346,6 @@ export const useChannels = defineStore('channels', () => {
     isAvailable,
     hasConfiguredChannel,
     setChannelEnabled,
-    setMasterEnabled,
-    toggleMaster,
     saveChannelConfig,
     clearChannelConfig,
     setVerified,

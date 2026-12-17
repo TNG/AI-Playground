@@ -1,9 +1,9 @@
 import { type Locator, type Page, expect } from '@playwright/test'
+import { AppShellPage } from './AppShellPage'
 
 /**
  * Page object for the Model Library (`components/models/ModelLibrary.vue`) — the
- * App Settings tab opened from the title bar or from "Manage Models" in the Chat
- * Inferencing tab.
+ * App Settings tab, also opened from "Manage Models" in the Chat Inferencing tab.
  *
  * Everything is located by role + accessible name, so the ARIA the app carries is
  * what this drives: the tab is a `tabpanel` named "Model Library", each model is a
@@ -11,22 +11,18 @@ import { type Locator, type Page, expect } from '@playwright/test'
  * checkbox is `Select <label>`.
  */
 export class ModelLibraryPage {
-  constructor(private readonly page: Page) {}
+  private readonly shell: AppShellPage
 
-  private get settingsDialog(): Locator {
-    return this.page.getByRole('dialog', { name: 'App Settings' })
+  constructor(private readonly page: Page) {
+    this.shell = new AppShellPage(page)
   }
 
   private get tabPanel(): Locator {
-    return this.settingsDialog.getByRole('tabpanel', { name: 'Model Library', exact: true })
+    return this.shell.settingsPanel('Model Library')
   }
 
   private get list(): Locator {
     return this.tabPanel.getByRole('list', { name: 'Model Library', exact: true })
-  }
-
-  private get openButton(): Locator {
-    return this.page.getByRole('button', { name: 'Model management' })
   }
 
   get searchBox(): Locator {
@@ -95,16 +91,11 @@ export class ModelLibraryPage {
   /** Open the library. Idempotent — a second call with it already open is a no-op. */
   async open(): Promise<void> {
     if (await this.isOpen()) return
-    await this.openButton.click()
-    await expect(this.tabPanel).toBeVisible()
+    await this.shell.openSettingsTab('Model Library')
   }
 
   async close(): Promise<void> {
-    if (!(await this.isOpen())) return
-    // Scoped to the dialog: the header's window-close control is also a "Close"
-    // button and clicking it would quit the app.
-    await this.settingsDialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(this.settingsDialog).toBeHidden()
+    if (await this.isOpen()) await this.shell.ensureSettingsClosed()
   }
 
   isOpen(): Promise<boolean> {

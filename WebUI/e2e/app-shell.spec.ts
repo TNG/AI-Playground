@@ -54,7 +54,7 @@ test.describe('App shell', () => {
       await shell.ensureSettingsClosed()
     })
 
-    await test.step('App Settings is a dialog with three vertical tabs', async () => {
+    await test.step('App Settings is a dialog with four vertical tabs', async () => {
       const shell = app.shell
       await shell.openAppSettings()
       const tablist = shell.settingsDialog.getByRole('tablist')
@@ -62,6 +62,7 @@ test.describe('App shell', () => {
       await expect(tablist.getByRole('tab')).toHaveText([
         'App Settings',
         'Component Manager',
+        'Channels',
         'Model Library',
       ])
       await expect(shell.settingsTab('App Settings')).toHaveAttribute('aria-selected', 'true')
@@ -189,27 +190,19 @@ test.describe('App shell', () => {
       await expect(shell.settingsDialog).toBeHidden()
     })
 
-    await test.step('The Model Library button opens its App Settings tab', async () => {
+    await test.step('The gear stays pressed on every App Settings tab and closes it', async () => {
       const shell = app.shell
-      const modelLibrary = shell.header.getByRole('button', { name: 'Model management' })
+      await expect(shell.header.getByRole('button', { name: 'Model management' })).toHaveCount(0)
+      await expect(shell.header.getByRole('button', { name: 'Component Manager' })).toHaveCount(0)
       await shell.openAppSettings()
       await expect(shell.appSettingsButton).toHaveAttribute('aria-pressed', 'true')
 
-      await modelLibrary.click()
-      await expect(shell.settingsTab('Model Library')).toHaveAttribute('aria-selected', 'true')
-      await expect(shell.appSettingsButton).toHaveAttribute('aria-pressed', 'false')
-      await expect(modelLibrary).toHaveAttribute('aria-pressed', 'true')
-      await window.keyboard.press('Escape')
-      await expect(shell.settingsDialog).toBeVisible()
+      await shell.settingsTab('Model Library').click()
+      await expect(shell.appSettingsButton).toHaveAttribute('aria-pressed', 'true')
 
       await shell.appSettingsButton.click()
-      await expect(shell.settingsTab('App Settings')).toHaveAttribute('aria-selected', 'true')
-      await expect(modelLibrary).toHaveAttribute('aria-pressed', 'false')
-
-      await modelLibrary.click()
-      await modelLibrary.click()
       await expect(shell.settingsDialog).toBeHidden()
-      await expect(modelLibrary).toHaveAttribute('aria-pressed', 'false')
+      await expect(shell.appSettingsButton).toHaveAttribute('aria-pressed', 'false')
     })
 
     await test.step('The theme panel sits beside a usable app and guards its close', async () => {

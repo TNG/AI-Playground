@@ -333,7 +333,7 @@ describe('notify_user', () => {
     expect(toolResultText()).toContain('not delivered: the Session is not reachable from Channels')
   }, 30000)
 
-  it('sends nothing while the Channels toggle is off or no Channel is set up', async () => {
+  it('sends nothing while no Channel is enabled or set up', async () => {
     route([])
     await runTurn('aipg-agent-notify-off')
     expect(sent).toEqual([])

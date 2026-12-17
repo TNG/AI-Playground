@@ -2,6 +2,7 @@ import path from 'node:path'
 import fs from 'fs'
 import { appLoggerInstance } from '../../observability/logger'
 import { spawnProcessAsync } from '../install/osProcessHelper'
+import { gitSafeDirectoryEnv } from '../install/sharedGitSafeDirectory.ts'
 import {
   isPackageInstalled as uvIsPackageInstalled,
   installPypiPackage as uvInstallPackage,
@@ -65,7 +66,7 @@ function logGit(line: string): void {
 }
 
 async function runGit(args: string[], cwd?: string): Promise<string> {
-  return spawnProcessAsync(getGitBinaryPath(), args, logGit, undefined, cwd)
+  return spawnProcessAsync(getGitBinaryPath(), args, logGit, gitSafeDirectoryEnv(aipgBaseDir), cwd)
 }
 
 /**

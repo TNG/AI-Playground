@@ -5,6 +5,7 @@ import fs from 'fs'
 import * as filesystem from 'fs-extra'
 import { spawnProcessAsync } from '../install/osProcessHelper.ts'
 import { restoreTreeWritePermissions } from '../install/tools.ts'
+import { gitSafeDirectoryEnv } from '../install/sharedGitSafeDirectory.ts'
 import {
   LongLivedPythonApiService,
   GitService,
@@ -1511,6 +1512,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       UV_TORCH_BACKEND: this.torchBackendValue,
       // Consumed by the bundled aipg-auth ComfyUI custom_node middleware.
       AIPG_LOOPBACK_TOKEN: this.loopbackAuthToken,
+      ...gitSafeDirectoryEnv(this.baseDir),
     }
 
     // On Linux with the XPU variant, expose the Intel oneAPI runtime libraries so

@@ -181,6 +181,9 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   must not rebuild a live session; `piCallTiming.ts` asks per request too.
 - `allocateLlmPort` takes the previous port back when it is free — `get-port` will not return a
   port it just handed out, so a restart would otherwise always move.
+- On Linux OVMS runs on a uv-managed CPython of the version it links (`ldd` on `bin/ovms` and,
+  since 2026.5, `lib/libovmspython.so`): the ubuntu24 build needs 3.12, ubuntu26 3.14. Never
+  hard-code it.
 
 ## Context window
 

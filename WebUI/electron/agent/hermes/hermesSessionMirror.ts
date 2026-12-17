@@ -98,10 +98,15 @@ const MCP_PREFIX = 'mcp__aipg__'
 const interim = (row: TranscriptRow | undefined) =>
   row?.role === 'assistant' && row.finish_reason === 'incomplete'
 
-/** A turn has ended once its model replied without asking for a tool, and not as an interim. */
+/**
+ * A turn has ended once its model replied without asking for a tool, and not as an interim.
+ * Hermes also stores mid-turn text as its own assistant row, with no `finish_reason`; only the
+ * turn's final row, or the notice closing a failed turn, carries an end.
+ */
 function settled(rows: TranscriptRow[]): boolean {
   const last = rows.at(-1)
-  return last?.role === 'assistant' && toolCallsOf(last).length === 0 && !interim(last)
+  if (last?.role !== 'assistant' || toolCallsOf(last).length > 0) return false
+  return last.display_kind === 'failed_turn' || (!!last.finish_reason && !interim(last))
 }
 
 /** The person's prompts, oldest first: not the nudge Hermes sends after an interim reply. */

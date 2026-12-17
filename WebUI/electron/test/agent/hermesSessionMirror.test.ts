@@ -61,7 +61,12 @@ const {
 
 const AIPG_TURN = [
   { id: 1, role: 'user', content: 'hi there' },
-  { id: 2, role: 'assistant', content: 'Hey! What can I help you with today?' },
+  {
+    id: 2,
+    role: 'assistant',
+    content: 'Hey! What can I help you with today?',
+    finish_reason: 'stop',
+  },
 ]
 const DASHBOARD_TURN = [
   { id: 3, role: 'user', content: 'haiku about giraffes' },
@@ -73,7 +78,7 @@ const DASHBOARD_TURN = [
     tool_calls: [{ id: 'c1', function: { name: 'todo', arguments: '{"x":1}' } }],
   },
   { id: 5, role: 'tool', tool_call_id: 'c1', tool_name: 'todo', content: 'ok' },
-  { id: 6, role: 'assistant', content: 'Long neck reaches up' },
+  { id: 6, role: 'assistant', content: 'Long neck reaches up', finish_reason: 'stop' },
 ]
 
 let rows: Record<string, unknown>[] = []
@@ -135,13 +140,43 @@ describe('grouping a transcript into turns', () => {
       tool_calls: [{ id: 'c1', function: { name: 'mcp__aipg__media', arguments: '{}' } }],
     }
     const result = { id: 7, role: 'tool', tool_call_id: 'c1', content: 'title.png' }
-    const done = { id: 8, role: 'assistant', content: 'Added the title image.' }
+    const done = {
+      id: 8,
+      role: 'assistant',
+      content: 'Added the title image.',
+      finish_reason: 'stop',
+    }
 
     expect(completeExchanges([ask, announced])).toEqual([])
     expect(completeExchanges([ask, announced, nudge, call, result])).toEqual([])
     expect(completeExchanges([ask, announced, nudge, call, result, done])).toEqual([
       { ask, rows: [announced, call, result, done] },
     ])
+  })
+
+  it('keeps a turn open across mid-turn text Hermes stored as its own row', () => {
+    const ask = { id: 3, role: 'user', content: 'add a title image' }
+    const said = { id: 4, role: 'assistant', content: 'QA passed. Integrating it into the page:' }
+    const call = {
+      id: 5,
+      role: 'assistant',
+      content: '',
+      tool_calls: [{ id: 'c1', function: { name: 'patch', arguments: '{}' } }],
+    }
+    const result = { id: 6, role: 'tool', tool_call_id: 'c1', content: 'ok' }
+    const done = { id: 7, role: 'assistant', content: 'Added.', finish_reason: 'stop' }
+
+    expect(completeExchanges([ask, said])).toEqual([])
+    expect(completeExchanges([ask, said, call, result])).toEqual([])
+    expect(completeExchanges([ask, said, call, result, done])).toEqual([
+      { ask, rows: [said, call, result, done] },
+    ])
+  })
+
+  it('ends a turn on the notice Hermes closes a failed turn with', () => {
+    const ask = { id: 3, role: 'user', content: 'add a title image' }
+    const notice = { id: 4, role: 'assistant', content: 'failed', display_kind: 'failed_turn' }
+    expect(completeExchanges([ask, notice])).toHaveLength(1)
   })
 
   it("skips Hermes' hidden scaffolding", () => {
@@ -211,7 +246,7 @@ describe('mirroring a Hermes session', () => {
         ],
       },
       { id: 5, role: 'tool', tool_call_id: 'c1', tool_name: 'tool_call', content: '{"ok":1}' },
-      { id: 6, role: 'assistant', content: 'Done.' },
+      { id: 6, role: 'assistant', content: 'Done.', finish_reason: 'stop' },
     ]
 
     await mirrorHermesSession('s1', access)

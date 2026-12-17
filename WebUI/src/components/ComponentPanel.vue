@@ -350,7 +350,8 @@ function onSelectMode(mode: ProductMode) {
                   <span class="block text-[11px] text-muted-foreground pt-1 leading-snug">
                     <span class="font-medium">{{
                       languages.COMPONENT_MANAGER_HARDWARE_MODE_SUPPORTED || 'Supported hardware'
-                    }}</span>: {{ option.supportedHardware }}
+                    }}</span
+                    >: {{ option.supportedHardware }}
                   </span>
                 </label>
               </div>

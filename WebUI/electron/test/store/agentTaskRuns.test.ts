@@ -1289,7 +1289,7 @@ describe('a Task whose Settings Template has a problem', () => {
       ok: false,
       reason: 'settings-problems',
       problems: [missingModel],
-      message: 'model “Template-27B” is no longer available.',
+      message: 'Model “Template-27B” is not installed on this machine.',
     })
 
     await settleMicrotasks()

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ArrowDownTrayIcon, PlusIcon } from '@heroicons/vue/24/outline'
 import { useAgentTasks, type LibraryAgent } from '@/assets/js/store/agentTasks'
+import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useUIStore } from '@/assets/js/store/ui'
 import {
@@ -23,6 +24,7 @@ import type { AgentShare } from '@/types/agentShare'
 defineProps<{ selectedId?: string; agents?: LibraryAgent[] }>()
 
 const agentTasks = useAgentTasks()
+const agentMode = useAgentMode()
 const i18n = useI18N().state
 const ui = useUIStore()
 const { newAgent } = useAgentLibraryEntry()
@@ -31,6 +33,18 @@ const importInput = ref<HTMLInputElement>()
 const pendingImport = ref<AgentShare | null>(null)
 const importDialogOpen = ref(false)
 const importing = ref(false)
+
+/** Says when the Agent's model is missing here, so the recipient knows a download comes first. */
+const importModelNote = computed(() => {
+  const share = pendingImport.value
+  if (!share) return undefined
+  const problem = agentMode
+    .problemsOf(share.settingsTemplate)
+    .find((entry) => entry.field === 'model')
+  return problem
+    ? fillTemplate(i18n.AGENT_LIBRARY_IMPORT_CONFIRM_MODEL, { model: problem.value })
+    : undefined
+})
 
 function pickImport(): void {
   importInput.value?.click()
@@ -106,6 +120,7 @@ async function importPending(): Promise<void> {
             <span v-if="pendingImport.settingsTemplate.backend === 'cloud'">
               {{ i18n.AGENT_LIBRARY_IMPORT_CONFIRM_CLOUD }}
             </span>
+            <span v-if="importModelNote">{{ importModelNote }}</span>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

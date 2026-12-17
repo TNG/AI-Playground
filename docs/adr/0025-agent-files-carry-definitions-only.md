@@ -39,4 +39,5 @@ that list. Adding
 a field to the format means bumping `AGENT_SHARE_SCHEMA_VERSION` and teaching import both
 versions. A thin-client import reaches the workstation's Channel decisions at once: the
 Channel seam re-reads the saved Agents before listing or starting one, rather than trusting
-one window's copy.
+one window's copy — and keeps that window's own run state over the file, since a marking
+whose write is still in flight would otherwise be dropped by the re-read.

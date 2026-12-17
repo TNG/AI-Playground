@@ -75,7 +75,11 @@ async function exportCurrent(): Promise<void> {
   try {
     const result = await agentTasks.exportAgent(props.agent.id)
     if (!result.ok) return
-    toast.success(fillTemplate(i18n.AGENT_LIBRARY_EXPORTED, name.value), undefined, {
+    // The file holds the saved Agent, never the open Draft's unsaved edits.
+    const template = props.agent.hasDraft
+      ? i18n.AGENT_LIBRARY_EXPORTED_SAVED
+      : i18n.AGENT_LIBRARY_EXPORTED
+    toast.success(fillTemplate(template, name.value), undefined, {
       label: i18n.AGENT_LIBRARY_SHOW_IN_FOLDER,
       run: () => void window.electronAPI.revealPath(result.path),
     })

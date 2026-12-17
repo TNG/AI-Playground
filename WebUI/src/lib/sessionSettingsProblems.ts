@@ -34,7 +34,7 @@ export const PROBLEM_FIELD_LABEL_KEYS: Record<SessionSettingsProblemField, strin
   harness: 'AGENT_SETTING_HARNESS',
 }
 
-/** One problem as the user reads it, e.g. Model “Qwen3-9B” is no longer available. */
+/** One problem as the user reads it, e.g. Model “Qwen3-9B” is not installed on this machine. */
 export function describeSettingsProblem(
   problem: SessionSettingsProblem,
   labels: Record<string, string | undefined>,
@@ -47,8 +47,13 @@ export function describeSettingsProblem(
       'The Hermes Agent harness is only available in agent box mode. Switch modes in the Component Manager to use it.'
     )
   }
+  // A model is more often missing than uninstalled, and "no longer available" would
+  // mislead about one that was never on this machine.
   const template =
-    labels.AGENT_SETTINGS_UNUSABLE_DETAIL ?? '{setting} “{value}” is no longer available.'
+    problem.field === 'model'
+      ? (labels.AGENT_SETTINGS_MODEL_UNUSABLE_DETAIL ??
+        'Model “{value}” is not installed on this machine.')
+      : (labels.AGENT_SETTINGS_UNUSABLE_DETAIL ?? '{setting} “{value}” is no longer available.')
   return template
     .replace('{setting}', labels[PROBLEM_FIELD_LABEL_KEYS[problem.field]] ?? problem.field)
     .replace('{value}', problem.value)

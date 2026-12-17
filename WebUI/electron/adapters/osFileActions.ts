@@ -70,9 +70,10 @@ export async function saveBytesFile(
   sender: WebContents,
   bytes: Uint8Array,
   defaultFilePath: string,
+  filters?: { name: string; extensions: string[] }[],
 ): Promise<string | null> {
   const win = BrowserWindow.fromWebContents(sender)
-  const options = { defaultPath: defaultFilePath }
+  const options = { defaultPath: defaultFilePath, ...(filters ? { filters } : {}) }
   const result = win
     ? await dialog.showSaveDialog(win, options)
     : await dialog.showSaveDialog(options)

@@ -302,6 +302,10 @@ beforeEach(() => {
         saveTrialRun: vi.fn(async () => ({ success: true })),
       },
       getLocaleSettings: vi.fn(async () => ({ languageOverride: null })),
+      saveBytesToPickedFile: vi.fn(async (_bytes: Uint8Array, suggestedName: string) => ({
+        success: true as const,
+        data: `/downloads/${suggestedName}`,
+      })),
       games: { read: vi.fn(async () => null), list: vi.fn(async () => []) },
     },
   } as unknown as Window & typeof globalThis
@@ -720,5 +724,68 @@ describe('refreshing the saved Agents for a Channel decision', () => {
     expect(report).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'agent-tasks/read-failed', surface: 'silent' }),
     )
+  })
+
+  // A run marking or settle writes fire-and-forget; the re-read must not drop what its
+  // write has not landed yet.
+  it('keeps this window\u2019s run state when the file still lacks it', async () => {
+    storedTasks = [savedTask('mine')]
+    const { tasks } = await readyStores()
+
+    const inFlight = { sessionId: 's-1', sessionRef: SESSION }
+    const outcome = {
+      kind: 'failed' as const,
+      at: 5,
+      sessionId: 'session-run',
+      stepIndex: 2,
+      stepCount: 3,
+      message: 'model not available',
+    }
+    tasks.tasks[0].activeRuns = [inFlight]
+    tasks.tasks[0].lastOutcome = outcome
+    await tasks.refreshTasks()
+    expect(tasks.tasks[0].activeRuns).toEqual([inFlight])
+    expect(tasks.tasks[0].lastOutcome).toEqual(outcome)
+  })
+
+  it('keeps a settle that emptied the runs when the file is behind', async () => {
+    storedTasks = [savedTask('mine', { activeRuns: [{ sessionId: 's-1', sessionRef: SESSION }] })]
+    const { tasks } = await readyStores()
+
+    tasks.tasks[0].activeRuns = []
+    await tasks.refreshTasks()
+    expect(tasks.tasks[0].activeRuns).toEqual([])
+  })
+
+  it('takes run state the file has and this window does not', async () => {
+    storedTasks = [savedTask('mine')]
+    const { tasks } = await readyStores()
+
+    const landed = { sessionId: 's-9', sessionRef: 'session-9' }
+    storedTasks = [savedTask('mine', { activeRuns: [landed] })]
+    await tasks.refreshTasks()
+    expect(tasks.tasks[0].activeRuns).toEqual([landed])
+  })
+})
+
+describe('exporting an Agent', () => {
+  it('suggests a file name that keeps the Agent\u2019s name', async () => {
+    storedTasks = [savedTask('task-1', { name: 'Größe Café 日本語' })]
+    const { tasks } = await readyStores()
+
+    expect(await tasks.exportAgent('task-1')).toMatchObject({
+      ok: true,
+      path: '/downloads/Größe Café 日本語.json',
+    })
+  })
+
+  it('escapes a Windows-reserved name', async () => {
+    storedTasks = [savedTask('task-1', { name: 'CON' })]
+    const { tasks } = await readyStores()
+
+    expect(await tasks.exportAgent('task-1')).toMatchObject({
+      ok: true,
+      path: '/downloads/_CON.json',
+    })
   })
 })

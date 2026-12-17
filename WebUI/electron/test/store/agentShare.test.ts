@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   AGENT_SHARE_SCHEMA_VERSION,
+  AgentShareSettingsSchema,
   agentShareFromTask,
   parseAgentShare,
   serializeAgentShare,
@@ -63,6 +64,16 @@ describe('agentShareFromTask', () => {
     expect(stripped).not.toHaveProperty('device')
     expect(stripped).not.toHaveProperty('devices')
     expect(stripped).not.toHaveProperty('folderOverrides')
+  })
+
+  // Version 1's file format is frozen: a field joins it only by joining the allowlist
+  // (ADR 0025), so export parses through the same schema import does.
+  it('exports only the allowlist\u2019s fields, however the Task grew', () => {
+    const task = savedTask()
+    task.settingsTemplate = { ...task.settingsTemplate, machineLocalLater: 'x' } as never
+    const exported = Object.keys(agentShareFromTask(task).agent.settingsTemplate)
+    expect(exported).not.toContain('machineLocalLater')
+    expect(exported.every((key) => key in AgentShareSettingsSchema.shape)).toBe(true)
   })
 
   it("never carries this machine's state", () => {

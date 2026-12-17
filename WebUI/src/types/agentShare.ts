@@ -63,13 +63,6 @@ export type AgentShareEnvelope = z.infer<typeof AgentShareEnvelopeSchema>
 
 /** The definition an Agent file carries: no ids, runs, Schedules, outcome or Session links. */
 export function agentShareFromTask(task: AgentTask): AgentShareEnvelope {
-  const {
-    cloudProviderId: _cloudProviderId,
-    device: _device,
-    devices: _devices,
-    folderOverrides: _folderOverrides,
-    ...settingsTemplate
-  } = task.settingsTemplate
   return {
     kind: 'aipg-agent',
     schemaVersion: AGENT_SHARE_SCHEMA_VERSION,
@@ -80,7 +73,9 @@ export function agentShareFromTask(task: AgentTask): AgentShareEnvelope {
       ...(task.startableFromChannel !== undefined
         ? { startableFromChannel: task.startableFromChannel }
         : {}),
-      settingsTemplate,
+      // The same allowlist import parses with: export cannot carry a field the file's own
+      // schema does not name (ADR 0025).
+      settingsTemplate: AgentShareSettingsSchema.parse(task.settingsTemplate),
       steps: task.steps.map(({ prompt }) => ({ prompt })),
     },
   }

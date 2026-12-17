@@ -1710,6 +1710,7 @@ export function buildCoreInvokeRegistry(deps: CoreDeps) {
           event.sender,
           bytes,
           path.join(downloadsDirectory(), suggestedName),
+          [{ name: 'JSON', extensions: ['json'] }],
         )
         return { success: true, data: saved }
       } catch (error) {

@@ -61,6 +61,7 @@ import {
   type MountedFolderRefusal,
 } from '@/lib/mountedFolders'
 import { cloneForIpc } from '@/lib/cloneForIpc'
+import { windowsSafeFileName } from '@/lib/fileName'
 import { afterRunTurn, sendRunTurn } from '@/lib/agentRunTurn'
 import { liveAgentSessions } from '@/lib/liveAgentSessions'
 import { isThinClient } from '@/lib/thinClient'
@@ -429,14 +430,26 @@ export const useAgentTasks = defineStore('agentTasks', () => {
 
   /**
    * Re-read the saved Agents, so a decision made for Channel traffic sees writes this window
-   * did not make — a thin client's import, saved on the workstation. A failure keeps the
-   * current list; nobody acted, so it stays silent.
+   * did not make — a thin client's import, saved on the workstation. This window's own run
+   * state wins over the file: a run marking or settle whose write is still in flight would
+   * otherwise be dropped by the re-read. A failure keeps the current list; nobody acted, so
+   * it stays silent.
    */
   async function refreshTasks(): Promise<void> {
     try {
       const result = await window.electronAPI.agentMode.readTasks()
       if (!result.success) throw new Error(result.error)
-      tasks.value = result.tasks
+      tasks.value = result.tasks.map((read) => {
+        const local = tasks.value.find((task) => task.id === read.id)
+        if (!local) return read
+        const activeRuns = local.activeRuns ?? read.activeRuns
+        const lastOutcome = local.lastOutcome ?? read.lastOutcome
+        return {
+          ...read,
+          ...(activeRuns ? { activeRuns } : {}),
+          ...(lastOutcome ? { lastOutcome } : {}),
+        }
+      })
     } catch (error) {
       errors.report(
         createAppError({
@@ -1195,7 +1208,7 @@ export const useAgentTasks = defineStore('agentTasks', () => {
     const task = savedAgent(id)
     if (!task) return { ok: false, reason: 'no-task' }
     const share = agentShareFromTask(task)
-    const fileName = `${share.agent.name.replace(/[^a-z0-9]/gi, '_')}.json`
+    const fileName = `${windowsSafeFileName(share.agent.name) || 'Agent'}.json`
     const bytes = new TextEncoder().encode(serializeAgentShare(share))
     const result = await window.electronAPI
       .saveBytesToPickedFile(bytes, fileName)

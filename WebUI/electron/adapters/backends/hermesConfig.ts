@@ -74,6 +74,9 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
         transport: 'openai_chat',
       },
     },
+    // The after-turn skill/memory review is an invisible extra turn over the whole conversation:
+    // minutes of GPU per turn on a local model, an extra paid turn on a cloud one.
+    auxiliary: { background_review: { enabled: false } },
     platform_toolsets: {
       api_server: [
         ...(input.fileTools === false ? HERMES_TOOLSETS_WITHOUT_FILES : ['hermes-acp']),

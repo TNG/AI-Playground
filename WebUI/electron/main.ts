@@ -1908,6 +1908,8 @@ async function stopChatServicesForMedia(): Promise<void> {
         typeof service.stopChatServers === 'function'
       ) {
         await service.stopChatServers()
+      } else if ('stopForMedia' in service && typeof service.stopForMedia === 'function') {
+        await service.stopForMedia()
       } else {
         await service.stop()
       }

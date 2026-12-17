@@ -90,7 +90,10 @@ async function emitPick(id: string): Promise<void> {
 export function hermesIntegration(): Promise<HermesIntegration> {
   integration ??= (async () => {
     const [proxy, mcp] = await Promise.all([
-      startHermesLlmProxy(newKey(), { listModels: listHermesModels }),
+      startHermesLlmProxy(newKey(), {
+        listModels: listHermesModels,
+        log: (line) => appLoggerInstance.info(`LLM proxy ${line}`, LOG_SOURCE),
+      }),
       startAipgMcpServer(newKey()),
     ])
     appShutdown.register({

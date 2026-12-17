@@ -1,10 +1,16 @@
-import { llmServerBaseUrl } from '../../adapters/llmServerSnapshot.ts'
+import { llmServerBaseUrl, llmServerKeepsIdleSlots } from '../../adapters/llmServerSnapshot.ts'
 import { HERMES_MIN_CONTEXT } from '../../adapters/backends/hermesConfig.ts'
 import { cloudAuthHeaders, copySamplingParams, modelContextWindow } from '../piModelRuntime.ts'
 import { outputTokenBudget } from '../piCompaction.ts'
 import type { AgentModeModelConfig } from '@/types/agentIpc'
 import type { HermesProxyTarget } from './hermesLlmProxy.ts'
 import { hermesModelId, turnModelChoice } from './hermesModelId.ts'
+
+/** The slot every Hermes request that declares tools is pinned to; see `rewriteCompletionBody`. */
+export const HERMES_CONVERSATION_SLOT = 0
+
+const pinnedConversationSlot = () =>
+  llmServerKeepsIdleSlots() ? HERMES_CONVERSATION_SLOT : undefined
 
 export function hermesContextWindow(modelConfig: AgentModeModelConfig): number {
   return modelConfig.source === 'cloud'
@@ -46,6 +52,7 @@ export function hermesProxyTarget(
     model: modelConfig.model,
     samplingParams: copySamplingParams(modelConfig.samplingParams, modelConfig.backend),
     local: true,
+    ...(modelConfig.backend === 'llamaCPP' ? { conversationSlot: pinnedConversationSlot } : {}),
     contextWindow,
     maxOutputTokens: outputTokenBudget(contextWindow, 'local'),
     ...extras,

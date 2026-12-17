@@ -158,23 +158,23 @@ describe('The App tab group jump list', () => {
     expect(ui.appSettingsGroupsExpanded).toBe(true)
   })
 
-  it('starts expanded on a fresh open through the Component Manager button', () => {
+  it('starts expanded on a fresh open on the Component Manager tab', () => {
     const ui = useUIStore()
     ui.openAppSettings()
     ui.toggleAppSettingsGroups()
     ui.closeAppSettings()
 
-    ui.toggleComponentManager()
+    ui.openComponentManager()
 
     expect(ui.appSettingsGroupsExpanded).toBe(true)
   })
 
-  it('keeps its state when the Component Manager opens while the dialog is showing', () => {
+  it('keeps its state when the Channels tab opens while the dialog is showing', () => {
     const ui = useUIStore()
     ui.openAppSettings()
     ui.toggleAppSettingsGroups()
 
-    ui.openComponentManagerChannels()
+    ui.openChannelsSettings()
 
     expect(ui.appSettingsGroupsExpanded).toBe(false)
   })

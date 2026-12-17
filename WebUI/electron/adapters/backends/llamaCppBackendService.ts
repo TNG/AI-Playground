@@ -252,6 +252,9 @@ export function buildLlmServerArgs(options: {
     options.port.toString(),
     '--ctx-size',
     options.contextSize.toString(),
+    // With unified KV the default empties every idle slot when any request starts, and a request
+    // pinned to an emptied slot (Hermes' `id_slot`) never reloads it from the RAM prompt cache.
+    '--no-cache-idle-slots',
     ...options.modelParameters,
     ...options.userParameters,
     '--host',

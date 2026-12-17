@@ -119,6 +119,11 @@ describe('buildLlmServerArgs', () => {
     expect(args).toContain('--spec-default')
   })
 
+  it('keeps idle slots so a side request cannot empty the pinned conversation slot', () => {
+    const args = buildLlmServerArgs({ ...base, userParameters: ['--cache-idle-slots'] })
+    expect(args.indexOf('--no-cache-idle-slots')).toBeLessThan(args.indexOf('--cache-idle-slots'))
+  })
+
   it('is the plain command line when no model asks for anything', () => {
     expect(buildLlmServerArgs({ ...base, userParameters: ['--jinja'] })).toEqual([
       '--model',
@@ -127,6 +132,7 @@ describe('buildLlmServerArgs', () => {
       '39100',
       '--ctx-size',
       '32768',
+      '--no-cache-idle-slots',
       '--jinja',
       '--host',
       '127.0.0.1',

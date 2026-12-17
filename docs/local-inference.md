@@ -126,6 +126,9 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
   request waits in llama-server's queue for the slot instead. Pi and chat requests stay unpinned;
   one landing in slot 0 moves the conversation to the prompt cache, restored on Hermes' next
   request. The `[Hermes proxy]` lines show `slot=0` and `queued≈`, the time spent waiting.
+- llama-server runs with `--no-cache-idle-slots` — by default, with unified KV, any new request
+  (a session title) empties every idle slot into the RAM prompt cache, and a request pinned to an
+  emptied slot never reloads it, so the next Hermes turn re-read the whole conversation.
 - The chat template writes array and object tool arguments back as compact JSON, so a reply that
   spread one over lines is re-read from that point; it costs a reply's tokens, not the history.
 - Every non-debug llama-server line also goes to `llama-server-YYYY-MM-DD.log` beside the app log

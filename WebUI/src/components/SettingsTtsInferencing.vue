@@ -6,8 +6,7 @@
       v-if="textToSpeech.selectedEngine === 'qwen3' && !qwen3BackendSetUp"
       class="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"
     >
-      Install the Text To Speech backend from Settings → Installation Management to enable speech
-      synthesis.
+      {{ languages.SETTINGS_SPEECH_TTS_INSTALL_BACKEND }}
     </p>
 
     <!-- Model not yet downloaded for the selected voice: the weights install via the
@@ -19,21 +18,24 @@
       <span>
         {{
           qwen3Tts.defaultMode === 'voice_design'
-            ? "The model for created voices isn't installed yet."
-            : "The model for the built-in voices isn't installed yet."
+            ? languages.SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED
+            : languages.SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_BUILTIN
         }}
-        Built-in voices and voices you create use different models, so each is downloaded once,
-        separately.
+        {{ languages.SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_HINT }}
       </span>
       <Button size="sm" :disabled="installing" @click="installModel">
-        {{ installing ? 'Installing…' : 'Install model' }}
+        {{
+          installing
+            ? languages.SETTINGS_SPEECH_INSTALLING
+            : languages.SETTINGS_SPEECH_INSTALL_MODEL
+        }}
       </Button>
     </div>
 
     <div class="grid grid-cols-[120px_1fr] items-center gap-4">
       <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
       <drop-down-new
-        title="Model"
+        :title="languages.MODEL"
         :value="textToSpeech.selectedEngine"
         :items="engineItems"
         @change="(v) => (textToSpeech.selectedEngine = v as TtsEngine)"
@@ -46,20 +48,27 @@
          here. Points at any OpenAI-compatible /v1/audio/speech server. -->
     <template v-if="textToSpeech.selectedEngine === 'external'">
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Base URL</Label>
+        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_BASE_URL }}</Label>
         <Input v-model="textToSpeech.fallback.baseUrl" placeholder="http://127.0.0.1:8080/v1" />
       </div>
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Model</Label>
+        <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
         <Input v-model="textToSpeech.fallback.model" placeholder="tts-1" />
       </div>
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Voice</Label>
-        <Input v-model="textToSpeech.fallback.voice" placeholder="(optional)" />
+        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_VOICE }}</Label>
+        <Input
+          v-model="textToSpeech.fallback.voice"
+          :placeholder="languages.SETTINGS_SPEECH_OPTIONAL"
+        />
       </div>
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">API key</Label>
-        <Input v-model="textToSpeech.fallback.apiKey" type="password" placeholder="(optional)" />
+        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_API_KEY }}</Label>
+        <Input
+          v-model="textToSpeech.fallback.apiKey"
+          type="password"
+          :placeholder="languages.SETTINGS_SPEECH_OPTIONAL"
+        />
       </div>
     </template>
   </div>
@@ -77,6 +86,7 @@ import { useTextToSpeech } from '@/assets/js/store/textToSpeech'
 import type { TtsEngine } from '@/assets/js/store/textToSpeech'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useOfferedTtsEngines } from '@/assets/js/activeAudioPreset'
+import { fillTemplate } from '@/lib/fillTemplate'
 
 const languages = useI18N().state
 const qwen3Tts = useQwen3TextToSpeech()
@@ -120,14 +130,25 @@ const engineItems = computed(() =>
       return { label: 'Kokoro (OpenVINO)', value: engine, active: textToSpeech.isKokoroAvailable }
     }
     if (engine === 'external') {
-      return { label: 'External endpoint', value: engine, active: textToSpeech.isExternalAvailable }
+      return {
+        label: languages.SETTINGS_SPEECH_EXTERNAL_ENDPOINT,
+        value: engine,
+        active: textToSpeech.isExternalAvailable,
+      }
     }
     return {
       label: 'Qwen TTS',
       value: engine,
       active: ttsModelsDownloadedCount.value === 2,
       partial: ttsModelsDownloadedCount.value === 1,
-      description: `Built-in voices model: ${customVoiceModelDownloaded.value ? 'downloaded' : 'not downloaded'}. Created voices model: ${voiceDesignModelDownloaded.value ? 'downloaded' : 'not downloaded'}.`,
+      description: fillTemplate(languages.SETTINGS_SPEECH_TTS_ENGINE_DESC, {
+        builtin: customVoiceModelDownloaded.value
+          ? languages.SETTINGS_SPEECH_DOWNLOADED
+          : languages.SETTINGS_SPEECH_NOT_DOWNLOADED,
+        created: voiceDesignModelDownloaded.value
+          ? languages.SETTINGS_SPEECH_DOWNLOADED
+          : languages.SETTINGS_SPEECH_NOT_DOWNLOADED,
+      }),
     }
   }),
 )

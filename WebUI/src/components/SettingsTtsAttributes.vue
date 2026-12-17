@@ -6,9 +6,11 @@
         :aria-labelledby="voiceLabelId"
         class="grid grid-cols-[120px_1fr] items-center gap-4"
       >
-        <Label :id="voiceLabelId" class="whitespace-nowrap">Voice</Label>
+        <Label :id="voiceLabelId" class="whitespace-nowrap">
+          {{ languages.SETTINGS_SPEECH_VOICE }}
+        </Label>
         <drop-down-new
-          title="Voice"
+          :title="languages.SETTINGS_SPEECH_VOICE"
           :value="selectedVoiceValue"
           :items="voiceItems"
           @change="onSelectVoice"
@@ -16,9 +18,9 @@
       </div>
 
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Language</Label>
+        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_LANGUAGE }}</Label>
         <drop-down-new
-          title="Language"
+          :title="languages.SETTINGS_SPEECH_LANGUAGE"
           :value="qwen3Tts.defaultLanguage"
           :items="languageItems"
           @change="(v) => (qwen3Tts.defaultLanguage = v as Qwen3TtsLanguage)"
@@ -32,9 +34,11 @@
         :aria-labelledby="voiceLabelId"
         class="grid grid-cols-[120px_1fr] items-center gap-4"
       >
-        <Label :id="voiceLabelId" class="whitespace-nowrap">Voice</Label>
+        <Label :id="voiceLabelId" class="whitespace-nowrap">
+          {{ languages.SETTINGS_SPEECH_VOICE }}
+        </Label>
         <drop-down-new
-          title="Voice"
+          :title="languages.SETTINGS_SPEECH_VOICE"
           :value="textToSpeech.selectedKokoroVoice"
           :items="kokoroVoiceItems"
           @change="(v) => (textToSpeech.selectedKokoroVoice = v as KokoroVoice)"
@@ -54,48 +58,46 @@
     >
       <div>
         <SettingsHeading sub>{{
-          editingVoiceName ? 'Edit voice' : 'Create a custom voice'
+          editingVoiceName
+            ? languages.SETTINGS_SPEECH_EDIT_VOICE
+            : languages.SETTINGS_SPEECH_CREATE_VOICE
         }}</SettingsHeading>
         <p class="text-xs text-muted-foreground">
-          Describe a voice in words — timbre, age, accent, tone, and pace (e.g. “Authoritative
-          American female voice speaking at a natural, brisk pace”). Saving previews the voice and
-          adds it to your Voice list, so you can use it in chat by name. The preview is kept as the
-          voice's reference recording, so it sounds the same whatever it goes on to say. The seed
-          only decides which speaker the description draws right now: roll it for a different one.
+          {{ languages.SETTINGS_SPEECH_VOICE_EDITOR_INTRO }}
         </p>
         <p v-if="editingVoiceName" class="pt-1 text-xs text-primary">
-          Editing “{{ editingVoiceName }}”. Saving under the same name replaces it.
+          {{ fillTemplate(languages.SETTINGS_SPEECH_EDITING_VOICE, { name: editingVoiceName }) }}
           <button class="underline hover:text-foreground" @click="resetVoiceForm">
-            Create a new voice instead
+            {{ languages.SETTINGS_SPEECH_CREATE_NEW_VOICE_INSTEAD }}
           </button>
         </p>
       </div>
 
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Name</Label>
+        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_NAME }}</Label>
         <!-- No Enter-to-save: this button now generates and plays audio, which is
              too heavy an action to fire from a stray keypress in a text field. -->
         <Input
           v-model="newVoiceName"
           type="text"
-          placeholder="e.g. Tammy"
+          :placeholder="languages.SETTINGS_SPEECH_VOICE_NAME_PLACEHOLDER"
           class="h-[30px] text-sm"
         />
       </div>
 
       <div class="grid grid-cols-[120px_1fr] items-start gap-4">
-        <Label class="whitespace-nowrap pt-2">Description</Label>
+        <Label class="whitespace-nowrap pt-2">{{ languages.SETTINGS_SPEECH_DESCRIPTION }}</Label>
         <Textarea
           v-model="newVoiceInstruct"
-          placeholder="e.g. A calm middle-aged British man, warm and reassuring."
+          :placeholder="languages.SETTINGS_SPEECH_VOICE_DESCRIPTION_PLACEHOLDER"
           class="min-h-[72px] text-sm"
         />
       </div>
 
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Language</Label>
+        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_LANGUAGE }}</Label>
         <drop-down-new
-          title="Language"
+          :title="languages.SETTINGS_SPEECH_LANGUAGE"
           :value="newVoiceLanguage"
           :items="languageItems"
           @change="(v) => (newVoiceLanguage = v as Qwen3TtsLanguage)"
@@ -115,10 +117,7 @@
                 <span class="svg-icon i-info h-4 w-4 shrink-0 cursor-help opacity-50" />
               </TooltipTrigger>
               <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-                A description is sampled, so it draws a different speaker every time unless the
-                sampler is seeded. This seed fixes which speaker you get when you save — roll it to
-                draw another. It is not what keeps the voice afterwards: once saved, the voice is
-                reproduced from its preview recording.
+                {{ languages.SETTINGS_SPEECH_VOICE_SEED_TOOLTIP }}
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
@@ -151,7 +150,7 @@
         v-if="qwen3Tts.savedVoices.length > 0"
         class="grid grid-cols-[120px_minmax(0,1fr)] items-start gap-4"
       >
-        <Label class="whitespace-nowrap pt-1">Your voices</Label>
+        <Label class="whitespace-nowrap pt-1">{{ languages.SETTINGS_SPEECH_YOUR_VOICES }}</Label>
         <!-- `list-none pl-0`: Preflight's list reset does not reach this <ul>, so the
              UA's 20px `padding-inline-start` survived and inset every voice card 20px
              right of the pickers above it (and made it 20px narrower). -->
@@ -179,11 +178,13 @@
                    creates one (and makes them reproducible). -->
               <button
                 class="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-                :aria-label="`Play ${voice.name}`"
+                :aria-label="
+                  fillTemplate(languages.SETTINGS_SPEECH_PLAY_VOICE, { name: voice.name })
+                "
                 :title="
                   voice.previewFilePath
-                    ? `Play ${voice.name}`
-                    : 'No preview yet — re-save this voice so it can be reproduced exactly'
+                    ? fillTemplate(languages.SETTINGS_SPEECH_PLAY_VOICE, { name: voice.name })
+                    : languages.SETTINGS_SPEECH_NO_PREVIEW_YET
                 "
                 :disabled="!voice.previewFilePath"
                 @click="togglePreview(voice)"
@@ -195,16 +196,22 @@
               </button>
               <button
                 class="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-                :aria-label="`Edit ${voice.name}`"
-                :title="`Edit ${voice.name}`"
+                :aria-label="
+                  fillTemplate(languages.SETTINGS_SPEECH_EDIT_VOICE_NAME, { name: voice.name })
+                "
+                :title="
+                  fillTemplate(languages.SETTINGS_SPEECH_EDIT_VOICE_NAME, { name: voice.name })
+                "
                 @click="editVoice(voice)"
               >
                 <span class="svg-icon i-pen h-4 w-4"></span>
               </button>
               <button
                 class="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-destructive"
-                :aria-label="`Delete ${voice.name}`"
-                :title="`Delete ${voice.name}`"
+                :aria-label="
+                  fillTemplate(languages.SETTINGS_SPEECH_DELETE_VOICE, { name: voice.name })
+                "
+                :title="fillTemplate(languages.SETTINGS_SPEECH_DELETE_VOICE, { name: voice.name })"
                 @click="removeVoice(voice.name)"
               >
                 <span class="svg-icon i-delete h-4 w-4"></span>
@@ -237,6 +244,7 @@ import * as toast from '@/assets/js/toast'
 import { useOfferedTtsEngines } from '@/assets/js/activeAudioPreset'
 import { stableVoiceSeed } from '@/lib/ttsVoiceSeed'
 import { voicePreviewFileName, voicePreviewSentence } from '@/lib/ttsVoicePreview'
+import { fillTemplate } from '@/lib/fillTemplate'
 import { QWEN3_TTS_LANGUAGES, QWEN3_TTS_SPEAKERS } from '@/assets/js/qwen3TtsConstants'
 import type {
   Qwen3TtsLanguage,
@@ -269,7 +277,7 @@ const voiceItems = computed(() => {
     description: sp.description,
   }))
   const saved = qwen3Tts.savedVoices.map((v) => ({
-    label: `${v.name} (your voice)`,
+    label: `${v.name} (${languages.SETTINGS_SPEECH_YOUR_VOICE_SUFFIX})`,
     value: `saved:${v.name}`,
     active: true,
     description: v.instruct,
@@ -330,9 +338,9 @@ watch(derivedSeed, (seed) => {
 const savingVoice = ref(false)
 const savingPhase = ref<'idle' | 'loading' | 'generating'>('idle')
 const savingVoiceLabel = computed(() => {
-  if (savingPhase.value === 'loading') return 'Loading voice model…'
-  if (savingPhase.value === 'generating') return 'Generating preview…'
-  return 'Save & preview'
+  if (savingPhase.value === 'loading') return languages.SETTINGS_SPEECH_VOICE_LOADING_MODEL
+  if (savingPhase.value === 'generating') return languages.SETTINGS_SPEECH_VOICE_GENERATING
+  return languages.SETTINGS_SPEECH_VOICE_SAVE_PREVIEW
 })
 
 function resetVoiceForm() {
@@ -384,8 +392,7 @@ async function saveCurrentVoice() {
   const clash = qwen3Tts.resolveVoice(name)
   if (clash) {
     const confirmed = await dialogs.requestConfirmation(
-      `A voice named **${clash.name}** already exists. Saving replaces its description, ` +
-        `language and seed — the current speaker will be gone.`,
+      fillTemplate(languages.SETTINGS_SPEECH_VOICE_CLASH, { name: clash.name }),
     )
     if (!confirmed) return
   }
@@ -429,14 +436,16 @@ async function saveCurrentVoice() {
     // Make the just-heard voice the active one, and clear the form.
     qwen3Tts.applySavedVoice(name)
     resetVoiceForm()
-    toast.success(`Saved voice "${name}"`)
+    toast.success(fillTemplate(languages.SETTINGS_SPEECH_VOICE_SAVED, { name }))
   } catch (error) {
     // A cancelled model download is a decision, not a failure.
     if (error instanceof Error && /cancel/i.test(error.message)) return
     errors.report(error, {
       category: 'inference',
       code: 'inference/tts-failed',
-      userMessage: `Could not preview the voice: ${error instanceof Error ? error.message : error}`,
+      userMessage: fillTemplate(languages.SETTINGS_SPEECH_VOICE_PREVIEW_FAILED, {
+        reason: error instanceof Error ? error.message : String(error),
+      }),
       surface: 'toast',
     })
   } finally {

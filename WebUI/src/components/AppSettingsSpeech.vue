@@ -1,30 +1,59 @@
 <template>
-  <div class="flex flex-col gap-2">
-    <AppSettingsRow
-      v-slot="{ id, describedBy }"
-      :label="languages.SETTINGS_SPEECH_TTS_ENDPOINT"
-      :description="languages.SETTINGS_SPEECH_TTS_ENDPOINT_INFO"
-    >
-      <Switch :id="id" v-model="textToSpeech.fallback.enabled" :aria-describedby="describedBy" />
-    </AppSettingsRow>
-    <AppSettingsRow
-      v-slot="{ id, describedBy }"
-      :label="languages.SETTINGS_SPEECH_STT_ENDPOINT"
-      :description="languages.SETTINGS_SPEECH_STT_ENDPOINT_INFO"
-    >
-      <Switch :id="id" v-model="speechToText.fallback.enabled" :aria-describedby="describedBy" />
-    </AppSettingsRow>
+  <div class="flex flex-col gap-4">
+    <SettingsHeading sub>{{ languages.SETTINGS_SPEECH_TTS_HEADING }}</SettingsHeading>
+    <div class="flex flex-col gap-4">
+      <AppSettingsRow
+        v-slot="{ id, describedBy }"
+        :label="languages.SETTINGS_SPEECH_TTS_ENDPOINT"
+        :description="languages.SETTINGS_SPEECH_TTS_ENDPOINT_INFO"
+      >
+        <Switch :id="id" v-model="textToSpeech.fallback.enabled" :aria-describedby="describedBy" />
+      </AppSettingsRow>
+      <SettingsTtsInferencing />
+      <SettingsTtsAttributes />
+    </div>
+
+    <SettingsHeading sub>{{ languages.SETTINGS_SPEECH_STT_HEADING }}</SettingsHeading>
+    <div class="flex flex-col gap-4">
+      <AppSettingsRow
+        v-slot="{ id, describedBy }"
+        :label="languages.SETTINGS_SPEECH_STT_ENDPOINT"
+        :description="languages.SETTINGS_SPEECH_STT_ENDPOINT_INFO"
+      >
+        <Switch :id="id" v-model="speechToText.fallback.enabled" :aria-describedby="describedBy" />
+      </AppSettingsRow>
+      <SettingsStt />
+    </div>
+
+    <div class="border-t border-border pt-4">
+      <Button variant="secondary" class="px-3 py-1.5 rounded text-sm" @click="resetSpeech">
+        {{ languages.SETTINGS_SPEECH_RESET_DEFAULT }}
+      </Button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import * as toast from '@/assets/js/toast'
+import { useSpeechSettingsReset } from '@/assets/js/activeAudioPreset'
 import { useSpeechToText } from '@/assets/js/store/speechToText'
 import { useTextToSpeech } from '@/assets/js/store/textToSpeech'
 import { useI18N } from '@/assets/js/store/i18n'
 import AppSettingsRow from '@/components/AppSettingsRow.vue'
+import SettingsHeading from '@/components/SettingsHeading.vue'
+import SettingsStt from '@/components/SettingsStt.vue'
+import SettingsTtsAttributes from '@/components/SettingsTtsAttributes.vue'
+import SettingsTtsInferencing from '@/components/SettingsTtsInferencing.vue'
+import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 
 const speechToText = useSpeechToText()
 const textToSpeech = useTextToSpeech()
 const languages = useI18N().state
+const { resetAllSpeechSettings } = useSpeechSettingsReset()
+
+function resetSpeech() {
+  resetAllSpeechSettings()
+  toast.success(languages.SETTINGS_SPEECH_RESET_DEFAULT_DONE)
+}
 </script>

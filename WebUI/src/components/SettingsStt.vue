@@ -8,16 +8,15 @@
       "
       class="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"
     >
-      Install the OpenVINO or standalone Whisper backend from Settings → Installation Management, or
-      enable an external transcription endpoint in App Settings → External speech endpoints.
+      {{ languages.SETTINGS_SPEECH_STT_INSTALL_BACKEND }}
     </p>
 
     <!-- Backend row: pick the transcription backend (OpenVINO / Standalone / External).
          The dot reflects usability of each. -->
     <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-      <Label class="whitespace-nowrap">Backend</Label>
+      <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_BACKEND }}</Label>
       <drop-down-new
-        title="Backend"
+        :title="languages.SETTINGS_SPEECH_BACKEND"
         :value="speechToText.selectedSttEngine"
         :items="engineItems"
         @change="(v) => (speechToText.selectedSttEngine = v as SttEngine)"
@@ -31,7 +30,7 @@
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
         <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
         <drop-down-new
-          title="Model"
+          :title="languages.MODEL"
           :value="speechToText.selectedOvmsModel"
           :items="ovmsModelItems"
           @change="(v) => (speechToText.selectedOvmsModel = v as WhisperOvmsModel)"
@@ -45,15 +44,14 @@
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
         <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
         <drop-down-new
-          title="Model"
+          :title="languages.MODEL"
           :value="speechToText.selectedStandaloneModel"
           :items="standaloneModelItems"
           @change="(v) => (speechToText.selectedStandaloneModel = v as WhisperStandaloneModel)"
         ></drop-down-new>
       </div>
       <p v-if="!speechToText.isStandaloneAvailable" class="text-xs text-warning">
-        Install the standalone Whisper backend from Settings → Installation Management to use this
-        engine.
+        {{ languages.SETTINGS_SPEECH_STT_STANDALONE_HINT }}
       </p>
     </template>
 
@@ -62,16 +60,20 @@
          server (e.g. a local whisper.cpp whisper-server). -->
     <template v-if="speechToText.selectedSttEngine === 'external'">
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Base URL</Label>
+        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_BASE_URL }}</Label>
         <Input v-model="speechToText.fallback.baseUrl" placeholder="http://127.0.0.1:2022/v1" />
       </div>
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Model</Label>
+        <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
         <Input v-model="speechToText.fallback.model" placeholder="whisper-1" />
       </div>
       <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">API key</Label>
-        <Input v-model="speechToText.fallback.apiKey" type="password" placeholder="(optional)" />
+        <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_API_KEY }}</Label>
+        <Input
+          v-model="speechToText.fallback.apiKey"
+          type="password"
+          :placeholder="languages.SETTINGS_SPEECH_OPTIONAL"
+        />
       </div>
     </template>
   </div>
@@ -105,15 +107,14 @@ const openVinoSetUp = computed(
 // optional backend feature is on, External always) is decided by the store, so the
 // dropdown and every other consumer agree. Here we only add the label and the dot,
 // which reflects usability.
-const ENGINE_LABELS: Record<SttEngine, string> = {
-  whisper: 'OpenVINO',
-  standalone: 'Standalone',
-  external: 'External endpoint',
-}
-
 const engineItems = computed(() =>
   speechToText.offeredSttEngines.map((engine) => ({
-    label: ENGINE_LABELS[engine],
+    label:
+      engine === 'whisper'
+        ? 'OpenVINO'
+        : engine === 'standalone'
+          ? languages.SETTINGS_SPEECH_STANDALONE
+          : languages.SETTINGS_SPEECH_EXTERNAL_ENDPOINT,
     value: engine,
     active:
       engine === 'whisper'

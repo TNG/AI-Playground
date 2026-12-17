@@ -46,7 +46,15 @@ export function useSpeechSettingsReset() {
     return false
   }
 
-  return { resetSpeechSettings }
+  /** The App Settings variant: resets both sides with no audio preset active. */
+  function resetAllSpeechSettings(): void {
+    stopSpeaking()
+    textToSpeech.resetToDefaults()
+    qwen3Tts.resetToDefaults()
+    speechToText.resetToDefaults()
+  }
+
+  return { resetSpeechSettings, resetAllSpeechSettings }
 }
 
 /**

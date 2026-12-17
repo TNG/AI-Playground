@@ -22,6 +22,7 @@ import {
   installBackendWithExtra,
   installExtraWheels,
   pipInstallRequirementsFromFile,
+  sharedUvChildEnv,
   venvIsUsable,
 } from '../install/uvBasedBackends/uv.ts'
 import {
@@ -1510,6 +1511,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       PIP_CONFIG_FILE: process.platform === 'win32' ? 'nul' : '/dev/null',
       UV_NO_CONFIG: '1',
       UV_TORCH_BACKEND: this.torchBackendValue,
+      ...sharedUvChildEnv(),
       // Consumed by the bundled aipg-auth ComfyUI custom_node middleware.
       AIPG_LOOPBACK_TOKEN: this.loopbackAuthToken,
       ...gitSafeDirectoryEnv(this.baseDir),

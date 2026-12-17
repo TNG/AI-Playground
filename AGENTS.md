@@ -972,7 +972,9 @@ which reads as Studio. A locked Administrative Control also skips the first-run 
 **The shared resources tree must work for every account, whoever installed it.** uv runs with
 `UV_NO_CONFIG`, which drops each project's `python-preference`, so shared installs set
 `UV_PYTHON_PREFERENCE=only-managed` (`sharedUvEnv.ts`): venvs build on `python-interpreter/`
-in the tree, never on a system Python that may be private to the installing account. Git refuses
+in the tree, never on a system Python that may be private to the installing account. ComfyUI's
+process gets the same uv settings (`sharedUvChildEnv`), so uv run by ComfyUI-Manager copies
+rather than hardlinking from the account's private cache. Git refuses
 checkouts another account cloned, so every git call on the tree, and the ComfyUI process,
 carries a command-scope `safe.directory=<root>/*` (`sharedGitSafeDirectory.ts`).
 

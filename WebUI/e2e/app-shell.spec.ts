@@ -113,6 +113,13 @@ test.describe('App shell', () => {
       const speech = panel.getByRole('region', { name: 'Speech', exact: true })
       await expect(speech.getByText('Enable Text-to-Speech endpoint in Chat')).toBeVisible()
       await expect(speech.getByText('Enable Speech-to-Text endpoint in Chat')).toBeVisible()
+      // The section holds its settings in three named cards. "Custom voices" renders
+      // only on the Qwen engine, and a previous suite run may have left Kokoro behind,
+      // so pin Qwen first.
+      await app.appSettings.selectTtsEngine('Qwen TTS')
+      for (const card of ['Text to Speech', 'Custom voices', 'Speech to Text']) {
+        await expect(speech.getByRole('region', { name: card, exact: true })).toBeVisible()
+      }
 
       const advanced = panel.getByRole('region', { name: 'Advanced', exact: true })
       await expect(advanced.getByRole('button', { name: 'Setup Wizard' })).toBeVisible()

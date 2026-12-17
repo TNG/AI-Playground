@@ -504,6 +504,20 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
     return true
   }
 
+  /**
+   * "Restore factory defaults": the Default Settings return to their factory values and the open
+   * Session takes them too — dropping the held bag first, so the reset's reload re-seeds the
+   * Session from the cleared defaults instead of restoring what it last used.
+   */
+  function restoreFactoryDefaults(resetDefaults: () => void): boolean {
+    const active = activeBag()
+    if (!active) return false
+    update(active.preset.name, withoutBag(settings.value[active.preset.name], active.key))
+    baseline = null
+    resetDefaults()
+    return true
+  }
+
   /** Settles once the open Session's settings are read and applied. */
   function whenLoaded(): Promise<void> {
     return loading.value
@@ -540,6 +554,7 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
     markSent,
     saveAsDefault,
     resetToDefault,
+    restoreFactoryDefaults,
     whenLoaded,
     whenWritten,
     selectedPresetOf,

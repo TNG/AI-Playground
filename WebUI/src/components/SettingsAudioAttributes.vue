@@ -1,34 +1,29 @@
 <template>
-  <SettingsTabLayout v-if="isTtsPreset">
+  <SettingsTabLayout :no-session-actions="!offersSessionActions">
     <PresetVariantPicker @update:variant="changeVariant" />
+    <p v-if="isSttPreset" class="text-sm text-muted-foreground">
+      {{ languages.AUDIO_STT_NO_ATTRIBUTES }}
+    </p>
     <SessionFolderList />
-    <template #machine>
-      <SettingsTtsAttributes />
-      <PresetResetButton
-        :reset="resetSpeechSettings"
-        :label="languages.AUDIO_RESET_SPEECH_DEFAULTS"
-      />
-    </template>
   </SettingsTabLayout>
-  <div v-else-if="isSttPreset" class="flex flex-col gap-6 p-4 w-full max-w-3xl mx-auto">
-    <PresetVariantPicker @update:variant="changeVariant" />
-    <p class="text-sm text-muted-foreground">{{ languages.AUDIO_STT_NO_ATTRIBUTES }}</p>
-    <SessionFolderList />
-  </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18N } from '@/assets/js/store/i18n'
-import PresetResetButton from '@/components/PresetResetButton.vue'
 import PresetVariantPicker from '@/components/PresetVariantPicker.vue'
 import SessionFolderList from '@/components/SessionFolderList.vue'
 import SettingsTabLayout from '@/components/SettingsTabLayout.vue'
-import SettingsTtsAttributes from '@/components/SettingsTtsAttributes.vue'
-import { useActiveAudioPreset, useSpeechSettingsReset } from '@/assets/js/activeAudioPreset'
+import { useActiveAudioPreset } from '@/assets/js/activeAudioPreset'
+import { audioOffersSessionActions } from '@/lib/audioSessionSettings'
+import { usePresets } from '@/assets/js/store/presets'
 import { usePresetPicker } from '@/assets/js/presetPicker'
 
 const languages = useI18N().state
-const { isTtsPreset, isSttPreset } = useActiveAudioPreset()
-const { resetSpeechSettings } = useSpeechSettingsReset()
+const { isSttPreset } = useActiveAudioPreset()
+const presets = usePresets()
+const offersSessionActions = computed(() =>
+  audioOffersSessionActions(presets.activePresetWithVariant),
+)
 const { changeVariant } = usePresetPicker({})
 </script>

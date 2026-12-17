@@ -1,5 +1,5 @@
 <template>
-  <SettingsTabLayout>
+  <SettingsTabLayout :factory-reset="textInference.resetActivePresetSettings">
     <template #picker>
       <PresetSelector
         type="chat"
@@ -189,7 +189,10 @@
     </SettingsRow>
 
     <template #reset-fallback>
-      <PresetResetButton :reset="textInference.resetActivePresetSettings" />
+      <PresetResetButton
+        :reset="textInference.resetActivePresetSettings"
+        :turn-in-flight="() => openAiCompatibleChat.processing"
+      />
     </template>
   </SettingsTabLayout>
 </template>
@@ -206,6 +209,7 @@ import {
   textInferenceBackendDisplayName,
 } from '@/assets/js/store/textInference.ts'
 import { useBackendServices } from '@/assets/js/store/backendServices.ts'
+import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { usePresets } from '@/assets/js/store/presets.ts'
 import { useProductMode } from '@/assets/js/store/productMode'
 import { useCloudMode } from '@/assets/js/store/cloudMode'
@@ -229,6 +233,7 @@ import { reasoningEfforts, type ReasoningEffort } from '@/types/shared'
 
 const languages = useI18N().state
 const textInference = useTextInference()
+const openAiCompatibleChat = useOpenAiCompatibleChat()
 const contextSizeField = useContextSizeField(toRef(textInference, 'contextSize'), () =>
   textInference.markContextSizeEdited(),
 )

@@ -7,12 +7,20 @@
       <Button variant="secondary" class="px-3 py-1.5 rounded text-sm" @click="resetToDefault">
         {{ named(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_NAMED) }}
       </Button>
+      <Button
+        variant="secondary"
+        class="px-3 py-1.5 rounded text-sm"
+        @click="restoreFactoryDefaults"
+      >
+        {{ named(languages.SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED) }}
+      </Button>
     </div>
   </template>
   <PresetResetButton
     v-else
     :reset="resetPresetSettings"
     :preset-name="agentMode.agentPresetName || undefined"
+    :turn-in-flight="() => agentMode.processing"
   />
 </template>
 
@@ -42,9 +50,20 @@ function saveAsDefault() {
 }
 
 function resetToDefault() {
+  const inFlight = agentMode.processing
   agentMode.resetToDefault()
   emit('reset')
-  toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
+  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
+  if (inFlight) toast.warning(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT)
+  else toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
+}
+
+function restoreFactoryDefaults() {
+  const inFlight = agentMode.processing
+  resetPresetSettings()
+  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
+  if (inFlight) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
+  else toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
 }
 
 // The workspace folder, its sandbox consent and the sessions are the user's, so they survive.

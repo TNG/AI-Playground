@@ -9,17 +9,32 @@
     <Button variant="secondary" class="px-3 py-1.5 rounded text-sm" @click="resetToDefault">
       {{ named(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_NAMED) }}
     </Button>
+    <Button
+      v-if="factoryReset"
+      variant="secondary"
+      class="px-3 py-1.5 rounded text-sm"
+      @click="onFactoryReset"
+    >
+      {{ named(languages.SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED) }}
+    </Button>
   </div>
   <slot v-else />
 </template>
 
 <script setup lang="ts">
 import { useI18N } from '@/assets/js/store/i18n'
+import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
+import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { usePresets } from '@/assets/js/store/presets'
 import { useSessionSettings } from '@/assets/js/store/sessionSettings'
 import { Button } from '@/components/ui/button'
 import * as toast from '@/assets/js/toast'
+
+const props = defineProps<{
+  /** Restores the preset's Default Settings to factory values; the Session takes them too. */
+  factoryReset?: () => void
+}>()
 
 const emit = defineEmits<{ reset: [] }>()
 
@@ -27,6 +42,8 @@ const languages = useI18N().state
 const sessionSettings = useSessionSettings()
 const presets = usePresets()
 const oemBranding = useOemBranding()
+const imageGeneration = useImageGenerationPresets()
+const openAiCompatibleChat = useOpenAiCompatibleChat()
 
 function named(template: string) {
   return template.replace('{preset}', oemBranding.presetLabel(presets.activePresetName ?? ''))
@@ -37,8 +54,26 @@ function saveAsDefault() {
 }
 
 function resetToDefault() {
+  const inFlight = turnInFlight()
   if (!sessionSettings.resetToDefault()) return
   emit('reset')
-  toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
+  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
+  if (inFlight) toast.warning(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT)
+  else toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
+}
+
+function turnInFlight(): boolean {
+  if (presets.activePresetWithVariant?.type === 'comfy')
+    return imageGeneration.processing || imageGeneration.queuedLabel !== null
+  return openAiCompatibleChat.processing
+}
+
+function onFactoryReset() {
+  if (!props.factoryReset) return
+  const inFlight = turnInFlight()
+  if (!sessionSettings.restoreFactoryDefaults(props.factoryReset)) return
+  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
+  if (inFlight) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
+  else toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
 }
 </script>

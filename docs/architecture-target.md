@@ -849,7 +849,7 @@ What would actually hurt:
 - **Main-process stalls.** `JSON.stringify` of a huge thread on the main thread can hitch the
   window. Write via a worker or after the turn, not on every IPC chunk.
 
-SQLite is already in the tree for persistent memory (`better-sqlite3` / `pi-hermes-memory`), and it
+SQLite is already in the tree for persistent memory (`pi-hermes-memory` on `node:sqlite`), and it
 is the right tool for *derived* work: full-text search across chats, "find this image's parent
 turn". That index is rebuildable from the files. It is not the source of truth. Mixing "the user
 opens a JSON in an editor" with "the only copy lives in a DB they cannot inspect" would undo the

@@ -147,6 +147,8 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 (`reasoning: false`, `input` from vision support); the session is built in
 `piSessionLifecycle.ts`, which installs per-request `before_provider_request` extensions.
 
+- Pi appends a `<model>` section naming the registered model to every system prompt, even with
+  `systemPromptOverride`, and it cannot be turned off.
 - Sampling is merged by the extension in `piSampling.ts`, not taken from `Model.samplingParams` —
   Pi's agent path ignores that field; the model carries it only for pi-ai's own builders.
 - The sampling bag is read through a callback — a change between two steps of one turn (thinking

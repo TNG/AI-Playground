@@ -59,7 +59,7 @@ All commands run from the **`WebUI/`** directory.
 
 ```bash
 npm install
-npm run dev                  # dev server + Electron (predev fetches Electron + native addons)
+npm run dev                  # dev server + Electron (predev fetches Electron)
 npm test                     # all Vitest tests once
 npx vitest run electron/test/adapters/hardware/deviceArch.test.ts   # one file
 npx vitest run --testNamePattern "getDeviceArch"                    # by name

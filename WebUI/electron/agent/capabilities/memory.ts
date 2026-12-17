@@ -33,18 +33,6 @@ const EXTENSION_ENTRY = `${PACKAGE_NAME}/src/index.ts`
 /** Where the extension keeps memory, skills and its SQLite index. */
 const MEMORY_DIR_NAME = PACKAGE_NAME
 /**
- * The extension stores everything in SQLite through this native addon, so
- * without a binary Electron can load every memory tool fails on its first call.
- * The package ships Node-API prebuilds; a compiled `build/Release` copy wins over
- * them, the same order its own loader uses.
- */
-const NATIVE_MODULE = 'better-sqlite3'
-const NATIVE_BINARIES = [
-  path.join('build', 'Release', 'better_sqlite3.node'),
-  path.join('prebuilds', `${process.platform}-${process.arch}.node`),
-]
-
-/**
  * Config the extension reads on load. Deliberately explicit: `memoryDir` so the
  * data lives in our agent dir even if the package changes its default, and
  * `reviewTransport: 'direct'` because the 'subprocess' path shells out to a `pi`
@@ -87,35 +75,7 @@ function extensionEntryPath(): string | undefined {
     // No Electron app object in a plain Node context (tests).
   }
   for (const candidate of candidates) {
-    // In a packaged build the sources are unpacked next to the asar, so jiti can
-    // compile them and better-sqlite3's .node can be loaded at all.
-    const unpacked = candidate.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
-    if (unpacked !== candidate && fs.existsSync(unpacked)) return unpacked
-    if (fs.existsSync(candidate)) return candidate
-  }
-  return undefined
-}
-
-/**
- * Path of the extension's SQLite addon, or undefined when this build has none
- * that Electron can load. Checked before the capability is offered, because the
- * failure mode otherwise is every memory tool call erroring mid-turn.
- */
-function nativeBinaryPath(): string | undefined {
-  const moduleDirs: string[] = []
-  try {
-    const manifest = createRequire(import.meta.url).resolve(`${NATIVE_MODULE}/package.json`)
-    moduleDirs.push(path.dirname(manifest))
-  } catch {
-    // Not resolvable from here — the app-path candidate below still applies.
-  }
-  try {
-    moduleDirs.push(path.join(app.getAppPath(), 'node_modules', NATIVE_MODULE))
-  } catch {
-    // No Electron app object in a plain Node context (tests).
-  }
-  const candidates = moduleDirs.flatMap((dir) => NATIVE_BINARIES.map((bin) => path.join(dir, bin)))
-  for (const candidate of candidates) {
+    // Packaged: the sources are unpacked beside the asar for jiti to compile.
     const unpacked = candidate.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
     if (unpacked !== candidate && fs.existsSync(unpacked)) return unpacked
     if (fs.existsSync(candidate)) return candidate
@@ -232,16 +192,8 @@ export const memoryCapability: AgentCapability = {
     return [entry]
   },
   unavailableReason: () => {
-    if (!extensionEntryPath()) return `${PACKAGE_NAME} is not installed in this build.`
-    if (!nativeBinaryPath()) {
-      logger.warn(
-        `${NATIVE_MODULE} has no Electron build; run 'npm run ensure-native-modules'`,
-        LOG_SOURCE,
-      )
-      return `Its database module (${NATIVE_MODULE}) is missing from this build.`
-    }
-    return undefined
+    return extensionEntryPath() ? undefined : `${PACKAGE_NAME} is not installed in this build.`
   },
 }
 
-export const testables = { hermesConfig, readSkillFile, readGeneratedSkills, nativeBinaryPath }
+export const testables = { hermesConfig, readSkillFile, readGeneratedSkills }

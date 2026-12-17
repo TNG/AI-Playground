@@ -9,11 +9,10 @@
     "email": "webadmin@linux.intel.com"
   },
   "scripts": {
-    "setup": "npm install && npm run fetch-external-resources && npm run ensure-electron && npm run ensure-native-modules && npm run install-hooks",
+    "setup": "npm install && npm run fetch-external-resources && npm run ensure-electron && npm run install-hooks",
     "ensure-electron": "node ./build/scripts/ensure-electron.mjs",
-    "ensure-native-modules": "node ./build/scripts/ensure-native-modules.mjs",
     "install-hooks": "node ./build/scripts/ensure-precommit-hook.mjs",
-    "predev": "node ./build/scripts/ensure-electron.mjs && node ./build/scripts/ensure-native-modules.mjs",
+    "predev": "node ./build/scripts/ensure-electron.mjs",
     "dev": "cross-env VITE_DEBUG_TOOLS=\"true\" VITE_PLATFORM_TITLE=\"from Intel®\" AIPG_DEBUGGING_PORT=\"29222\" vite",
     "preview": "vite preview",
     "fetch-external-resources": "cross-env NODE_USE_ENV_PROXY=1 node --experimental-strip-types ./build/scripts/fetch-external-resources.mts",
@@ -51,7 +50,7 @@
   "dependencies": {
     "@ai-sdk/mcp": "^2.0.97",
     "@ai-sdk/openai-compatible": "^3.0.90",
-    "@earendil-works/pi-coding-agent": "^1.5.2",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
     "@langchain/core": "^1.4.0",
     "@langchain/openai": "^1.8.4",
     "@lmnr-ai/lmnr": "^0.8.61",
@@ -65,7 +64,7 @@
     "just-bash": "^3.6.0",
     "koffi": "^3.3.7",
     "mammoth": "^1.13.0",
-    "pi-hermes-memory": "0.9.6",
+    "pi-hermes-memory": "0.13.0",
     "selfsigned": "5.5.0",
     "typebox": "^1.4.7",
     "unpdf": "^1.9.1",
@@ -146,9 +145,6 @@
       "openai": "^6.37.0"
     },
     "@ai-sdk/provider-utils": "^5.0.5",
-    "@earendil-works/pi-coding-agent": {
-      "undici": "8.12.3"
-    },
     "guarded-fetch": {
       "undici": "7.30.2"
     },
@@ -156,8 +152,8 @@
     "ws": "^8.23.1",
     "fast-xml-parser": "^5.12.1",
     "minimatch@>=7.0.0": "^11.0.12",
+    "semver@>=7.0.0": "^7.8.6",
     "@electron/asar": "^4.3.4",
-    "better-sqlite3": "^13.2.0",
     "app-builder-lib": {
       "tar": "^8.1.5"
     },

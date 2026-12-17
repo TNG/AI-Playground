@@ -119,6 +119,15 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
   whole generated file. The Hermes proxy remembers each call's arguments by id from the reply and
   swaps them back when the resent string parses to the same JSON (`toolCallArguments.ts`); a
   changed string, such as a Hermes repair, passes as sent.
+- The Hermes proxy pins every llama.cpp request except session titles to slot 0 (`id_slot`).
+  Hermes interrupts its background review when the user writes and sends the next request at
+  once, while llama-server is still cancelling the review; an unpinned request skips that busy
+  slot and re-read the whole conversation in an empty one (5–8 min at 45–56k tokens). A pinned
+  request waits in llama-server's queue for the slot instead. Pi and chat requests stay unpinned;
+  one landing in slot 0 moves the conversation to the prompt cache, restored on Hermes' next
+  request. The `[Hermes proxy]` lines show `slot=0` and `queued≈`, the time spent waiting.
+- The chat template writes array and object tool arguments back as compact JSON, so a reply that
+  spread one over lines is re-read from that point; it costs a reply's tokens, not the history.
 - Every non-debug llama-server line also goes to `llama-server-YYYY-MM-DD.log` beside the app log
   (UTC-stamped, 50 MiB total), and the Bug Report includes the Session's span of it: slot choice
   and prompt-cache reuse are info lines, which never reach the app log file. The server's command

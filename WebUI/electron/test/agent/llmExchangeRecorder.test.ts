@@ -147,6 +147,35 @@ describe('createExchangeRecorder', () => {
     })
   })
 
+  it('names the pinned slot and how long the request waited for it', async () => {
+    const lines: string[] = []
+    let clock = Date.UTC(2026, 11, 16, 8, 0, 0)
+    const recorder = createExchangeRecorder({
+      log: (line) => lines.push(line),
+      now: () => new Date((clock += 5000)),
+    })
+    const record = recorder.begin({ messages: [SYSTEM, USER], id_slot: 0 }, 'http://llm', true)
+    const timings = {
+      prompt_n: 13,
+      cache_n: 41226,
+      predicted_n: 8,
+      prompt_ms: 400,
+      predicted_ms: 600,
+    }
+    record.write(
+      encode(
+        sse(
+          { choices: [{ delta: { content: 'hi' }, finish_reason: 'stop' }] },
+          { choices: [], timings },
+        ),
+      ),
+    )
+    await record.end(200)
+
+    expect(lines[0]).toMatch(/ slot=0 vs none$/)
+    expect(lines[1]).toMatch(/ 5\.0s queued≈4\.0s$/)
+  })
+
   it('treats a resent message whose keys were reordered as the same message', async () => {
     const lines: string[] = []
     const recorder = createExchangeRecorder({ log: (line) => lines.push(line) })

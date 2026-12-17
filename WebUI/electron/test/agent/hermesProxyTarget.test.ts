@@ -16,6 +16,14 @@ describe('hermesProxyTarget', () => {
     expect(target.samplingParams).toEqual({ temperature: 0.6, timings_per_token: true })
   })
 
+  it('pins llama.cpp conversations to one slot, and nothing else', () => {
+    const local = { source: 'local', model: 'm', baseUrl: 'http://127.0.0.1:1' } as const
+    expect(hermesProxyTarget({ ...local, backend: 'llamaCPP' }, undefined).conversationSlot).toBe(0)
+    expect(
+      hermesProxyTarget({ ...local, backend: 'openVINO' }, undefined).conversationSlot,
+    ).toBeUndefined()
+  })
+
   it('leaves OpenVINO requests without it', () => {
     const target = hermesProxyTarget(
       { source: 'local', backend: 'openVINO', model: 'm', baseUrl: 'http://127.0.0.1:1' },

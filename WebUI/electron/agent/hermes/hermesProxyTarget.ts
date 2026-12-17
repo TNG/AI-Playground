@@ -6,6 +6,9 @@ import type { AgentModeModelConfig } from '@/types/agentIpc'
 import type { HermesProxyTarget } from './hermesLlmProxy.ts'
 import { hermesModelId, turnModelChoice } from './hermesModelId.ts'
 
+/** Hermes' conversation and its background review share one slot; see `rewriteCompletionBody`. */
+export const HERMES_CONVERSATION_SLOT = 0
+
 export function hermesContextWindow(modelConfig: AgentModeModelConfig): number {
   return modelConfig.source === 'cloud'
     ? modelContextWindow(modelConfig)
@@ -46,6 +49,7 @@ export function hermesProxyTarget(
     model: modelConfig.model,
     samplingParams: copySamplingParams(modelConfig.samplingParams, modelConfig.backend),
     local: true,
+    ...(modelConfig.backend === 'llamaCPP' ? { conversationSlot: HERMES_CONVERSATION_SLOT } : {}),
     contextWindow,
     maxOutputTokens: outputTokenBudget(contextWindow, 'local'),
     ...extras,

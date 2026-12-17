@@ -272,6 +272,13 @@ function timingSummary(response: AssembledResponse): string {
   return `prompt_n=${prompt ?? '?'} cache_n=${cached ?? '?'} gen=${generated ?? '?'} finish=${response.finishReason ?? '?'}`
 }
 
+/** Time llama-server spent neither reading nor generating: mostly waiting for a busy slot. */
+function queuedNote(response: AssembledResponse, seconds: number): string {
+  const t = response.timings ?? {}
+  if (typeof t.prompt_ms !== 'number' || typeof t.predicted_ms !== 'number') return ''
+  return ` queued≈${Math.max(0, seconds - (t.prompt_ms + t.predicted_ms) / 1000).toFixed(1)}s`
+}
+
 /**
  * Describes every completion the Hermes proxy forwards: what it shares with the closest earlier
  * request, whether the assistant message it sends back matches the reply it stands for, and how
@@ -304,6 +311,7 @@ export function createExchangeRecorder(deps: ExchangeRecorderDeps): ExchangeReco
           `lastUser=${lastUser ? preview(textOf(lastUser.content)) : '-'}`,
           `sys=${shortHash(messages[0])} tools=${shortHash(body.tools)}(${Array.isArray(body.tools) ? body.tools.length : 0})`,
           side ? 'thinking=off' : '',
+          typeof body.id_slot === 'number' ? `slot=${body.id_slot}` : '',
           match
             ? `vs #${match.prev.seq}: shares ${match.shared}/${match.prev.hashes.length} msgs; ${echo}`
             : 'vs none',
@@ -329,8 +337,10 @@ export function createExchangeRecorder(deps: ExchangeRecorderDeps): ExchangeReco
         }),
         async end(status) {
           const response = finish()
-          const seconds = ((now().getTime() - startedAt.getTime()) / 1000).toFixed(1)
-          deps.log(`#${id} done status=${status} ${timingSummary(response)} ${seconds}s`)
+          const seconds = (now().getTime() - startedAt.getTime()) / 1000
+          deps.log(
+            `#${id} done status=${status} ${timingSummary(response)} ${seconds.toFixed(1)}s${queuedNote(response, seconds)}`,
+          )
           const prompt = await rendered
           const tokens =
             prompt && dump?.tokenize

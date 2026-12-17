@@ -11,7 +11,7 @@ describe('withSharedUvCache', () => {
     ).toEqual({ UV_CACHE_DIR: 'D:\\Shared\\uv-cache', UV_LINK_MODE: 'hardlink', UV_NO_CONFIG: '1' })
   })
 
-  it('copies when a run bypasses the cache', () => {
+  it('copies for --no-cache runs and uv started by a backend process', () => {
     expect(withSharedUvCache({}, 'D:\\Shared\\uv-cache', true)).toEqual({
       UV_CACHE_DIR: 'D:\\Shared\\uv-cache',
       UV_LINK_MODE: 'copy',

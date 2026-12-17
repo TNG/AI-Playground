@@ -224,6 +224,9 @@ Prettier, EditorConfig and ESLint (`WebUI/eslint.config.ts`) enforce formatting:
 single quotes, 2 spaces, 100 columns. Prefix unused variables with `_` (names ending in `Schema`
 are exempt).
 
+`typescript` is aliased to `@typescript/typescript6`: TypeScript 7 ships no API, and
+typescript-eslint and vue-tsc import it. `tsc` is TypeScript 7 (`@typescript/native`).
+
 ### Comments
 
 Default to none. Write one only when a reader would otherwise get it wrong — a non-obvious

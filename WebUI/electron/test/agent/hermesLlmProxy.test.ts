@@ -322,6 +322,20 @@ describe('the output cap', () => {
     )
   })
 
+  it('sizes the cap with the measured rate, where 4 chars per token left a thinking model 512', () => {
+    // bug-20 got 512 at ~96k real tokens, Hermes compressing only at 98,304: >= 5.3 chars each
+    const nearlyFull = {
+      model: 'hermes',
+      tools: [{ type: 'function', function: { name: 'terminal', parameters: {} } }],
+      messages: [{ role: 'user', content: 'x'.repeat(96_000 * 5.5) }],
+    }
+    const capped = { ...target, maxOutputTokens: 32768 }
+    expect(rewriteCompletionBody(nearlyFull, capped).max_tokens).toBe(512)
+    const measured = rewriteCompletionBody(nearlyFull, capped, 5.5).max_tokens as number
+    expect(measured).toBeGreaterThan(30_000)
+    expect(96_000 + measured).toBeLessThanOrEqual(131072)
+  })
+
   it("keeps Hermes' own limit, and adds none without a cap", () => {
     const capped = { ...body, max_completion_tokens: 2000 }
     const rewritten = rewriteCompletionBody(capped, { ...target, maxOutputTokens: 32768 })
@@ -391,11 +405,14 @@ describe('the conversation slot', () => {
 
   it('describes each request for the log', () => {
     const capped = { ...target, maxOutputTokens: 32768 }
-    expect(describeCompletion(continuation, rewriteCompletionBody(continuation, capped))).toBe(
-      'completion: conversation (1 tools) -> slot 0, max_tokens 32768, thinking off',
+    const rewritten = rewriteCompletionBody(continuation, capped, 5.2)
+    expect(describeCompletion(continuation, rewritten, 5.2)).toBe(
+      'completion: conversation (1 tools) -> slot 0, max_tokens 32768 (chars/token 5.2 measured), ' +
+        'thinking off',
     )
     expect(describeCompletion(title, rewriteCompletionBody(title, capped))).toBe(
-      'completion: side request (no tools) -> any slot, max_tokens 512, thinking off',
+      'completion: side request (no tools) -> any slot, max_tokens 512 (chars/token 4 assumed), ' +
+        'thinking off',
     )
   })
 })

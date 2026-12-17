@@ -200,3 +200,8 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 - `piOutputBudget.ts` re-sizes `max_tokens` per local request with the window-scaled slack, floored
   at 512 — pi-ai subtracts a fixed 4096, so at 8k a ~4k prompt gets one token and the step ends
   empty with no error.
+- The Hermes proxy sizes that cap with the chars per token measured on the conversation's last
+  prompt (`usage.prompt_tokens`, `promptMeasure.ts`): the flat 4 overcounted its prompts by a third,
+  so just below Hermes' compression point (75%) a thinking model got 512 tokens, spent them
+  thinking, and Hermes' thinking-off retry followed. llama-server never rejects a fitting prompt
+  for its `max_tokens`; it stops at the window's end.

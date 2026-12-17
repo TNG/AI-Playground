@@ -102,6 +102,13 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
 - Don't add `--reasoning-preserve` — Pi already resends every stored thinking block as
   `reasoning_content`, and Qwen3.8's template keeps them when `preserve_thinking` is unset, which
   is exactly what the flag's default leaves it.
+- Qwen3.6's template drops every earlier turn's thinking unless `preserve_thinking` is true, so
+  each new user message re-read the conversation from the first answer (26k tokens, ~4 min for
+  "say hi" on Arc). Its llama.cpp entries set `--chat-template-kwargs '{"preserve_thinking":true}'`
+  (Qwen trained 3.6 on kept thinking and recommends it for agents); the server flag covers Pi,
+  Hermes and chat at once. The OpenVINO entry is not covered — OVMS takes no per-model template
+  flag and its cache reuse was never measured. Qwen3.5 and gpt-oss drop thinking with no switch,
+  and aren't trained to keep it, so we leave them.
 
 ### Prompt-prefix stability
 

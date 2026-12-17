@@ -1432,7 +1432,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
         const managerNode = {
           username: 'Comfy-Org',
           repoName: 'ComfyUI-Manager',
-          gitRef: '4f43344425839148ad345f73f10f827b1f308246',
+          gitRef: 'b10aa34f86330c69a60b86622031620aab84727b',
         }
         await downloadCustomNode(managerNode, this.serviceDir, {
           extraEnv: this.getTorchBackendEnv(),

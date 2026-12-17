@@ -58,8 +58,8 @@ export class HermesDriver {
 
   /** The default 9B loops on Hermes' long multi-step runs (int4 on OVMS above all); 3B active keeps this fast. */
   private static readonly LARGE_GPU_MODEL: Record<ChatBackend['label'], string> = {
-    'llamaCPP - GGUF': 'Qwen3.6-35B-A3B · UD-Q3_K_XL',
-    OpenVINO: 'Qwen3.6-35B-A3B · int4',
+    'llamaCPP - GGUF': 'Qwen4-35B-A3B · UD-Q3_K_XL',
+    OpenVINO: 'Qwen4-35B-A3B · int4',
   }
 
   /** The model the suite pins on this GPU, or null to keep the preset's default. */

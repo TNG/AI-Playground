@@ -11,6 +11,7 @@ import { fetchFirstInstallArtifact } from '../install/fetchInstallArtifact.ts'
 import {
   buildOvmsCandidates,
   ovmsBuildId,
+  parseLinkedPythonVersion,
   parseOvmsServerVersion,
   parseUbuntuMajor,
   ubuntuDistroTargets,
@@ -147,14 +148,9 @@ export class OpenVINOBackendService implements ApiService {
   // Cached extra LD_LIBRARY_PATH directories resolved from ldconfig (Linux only)
   private cachedOvmsExtraLibPaths: string[] | null = null
 
-  // Linux only: PYTHONHOME pointing at a managed CPython that matches the OVMS
-  // build's libpython soname (e.g. 3.12). Set during resolveOvmsExtraLibPaths().
-  private ovmsEmbeddedPythonHome: string | null = null
-
-  // The OVMS ubuntu24 build is linked against libpython3.12.so.1.0 and uses
-  // CPython-3.12 internal symbols (e.g. _PyThreadState_UncheckedGet), so it MUST
-  // run against a genuine 3.12 runtime regardless of the host distro's Python.
-  private static readonly OVMS_EMBEDDED_PYTHON_VERSION = '3.12'
+  // Linux only: the managed CPython matching the libpython the OVMS build links
+  // (ubuntu24 → 3.12, ubuntu26 → 3.14). Set during resolveOvmsExtraLibPaths().
+  private ovmsEmbeddedPython: { home: string; interpreter: string } | null = null
 
   // Cached installed version for inclusion in service info updates
   private cachedInstalledVersion: { version: string; releaseTag?: string } | undefined = undefined
@@ -361,15 +357,14 @@ export class OpenVINOBackendService implements ApiService {
 
     // Linux/macOS: the OVMS package does NOT bundle a complete CPython stdlib
     // (that's why the .deb depends on `python3`) AND it is linked against a
-    // specific libpython soname (3.12 for the ubuntu24 build). On distros whose
-    // system Python differs (e.g. Ubuntu 26 → 3.14), pointing PYTHONHOME at the
-    // system Python is impossible/ABI-incompatible. Instead we provision a
-    // managed CPython 3.12 (via uv) that ships a matching libpython3.12.so.1.0
-    // AND a complete 3.12 stdlib, and point PYTHONHOME at it. Its lib dir is
-    // added to LD_LIBRARY_PATH (passed in via extraLibPaths) so the dynamic
-    // linker resolves libpython3.12 to the genuine, ABI-correct library.
+    // specific libpython soname (3.12 for the ubuntu24 build, 3.14 for ubuntu26).
+    // The host's Python may be another version, so we provision a managed
+    // CPython of exactly that version (via uv), with a matching libpython and a
+    // complete stdlib, and point PYTHONHOME at it. Its lib dir is added to
+    // LD_LIBRARY_PATH (passed in via extraLibPaths) so the dynamic linker
+    // resolves libpython to the genuine, ABI-correct library.
     // When no managed Python could be provisioned we leave PYTHONHOME unset and
-    // fall back to the system Python (works on Ubuntu 24).
+    // fall back to the system Python.
     const ovmsPythonModuleDirs = [
       path.join(this.ovmsDir, 'lib', 'python'),
       path.join(pythonDir, 'lib', 'python'),
@@ -383,9 +378,7 @@ export class OpenVINOBackendService implements ApiService {
       PATH: [path.join(this.ovmsDir, 'bin'), this.ovmsDir, sanitizedInheritedPath]
         .filter(Boolean)
         .join(path.delimiter),
-      // Point the embedded interpreter at the managed CPython 3.12 (complete
-      // stdlib + matching libpython) when available.
-      ...(this.ovmsEmbeddedPythonHome && { PYTHONHOME: this.ovmsEmbeddedPythonHome }),
+      ...(this.ovmsEmbeddedPython && { PYTHONHOME: this.ovmsEmbeddedPython.home }),
       ...(ovmsPythonModuleDirs.length > 0 && {
         PYTHONPATH: ovmsPythonModuleDirs.join(path.delimiter),
       }),
@@ -407,9 +400,8 @@ export class OpenVINOBackendService implements ApiService {
    * Resolve additional LD_LIBRARY_PATH directories needed by the OVMS binary on Linux,
    * and create compatibility symlinks for any missing shared libraries.
    *
-   * OVMS (ubuntu24 build) is linked against specific soname versions
-   * (e.g. libpython3.12.so.1.0, libxml2.so.2) that may not exist on newer distros
-   * (e.g. Ubuntu 26 ships Python 3.14 and may have bumped other sonames).
+   * OVMS is linked against specific soname versions (e.g. libxml2.so.2) that may
+   * not exist on the host distro.
    *
    * Strategy:
    *  1. Run `ldd` on the OVMS binary (with ovms/lib in LD_LIBRARY_PATH so bundled
@@ -424,7 +416,7 @@ export class OpenVINOBackendService implements ApiService {
    */
   /**
    * Ensure jinja2 (and its MarkupSafe dependency) is available in the OVMS Python
-   * path. OVMS ubuntu24 builds use Python's jinja2 library to render chat templates;
+   * path. OVMS Linux builds use Python's jinja2 library to render chat templates;
    * the OVMS package does not bundle it, so we install it on first use via uv.
    */
   private async ensureOvmsJinja2(): Promise<void> {
@@ -436,9 +428,7 @@ export class OpenVINOBackendService implements ApiService {
     if (!filesystem.existsSync(ovmsLibPython)) {
       filesystem.mkdirSync(ovmsLibPython, { recursive: true })
     }
-    const pythonBin = this.ovmsEmbeddedPythonHome
-      ? path.join(this.ovmsEmbeddedPythonHome, 'bin', 'python3.12')
-      : undefined
+    const pythonBin = this.ovmsEmbeddedPython?.interpreter
     this.appLogger.info(
       `Installing jinja2 for OVMS chat template rendering into ${ovmsLibPython}`,
       this.name,
@@ -463,17 +453,19 @@ export class OpenVINOBackendService implements ApiService {
 
     const extraLibPaths: string[] = []
 
-    // Provision a managed CPython 3.12 so OVMS gets the genuine libpython3.12 it
-    // is linked against (the host distro's Python may be incompatible, e.g.
-    // Ubuntu 26 ships 3.14 which lacks symbols OVMS imports). Its lib dir goes
-    // on LD_LIBRARY_PATH and its home becomes PYTHONHOME (see buildOvmsEnv).
+    // OVMS uses CPython internals of the exact version it links, so another
+    // host Python lacks symbols it imports. Its lib dir goes on LD_LIBRARY_PATH
+    // and its home becomes PYTHONHOME (see buildOvmsEnv).
     const embeddedPython = await this.resolveOvmsEmbeddedPython()
     if (embeddedPython) {
-      this.ovmsEmbeddedPythonHome = embeddedPython.home
+      this.ovmsEmbeddedPython = {
+        home: embeddedPython.home,
+        interpreter: embeddedPython.interpreter,
+      }
       extraLibPaths.push(embeddedPython.libDir)
     }
 
-    // OVMS ubuntu24 builds use Python's jinja2 to render chat templates but do
+    // OVMS Linux builds use Python's jinja2 to render chat templates but do
     // not bundle it. Install it into ovms/lib/python (already on PYTHONPATH).
     await this.ensureOvmsJinja2()
 
@@ -495,25 +487,48 @@ export class OpenVINOBackendService implements ApiService {
    */
   private async resolveOvmsEmbeddedPython(): Promise<{
     home: string
+    interpreter: string
     libDir: string
     libFile: string
   } | null> {
     if (process.platform === 'win32') return null
-    try {
-      const interpreterPath = await ensureManagedPython(
-        OpenVINOBackendService.OVMS_EMBEDDED_PYTHON_VERSION,
+    // ldd lists the libpython soname whether or not the host provides it. Since
+    // 2027.0 only the dlopen'ed libovmspython.so links it, not the binary.
+    const linkers = [this.ovmsExePath, path.join(this.ovmsDir, 'lib', 'libovmspython.so')]
+    const lddOutput = (
+      await Promise.all(
+        linkers
+          .filter((f) => filesystem.existsSync(f))
+          .map((f) =>
+            execAsync(`ldd "${f}"`)
+              .then((r) => r.stdout)
+              .catch(
+                (e: { stdout?: string; stderr?: string }) => `${e.stdout ?? ''}${e.stderr ?? ''}`,
+              ),
+          ),
       )
-      // Standalone layout: <home>/bin/python3.12 with stdlib in <home>/lib/python3.12
-      // and the shared lib in <home>/lib/libpython3.12.so.1.0
-      const home = path.dirname(path.dirname(interpreterPath))
+    ).join('\n')
+    const version = parseLinkedPythonVersion(lddOutput)
+    if (!version) {
+      this.appLogger.warn(
+        'Could not read the libpython version OVMS links; falling back to host Python',
+        this.name,
+      )
+      return null
+    }
+    try {
+      const interpreter = await ensureManagedPython(version)
+      // Standalone layout: <home>/bin/python3.X with stdlib in <home>/lib/python3.X
+      // and the shared lib in <home>/lib/libpython3.X.so.1.0
+      const home = path.dirname(path.dirname(interpreter))
       const libDir = path.join(home, 'lib')
-      const libFile = ['libpython3.12.so.1.0', 'libpython3.12.so']
+      const libFile = [`libpython${version}.so.1.0`, `libpython${version}.so`]
         .map((name) => path.join(libDir, name))
         .find((p) => filesystem.existsSync(p))
 
       if (!libFile) {
         this.appLogger.warn(
-          `Managed CPython 3.12 found at ${home} but no libpython in ${libDir}; ` +
+          `Managed CPython ${version} found at ${home} but no libpython in ${libDir}; ` +
             'falling back to host Python',
           this.name,
         )
@@ -521,13 +536,13 @@ export class OpenVINOBackendService implements ApiService {
       }
 
       this.appLogger.info(
-        `Using managed CPython 3.12 for OVMS — home: ${home}, libpython: ${libFile}`,
+        `Using managed CPython ${version} for OVMS — home: ${home}, libpython: ${libFile}`,
         this.name,
       )
-      return { home, libDir, libFile }
+      return { home, interpreter, libDir, libFile }
     } catch (e) {
       this.appLogger.warn(
-        `Failed to provision managed CPython 3.12 for OVMS (${e}); falling back to host Python`,
+        `Failed to provision managed CPython ${version} for OVMS (${e}); falling back to host Python`,
         this.name,
       )
       return null
@@ -3030,6 +3045,6 @@ export class OpenVINOBackendService implements ApiService {
     this.clearLastStartupError()
     // Invalidate cached lib paths so they are re-resolved after reinstall
     this.cachedOvmsExtraLibPaths = null
-    this.ovmsEmbeddedPythonHome = null
+    this.ovmsEmbeddedPython = null
   }
 }

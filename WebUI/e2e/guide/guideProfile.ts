@@ -21,6 +21,7 @@ export type GuideProfile = {
   editPreset: string
 }
 
+/** Exercise 2's Agent. */
 export const GUIDE_MODEL: GuideInferencing = {
   model: 'Qwen3.6-35B-A3B · UD-Q3_K_XL',
   contextSize: 132_000,
@@ -29,7 +30,7 @@ export const GUIDE_MODEL: GuideInferencing = {
 
 const AS_WRITTEN: GuideProfile = {
   name: 'as written in the guide',
-  hermes: GUIDE_MODEL,
+  hermes: { ...GUIDE_MODEL, model: 'Qwen4-35B-A3B · UD-Q3_K_XL' },
   imagePreset: 'Pro 2 Image',
   editPreset: 'Edit by Prompt 2',
 }

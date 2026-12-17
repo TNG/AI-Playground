@@ -37,6 +37,12 @@ the model library (`src/assets/js/models/library.ts`, `store/modelLibrary.ts`).
   Zod strips unknown keys and every builder copies field by field, so it silently vanishes.
 - `llamaCppArgs` and `inferenceDefaults` are per model, not per preset — they describe what that
   model's server and template need, and must not leak into another model's turns.
+- OpenVINO Qwen4-35B-A3B and MiniCPM5-15B-A2.5B need OVMS 2027.0 (a weekly build) — they are
+  experimental upstream. MiniCPM5 has no tool calling: its `<function name=…>` calls match no OVMS
+  tool parser.
+- On Linux OVMS runs on a uv-managed CPython of the version it links (`ldd` on `bin/ovms` and,
+  since 2027.0, `lib/libovmspython.so`): the ubuntu24 build needs 3.12, ubuntu26 3.14 (as Windows
+  2027.0 bundles). Never hard-code it.
 
 ## Sampling and thinking
 

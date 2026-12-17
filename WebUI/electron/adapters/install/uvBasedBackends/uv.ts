@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { appLoggerInstance } from '../../../observability/logger.ts'
 import { isSharedAllUsersInstall, packagedResourcesRoot } from '../../../kernel/aipgRoot.ts'
-import { withSharedUvLinkMode } from './uvLinkMode.ts'
+import { withSharedUvEnv } from './sharedUvEnv.ts'
 import path from 'path'
 import fs from 'fs'
 import { spawn } from 'child_process'
@@ -20,7 +20,7 @@ export const buildResources = app.isPackaged
 // platforms (including Linux/macOS) for naming consistency — do not use binary().
 export const uvPath = path.join(buildResources, 'uv.exe')
 const uvEnv = (extraEnv: Record<string, string> = {}) =>
-  withSharedUvLinkMode(
+  withSharedUvEnv(
     {
       ...process.env,
       UV_NO_ENV_FILE: '1',

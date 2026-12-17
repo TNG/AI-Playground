@@ -9,4 +9,4 @@ jobs:
       # defined in ruff.toml. Version pinned to match .pre-commit-config.yaml.
       - uses: astral-sh/ruff-action@v4.1.0
         with:
-          version: "0.15.20"
+          version: "0.17.7"

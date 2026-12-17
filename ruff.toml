@@ -1,6 +1,6 @@
 # Pinned Ruff configuration for AI Playground's first-party Python backends.
 #
-# Ruff version is pinned to 0.15.20 in .pre-commit-config.yaml and
+# Ruff version is pinned to 0.17.7 in .pre-commit-config.yaml and
 # .github/workflows/ruff.yml — keep all three in sync so the linter behaves
 # identically in editors, pre-commit, and CI.
 #

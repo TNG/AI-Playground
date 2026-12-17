@@ -21,6 +21,8 @@ const props = defineProps<{
   presetName?: string
   /** A `{preset}` template; defaults to "Reset {preset} to default". */
   label?: string
+  /** True while a turn is running on this preset; the toast then says it keeps its settings. */
+  turnInFlight?: () => boolean
 }>()
 
 const languages = useI18N().state
@@ -35,7 +37,10 @@ function named(template: string) {
 }
 
 function onClick() {
+  const inFlight = props.turnInFlight?.() ?? false
   if (props.reset() === false) return
-  toast.success(named(languages.PRESET_RESET_DONE))
+  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
+  if (inFlight) toast.warning(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT)
+  else toast.success(named(languages.PRESET_RESET_DONE))
 }
 </script>

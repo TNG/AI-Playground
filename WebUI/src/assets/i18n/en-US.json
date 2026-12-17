@@ -1130,6 +1130,7 @@
   "SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED": "Restore {preset} factory defaults",
   "SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED": "Factory defaults restored",
   "SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT": "Factory defaults restored — the running turn keeps its current settings",
+  "SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT": "Reset to default — the running turn keeps its current settings",
   "AGENT_TASK_STEPS": "Steps",
   "AGENT_TASK_NO_STEPS_YET": "No steps yet. Add one to carry out each prompt step by step.",
   "AGENT_TASK_STEP_LABEL": "Step {number}",

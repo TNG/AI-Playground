@@ -1130,6 +1130,7 @@
   "SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED": "Ripristina le impostazioni di fabbrica di {preset}",
   "SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED": "Impostazioni di fabbrica ripristinate",
   "SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT": "Impostazioni di fabbrica ripristinate — il turno in esecuzione manterrà le sue impostazioni attuali",
+  "SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT": "Ripristinato ai valori predefiniti — il turno in esecuzione manterrà le sue impostazioni attuali",
   "AGENT_TASK_STEPS": "Passaggi",
   "AGENT_TASK_NO_STEPS_YET": "Ancora nessun passaggio. Aggiungine uno per eseguire ogni prompt passo dopo passo.",
   "AGENT_TASK_STEP_LABEL": "Passaggio {number}",

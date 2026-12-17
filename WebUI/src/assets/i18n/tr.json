@@ -1130,6 +1130,7 @@
   "SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED": "{preset} fabrika ayarlarını geri yükle",
   "SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED": "Fabrika ayarları geri yüklendi",
   "SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT": "Fabrika ayarları geri yüklendi — çalışmakta olan tur geçerli ayarlarını korur",
+  "SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT": "Varsayılan ayarlara sıfırlandı — çalışmakta olan tur geçerli ayarlarını korur",
   "AGENT_TASK_STEPS": "Adımlar",
   "AGENT_TASK_NO_STEPS_YET": "Henüz adım yok. Her istemi adım adım yürütmek için bir adım ekleyin.",
   "AGENT_TASK_STEP_LABEL": "Adım {number}",

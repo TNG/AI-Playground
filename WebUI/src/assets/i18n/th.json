@@ -1130,6 +1130,7 @@
   "SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED": "คืนค่าเริ่มต้นโรงงานของ {preset}",
   "SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED": "คืนค่าเริ่มต้นโรงงานแล้ว",
   "SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT": "คืนค่าเริ่มต้นโรงงานแล้ว — เทิร์นที่กำลังทำงานจะคงค่าการตั้งค่าปัจจุบันไว้",
+  "SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT": "รีเซ็ตเป็นค่าเริ่มต้นแล้ว — เทิร์นที่กำลังทำงานจะคงค่าการตั้งค่าปัจจุบันไว้",
   "AGENT_TASK_STEPS": "ขั้นตอน",
   "AGENT_TASK_NO_STEPS_YET": "ยังไม่มีขั้นตอน เพิ่มขั้นตอนเพื่อดำเนินการแต่ละพรอมต์ทีละขั้นตอน",
   "AGENT_TASK_STEP_LABEL": "ขั้นตอนที่ {number}",

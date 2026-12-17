@@ -90,7 +90,10 @@
       </template>
 
       <template #reset-fallback>
-        <PresetResetButton :reset="textInference.resetActivePresetSettings" />
+        <PresetResetButton
+          :reset="textInference.resetActivePresetSettings"
+          :turn-in-flight="() => openAiCompatibleChat.processing"
+        />
       </template>
 
       <template v-if="showUploader" #after>
@@ -108,6 +111,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTextInference } from '@/assets/js/store/textInference.ts'
+import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat.ts'
 import { useI18N } from '@/assets/js/store/i18n.ts'
 import DropDownNew from '@/components/DropDownNew.vue'
 import PresetResetButton from '@/components/PresetResetButton.vue'
@@ -127,6 +131,7 @@ import { useProductMode } from '@/assets/js/store/productMode'
 const showUploader = ref(false)
 const languages = useI18N().state
 const textInference = useTextInference()
+const openAiCompatibleChat = useOpenAiCompatibleChat()
 const demoMode = useDemoMode()
 const productModeStore = useProductMode()
 

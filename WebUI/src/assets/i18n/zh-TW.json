@@ -1130,6 +1130,7 @@
   "SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED": "將 {preset} 還原為原廠預設值",
   "SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED": "已還原原廠預設值",
   "SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT": "已還原原廠預設值 — 執行中的回合保留其目前的設定",
+  "SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT": "已重設為預設設定 — 執行中的回合保留其目前的設定",
   "AGENT_TASK_STEPS": "步驟",
   "AGENT_TASK_NO_STEPS_YET": "尚無步驟。新增步驟後，每則提示詞都會逐步執行。",
   "AGENT_TASK_STEP_LABEL": "步驟 {number}",

@@ -161,7 +161,10 @@
       <SessionFolderList />
 
       <template #reset-fallback>
-        <PresetResetButton :reset="imageGeneration.resetActivePresetSettings" />
+        <PresetResetButton
+          :reset="imageGeneration.resetActivePresetSettings"
+          :turn-in-flight="() => imageGeneration.processing || imageGeneration.queuedLabel !== null"
+        />
       </template>
     </SettingsTabLayout>
   </TooltipProvider>

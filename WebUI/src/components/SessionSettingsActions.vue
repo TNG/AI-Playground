@@ -54,9 +54,12 @@ function saveAsDefault() {
 }
 
 function resetToDefault() {
+  const inFlight = turnInFlight()
   if (!sessionSettings.resetToDefault()) return
   emit('reset')
-  toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
+  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
+  if (inFlight) toast.warning(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT)
+  else toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
 }
 
 function turnInFlight(): boolean {

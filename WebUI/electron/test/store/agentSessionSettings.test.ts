@@ -543,12 +543,13 @@ describe('Agent Session Settings', () => {
       agentCapabilities: factory,
       agentPlanningThinkingOnly: true,
     })
+    // The Session's own copy is retaken from the factory defaults, chat side included.
     expect(savedSettings(first)).toMatchObject({
       backend: 'llamaCPP',
-      model: 'Default-9B',
       capabilities: factory,
       planningThinkingOnly: true,
     })
+    expect(savedSettings(first)?.model).toBeFalsy()
     expect(store.sessions[first]).toBeDefined()
   })
 

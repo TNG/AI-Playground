@@ -23,14 +23,16 @@
 
 <script setup lang="ts">
 import { useI18N } from '@/assets/js/store/i18n'
+import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
+import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { usePresets } from '@/assets/js/store/presets'
 import { useSessionSettings } from '@/assets/js/store/sessionSettings'
 import { Button } from '@/components/ui/button'
 import * as toast from '@/assets/js/toast'
 
 const props = defineProps<{
-  /** Restores the preset's Default Settings to factory values; the Session keeps its own copy. */
+  /** Restores the preset's Default Settings to factory values; the Session takes them too. */
   factoryReset?: () => void
 }>()
 
@@ -40,6 +42,8 @@ const languages = useI18N().state
 const sessionSettings = useSessionSettings()
 const presets = usePresets()
 const oemBranding = useOemBranding()
+const imageGeneration = useImageGenerationPresets()
+const openAiCompatibleChat = useOpenAiCompatibleChat()
 
 function named(template: string) {
   return template.replace('{preset}', oemBranding.presetLabel(presets.activePresetName ?? ''))
@@ -55,8 +59,16 @@ function resetToDefault() {
   toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
 }
 
+function turnInFlight(): boolean {
+  if (presets.activePresetWithVariant?.type === 'comfy')
+    return imageGeneration.processing || imageGeneration.queuedLabel !== null
+  return openAiCompatibleChat.processing
+}
+
 function onFactoryReset() {
-  props.factoryReset?.()
-  toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
+  if (!props.factoryReset) return
+  if (turnInFlight()) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
+  if (sessionSettings.restoreFactoryDefaults(props.factoryReset))
+    toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
 }
 </script>

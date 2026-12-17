@@ -341,20 +341,33 @@ describe('Session Settings for every preset', () => {
     })
   })
 
-  it("keeps the Session's copy when the preset's factory defaults are restored", async () => {
-    const { sessions } = await setUp()
+  it("takes the factory values itself when the preset's factory defaults are restored", async () => {
+    const { sessions, store } = await setUp()
     fakes.comfy.setSeed(7)
+    expect(store.saveAsDefault()).toBe(true)
     await flushPromises()
-    const before = (await onDisk(sessions.openSessionId!))['Fast Image']
 
-    // "Restore factory defaults": the Default Settings override is cleared and reloaded,
-    // the sequence the settings components wire to their factory-reset button.
-    fakes.comfy.settingsPerPreset['Fast Image:Fast'] = {}
-    fakes.comfy.loadSettingsForActivePreset()
+    // What the settings components wire to their factory-reset button: the store drops
+    // the Session's bag, then the preset's resetDefaults clears the Default Settings and
+    // reloads, re-seeding the Session from them.
+    expect(
+      store.restoreFactoryDefaults(() => {
+        fakes.comfy.settingsPerPreset['Fast Image:Fast'] = { seed: 42 }
+        fakes.comfy.loadSettingsForActivePreset()
+      }),
+    ).toBe(true)
 
-    expect(fakes.comfy.seed).toBe(7)
-    expect(fakes.comfy.settingsPerPreset['Fast Image:Fast']).toEqual({})
-    expect((await onDisk(sessions.openSessionId!))['Fast Image']).toEqual(before)
+    expect(fakes.comfy.seed).toBe(42)
+    expect(fakes.comfy.settingsPerPreset['Fast Image:Fast']).toEqual({ seed: 42 })
+    await flushPromises()
+    expect(await onDisk(sessions.openSessionId!)).toEqual({
+      'Fast Image': {
+        variant: 'Fast',
+        bags: {
+          'Fast Image:Fast': { values: { settings: { seed: 42 }, inputs: {} }, fromDefaults: true },
+        },
+      },
+    })
   })
 
   it('repairs unusable defaults silently and never blocks on them', async () => {

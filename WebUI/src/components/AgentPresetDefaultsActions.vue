@@ -55,6 +55,7 @@ function resetToDefault() {
 }
 
 function restoreFactoryDefaults() {
+  if (agentMode.processing) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
   resetPresetSettings()
   toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
 }

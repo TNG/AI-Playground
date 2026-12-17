@@ -62,9 +62,35 @@ async function openHermes(app: AppDriver, electronApp: ElectronApplication): Pro
   return expectDashboardChatLive(electronApp, url, CHAT_LIVE)
 }
 
-/** The blog page: the newest HTML file in the Workspace. */
-function newestPage(workspace: string): string | undefined {
-  return filesIn(workspace, HTML).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]
+const newestFirst = (files: string[]) =>
+  files.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
+
+/**
+ * The blog page: the Workspace's `index.html`, else its newest top-level HTML file, else the
+ * newest anywhere. Hermes leaves scratch pages in subfolders, e.g. to test image paths.
+ */
+function blogPage(workspace: string): string | undefined {
+  const pages = filesIn(workspace, HTML)
+  const topLevel = pages.filter((page) => path.dirname(page) === workspace)
+  return (
+    topLevel.find((page) => path.basename(page).toLowerCase() === 'index.html') ??
+    newestFirst(topLevel)[0] ??
+    newestFirst(pages)[0]
+  )
+}
+
+/** Each image in the Workspace by canonical path, with its modification time. */
+function imageStamps(workspace: string): Map<string, number> {
+  return new Map(
+    filesIn(workspace, IMAGES).map((file) => [canonical(file)!, fs.statSync(file).mtimeMs]),
+  )
+}
+
+/** Images added since `before`, or rewritten in place: Hermes may overwrite an existing one. */
+function newImages(workspace: string, before: Map<string, number>): string[] {
+  return [...imageStamps(workspace)]
+    .filter(([file, mtime]) => before.get(file) !== mtime)
+    .map(([file]) => file)
 }
 
 /** The `src` of every `<img>` in `html`. */
@@ -117,23 +143,21 @@ function displayedImageFiles(page: string): string[] {
  */
 async function keepWorkspaceEvidence(
   workspace: string,
-  imagesBefore?: Set<string>,
+  imagesBefore?: Map<string, number>,
 ): Promise<string> {
   const kept = test.info().outputPath('workspace')
   fs.cpSync(workspace, kept, { recursive: true })
-  const page = newestPage(workspace)
+  const page = blogPage(workspace)
   const html = page ? fs.readFileSync(page, 'utf8') : ''
   const references = [
     ...html.matchAll(/<img\b[^>]*>|url\(\s*["']?[^"')]+["']?\s*\)|\.(png|jpe?g|webp)\b[^"'\s)]*/gi),
   ].map((match) => match[0].slice(0, 200))
-  const newImages = imagesBefore
-    ? filesIn(workspace, IMAGES).filter((file) => !imagesBefore.has(canonical(file)!))
-    : undefined
+  const added = imagesBefore ? newImages(workspace, imagesBefore) : undefined
   return [
     `Workspace copied to ${kept}`,
-    `Newest page: ${page ?? '(none)'}`,
+    `Blog page: ${page ?? '(none)'}`,
     `Image references in it:\n  ${references.join('\n  ') || '(none)'}`,
-    ...(newImages ? [`New images in the Workspace:\n  ${newImages.join('\n  ') || '(none)'}`] : []),
+    ...(added ? [`New images in the Workspace:\n  ${added.join('\n  ') || '(none)'}`] : []),
   ].join('\n')
 }
 
@@ -215,7 +239,7 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
           const opened = (await openedPaths(electronApp)).at(-1)!
           expect(fs.realpathSync(opened), 'the toolbar should open the Workspace').toBe(workspace)
 
-          const page = newestPage(workspace) ?? ''
+          const page = blogPage(workspace) ?? ''
           expect(page, `Hermes should have written a webpage into ${workspace}`).not.toBe('')
           const html = fs.readFileSync(page, 'utf8')
           expect
@@ -233,7 +257,7 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
       },
     )
 
-    const imagesBefore = new Set(filesIn(workspace, IMAGES).map((file) => canonical(file)!))
+    const imagesBefore = imageStamps(workspace)
     const shownBefore = await app.main.generatedImages.count()
     let dashboard: Page | undefined
     try {
@@ -263,14 +287,12 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
         async () => {
           // Only an image generated inside the Workspace during this turn counts.
           const hasNewTitleImage = () => {
-            const titled = newestPage(workspace)
+            const titled = blogPage(workspace)
             if (!titled) return false
-            const generated = new Set(
-              filesIn(workspace, IMAGES)
-                .map((file) => canonical(file))
-                .filter((file) => file !== undefined && !imagesBefore.has(file)),
+            const generated = new Set(newImages(workspace, imagesBefore))
+            return displayedImageFiles(titled).some((file) =>
+              generated.has(canonical(file) ?? file),
             )
-            return displayedImageFiles(titled).some((file) => generated.has(canonical(file)))
           }
           try {
             await expect

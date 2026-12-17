@@ -133,11 +133,11 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
 - A media swap saves filled idle slots to `userData/llm-slot-cache` and the next start restores
   them (`llamaSlotCarryOver.ts`): 48k tokens restore in under 1 s instead of a ~5 min re-read.
 - Slot files are keyed by the full launch line and device, so any flag change discards them;
-  app start clears the folder, so it holds at most one server's slots (~1 GB at 48k tokens).
+  app start clears the folder, so it holds at most one server's slots (~4.8 GB at 99k tokens).
 - Slot files stay until the next server start, not the media run's end: a turn ending on an image
   restarts the server only with the next message.
-- A slot file holds no context checkpoints or MTP draft state, so a request that diverges inside
-  the restored tokens re-reads everything.
+- Since b12977 a slot file also holds the context checkpoints and MTP draft state, so a request
+  that diverges inside the restored tokens rolls back to a checkpoint; 99k tokens restore in ~10 s.
 - Non-debug llama-server lines go to `llama-server-YYYY-MM-DD.log` (50 MiB total) for the Bug
   Report, since slot choice and cache reuse are info lines the app log drops.
 

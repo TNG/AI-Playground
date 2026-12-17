@@ -314,6 +314,9 @@ export const INVOKE_ROUTES = {
   'channelHost:clearConfig': 'remote',
   'channelHost:migrate': 'remote',
   'channelHost:setChannelSession': 'remote',
+  'aiCache:scan': 'remote',
+  'aiCache:list': 'remote',
+  'aiCache:delete': 'remote',
 } as const satisfies Record<InvokeChannelName, IpcRoute>
 
 export const SEND_ROUTES = {

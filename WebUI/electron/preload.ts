@@ -6,6 +6,7 @@ import { cloneForIpc } from '@/lib/cloneForIpc'
 import type { ChannelKind } from '@/assets/js/store/channels/types'
 import type { DocumentEmbedding, EmbedInquiry, IndexedDocument } from '@/types/rag'
 import type { PhisonKmIngestConfig, WarmupRequest } from '@/types/phisonKmRag'
+import type { AiCacheDeleteRequest, AiCacheEngine } from '@/types/aiCacheIpc'
 import type {
   AgentModeTurnConfig,
   AgentToolExecuteRequest,
@@ -421,6 +422,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onFlushAsk: (callback: (payload: PreferencesFlushPayload) => void) =>
       onPush('preferences:flushAsk', callback),
     flushDone: (payload: PreferencesFlushPayload) => send('preferences:flushDone', payload),
+  },
+  aiCache: {
+    scan: () => invoke('aiCache:scan'),
+    list: (engine: AiCacheEngine) => invoke('aiCache:list', engine),
+    delete: (request: AiCacheDeleteRequest) => invoke('aiCache:delete', cloneForIpc(request)),
   },
   ragDocuments: {
     read: () => invoke('ragDocuments:read'),

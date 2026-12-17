@@ -10,8 +10,8 @@ type PhisonLogger = {
 }
 
 export const LLAMACPP_SSD_OFFLOAD_DOWNLOAD_URL_TEMPLATE =
-  'https://phisonbucket.s3.ap-northeast-1.amazonaws.com/aiDAPTIV_NXWXB308.0_x64.zip'
-/** The aiDAPTIV build a download URL ships, from its file name: `NXWXB308.0`. */
+  'https://phisonbucket.s3.ap-northeast-1.amazonaws.com/aiDAPTIV_NXWXB309.0_x64.zip'
+/** The aiDAPTIV build a download URL ships, from its file name: `NXWXB309.0`. */
 export function ssdOffloadBuildFromUrl(
   url: string = LLAMACPP_SSD_OFFLOAD_DOWNLOAD_URL_TEMPLATE,
 ): string | undefined {
@@ -105,7 +105,7 @@ function ssdOffloadDefaultConfig(serviceDir: string) {
       flash_attn: 'on',
       swa_full: true,
       threads: 10,
-      mmap: false,
+      load_mode: 'none',
       context_shift: false,
       verbose: true,
       split_mode: 'none',
@@ -239,6 +239,63 @@ export function withConfigFileArg(args: string[], configPath: string): string[] 
   return out
 }
 
+type LoadSetting = { mmap?: boolean; mlock?: boolean; dio?: boolean }
+
+// NXWXB309 refuses these as `invalid argument`; each is now a value of `--load-mode`.
+const LOAD_FLAGS: Record<string, LoadSetting> = {
+  '--mmap': { mmap: true },
+  '--no-mmap': { mmap: false },
+  '--mlock': { mlock: true },
+  '--no-mlock': { mlock: false },
+  '--direct-io': { dio: true },
+  '-dio': { dio: true },
+  '--no-direct-io': { dio: false },
+  '-ndio': { dio: false },
+}
+const LOAD_MODE_FLAGS = new Set(['--load-mode', '-lm'])
+
+// llama-server reads `_` as `-` in a long option, so `--no_mmap` is refused like `--no-mmap`.
+const canonical = (token: string) => (token.startsWith('--') ? token.replaceAll('_', '-') : token)
+
+function loadModeFor({ mmap, mlock, dio }: LoadSetting): string | undefined {
+  if (dio) return 'dio'
+  if (mlock) return mmap === false ? 'mlock' : 'mmap+mlock'
+  if (mmap !== undefined) return mmap ? 'mmap' : 'none'
+  return undefined
+}
+
+/**
+ * Turns the load flags NXWXB309 refuses into the one `--load-mode` they mean, on a build that
+ * takes it. NXWVB306.1, which has no `--load-mode`, keeps them. When the build could not be asked
+ * they are dropped, as either spelling is refused by one of the two. A typed `--load-mode` wins.
+ */
+export function withLoadMode(
+  args: string[],
+  supportsLoadMode: boolean | undefined,
+): { args: string[]; replaced: string[]; mode?: string } {
+  if (supportsLoadMode === false) return { args, replaced: [] }
+  const kept: string[] = []
+  const replaced: string[] = []
+  const setting: LoadSetting = {}
+  let at = -1
+  for (const token of args) {
+    const flag = LOAD_FLAGS[canonical(token)]
+    if (!flag) {
+      kept.push(token)
+      continue
+    }
+    if (at < 0) at = kept.length
+    replaced.push(token)
+    Object.assign(setting, flag)
+  }
+  if (replaced.length === 0) return { args, replaced }
+  const typed = kept.some((token) => LOAD_MODE_FLAGS.has(canonical(token)))
+  const mode = supportsLoadMode && !typed ? loadModeFor(setting) : undefined
+  if (!mode) return { args: kept, replaced }
+  kept.splice(at, 0, '--load-mode', mode)
+  return { args: kept, replaced, mode }
+}
+
 export function computeStandardArtifactsReady(serviceDir: string): boolean {
   const standardDir = getLlamaCppDirForVariant(serviceDir, 'standard')
   const exe = path.join(standardDir, binary('llama-server'))
@@ -356,7 +413,7 @@ export async function ensureSsdOffloadEmbeddingConfigFile(
  * Bring an existing aiDAPTIV config up to date without disturbing the user's
  * own edits.
  *
- * Three repairs, all idempotent:
+ * Four repairs, all idempotent:
  *
  * - the legacy `ssd_kv_offload_gb` key becomes `cache_kv_offload_gb` (the
  *   `--ssd-kv-offload-gb` flag was renamed to `--cache-kv-offload-gb`);
@@ -367,6 +424,10 @@ export async function ensureSsdOffloadEmbeddingConfigFile(
  * - `offload_path` is dropped, `common.fit: "off"` is dropped, and the offload
  *   budgets are set to `-1`. The drive letter is the middleware's job now, and
  *   `fit: off` plus a fixed GB cap is what fails large-MoE loads on NXWVB306.1.
+ * - `common.mmap` and `common.load_mode` are rewritten to whichever the installed
+ *   build takes. NXWXB308 added `--load-mode`, NXWXB309 refuses `--mmap` and
+ *   `--no-mmap` (`invalid argument`), and NXWVB306.1 knows only those two. A build
+ *   that could not be asked leaves both keys as they are.
  *
  * The repairs reach existing installs deliberately. Changing what is *seeded*
  * only affects configs written from now on, so without a rewrite every machine
@@ -381,6 +442,7 @@ export async function reconcileSsdOffloadConfig(
   configPath: string,
   serviceDir: string,
   logger?: PhisonLogger,
+  build: { supportsLoadMode: boolean | undefined } = { supportsLoadMode: true },
 ): Promise<void> {
   if (!filesystem.existsSync(configPath)) {
     return
@@ -425,6 +487,18 @@ export async function reconcileSsdOffloadConfig(
       delete common.fit
       commonChanged = true
       changes.push('removed fit: off')
+    }
+
+    if (build.supportsLoadMode === true && 'mmap' in common) {
+      if (common.mmap === false && !('load_mode' in common)) common.load_mode = 'none'
+      delete common.mmap
+      commonChanged = true
+      changes.push('replaced mmap with load_mode')
+    } else if (build.supportsLoadMode === false && 'load_mode' in common) {
+      if (common.load_mode === 'none' && !('mmap' in common)) common.mmap = false
+      delete common.load_mode
+      commonChanged = true
+      changes.push('replaced load_mode with mmap')
     }
 
     // The LLM config carries these budgets; the embedding config deliberately

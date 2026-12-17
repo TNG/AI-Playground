@@ -82,6 +82,8 @@ export type RemoteKernelInvokeName = Extract<MainInvokeChannelName, `remoteKerne
 export type RemoteKernelSendName = Extract<MainSendChannelName, `remoteKernel:${string}`>
 export type ChannelHostInvokeName = Extract<MainInvokeChannelName, `channelHost:${string}`>
 export type ChannelHostSendName = Extract<MainSendChannelName, `channelHost:${string}`>
+export type AiCacheInvokeName = Extract<MainInvokeChannelName, `aiCache:${string}`>
+export type AiCacheSendName = Extract<MainSendChannelName, `aiCache:${string}`>
 
 /** The core registry's names (batch D): every main channel no prefix domain claims. */
 export type CoreInvokeName = Exclude<
@@ -110,6 +112,7 @@ export type CoreInvokeName = Exclude<
   | SessionsInvokeName
   | RemoteKernelInvokeName
   | ChannelHostInvokeName
+  | AiCacheInvokeName
 >
 
 export type CoreSendName = Exclude<
@@ -137,6 +140,7 @@ export type CoreSendName = Exclude<
   | SessionsSendName
   | RemoteKernelSendName
   | ChannelHostSendName
+  | AiCacheSendName
 >
 
 export function registerInvokeHandlers<Names extends InvokeChannelName>(

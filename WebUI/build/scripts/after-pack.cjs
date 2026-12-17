@@ -1,27 +1,50 @@
 /**
- * electron-builder afterPack hook (Linux only).
+ * electron-builder afterPack hook.
  *
- * Bakes `--no-sandbox` into the launcher so the AppImage runs when
- * double-clicked, not just when started from a terminal with the flag.
+ * 1. Every platform: fail the build when app.asar holds anything beyond the
+ *    compiled bundles and the production node_modules.
  *
- * Chromium initialises its Linux sandbox during early ContentMain startup —
- * before the Electron main-process JS runs — so `app.commandLine.appendSwitch
- * ('no-sandbox')` in electron/main.ts is too late to prevent the SUID/namespace
- * sandbox crash. On Linux `--no-sandbox` must be a real argv entry. The
- * `executableArgs` config option only reaches the generated .desktop `Exec=`
- * line, not the binary the AppImage's AppRun execs on a plain double-click.
+ *    A platform-level `files` list made only of `!` patterns makes
+ *    electron-builder add its default `**\/*`, which silently packs the whole
+ *    WebUI folder (sources, tests, e2e, configs) into the installer.
  *
- * Fix: rename the real Electron binary to `<name>.bin` and replace it with a
- * shell wrapper of the same name that execs the real binary with `--no-sandbox`
- * always prepended. The AppRun (and the .desktop Exec) invoke `<name>`, so the
- * flag is injected regardless of how the app is launched.
+ * 2. Linux: bake `--no-sandbox` into the launcher so the AppImage runs when
+ *    double-clicked, not just when started from a terminal with the flag.
+ *
+ *    Chromium initialises its Linux sandbox during early ContentMain startup —
+ *    before the Electron main-process JS runs — so `app.commandLine.appendSwitch
+ *    ('no-sandbox')` in electron/main.ts is too late to prevent the SUID/namespace
+ *    sandbox crash. On Linux `--no-sandbox` must be a real argv entry. The
+ *    `executableArgs` config option only reaches the generated .desktop `Exec=`
+ *    line, not the binary the AppImage's AppRun execs on a plain double-click.
+ *
+ *    Fix: rename the real Electron binary to `<name>.bin` and replace it with a
+ *    shell wrapper of the same name that execs the real binary with `--no-sandbox`
+ *    always prepended. The AppRun (and the .desktop Exec) invoke `<name>`, so the
+ *    flag is injected regardless of how the app is launched.
  */
-exports.default = async function afterPack(context) {
-  if (context.electronPlatformName !== 'linux') return
+const fs = require('fs')
+const path = require('path')
 
-  const fs = require('fs')
-  const path = require('path')
+const ALLOWED_ASAR_ROOT_ENTRIES = new Set(['dist', 'node_modules', 'package.json'])
 
+function assertAsarHoldsOnlyAppBundle(appOutDir) {
+  const asarPath = path.join(appOutDir, 'resources', 'app.asar')
+  if (!fs.existsSync(asarPath)) return
+  const asar = require('@electron/asar')
+  const unexpected = Object.keys(asar.getRawHeader(asarPath).header.files).filter(
+    (entry) => !ALLOWED_ASAR_ROOT_ENTRIES.has(entry),
+  )
+  if (unexpected.length > 0) {
+    throw new Error(
+      `afterPack: app.asar contains files outside the app bundle: ${unexpected.join(', ')}. ` +
+        'Check the `files` patterns in build-config.json — a list of only `!` patterns ' +
+        'makes electron-builder pack the whole project folder.',
+    )
+  }
+}
+
+function bakeNoSandboxIntoLinuxLauncher(context) {
   const exe = context.packager.executableName
   const launcher = path.join(context.appOutDir, exe)
   const realBinary = path.join(context.appOutDir, `${exe}.bin`)
@@ -44,4 +67,9 @@ exec "$HERE/${exe}.bin" --no-sandbox "$@"
   fs.chmodSync(launcher, 0o755)
 
   console.log(`  • baked --no-sandbox into Linux launcher "${exe}"`)
+}
+
+exports.default = async function afterPack(context) {
+  assertAsarHoldsOnlyAppBundle(context.appOutDir)
+  if (context.electronPlatformName === 'linux') bakeNoSandboxIntoLinuxLauncher(context)
 }

@@ -10,12 +10,15 @@
 
 import { spawnSync } from 'node:child_process'
 import { resolveBuildIdentity } from './buildIdentity.mts'
+import { prepareModes } from './prepare-modes.mts'
 
 const identity = resolveBuildIdentity()
 console.log(
   `📦 installer id: ${identity.installerId}` +
     ` (commit ${identity.commit || 'unknown'}${identity.tag ? `, tag ${identity.tag}` : ''})`,
 )
+
+await prepareModes()
 
 // node-liblzma's binding.gyp hard-codes -Werror, and gcc warns on Electron 44.10+'s V8 headers;
 // node-gyp appends CXXFLAGS after the module's own flags, so this keeps them warnings.

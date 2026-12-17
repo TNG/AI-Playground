@@ -95,6 +95,26 @@ python -m unittest discover -s home-agent/tests   # Home Agent channels (real so
 python -m unittest discover -s service/tests      # model-management backend
 ```
 
+### What ships in the installer (`dependencies` vs `devDependencies`)
+
+electron-builder packs every `dependencies` package and its whole transitive tree into `app.asar`;
+Vite already bundles the renderer and anything main imports that is not a `dependency`. So
+`dependencies` is only for what main, preload or the LangChain worker load **at runtime**: native
+addons, packages loaded by path (jiti-compiled `pi-hermes-memory` / `@lmnr-ai/pi-extension`), and
+the externals the main bundles `require`/`import()` (check `build/dist/main/main.js`). A
+renderer-only package (Vue, UI kits, `three`, icons) belongs in `devDependencies`. Main must not
+import a Pinia store module either: its top-level `defineStore` then needs `pinia` and `vue` at
+runtime, so shared constants go in `src/lib`. Files no runtime path reads (source maps, `.d.ts`,
+the Laminar CLI's `esbuild`, unused `sql.js` builds) are dropped by the `files` filter in
+`build/build-config.json`, and `build/scripts/after-pack.cjs` fails the build if `app.asar`
+holds anything besides `dist/`, `node_modules/` and `package.json`. Never give a platform `files`
+list only `!` patterns: electron-builder then adds `**/*` and packs the whole `WebUI/` folder.
+Preset images stay full size in git; the installer ships `build/modes/`, which
+`build/scripts/prepare-modes.mts` stages from `run-electron-builder.mts` with every preset image as
+a 384 px WebP (`sharp`, dev-only). Presets the build never sees (the preset updater's checkout, user
+presets, the dev tree) are shrunk at load by `electron/artifact/presetThumbnail.ts`, since every
+preset reload ships its image to the renderer as base64.
+
 ## Test Conventions
 
 - Framework: **Vitest 3.2+** with `node` environment.

@@ -1,7 +1,5 @@
-import {
-  HOME_AGENT_CONVERSATION_TITLE,
-  type ConversationThreadMeta,
-} from '@/assets/js/store/conversations'
+import type { ConversationThreadMeta } from '@/assets/js/store/conversations'
+import { HOME_AGENT_CONVERSATION_TITLE } from '@/lib/homeAgentConversation'
 import type { AipgUiMessage } from '@/assets/js/store/openAiCompatibleChat'
 
 function slugifySegment(value: string, maxLen: number): string {

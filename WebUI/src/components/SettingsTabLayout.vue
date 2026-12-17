@@ -17,7 +17,7 @@
       <div v-if="$slots.default" class="flex flex-col gap-4">
         <slot />
       </div>
-      <SessionSettingsActions v-if="!template" @reset="emit('reset')">
+      <SessionSettingsActions v-if="!template" :factory-reset="factoryReset" @reset="emit('reset')">
         <slot name="reset-fallback" />
       </SessionSettingsActions>
     </fieldset>
@@ -39,6 +39,8 @@ defineProps<{
   readOnlyNote?: string
   /** An Agent's Settings Template: no Session to reset or take defaults from. */
   template?: boolean
+  /** Restores the preset's factory Default Settings; the Session keeps its own copy. */
+  factoryReset?: () => void
 }>()
 
 const emit = defineEmits<{

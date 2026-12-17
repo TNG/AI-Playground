@@ -1,5 +1,5 @@
 <template>
-  <SettingsTabLayout>
+  <SettingsTabLayout :factory-reset="textInference.resetActivePresetSettings">
     <template #picker>
       <PresetSelector
         type="chat"

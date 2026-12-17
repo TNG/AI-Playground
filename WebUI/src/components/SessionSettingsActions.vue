@@ -9,6 +9,14 @@
     <Button variant="secondary" class="px-3 py-1.5 rounded text-sm" @click="resetToDefault">
       {{ named(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_NAMED) }}
     </Button>
+    <Button
+      v-if="factoryReset"
+      variant="secondary"
+      class="px-3 py-1.5 rounded text-sm"
+      @click="onFactoryReset"
+    >
+      {{ named(languages.SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED) }}
+    </Button>
   </div>
   <slot v-else />
 </template>
@@ -20,6 +28,11 @@ import { usePresets } from '@/assets/js/store/presets'
 import { useSessionSettings } from '@/assets/js/store/sessionSettings'
 import { Button } from '@/components/ui/button'
 import * as toast from '@/assets/js/toast'
+
+const props = defineProps<{
+  /** Restores the preset's Default Settings to factory values; the Session keeps its own copy. */
+  factoryReset?: () => void
+}>()
 
 const emit = defineEmits<{ reset: [] }>()
 
@@ -40,5 +53,10 @@ function resetToDefault() {
   if (!sessionSettings.resetToDefault()) return
   emit('reset')
   toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
+}
+
+function onFactoryReset() {
+  props.factoryReset?.()
+  toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
 }
 </script>

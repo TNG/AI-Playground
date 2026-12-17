@@ -1,6 +1,6 @@
 <template>
   <TooltipProvider :delay-duration="200">
-    <SettingsTabLayout>
+    <SettingsTabLayout :factory-reset="imageGeneration.resetActivePresetSettings">
       <template #picker>
         <PresetSelector
           :categories="categories"

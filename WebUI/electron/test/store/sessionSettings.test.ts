@@ -341,6 +341,22 @@ describe('Session Settings for every preset', () => {
     })
   })
 
+  it("keeps the Session's copy when the preset's factory defaults are restored", async () => {
+    const { sessions } = await setUp()
+    fakes.comfy.setSeed(7)
+    await flushPromises()
+    const before = (await onDisk(sessions.openSessionId!))['Fast Image']
+
+    // "Restore factory defaults": the Default Settings override is cleared and reloaded,
+    // the sequence the settings components wire to their factory-reset button.
+    fakes.comfy.settingsPerPreset['Fast Image:Fast'] = {}
+    fakes.comfy.loadSettingsForActivePreset()
+
+    expect(fakes.comfy.seed).toBe(7)
+    expect(fakes.comfy.settingsPerPreset['Fast Image:Fast']).toEqual({})
+    expect((await onDisk(sessions.openSessionId!))['Fast Image']).toEqual(before)
+  })
+
   it('repairs unusable defaults silently and never blocks on them', async () => {
     fakes.chat.settingsPerPreset = { Chat: { selectedModels: { llamaCPP: 'Removed' } } }
     const { store } = await setUp()

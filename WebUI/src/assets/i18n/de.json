@@ -1127,6 +1127,8 @@
   "AUDIO_TTS_EXTERNAL_VOICE_IN_INFERENCING": "Der externe Endpunkt legt seine Stimme selbst fest, unter Inferencing.",
   "SESSION_SETTINGS_SAVE_AS_DEFAULT_NAMED": "Als Standard für {preset} speichern",
   "SESSION_SETTINGS_RESET_TO_DEFAULT_NAMED": "{preset} auf Standard zurücksetzen",
+  "SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED": "Werksstandard für {preset} wiederherstellen",
+  "SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED": "Werksstandards wiederhergestellt — diese Sitzung behält ihre aktuellen Werte",
   "AGENT_TASK_STEPS": "Schritte",
   "AGENT_TASK_NO_STEPS_YET": "Noch keine Schritte. Fügen Sie einen hinzu, um jeden Prompt Schritt für Schritt auszuführen.",
   "AGENT_TASK_STEP_LABEL": "Schritt {number}",

@@ -1127,6 +1127,8 @@
   "AUDIO_TTS_EXTERNAL_VOICE_IN_INFERENCING": "Harici uç nokta kendi sesini Inferencing'de belirler.",
   "SESSION_SETTINGS_SAVE_AS_DEFAULT_NAMED": "{preset} için varsayılan olarak kaydet",
   "SESSION_SETTINGS_RESET_TO_DEFAULT_NAMED": "{preset} ayarlarını varsayılana sıfırla",
+  "SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED": "{preset} fabrika ayarlarını geri yükle",
+  "SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED": "Fabrika ayarları geri yüklendi — bu oturum geçerli değerlerini korur",
   "AGENT_TASK_STEPS": "Adımlar",
   "AGENT_TASK_NO_STEPS_YET": "Henüz adım yok. Her istemi adım adım yürütmek için bir adım ekleyin.",
   "AGENT_TASK_STEP_LABEL": "Adım {number}",

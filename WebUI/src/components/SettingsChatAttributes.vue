@@ -1,6 +1,6 @@
 <template>
   <TooltipProvider :delay-duration="200">
-    <SettingsTabLayout>
+    <SettingsTabLayout :factory-reset="textInference.resetActivePresetSettings">
       <PresetVariantPicker @update:variant="changeVariant" />
 
       <SettingsRow v-if="advancedMode && !demoMode.promptLocked" align="start">

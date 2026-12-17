@@ -211,6 +211,8 @@ export const AgentModeTurnConfigSchema = z.object({
   embeddingModel: z.string().optional(),
   embeddingBackend: z.enum(['llamaCPP', 'openVINO']).optional(),
   documentContext: DocumentContextRequestSchema.optional(),
+  /** Set by main under Shared Use without tool calling: no request of the turn offers tools. */
+  withholdTools: z.boolean().optional(),
   /** Developer setting: skip the GPU swap around in-process media calls. */
   keepModelsLoaded: z.boolean().optional(),
   /**

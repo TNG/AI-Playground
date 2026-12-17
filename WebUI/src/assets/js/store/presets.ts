@@ -128,8 +128,9 @@ export const usePresets = defineStore(
       )
     }
 
+    // Every other chat preset runs without tools there, as a plain chat.
     function needsToolCallingButDisallowed(preset: ChatPreset): boolean {
-      if (!preset.agentPreset && !preset.requiresToolCalling) return false
+      if (!preset.requiresToolCalling) return false
       return !useProductMode().toolCallingAllowed
     }
 

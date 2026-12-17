@@ -49,6 +49,8 @@ export type ActiveSession = {
   documentSearch: boolean
   /** What the running turn's prompt matched in its preset's documents, put into every request. */
   documentContext: { current: DocumentContext | null }
+  /** Whether the running turn's requests offer no tools (Shared Use without tool calling). */
+  toolsWithheld: { current: boolean }
   /** Its Capabilities, followed to Session Settings when the session is reused. */
   capabilities: Pick<CapabilityResolution, 'followSettings' | 'isOn'>
   /** The realpathed folders this session's sandbox mounts: its Workspace and the rest. */

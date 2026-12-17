@@ -1,6 +1,7 @@
 import type { ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import type { DocumentContext } from '../rag/documentContext.ts'
 import { augmentSystemPrompt } from '@/lib/ragSources'
+import { withoutTools } from './piToolWithholding.ts'
 
 // ── A turn's document context ────────────────────────────────────────────────
 //
@@ -42,13 +43,7 @@ export function createDocumentContextExtension(
         ? [{ ...first, content: withContext(first.content) }, ...rest]
         : [{ role: 'system', content: withContext('') }, ...payload.messages]
       if (!context.useGroupRetrieval) return { ...payload, messages }
-      const {
-        tools: _tools,
-        tool_choice: _choice,
-        parallel_tool_calls: _parallel,
-        ...body
-      } = payload
-      return { ...body, messages }
+      return { ...withoutTools(payload), messages }
     })
   }
 }

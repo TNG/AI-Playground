@@ -109,7 +109,7 @@
         </p>
       </section>
 
-      <SettingsRow v-if="binding.sections.systemPrompt" align="start">
+      <SettingsRow v-if="binding.sections.systemPrompt && !demoMode.promptLocked" align="start">
         <template #label>
           <Label for="agent-system-prompt" class="whitespace-nowrap pt-2">{{
             languages.SETTINGS_SYSTEM_PROMPT
@@ -193,7 +193,7 @@
         @change="(overrides) => binding.setFolderOverrides?.(overrides)"
       />
 
-      <section class="flex flex-col gap-3">
+      <section v-if="productMode.toolCallingAllowed" class="flex flex-col gap-3">
         <SettingsHeading>{{ languages.AGENT_SETTINGS_CAPABILITIES }}</SettingsHeading>
         <p class="text-xs text-muted-foreground">
           {{ languages.AGENT_SETTINGS_CAPABILITIES_HINT }}
@@ -243,7 +243,10 @@
       </section>
 
       <!-- Shown while the capability is unavailable too: this is where its workflows are turned back on. -->
-      <section v-if="hasMediaCapability" class="flex flex-col gap-2">
+      <section
+        v-if="productMode.toolCallingAllowed && hasMediaCapability"
+        class="flex flex-col gap-2"
+      >
         <SettingsHeading>{{ languages.AGENT_SECTION_MEDIA_TOOLS }}</SettingsHeading>
         <SettingsBuiltinTools
           variant="media"
@@ -253,7 +256,7 @@
         />
       </section>
 
-      <section class="flex flex-col gap-2">
+      <section v-if="productMode.toolCallingAllowed" class="flex flex-col gap-2">
         <SettingsHeading>{{ languages.AGENT_SECTION_MCP_SERVERS }}</SettingsHeading>
         <p
           v-for="serverId in missingMcpServers"
@@ -293,6 +296,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAgentMode } from '@/assets/js/store/agentMode'
+import { useDemoMode } from '@/assets/js/store/demoMode'
+import { useProductMode } from '@/assets/js/store/productMode'
 import { developerMode } from '@/assets/js/store/debugSettings'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useHermesDashboard } from '@/assets/js/store/hermesDashboard'
@@ -321,6 +326,8 @@ import { useSettingsProblemMarks } from '@/assets/js/settingsProblemMarks'
 
 const languages = useI18N().state
 const agentMode = useAgentMode()
+const demoMode = useDemoMode()
+const productMode = useProductMode()
 const sessions = useSessions()
 const hermesDashboard = useHermesDashboard()
 

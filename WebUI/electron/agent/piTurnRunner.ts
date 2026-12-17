@@ -683,6 +683,7 @@ export async function startAgentTurn(
       mountedFolders: current.mountedFolders,
       unsandboxed: hostShell,
     })
+    current.toolsWithheld.current = config.withholdTools === true
     current.documentContext.current = config.documentContext
       ? await retrieveDocumentContext(
           config.documentContext,
@@ -778,6 +779,7 @@ export async function startAgentTurn(
     } finally {
       abortController.signal.removeEventListener('abort', onAbort)
       current.documentContext.current = null
+      current.toolsWithheld.current = false
     }
     translator.finish({
       ...turnSummary(current.session),

@@ -71,6 +71,7 @@ import {
 import { agentHistoryReader, buildSessionHistoryTool } from './sessionHistoryTool.ts'
 import { replayChatEngineTurns } from './piHistoryReplay.ts'
 import { createDocumentContextExtension } from './piDocumentContext.ts'
+import { createToolWithholdingExtension } from './piToolWithholding.ts'
 import {
   copySamplingParams,
   ensureModelRuntime,
@@ -488,6 +489,7 @@ async function createSession(
           .join('\n\n')
       : undefined
   const documentContext: ActiveSession['documentContext'] = { current: null }
+  const toolsWithheld: ActiveSession['toolsWithheld'] = { current: false }
   const resourceLoader = new pi.DefaultResourceLoader({
     cwd: workspaceDir,
     agentDir: piAgentDir(),
@@ -512,6 +514,7 @@ async function createSession(
       beforeModelCall(sessionId),
       // Ahead of the output budget, which has to count the document context it adds.
       createDocumentContextExtension(() => documentContext.current),
+      createToolWithholdingExtension(() => toolsWithheld.current),
       ...(config.modelConfig.source === 'local'
         ? [
             createOutputBudgetExtension(
@@ -624,6 +627,7 @@ async function createSession(
     planPending: Boolean(capabilities.planHandoff) && !sessionFilePath,
     documentSearch: capabilities.isOn('rag'),
     documentContext,
+    toolsWithheld,
     capabilities,
     folders,
     mountedFolders: sandboxFolders,

@@ -183,6 +183,10 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server
   (`electron/test/agent/agentSampling.test.ts`) — only the wire proves Pi forwarded anything.
+- Under Shared Use without tool calling, `agentMode:startTurn` runs a chat preset with
+  `withholdTools` and `piToolWithholding.ts` strips the tools from each of its requests, as the
+  chat engine did; presets with `requiresToolCalling` and Hermes turns are refused. The flag is set
+  per turn, not per session — a reused session keeps its tools for turns outside Shared Use.
 
 ### Endpoint per request
 

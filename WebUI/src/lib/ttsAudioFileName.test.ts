@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
-  buildTtsAudioFileName,
-  formatTtsAudioTimestamp,
-  conversationLabelForTtsFile,
-} from './ttsAudioFileName'
+import { buildTtsAudioFileName, formatTtsAudioTimestamp } from './ttsAudioFileName'
 
 describe('buildTtsAudioFileName', () => {
   it('includes conversation label, key slice, timestamp, and optional slug', () => {
@@ -21,20 +17,5 @@ describe('buildTtsAudioFileName', () => {
   it('formatTtsAudioTimestamp uses local components', () => {
     const d = new Date(2026, 6, 1, 9, 5, 3, 7)
     expect(formatTtsAudioTimestamp(d)).toBe('20260701_090503007')
-  })
-
-  it('conversationLabelForTtsFile prefers metadata title', () => {
-    const label = conversationLabelForTtsFile({
-      conversationKey: '123',
-      messages: [
-        {
-          id: '1',
-          role: 'user',
-          parts: [{ type: 'text', text: 'hello' }],
-          metadata: { conversationTitle: 'My Chat' },
-        },
-      ],
-    })
-    expect(label).toBe('My Chat')
   })
 })

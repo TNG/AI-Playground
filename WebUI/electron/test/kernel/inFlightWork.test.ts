@@ -12,7 +12,6 @@ import type { InFlightWorkItem } from '@/types/lifecycleIpc'
 function sources(overrides: Partial<InFlightWorkSources>): InFlightWorkSources {
   return {
     agentTurns: [],
-    chatTurns: [],
     textRequests: [],
     artifactRuns: [],
     tasks: [],
@@ -173,7 +172,6 @@ describe('createInFlightWork', () => {
   const deps = (overrides: Partial<InFlightWorkDeps> = {}): InFlightWorkDeps => ({
     openAgentTurnSessionIds: () => [],
     readAgentSessionTitle: async () => '',
-    openChatTurns: () => [],
     openTextRequests: () => [],
     openArtifactRuns: () => [],
     readAgentTasks: async () => [],

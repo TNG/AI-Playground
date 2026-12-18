@@ -360,6 +360,16 @@ export class SdCppBackendService implements ApiService {
     if (this.imageProcess) await this.terminateImageProcess(this.imageProcess)
   }
 
+  /** sd-server's cache tool: for its default weight store, and for one the user moved. */
+  capacityTools(): { engine: 'dit'; exe: string; offloadPath?: string }[] {
+    if (!this.isSetUp) return []
+    const moved = this.settings.sdcppOffloadPath
+    return [
+      { engine: 'dit', exe: this.exePath },
+      ...(moved ? [{ engine: 'dit' as const, exe: this.exePath, offloadPath: moved }] : []),
+    ]
+  }
+
   /** Stops one launch only: a cancelled start that wakes up late must not kill its successor. */
   private async terminateImageProcess(target: ImageProcess): Promise<void> {
     if (this.imageProcess === target) this.imageProcess = null

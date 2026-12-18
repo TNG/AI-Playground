@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { readSessionFileSync, sessionFolderPaths } from '../persist/sessionFiles'
 import type { ReservedNames } from '../persist/fileOps'
-import { copyIntoFolder, moveGeneratedIntoFolder, writeNewFile } from '../persist/sessionMediaFiles'
+import { moveGeneratedIntoFolder, writeNewFile } from '../persist/sessionMediaFiles'
 import { getGamesDir } from '../persist/userDataPaths'
 import { sessionFolderListOf } from './sessionFolderList'
 import { recordedArtifactNamesIn } from './historyArtifacts'
@@ -194,13 +194,6 @@ export function moveGeneratedIntoWorkspace(
   source: string,
 ): Promise<WorkspaceFile | null> {
   return intoWorkspace(sessionId, (dir, reserved) => moveGeneratedIntoFolder(dir, source, reserved))
-}
-
-export function copyIntoWorkspace(
-  sessionId: string,
-  source: string,
-): Promise<WorkspaceFile | null> {
-  return intoWorkspace(sessionId, (dir, reserved) => copyIntoFolder(dir, source, reserved))
 }
 
 /** Writes new bytes into the Workspace under a free name. */

@@ -23,7 +23,6 @@ vi.mock('../../session/sessionSettlement', () => ({ settleTurn: settlement.settl
 
 const { createSession, resetSessionsForTest, setSessionDeps } =
   await import('../../session/sessions')
-const { trackChatTurnInSession } = await import('../../session/sessionChatTurn')
 const { trackAgentTurnInSession } = await import('../../session/sessionAgentTurns')
 const { recordMediaTurn } = await import('../../session/sessionMediaTurn')
 const { recordAudioTurn } = await import('../../session/sessionAudioTurn')
@@ -77,19 +76,6 @@ async function gate(): Promise<{
 }
 
 describe('a turn reports done only after its settlement', () => {
-  it('waits for a chat turn', async () => {
-    const { id } = await createSession()
-    const turn = trackChatTurnInSession(id, () => null)
-    const held = await gate()
-
-    const done = turn.settle({ preset: 'Chat', prompt: 'a red fox', status: 'completed' })
-
-    expect(settlement.settleTurn).toHaveBeenCalledTimes(1)
-    expect(await hasSettled(done)).toBe(false)
-    await held.release()
-    await done
-  })
-
   it('waits for an agent turn', async () => {
     const { id } = await createSession()
     const turn = trackAgentTurnInSession({

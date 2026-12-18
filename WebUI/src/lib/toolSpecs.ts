@@ -2,18 +2,11 @@ import { z, type ZodType } from 'zod'
 import type { ToolSet } from 'ai'
 import type { ChatToolSpec } from '@/types/chatIpc'
 
-// ── Serializing a turn's tool catalog for main ────────────────────────────────
+// ── Serializing a tool catalog for main ──────────────────────────────────────
 //
-// Tool bodies run in main (`electron/chat/turnEngine.ts` and the per-tool
-// modules beside it); the renderer's job is to decide which tools this turn
-// offers and to describe them. That description crosses as plain JSON Schema
-// with the turn request, so main can validate a tool call and hand the model a
-// catalog without importing anything from here.
-//
-// This file used to also run the bodies, over a `chat:executeTool` round trip.
-// Nothing needs that any more: what genuinely belongs to the window (consent,
-// the speech engine, a confirmation card) is asked for by name over `chat:ask`
-// instead of by handing a whole tool back.
+// The renderer decides which tools a turn offers and describes them; main runs
+// the bodies. The description crosses as plain JSON Schema, so main can validate
+// a tool call and hand the model a catalog without importing anything from here.
 
 /** Best-effort zod → JSON Schema; permissive fallback keeps a turn alive. */
 function serializeInputSchema(schema: unknown): Record<string, unknown> {

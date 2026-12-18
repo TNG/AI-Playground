@@ -362,10 +362,10 @@ indent, trailing newline.
   `running` | `failed`.
 - Once running, the main area is **one view in every mode**: `SessionTimeline.vue`, the open
   Session's timeline, never remounted by a mode or preset switch. `sessionTimelineItems()`
-  (`src/lib/sessionTimeline.ts`) lays live turns (chat, Harness Sessions, media runs, audio) over
-  the saved timeline. Messages render through `SessionMessage.vue`. Mode only decides the edges:
-  prompt-bar submit/cancel (`src/lib/useModePromptHandlers.ts`), the Game Agent bar, empty states.
-  `Chat.vue` remains only for a chat while no Session is open.
+  (`src/lib/sessionTimeline.ts`) lays live turns (Harness Sessions, media runs, audio) over the
+  saved timeline. Messages render through `SessionMessage.vue`; turns saved by the retired chat
+  engine stay as history (copy and speak). Mode only decides the edges: prompt-bar submit/cancel
+  (`src/lib/useModePromptHandlers.ts`), the Game Agent bar, empty states.
 - Modes map to preset categories (`chat`, `audio`, `create-images`, `edit-images`,
   `create-videos`); `chat`, `agent` and `audio` run on `chat`-type presets.
 - `SessionTabView.vue` holds the tabs: Viewport (timeline + `PromptArea.vue`), Inferencing and
@@ -373,9 +373,10 @@ indent, trailing newline.
   `SettingsTabLayout.vue`), Artifacts, Agent Schedules — `sessionTabs()` in
   `src/lib/sessionTabs.ts`. App Settings is a dialog (`AppSettingsDialog.vue`). Agents are made
   and scheduled in the Agent Library overlay (`views/AgentLibrary.vue`), never in a Session.
-- **The preset picks the render mode** (`presetToMode()`, `src/lib/presetModes.ts`): a chat preset
-  with `agentPreset: true` (Assistant, Game Agent, Quick Coder, Overview Agent) runs on the agent
-  harness (Pi); others run on the chat turn engine. Assistant keeps the chat UI on top
+- **The preset picks the render mode** (`presetToMode()`, `src/lib/presetModes.ts`): every chat
+  preset outside the Audio category runs on the agent harness (Pi); there is no chat turn engine.
+  A preset without `agentPreset` is put on its prompt's harness (`onAgentHarness`). All but the
+  purpose-built agents (Game Agent, Quick Coder, Overview Agent) keep the chat UI on top
   (`hasChatAffordances`).
 - The prompt bar lists one Assistant Mode for every conversational preset, then the Agent group,
   saved Agents and "Manage Agents…" — `promptBarModel()` (`src/lib/promptBarModel.ts`),
@@ -406,10 +407,9 @@ its range.
    monotonic `seq`, `electron/kernel/kernelBus.ts`); a renderer hydrates listener-first from
    `kernel:getSnapshot` (`src/assets/js/projection/kernelProjection.ts`) and applies events above
    the snapshot's sequence.
-2. **Inference runs in main.** Chat turns (`chat:submitTurn` → `electron/chat/turnEngine.ts`, chunks
-   back as `chat-chunk` events), agent turns (Pi, `electron/agent/`), media runs (`artifact:run` →
-   `electron/artifact/runner.ts`). A main-side tool that needs the window asks over `chat:ask`.
-   The renderer still calls Flask `/api/*` directly for model management.
+2. **Inference runs in main.** Conversational turns (Pi, `electron/agent/`), media runs
+   (`artifact:run` → `electron/artifact/runner.ts`). A main-side tool that needs the window asks
+   over `chat:ask`. The renderer still calls Flask `/api/*` directly for model management.
 3. **Utility process** for RAG document processing (`electron/adapters/backends/langchain.ts`).
 
 **Closing the app**: every close goes to `electron/kernel/closeCoordinator.ts`, which quits when
@@ -461,13 +461,13 @@ Details and reasons: `docs/local-inference.md`.
 
 ### Feature → file map
 
-- **Chat / agent turns**: `views/SessionTimeline.vue` → stores `openAiCompatibleChat`,
-  `textInference`, `agentMode*` → `electron/chat/turnEngine.ts` / `electron/agent/`.
+- **Chat / agent turns**: `views/SessionTimeline.vue` → stores `textInference`, `agentMode*` →
+  `electron/agent/`.
 - **Media**: `src/assets/js/artifact/runArtifact.ts` → `artifact:run` → `electron/artifact/runner.ts`;
   in-turn media via `electron/kernel/orchestrator.ts` (`agent/capabilities/mediaDirect.ts`,
   `chat/chatComfyTool.ts`, `chat/mediaAgentRunner.ts`, `artifact/inProcessComfy.ts`).
 - **Speech**: every driver goes through `src/assets/js/speech/speechIO.ts`, the one engine seam;
-  drivers import no TTS/STT store. Main-side tool bodies: `electron/chat/chatSpeechTools.ts`,
+  drivers import no TTS/STT store. The main-side tool body is
   `electron/agent/capabilities/mediaSpeech.ts` (over `chat:ask`).
 - **Download consent / VRAM warnings**: `src/assets/js/permissions/permissions.ts`.
 - **Models**: store `models` → `loadModels` / `getDownloaded*` IPC → Flask `/api/*`.

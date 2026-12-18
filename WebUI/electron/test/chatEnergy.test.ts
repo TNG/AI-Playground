@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  ENERGY_PRICE_USD_PER_KWH,
-  estimateConversationEnergy,
-  integrateGpuEnergyWh,
-} from '@/lib/chatEnergy'
+import { integrateGpuEnergyWh } from '@/lib/chatEnergy'
 import type { ComputeSnapshot } from '@/types/computeMetrics'
 
 function snapshot(ts: number, powerW?: number): ComputeSnapshot {
@@ -51,48 +47,5 @@ describe('integrateGpuEnergyWh', () => {
       powerW: 80,
     })
     expect(integrateGpuEnergyWh([sample], 0, 3600, 'Arc B390')).toBeCloseTo(0.08)
-  })
-})
-
-describe('estimateConversationEnergy', () => {
-  it('calculates conversation cost per million measured output tokens', () => {
-    const result = estimateConversationEnergy([
-      {
-        role: 'assistant',
-        metadata: { energy: { wattHours: 600, outputTokens: 600_000 } },
-      },
-      {
-        role: 'assistant',
-        metadata: { energy: { wattHours: 400, outputTokens: 400_000 } },
-      },
-    ])
-    expect(result).toEqual({
-      measuredTurns: 2,
-      energyWh: 1000,
-      outputTokens: 1_000_000,
-      costUsd: ENERGY_PRICE_USD_PER_KWH,
-      costPerMillionOutputTokensUsd: ENERGY_PRICE_USD_PER_KWH,
-    })
-  })
-
-  it('excludes turns whose energy or output-token count was unavailable', () => {
-    const result = estimateConversationEnergy([
-      {
-        role: 'assistant',
-        metadata: { energy: { wattHours: 2, outputTokens: 100 } },
-      },
-      {
-        role: 'assistant',
-        metadata: {},
-      },
-      {
-        role: 'user',
-        metadata: { energy: { wattHours: 20, outputTokens: 1000 } },
-      },
-    ])
-    expect(result?.measuredTurns).toBe(1)
-    expect(result?.energyWh).toBe(2)
-    expect(result?.outputTokens).toBe(100)
-    expect(result?.costPerMillionOutputTokensUsd).toBeCloseTo(7)
   })
 })

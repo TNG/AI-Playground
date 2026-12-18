@@ -121,7 +121,7 @@ export class SpecificSettingsPage {
 
   /**
    * The chat model picker's trigger (ModelSelector.vue), reached through the stable
-   * `role="group"` the Model row carries (SettingsChatInferencing.vue). The trigger itself is
+   * `role="group"` the Model row carries (SettingsAgentInferencing.vue). The trigger itself is
    * named after the current selection, and the row holds a second button — the
    * "Manage Models" gear — so it's pinned on the menu trigger's `aria-haspopup`
    * rather than on being the only button in the group.
@@ -217,9 +217,8 @@ export class SpecificSettingsPage {
   }
 
   /**
-   * The chat "Backend" picker trigger (a DropDownNew button). Present only when the
-   * active preset allows more than one backend (see SettingsChatInferencing.vue `isBackendLocked`);
-   * located via its "Backend" row group inside the settings region.
+   * The chat "Backend" picker trigger (a DropDownNew button), located via its "Backend" row
+   * group inside the settings region (SettingsAgentInferencing.vue).
    */
   private backendTrigger(panel: Locator = this.panel()): Locator {
     return panel.getByRole('group', { name: 'Backend', exact: true }).getByRole('button')
@@ -296,7 +295,7 @@ export class SpecificSettingsPage {
 
   /**
    * The chat "Device" (inference hardware) picker trigger — a DropDownNew button in the
-   * "Device" label row (SettingsChatInferencing.vue). The row is Session-owned: it shows
+   * "Device" label row (SettingsAgentInferencing.vue). The row is Session-owned: it shows
    * this Session's pick, falling back to the machine's selection, and the pick applies
    * lazily at the Session's next turn. Shown for local backends; Cloud Mode swaps it for
    * a Provider picker, so it's absent there.
@@ -636,6 +635,40 @@ export class SpecificSettingsPage {
     if (!(await button.isVisible().catch(() => false))) return false
     await button.click()
     return true
+  }
+
+  /** Context Size on the Inferencing tab. */
+  get contextSizeInput(): Locator {
+    return this.panel().getByLabel('Context Size')
+  }
+
+  /** Show each answer's speeds and cache hits under it (Inferencing tab). */
+  async showMetrics(): Promise<void> {
+    await this.panel().getByRole('checkbox', { name: 'Metrics', exact: true }).check()
+  }
+
+  /** The note that Phison KM holds the context size at its 16384 floor (Inferencing tab). */
+  get kmContextFloorHint(): Locator {
+    return this.panel().getByText('aiDAPTIV KV cache requires a context size of at least 16384.')
+  }
+
+  /** One side of the Retrieval Mode switch of a document preset (Attributes tab). */
+  retrievalMode(name: 'Standard RAG' | 'aiDAPTIV KV Cache'): Locator {
+    return this.panel('Attributes')
+      .getByRole('group', { name: 'Retrieval Mode' })
+      .getByRole('button', { name, exact: true })
+  }
+
+  /**
+   * Empty the document list a document preset searches, so only what a test uploads is found.
+   * Must be called with the Attributes tab shown.
+   */
+  async clearPresetDocuments(): Promise<void> {
+    const panel = this.panel('Attributes')
+    await panel.getByRole('button', { name: /^(Add Documents|Documents \(\d+\))$/ }).click()
+    const clearAll = panel.getByRole('button', { name: 'Clear All', exact: true })
+    if (await clearAll.isVisible().catch(() => false)) await clearAll.click()
+    await expect(panel.getByRole('button', { name: 'Add Documents', exact: true })).toBeVisible()
   }
 
   /** Back to the Viewport tab, leaving the prompt area in view. */

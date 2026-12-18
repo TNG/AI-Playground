@@ -72,7 +72,7 @@ describe('close coordinator', () => {
       'an agent turn paused waiting for the user',
       { kind: 'agent-turn', name: 'Asteroids', state: { status: 'paused' } },
     ],
-    ['a queued chat turn', { kind: 'chat-turn', name: 'Recipes', state: { status: 'queued' } }],
+    ['a queued agent turn', { kind: 'agent-turn', name: 'Recipes', state: { status: 'queued' } }],
     [
       'an executing image run',
       { kind: 'media-run', mode: 'imageGen', state: { status: 'running' } },
@@ -196,22 +196,22 @@ describe('close coordinator', () => {
 
   it('shows the refreshed list while the question is open', async () => {
     const question = heldQuestion()
-    const chatRunning: InFlightWorkItem = {
-      kind: 'chat-turn',
+    const recipesRunning: InFlightWorkItem = {
+      kind: 'agent-turn',
       name: 'Recipes',
       state: { status: 'running' },
     }
     const { coordinator, asked, shown, workBecomes } = harness(
-      [agentRunning, chatRunning],
+      [agentRunning, recipesRunning],
       question.pending,
     )
 
     const outcome = coordinator.requestClose()
     await vi.waitFor(() => expect(asked).toHaveLength(1))
-    await workBecomes([chatRunning])
-    await workBecomes([chatRunning])
+    await workBecomes([recipesRunning])
+    await workBecomes([recipesRunning])
 
-    expect(shown).toEqual([{ items: [chatRunning], more: 0 }])
+    expect(shown).toEqual([{ items: [recipesRunning], more: 0 }])
     question.answer('keep')
     await outcome
   })
@@ -247,7 +247,7 @@ describe('close coordinator', () => {
 
   it('shows five items and counts the rest', async () => {
     const work = Array.from({ length: 7 }, (_, index): InFlightWorkItem => ({
-      kind: 'chat-turn',
+      kind: 'agent-turn',
       name: `Thread ${index + 1}`,
       state: { status: 'queued' },
     }))

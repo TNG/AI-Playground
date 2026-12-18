@@ -1,4 +1,4 @@
-import type { LlamaCppTimings } from '../../chat/turnEngine.ts'
+import type { LlamaCppTimings } from '@/types/llamaCppTimings'
 
 export const LLAMA_TIMINGS: LlamaCppTimings = {
   cache_n: 800,

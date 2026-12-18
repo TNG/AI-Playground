@@ -6,6 +6,7 @@ import {
 import { AgentSessionRecordSchema, LegacyAgentSessionStateSchema } from '@/types/agentSessionIpc'
 import type { AgentModeInvokeName, InvokeHandlerMap } from '../ipcRegistries'
 import { ipcErrorText, ipcFail } from '../typedIpc'
+import { agentTurnHasChatAffordances } from '@/lib/chatAffordances'
 import type {
   cancelAgentTurn,
   deleteAgentSession,
@@ -160,14 +161,19 @@ export function buildAgentModeRegistry(deps: AgentModeDeps) {
       }
     },
     'agentMode:startTurn': async (_event, turnId, prompt, config) => {
-      if (!deps.toolCallingAllowed()) {
-        return { success: false, error: 'Agent presets are not available in this mode' }
-      }
       const parsed = AgentModeTurnConfigSchema.safeParse(config)
       if (!parsed.success) {
         return { success: false, error: parsed.error.message }
       }
-      return await deps.startAgentTurn(turnId, prompt, parsed.data)
+      if (deps.toolCallingAllowed()) return await deps.startAgentTurn(turnId, prompt, parsed.data)
+      // Shared Use without tool calling: a chat runs without tools, as it did on the chat engine.
+      if (
+        parsed.data.harness === 'hermes' ||
+        !agentTurnHasChatAffordances(parsed.data.presetName)
+      ) {
+        return { success: false, error: 'Agent presets are not available in this mode' }
+      }
+      return await deps.startAgentTurn(turnId, prompt, { ...parsed.data, withholdTools: true })
     },
     'agentMode:cancel': (_event, sessionId, turnId) => {
       if (typeof sessionId !== 'string') return

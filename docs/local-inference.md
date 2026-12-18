@@ -7,25 +7,37 @@ sampling and thinking reach the request body, which `llama-server` flags a model
 request plumbing Pi needs so local agent turns behave like chat turns. VRAM fitting is covered in
 [vram-fit.md](vram-fit.md); planning-phase thinking in [game-agent.md](game-agent.md).
 
-## Chat turn flow
+## Document context (aiDAPTIV, Phison KM)
 
-Chat presets that are not agent presets (aiDAPTIV and the like) take this path; Assistant runs on
-Pi (see [Pi agent requests](#pi-agent-requests)).
+Every conversational preset runs on Pi (see [Pi agent requests](#pi-agent-requests)); there is no
+chat turn engine. Assistant searches its attached documents with the `rag` tool. A preset with
+`enableRAG` (aiDAPTIV) keeps a global document list instead (`textInference.ragList`), and its
+turns ship `documentContext` (`buildDocumentContextRequest`, `src/lib/documentContextRequest.ts`).
 
-1. The renderer asks download consent (`checkModelAvailability` / `requestDownload`).
-2. `store/openAiCompatibleChat.ts` resolves the turn — model config (`buildChatModelConfig` in
-   `src/lib/chatModel.ts`: `samplingRequestBody`, template kwargs, `readiness`), optional RAG
-   request, tool specs — and sends `chat:submitTurn`.
-3. `electron/chat/turnEngine.ts` writes the user message to the conversation file first.
-4. The turn is admitted as a text request on the orchestrator, then `ensureChatBackendReady` loads
-   the local model when `readiness` is set.
-5. RAG retrieval runs after admission, when the turn carries `rag`.
-6. `streamText()` calls `/v1/chat/completions` through `electron/chat/chatModelMain.ts`, whose
-   `transformRequestBody` merges sampling, `timings_per_token` and `chat_template_kwargs`.
-7. Chunks cross the kernel bus as `chat-chunk` events; the assembled reply is saved at turn end.
+1. After the turn's admit and model load, `piTurnRunner` searches the checked documents with the
+   prompt (`electron/rag/documentContext.ts`).
+2. A `before_provider_request` extension (`electron/agent/piDocumentContext.ts`) writes the matches
+   into the system prompt of every request the turn makes.
+3. The sources ride the reply's metadata as Source Docs (`ragSource`).
 
-- The user message is persisted before the GPU wait — a crash mid-turn must not lose the prompt.
-- `resolveApiBase` re-reads the live server URL per request — the server can move ports mid-turn.
+- The matches never enter the session's records — Pi would diff a changed system prompt into a
+  message further down, forfeiting the KV cache.
+- Under Phison KM the whole merged group leads the prompt (`phisonKmContextPrefix`), byte-identical
+  to what the warmup prefilled (`electron/chat/phisonKmWarmup.ts`), so the KV cache is reused; the
+  warmup's `chat_template_kwargs` come from the same `chatTemplateKwargs()` the turn sends.
+- A KM turn offers no tools — Qwen3.5's template renders the tool list ahead of the system text
+  and gpt-oss flags tools in its header, so a warmup sent at upload time, which cannot know the
+  turn's tools, would share almost nothing with the question. An answer's metrics line names its
+  prompt-cache hits.
+- llama-server picks the warmed slot only when the shared prefix is a tenth of the prompt, so a
+  tiny document is not reused even when it matches.
+
+**Testing KM without a Phison SSD.** In developer mode the prompt bar offers `aiDAPTIV (test)`
+(`src/lib/devKmPreset.ts`): KM on the standard llama.cpp build with Qwen3.5-4B, the build gate
+lifted for that preset alone (`simulatesPhison` in `phisonKmRag.ts`). `e2e/phison-km.spec.ts`
+drives it — context floor, upload → pre-read with Send held, an answer with Source Docs, and the
+question's first call reusing the pre-read prefix. It cannot cover aiDAPTIV's own build, its SSD
+offload, or its speed.
 
 ## Model catalog
 
@@ -171,6 +183,10 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server
   (`electron/test/agent/agentSampling.test.ts`) — only the wire proves Pi forwarded anything.
+- Under Shared Use without tool calling, `agentMode:startTurn` runs a chat preset with
+  `withholdTools` and `piToolWithholding.ts` strips the tools from each of its requests, as the
+  chat engine did; presets with `requiresToolCalling` and Hermes turns are refused. The flag is set
+  per turn, not per session — a reused session keeps its tools for turns outside Shared Use.
 
 ### Endpoint per request
 

@@ -5,7 +5,10 @@ vi.mock('electron', () => ({
   net: {},
 }))
 
+const { withConfigFileArg, withLoadMode } =
+  await import('../../../adapters/backends/llamaCppPhison.ts')
 const {
+  LLAMACPP_DEFAULT_PARAMETERS,
   buildLlmServerArgs,
   mergeChatTemplateKwargs,
   parseLlamaCppBuildNumber,
@@ -85,6 +88,26 @@ describe('parseLlamaCppBuildNumber', () => {
   it('reports nothing rather than a wrong version when it cannot tell', () => {
     expect(parseLlamaCppBuildNumber('llama-server: command not found')).toBeUndefined()
     expect(parseLlamaCppBuildNumber('')).toBeUndefined()
+  })
+})
+
+// The startup-parameter box starts from these defaults, so a saved string carries --no-mmap,
+// which NXWXB309 refuses as an invalid argument.
+describe('the default parameters, saved and used on the aiDAPTIV build', () => {
+  const saved = splitParameterString(LLAMACPP_DEFAULT_PARAMETERS)
+
+  it('start NXWXB309 with --load-mode none in place of --no-mmap', () => {
+    const { args } = withLoadMode(withConfigFileArg(saved, 'aidaptiv_config.json'), true)
+    expect(args).not.toContain('--no-mmap')
+    expect(args.slice(args.indexOf('--load-mode'), args.indexOf('--load-mode') + 2)).toEqual([
+      '--load-mode',
+      'none',
+    ])
+    expect(args).toContain('--config-file')
+  })
+
+  it('start a build without --load-mode as they are', () => {
+    expect(withLoadMode(saved, false).args).toEqual(saved)
   })
 })
 

@@ -60,7 +60,10 @@ import { HomeAgentBackendService } from './adapters/backends/homeAgentBackendSer
 import { setCloudProviderKeyReader } from './adapters/cloudUpstream'
 import { Qwen3TtsBackendService } from './adapters/backends/qwen3TtsBackendService'
 import { WhisperBackendService } from './adapters/backends/whisperBackendService'
-import { LLAMACPP_DEFAULT_PARAMETERS } from './adapters/backends/llamaCppBackendService'
+import {
+  LLAMACPP_DEFAULT_PARAMETERS,
+  LlamaCppBackendService,
+} from './adapters/backends/llamaCppBackendService'
 import { filterPartnerPresets, updateIntelPresets } from './adapters/updateIntelPresets.ts'
 import {
   getUserPresetsDir,
@@ -275,15 +278,8 @@ import {
   revoke as revokePermission,
 } from './permissions/permissionsService'
 import { setPermissionGrantsDeps, wipeDemoPermissionGrants } from './persist/grantsStore'
-import {
-  cancelChatTurn,
-  openChatTurns,
-  resumeChatTurn,
-  setChatEngineDeps,
-  submitChatTurn,
-} from './chat/turnEngine'
 import { setChatModelDeps } from './chat/chatModelMain'
-import { setRagRetrievalDeps } from './chat/ragRetrieval'
+import { setDocumentContextDeps } from './rag/documentContext'
 import { activeMediaAgentRunKeys, cancelMediaAgentRun } from './chat/mediaAgentRunner'
 import {
   bootstrapConversations,
@@ -405,6 +401,9 @@ import {
   buildPreferencesSendRegistry,
 } from './kernel/registries/preferences'
 import { buildRagDocumentsRegistry } from './kernel/registries/ragDocuments'
+import { buildAiCacheRegistry } from './kernel/registries/aiCache'
+import { findAiCacheVolume } from './adapters/hardware/aiCacheVolume'
+import type { SdCppBackendService } from './adapters/backends/sdcppBackendService'
 import { buildSafeStorageRegistry } from './kernel/registries/safeStorage'
 import { buildDemoModeRegistry } from './kernel/registries/demoMode'
 import { createDemoModeConfig } from './kernel/demoModeConfig'
@@ -523,12 +522,7 @@ import {
 } from './adapters/hardware/hardwareDiscovery.ts'
 import { registerSettingsPersist } from './adapters/hardware/defaultDeviceSelection.ts'
 import { appShutdown, type ShutdownCause } from './kernel/shutdown.ts'
-import {
-  initLaminarTracing,
-  noteLlamaCppChatTimings,
-  noteMainChatTurnContext,
-  shutdownLaminarTracing,
-} from './observability/laminar.ts'
+import { initLaminarTracing, shutdownLaminarTracing } from './observability/laminar.ts'
 import {
   setComputeMetricsSink,
   startComputeMetricsSampler,
@@ -667,7 +661,6 @@ const channelsKernel = createChannelsKernel({
 const inFlightWork = createInFlightWork({
   openAgentTurnSessionIds,
   readAgentSessionTitle,
-  openChatTurns,
   openTextRequests,
   openArtifactRuns,
   readAgentTasks,
@@ -1726,11 +1719,9 @@ function wireChannelMessageMap(settings: LocalSettings): void {
 }
 
 /**
- * Chat turns run in main (architecture-target §8 step 6): the renderer submits
- * a typed request over `chat:submitTurn` and consumes kernel `chat-chunk`
- * events. These deps are the only pieces of that engine that live outside the
- * chat modules — the service registry, last-load memory, the Channels
- * loopback token, and on-disk aipg-media bytes.
+ * The main-side model calls (agent readiness, the media specialist, the KM
+ * warmup) reach the service registry, last-load memory and document search
+ * through these deps.
  */
 function wireChatEngine(): void {
   setChatReadinessDeps({
@@ -1761,21 +1752,7 @@ function wireChatEngine(): void {
     readCloudProviderKey,
   })
   setOverviewSummaryComplete(runOverviewSummaryCompletion)
-  // Reuses the main-side aipg-media reader the agent attachments already use;
-  // the engine contract throws on failure (the ported customFetch behavior).
-  setChatEngineDeps({
-    readMediaAsDataUri: async (url) => {
-      const dataUri = await readAipgMediaAsDataUri(url)
-      if (!dataUri) throw new Error(`Could not read media ${url}`)
-      return dataUri
-    },
-    // Tracing hooks: no-ops in laminar.ts unless a Laminar config is present.
-    noteTimings: (timings) => noteLlamaCppChatTimings(timings),
-    noteTraceContext: (context) => noteMainChatTurnContext(context),
-    localPathOf: getLocalPathFromAipgMediaUrl,
-    toolCallingAllowed: () => allowsToolCalling(settings),
-  })
-  setRagRetrievalDeps({
+  setDocumentContextDeps({
     ensureEmbeddingServerReady: async (serviceName, embeddingModel) => {
       const service = serviceRegistry?.getService(serviceName)
       if (!hostsEmbeddingServer(service)) {
@@ -2212,9 +2189,6 @@ function initEventHandle() {
 
   registerInvokeHandlers(
     buildChatRegistry({
-      submitChatTurn,
-      resumeChatTurn,
-      cancelChatTurn,
       handleChatAnswer,
     }),
   )
@@ -2403,6 +2377,29 @@ function initEventHandle() {
       migrateRagDocumentSection,
       writeRagDocumentSection,
       saveRagUpload,
+    }),
+  )
+
+  registerInvokeHandlers(
+    buildAiCacheRegistry({
+      findVolume: findAiCacheVolume,
+      capacityTools: () => {
+        const llamaCpp = serviceRegistry?.getService('llamacpp-backend')
+        const sdcpp = serviceRegistry?.getService('sdcpp-backend') as
+          SdCppBackendService | undefined
+        const llm = llamaCpp instanceof LlamaCppBackendService && llamaCpp.ssdOffloadCapacityTool()
+        return [...(llm ? [llm] : []), ...(sdcpp?.capacityTools() ?? [])]
+      },
+      hasInFlightWork: async () => (await inFlightWork.list()).length > 0,
+      stopLlmServers: async () => {
+        const llamaCpp = serviceRegistry?.getService('llamacpp-backend')
+        if (llamaCpp instanceof LlamaCppBackendService) await llamaCpp.releaseModelServers()
+      },
+      stopImageServer: async () => {
+        const sdcpp = serviceRegistry?.getService('sdcpp-backend') as
+          SdCppBackendService | undefined
+        await sdcpp?.stopImageServer()
+      },
     }),
   )
 

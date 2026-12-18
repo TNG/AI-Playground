@@ -35,7 +35,7 @@ flowchart TB
     pinia["Pinia projections: conversations, agentMode, imageGenerationPresets, textInference, theme, …"]
     permAdapter["permissionsAdapter + remoteTurnPort"]
     persistH["User-mutation persist: saveThread, addGalleryItem, snapshotSession, preferences"]
-    transport["kernelChatTransport"]
+    transport["agentMode IPC"]
     runArt["runArtifact (renderer client)"]
     bridge["kernelProjection: subscribe + snapshot handshake"]
     views --> pinia
@@ -53,7 +53,7 @@ flowchart TB
   subgraph kernel["Main process — no Vue"]
     ipc["ipcMain.handle"]
     bus["kernelBus: kernel:event + snapshot"]
-    chat["chat/turnEngine"]
+    chat["agent/ (Pi)"]
     orch["orchestrator: text occupancy + artifact queue + GPU window"]
     art["artifact/runner"]
     perm["permissions policy + grants file"]
@@ -82,7 +82,7 @@ flowchart TB
   end
 
   persistH -->|"invoke: conversations.save, preferences.write, …"| api
-  transport -->|"invoke: chat.submitTurn"| api
+  transport -->|"invoke: agentMode.startTurn"| api
   runArt -->|"invoke: artifact.run"| api
   permAdapter -->|"permissions:respond"| api
   bridge -->|"on kernel:event / getSnapshot"| api
@@ -138,7 +138,6 @@ flowchart LR
   end
 
   subgraph engines["Engine persist — no Pinia save"]
-    chatP["turnEngine.saveConversation"]
     artP["runner.saveMediaItems (renderer origin)"]
   end
 
@@ -155,7 +154,6 @@ flowchart LR
   ref --> save
   snap -->|"cloneForIpc — plain object"| sc
   save -->|"cloneForIpc — plain object"| sc
-  chatP --> zod
   artP --> zod
   sc -->|"clone ok"| zod
   zod --> fs
@@ -166,11 +164,9 @@ flowchart LR
 | Theme, TTS, per-preset knobs, last-used names | `preferences:write` | `cloneForIpc` in `snapshot()` and preload |
 | Launch flags | `settings.json` via the same helper | `cloneForIpc` in `snapshot()` and preload |
 | Conversation thread (user mutation) | `conversations:save` | `cloneForIpc` at `saveThread` and preload |
-| Conversation thread (chat turn) | `saveConversation` in `turnEngine` | `cloneForIpc` of messages in main; `persist` rides `chat:submitTurn` |
 | Media gallery (user add/delete) | `mediaItems:save` / `mediaItems:delete` | `cloneForIpc` at `addGalleryItem` / delete and preload |
 | Media gallery (renderer generate) | `saveMediaItems` in `artifact/runner.finish()` | items already plain in the run |
 | Agent session record | `agentMode:saveSession` | `cloneForIpc` at `persistSessionRecord` (turn complete / rewrite), not a map watch |
-| Chat turn | `chat:submitTurn` | `cloneForIpc` in `kernelChatTransport` and preload |
 
 `toRaw` is shallow. Nested message objects stay proxied, which is why persist uses JSON clone
 rather than `toRaw`. The setup wizard's `toRaw(pendingPreferredDevice)` is enough for one
@@ -301,57 +297,10 @@ conversation user mutation (rename, TTS) uses `saveThread`. Chat generate does n
 
 ## 5. Sequence — send "Hi" in Chat
 
-`stampMetaForConversation` records preset/variant on the live thread. It does **not** write the
-file. Durability rides `ChatTurnRequest.persist`: the engine writes on turn start (user message
-survives a crash mid-stream) and turn end (assembled assistant, `ragSource` stamped). Download
-consent still runs in the renderer **before** `chat:submitTurn`. LLM load and RAG retrieval happen
-in the engine after GPU admit.
-
-```mermaid
-sequenceDiagram
-  participant U as User
-  participant Chat as Chat.vue
-  participant Store as openAiCompatibleChat
-  participant TI as textInference
-  participant Conv as conversations
-  participant IPC as ipcRenderer.invoke
-  participant Eng as turnEngine
-  participant Files as conversationFiles
-  participant Orch as orchestrator
-  participant LLM as llama-server / OVMS
-  participant Bus as kernelBus
-
-  U->>Chat: Send "Hi"
-  Chat->>Store: generate(question)
-  Store->>TI: ensureGlobalsMatchConversation
-  Store->>TI: stampMetaForConversation
-  TI->>Conv: setThreadMeta(key, preset+variant)
-  Note over Conv: live copy only — no save
-  Store->>TI: checkModelAvailability
-  Note over Store,TI: download consent only — no LLM IPC
-  Store->>Store: chat.sendMessage
-  Store->>IPC: chat.submitTurn(request + persist)
-  IPC->>Eng: submitChatTurn — Zod parse, begin snapshot
-  Eng-->>Store: { turnId }
-  Eng->>Files: saveConversation(request.messages)
-  Eng->>Orch: submitTextRequest (occupancy + GPU wait if local)
-  Eng->>Eng: ensureChatBackendReady (skip window wait; stop OVMS image + load)
-  opt rag on the request
-    Eng->>Eng: retrieveRagForTurn after admit
-    Eng->>Bus: chat-rag
-  end
-  Eng->>LLM: streamText HTTP
-  LLM-->>Eng: tokens
-  Eng->>Bus: chat-chunk (coalesced)
-  Bus->>Store: kernel:event
-  Store->>Conv: applyConversationMessages (live copy)
-  Eng->>Files: saveConversation(messages + assistant)
-```
-
-A tool call round-trips to the renderer (`chat:executeTool`): parent-turn chat tools still live
-in Pinia. Direct Agent Mode image tools and the NL `media` specialist's inner Comfy tools skip
-that and call the runner in-process. Screenshot and web-browse still `executeToolInRenderer`.
-The tool bridge times out a wedged renderer closure after 10 minutes.
+The chat turn engine is gone: every conversational preset runs on Pi (`electron/agent/`) over
+`agentMode:startTurn`, and its turns persist with the agent session record. Download consent still
+runs in the renderer first; LLM load and document context happen in main after the GPU admit
+(`docs/local-inference.md`). Chat-engine turns already saved in a Session render as history.
 
 ---
 

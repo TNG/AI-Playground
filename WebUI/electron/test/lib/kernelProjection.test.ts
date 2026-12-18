@@ -22,7 +22,6 @@ function snapshotAt(sequence: number, services: unknown[] = []): KernelSnapshot 
       services,
       agentTurns: [],
       activeArtifactRun: null,
-      chatTurns: [],
       activities: [],
       inferenceProfile: null,
     },

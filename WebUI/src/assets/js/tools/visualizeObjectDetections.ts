@@ -1,9 +1,7 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 
-// Schema + description only: the boxes are drawn in main
-// (`chat/detectionOverlay.ts`), which decodes the turn's image to a raw bitmap
-// rather than using a DOM canvas.
+// Schema + description only, so the detection cards of saved chat turns stay typed.
 
 export const visualizeObjectDetections = tool({
   description:

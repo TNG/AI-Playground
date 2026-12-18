@@ -75,6 +75,44 @@ describe('starting an agent turn', () => {
     expect((await startTurn(event, 't1', 'make a game', {})).success).toBe(false)
     expect(startAgentTurn).not.toHaveBeenCalled()
   })
+
+  const turnConfig = (presetName: string) => ({
+    sessionId: 'aipg-agent-1',
+    workspaceDir: '/ws',
+    modelConfig: { source: 'local', model: 'model-a', baseUrl: 'http://llm/v1' },
+    presetName,
+  })
+
+  function sharedUseStartTurn() {
+    const startAgentTurn = vi.fn(async () => ({ success: true }))
+    const registry = buildAgentModeRegistry({
+      startAgentTurn,
+      toolCallingAllowed: () => false,
+    } as unknown as AgentModeDeps)
+    const startTurn = registry['agentMode:startTurn'] as (
+      e: Electron.IpcMainInvokeEvent,
+      ...args: unknown[]
+    ) => Promise<{ success: boolean }>
+    return { startAgentTurn, startTurn }
+  }
+
+  it('runs a chat preset without tools when tool calling is not allowed', async () => {
+    const { startAgentTurn, startTurn } = sharedUseStartTurn()
+    expect((await startTurn(event, 't1', 'hi', turnConfig('Assistant'))).success).toBe(true)
+    expect(startAgentTurn).toHaveBeenCalledWith(
+      't1',
+      'hi',
+      expect.objectContaining({ presetName: 'Assistant', withholdTools: true }),
+    )
+  })
+
+  it('refuses a purpose-built agent when tool calling is not allowed', async () => {
+    const { startAgentTurn, startTurn } = sharedUseStartTurn()
+    expect((await startTurn(event, 't1', 'make a game', turnConfig('Game Agent'))).success).toBe(
+      false,
+    )
+    expect(startAgentTurn).not.toHaveBeenCalled()
+  })
 })
 
 describe('looking up a channel message', () => {

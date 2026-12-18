@@ -26,13 +26,11 @@
     <template v-if="engine === 'chat'">
       <ChatMessageParts
         :message="chatMessage"
-        :last="last"
-        :conversation-key="conversationKey ?? ''"
         :show-rag-source="showRagSource"
         :section="resultOnly ? 'result' : undefined"
         :indexes="resultOnly"
       />
-      <SessionTurnFooter v-if="!footerless" :footer="chatAnswerFooter([message], last)" />
+      <SessionTurnFooter v-if="!footerless" :footer="chatAnswerFooter([message])" />
     </template>
     <template v-else>
       <div
@@ -55,7 +53,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { UIMessage } from 'ai'
-import type { AipgUiMessage } from '@/assets/js/store/openAiCompatibleChat'
+import type { AipgUiMessage } from '@/types/aipgMessage'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useTextInference } from '@/assets/js/store/textInference'
 import AgentMessageParts from '@/components/AgentMessageParts.vue'
@@ -75,10 +73,6 @@ import { modelDisplayName } from '@/lib/turnText'
 const props = defineProps<{
   message: UIMessage
   engine: 'chat' | 'agent'
-  /** Chat: the newest message of the live conversation. */
-  last?: boolean
-  /** Chat: the conversation the message belongs to, for its live status. */
-  conversationKey?: string
   queued?: boolean
   notRun?: boolean
   canResend?: boolean
@@ -98,7 +92,9 @@ const showRagSource = ref(false)
 
 const chatMessage = computed(() => props.message as AipgUiMessage)
 const ragSource = computed(() =>
-  props.engine === 'chat' ? chatMessage.value.metadata?.ragSource : agentRagSource(props.message),
+  props.engine === 'chat'
+    ? chatMessage.value.metadata?.ragSource
+    : (agentRagSource(props.message) ?? chatMessage.value.metadata?.ragSource),
 )
 
 const modelLabel = computed(() => {

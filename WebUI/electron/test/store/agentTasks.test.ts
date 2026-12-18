@@ -206,7 +206,6 @@ beforeEach(() => {
           services: [],
           agentTurns: [],
           activeArtifactRun: null,
-          chatTurns: [],
           activities: [],
           inferenceProfile: null,
         },

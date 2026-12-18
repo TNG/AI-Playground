@@ -107,7 +107,6 @@ export function connectKernelEventStream(
           services: [],
           agentTurns: [],
           activeArtifactRun: null,
-          chatTurns: [],
           activities: [],
           inferenceProfile: null,
           sessionTurns: {},

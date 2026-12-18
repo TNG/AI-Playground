@@ -211,15 +211,6 @@ async function chatTelemetry(): Promise<typeof aiSdkTelemetry> {
   return aiSdkTelemetry
 }
 
-/** llama.cpp's `timings` object, as the turn engine captures it off a raw chunk. */
-type LlamaCppTimings = {
-  cache_n?: number
-  prompt_ms?: number
-  prompt_per_second?: number
-  predicted_ms?: number
-  predicted_per_second?: number
-}
-
 /** The AI SDK's own measurements, on every `onLanguageModelCallEnd` event. */
 type CallPerformance = {
   responseTimeMs?: number
@@ -228,8 +219,6 @@ type CallPerformance = {
   effectiveOutputTokensPerSecond?: number
   timeToFirstOutputMs?: number
 }
-
-let chatTimings: LlamaCppTimings | null = null
 
 /**
  * The event on which Laminar's integration creates a call's top-level span; it
@@ -245,20 +234,15 @@ const AI_SDK_CALL_START = 'onStart'
  */
 let delegatedRun = false
 
-// ── Chat turns ───────────────────────────────────────────────────────────────
+// ── Main-side AI SDK runs ──────────────────────────────────────────────────────
 //
-// The integration is wrapped so that call stats and llama.cpp's timings reach
-// the stamping processor before the call's span ends, and a run marked
-// delegated starts inside the open media tool span.
+// The integration is wrapped so that call stats reach the stamping processor
+// before the call's span ends, and a run marked delegated starts inside the
+// open media tool span.
 
-/** The turn context a main-side run (engine turn, nested media run) stamps spans with. */
+/** The turn context a main-side run (the nested media run) stamps spans with. */
 export function noteMainChatTurnContext(context: unknown): void {
   setChatTraceContext((context ?? null) as InferenceTraceContext | null)
-}
-
-/** llama.cpp's own timings for the call in flight, set by the turn engine. */
-export function noteLlamaCppChatTimings(timings: LlamaCppTimings | null): void {
-  chatTimings = timings
 }
 
 /**
@@ -291,7 +275,6 @@ export async function registerMainChatTelemetry(): Promise<void> {
             recordChatCallStats(
               chatCallStats((event as { performance?: CallPerformance }).performance),
             )
-            chatTimings = null
           }
           if (name === AI_SDK_CALL_START && delegatedRun) {
             delegatedRun = false
@@ -345,22 +328,10 @@ async function underMediaToolCall(create: () => void): Promise<void> {
 }
 
 /**
- * Prefer llama.cpp's own numbers — it separates prefill from generation itself
- * and reports how much of the prompt its cache served. Everything else (OVMS,
- * cloud) falls back to what the AI SDK measured around the call: input tokens
- * over the wait for the first output chunk, output tokens over the rest.
+ * What the AI SDK measured around the call: input tokens over the wait for the
+ * first output chunk, output tokens over the rest.
  */
 function chatCallStats(performance: CallPerformance | undefined): InferenceCallStats {
-  const timings = chatTimings
-  if (timings?.predicted_per_second !== undefined) {
-    return {
-      prefillTokensPerSecond: timings.prompt_per_second,
-      generationTokensPerSecond: timings.predicted_per_second,
-      promptMs: timings.prompt_ms,
-      predictedMs: timings.predicted_ms,
-      cacheTokens: timings.cache_n,
-    }
-  }
   if (!performance) return {}
   const { responseTimeMs, timeToFirstOutputMs } = performance
   return {

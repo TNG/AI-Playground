@@ -1,5 +1,5 @@
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent'
-import type { LlamaCppTimings } from '../chat/turnEngine.ts'
+import type { LlamaCppTimings } from '@/types/llamaCppTimings'
 import type { ComputeWindowStats } from '@/types/computeMetrics'
 
 // ── Pi event stream → AI SDK UI message chunks ───────────────────────────────
@@ -62,6 +62,8 @@ export type TurnSummary = {
   /** The turn's speeds, in the shape the chat metrics footer reads. */
   timings?: LlamaCppTimings
   compute?: ComputeWindowStats
+  /** Where the turn's document context came from, shown as its Source Docs. */
+  ragSource?: string
 }
 
 /** A chunk of the AI SDK UI message stream. Shape-checked by the renderer. */

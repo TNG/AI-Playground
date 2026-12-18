@@ -4,7 +4,6 @@ import { resolve } from 'node:path'
 
 const INFERENCE_STORES = [
   'src/assets/js/store/textInference.ts',
-  'src/assets/js/store/openAiCompatibleChat.ts',
   'src/assets/js/store/models.ts',
   'src/assets/js/store/comfyUiPresets.ts',
   'src/assets/js/store/imageGenerationPresets.ts',

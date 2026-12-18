@@ -106,7 +106,10 @@
           @blur="contextSizeField.commit"
           @keydown.enter="contextSizeField.commit"
         />
-        <span v-if="binding.contextSize < 16384" class="text-xs text-warning">
+        <span v-if="textInference.enforceKmContextFloor" class="text-xs text-muted-foreground">
+          {{ languages.PHISON_KM_CONTEXT_HINT }}
+        </span>
+        <span v-else-if="binding.contextSize < 16384" class="text-xs text-warning">
           {{ languages.AGENT_SETTINGS_CONTEXT_HINT }}
         </span>
       </div>
@@ -241,6 +244,7 @@ import { computed, useId } from 'vue'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import { backendToService } from '@/assets/js/store/textInference'
+import { useTextInference } from '@/assets/js/store/textInference'
 import { useI18N } from '@/assets/js/store/i18n'
 import { usePresets } from '@/assets/js/store/presets'
 import AgentPresetDefaultsActions from '@/components/AgentPresetDefaultsActions.vue'
@@ -260,6 +264,7 @@ import { usePresetPicker } from '@/assets/js/presetPicker'
 import { OVMS_MTP_ASSISTANT_TOKENS_MAX, OVMS_MTP_ASSISTANT_TOKENS_MIN } from '@/lib/ovmsMtp'
 import { reasoningEfforts } from '@/types/shared'
 
+const textInference = useTextInference()
 const languages = useI18N().state
 const presetsStore = usePresets()
 

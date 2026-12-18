@@ -23,9 +23,9 @@ vi.mock('@/assets/js/store/textInference', () => ({
   useTextInference: () => store,
 }))
 
-const { buildChatRagRequest } = await import('@/lib/chatRagRequest')
+const { buildDocumentContextRequest } = await import('@/lib/documentContextRequest')
 
-describe('buildChatRagRequest', () => {
+describe('buildDocumentContextRequest', () => {
   beforeEach(() => {
     store.willUseRag = true
     store.ragList = [
@@ -38,13 +38,12 @@ describe('buildChatRagRequest', () => {
     store.runningOnOpenvinoNpu = false
   })
 
-  it('ships checked hashes and embedding facts for a RAG turn', () => {
+  it('ships checked hashes and embedding facts for a preset that searches its documents', () => {
     store.willUseRag = true
     store.isPhisonKmRag = false
     store.runningOnOpenvinoNpu = false
     store.embeddingBackend = 'llamaCPP'
-    expect(buildChatRagRequest('what is this')).toEqual({
-      query: 'what is this',
+    expect(buildDocumentContextRequest()).toEqual({
       documentHashes: ['doc-a'],
       useGroupRetrieval: false,
       embeddingServiceName: 'llamacpp-backend',
@@ -58,7 +57,7 @@ describe('buildChatRagRequest', () => {
     store.runningOnOpenvinoNpu = true
     store.isPhisonKmRag = true
     store.embeddingBackend = 'openVINO'
-    expect(buildChatRagRequest('q')).toMatchObject({
+    expect(buildDocumentContextRequest()).toMatchObject({
       useGroupRetrieval: true,
       embeddingServiceName: 'openvino-backend',
       maxResults: 2,
@@ -68,6 +67,6 @@ describe('buildChatRagRequest', () => {
 
   it('is absent when the preset will not use RAG', () => {
     store.willUseRag = false
-    expect(buildChatRagRequest('q')).toBeUndefined()
+    expect(buildDocumentContextRequest()).toBeUndefined()
   })
 })

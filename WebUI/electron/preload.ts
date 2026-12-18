@@ -6,6 +6,7 @@ import { cloneForIpc } from '@/lib/cloneForIpc'
 import type { ChannelKind } from '@/assets/js/store/channels/types'
 import type { DocumentEmbedding, EmbedInquiry, IndexedDocument } from '@/types/rag'
 import type { PhisonKmIngestConfig, WarmupRequest } from '@/types/phisonKmRag'
+import type { AiCacheDeleteRequest, AiCacheEngine } from '@/types/aiCacheIpc'
 import type {
   AgentModeTurnConfig,
   AgentToolExecuteRequest,
@@ -30,7 +31,7 @@ import type {
 import type { AgentDraft, AgentTask, TrialRunRecord } from '@/types/agentTaskIpc'
 import type { PresetSessionSettings, SelectedPreset } from '@/types/sessionSettings'
 import type { ArtifactRunRequest } from '@/types/artifactIpc'
-import type { ChatTurnRequest, DeviceChoice } from '@/types/chatIpc'
+import type { DeviceChoice } from '@/types/chatIpc'
 import type { PreferencesFlushPayload } from '@/types/preferencesIpc'
 import type { ChatAnswerPayload, ChatAskPayload } from '@/types/chatRequests'
 import type { ComfyUICustomNodeRepoId } from '@/types/comfyuiIpc'
@@ -309,10 +310,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       invoke('notifications:recordStartPromptRequest', kind, ref),
   },
   chat: {
-    submitTurn: (request: ChatTurnRequest) => invoke('chat:submitTurn', cloneForIpc(request)),
-    resumeTurn: (conversationKey: string) => invoke('chat:resumeTurn', conversationKey),
-    cancelTurn: (conversationKey: string, turnId: string) =>
-      invoke('chat:cancelTurn', conversationKey, turnId),
     answer: (payload: ChatAnswerPayload) => invoke('chat:answer', cloneForIpc(payload)),
     onAsk: (callback: (payload: ChatAskPayload) => void) => onPush('chat:ask', callback),
   },
@@ -425,6 +422,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onFlushAsk: (callback: (payload: PreferencesFlushPayload) => void) =>
       onPush('preferences:flushAsk', callback),
     flushDone: (payload: PreferencesFlushPayload) => send('preferences:flushDone', payload),
+  },
+  aiCache: {
+    scan: () => invoke('aiCache:scan'),
+    list: (engine: AiCacheEngine) => invoke('aiCache:list', engine),
+    delete: (request: AiCacheDeleteRequest) => invoke('aiCache:delete', cloneForIpc(request)),
   },
   ragDocuments: {
     read: () => invoke('ragDocuments:read'),

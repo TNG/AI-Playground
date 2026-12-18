@@ -1,11 +1,9 @@
 // The prompt bar is busy while the open Session has a turn and for what it would send to;
-// work in another Session or conversation never locks it.
+// work in another Session never locks it.
 
 export type PromptBusyTargets = {
   /** The Open Agent Session has a turn queued or running. */
   agentSession: boolean
-  /** The open conversation has a turn in flight (prep, queued, streaming). */
-  conversation: boolean
   /** The image/edit/video panel has a run in flight. */
   panelRun: boolean
   /** The open Session has a Text-to-Speech / Speech-to-Text turn running. */
@@ -22,9 +20,9 @@ export function isChatLikeMode(mode: ModeType): boolean {
 
 export function promptBusy(mode: ModeType, targets: PromptBusyTargets): boolean {
   if (targets.sessionTurn) return true
-  if (mode === 'agent') return targets.agentSession
+  // Every conversational preset runs on the agent harness, under the Assistant button (`chat`).
+  if (mode === 'agent' || mode === 'chat') return targets.agentSession
   if (mode === 'audio') return targets.audioTurn
-  if (mode === 'chat') return targets.conversation
   return targets.panelRun
 }
 

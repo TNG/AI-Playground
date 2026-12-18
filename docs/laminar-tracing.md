@@ -65,17 +65,14 @@ with `gen_ai.usage.*` including `cache_read_input_tokens`.
 - The endpoint matched for timings is asked for per request — the local LLM server can come back on
   another port mid-turn, and a remembered prefix would drop every later step's speeds.
 
-## Chat turns
+## AI SDK runs
 
-Chat inference runs in main, so `registerMainChatTelemetry()` registers Laminar's
-`LaminarAiSdkTelemetry` against the AI SDK's global registry (`registerTelemetry`). Spans:
-`ai.streamText` → `ai.llm model.chat:<model>`.
+The AI SDK runs left in main (the media specialist, Overview summaries) are traced by
+`registerMainChatTelemetry()`, which registers Laminar's `LaminarAiSdkTelemetry` against the AI
+SDK's global registry (`registerTelemetry`). Spans: `ai.streamText` → `ai.llm model.chat:<model>`.
 
-- The context rides the request (`trace`, from `chatTraceContext()` in `src/lib/chatModel.ts`) into
-  `noteMainChatTurnContext` — built from the same `chatTemplateKwargs` as the body, so it is true.
-- `turnEngine.ts` passes llama.cpp's `timings` (off raw chunks) to `noteLlamaCppChatTimings` before
-  the call ends — `onLanguageModelCallEnd` ends the LLM span synchronously, so stats must already
-  be recorded for the processor to stamp them.
+- Call stats are recorded before `onLanguageModelCallEnd` returns — it ends the LLM span
+  synchronously, so the processor must already have them to stamp.
 
 ## Media specialist (delegated runs)
 

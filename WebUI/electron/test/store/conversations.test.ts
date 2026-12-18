@@ -233,28 +233,17 @@ describe('useConversations write-through', () => {
     return store
   }
 
-  it('keeps a generate settle in the live copy without writing the file', async () => {
-    const store = await hydratedStore()
+  function withMessage(store: Awaited<ReturnType<typeof hydratedStore>>): string {
     const key = store.addNewConversation()
+    store.conversationList[key] = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+    ] as never
+    return key
+  }
 
-    store.applyConversationMessages(
-      [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] as never,
-      key,
-    )
-
-    expect(api.save).not.toHaveBeenCalled()
-    expect(store.conversationList[key]).toHaveLength(1)
-  })
-
-  it('forwards TTS/STT-style updateConversation, delete, clear and rename', async () => {
+  it('forwards rename, clear and delete', async () => {
     const store = await hydratedStore()
-    const key = store.addNewConversation()
-    store.updateConversation(
-      [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] as never,
-      key,
-    )
-    expect(api.save).toHaveBeenCalledTimes(1)
-    api.save.mockClear()
+    const key = withMessage(store)
 
     store.renameConversationTitle(key, 'Renamed')
     expect(api.save).toHaveBeenCalledTimes(1)
@@ -267,14 +256,6 @@ describe('useConversations write-through', () => {
     expect(store.conversationList[key]).toBeUndefined()
   })
 
-  it('does not persist stamp-style setThreadMeta; the engine snapshot does', async () => {
-    const store = await hydratedStore()
-    const key = store.addNewConversation()
-    store.setThreadMeta(key, { presetName: 'Qwen' })
-    expect(api.save).not.toHaveBeenCalled()
-    expect(store.getThreadMeta(key)).toMatchObject({ presetName: 'Qwen' })
-  })
-
   it('does not write an empty main draft until it has content', async () => {
     const store = await hydratedStore()
     store.addNewConversation() // reuses/allocates the empty draft
@@ -284,15 +265,10 @@ describe('useConversations write-through', () => {
 
   it('swallows a failed save instead of breaking the turn', async () => {
     const store = await hydratedStore()
-    const key = store.addNewConversation()
+    const key = withMessage(store)
     api.save.mockRejectedValue(new Error('disk full'))
 
-    expect(() =>
-      store.updateConversation(
-        [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] as never,
-        key,
-      ),
-    ).not.toThrow()
+    expect(() => store.renameConversationTitle(key, 'Renamed')).not.toThrow()
     await vi.waitFor(() => expect(api.save).toHaveBeenCalled())
     // The live copy survived.
     expect(store.conversationList[key]).toHaveLength(1)
@@ -300,15 +276,10 @@ describe('useConversations write-through', () => {
 
   it('reports a failed persist reply without dropping the live copy', async () => {
     const store = await hydratedStore()
-    const key = store.addNewConversation()
+    const key = withMessage(store)
     api.save.mockResolvedValueOnce({ success: false, error: 'disk full' })
 
-    expect(() =>
-      store.updateConversation(
-        [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] as never,
-        key,
-      ),
-    ).not.toThrow()
+    expect(() => store.renameConversationTitle(key, 'Renamed')).not.toThrow()
     await vi.waitFor(() => expect(errorsReport).toHaveBeenCalled())
     expect(errorsReport.mock.calls[0][0]).toMatchObject({ message: 'disk full' })
     expect(store.conversationList[key]).toHaveLength(1)

@@ -109,7 +109,7 @@
         </p>
       </section>
 
-      <SettingsRow v-if="binding.sections.systemPrompt" align="start">
+      <SettingsRow v-if="binding.sections.systemPrompt && !demoMode.promptLocked" align="start">
         <template #label>
           <Label for="agent-system-prompt" class="whitespace-nowrap pt-2">{{
             languages.SETTINGS_SYSTEM_PROMPT
@@ -124,6 +124,8 @@
           @update:model-value="(value) => binding.setSystemPrompt(String(value))"
         />
       </SettingsRow>
+
+      <PresetDocumentSettings v-if="!template" v-model:uploader-open="showUploader" />
 
       <!-- A Settings Template has no folder of its own: each run gets one. -->
       <section v-if="!template && isManagedWorkspace" class="flex flex-col gap-2">
@@ -191,7 +193,7 @@
         @change="(overrides) => binding.setFolderOverrides?.(overrides)"
       />
 
-      <section class="flex flex-col gap-3">
+      <section v-if="productMode.toolCallingAllowed" class="flex flex-col gap-3">
         <SettingsHeading>{{ languages.AGENT_SETTINGS_CAPABILITIES }}</SettingsHeading>
         <p class="text-xs text-muted-foreground">
           {{ languages.AGENT_SETTINGS_CAPABILITIES_HINT }}
@@ -241,7 +243,10 @@
       </section>
 
       <!-- Shown while the capability is unavailable too: this is where its workflows are turned back on. -->
-      <section v-if="hasMediaCapability" class="flex flex-col gap-2">
+      <section
+        v-if="productMode.toolCallingAllowed && hasMediaCapability"
+        class="flex flex-col gap-2"
+      >
         <SettingsHeading>{{ languages.AGENT_SECTION_MEDIA_TOOLS }}</SettingsHeading>
         <SettingsBuiltinTools
           variant="media"
@@ -251,7 +256,7 @@
         />
       </section>
 
-      <section class="flex flex-col gap-2">
+      <section v-if="productMode.toolCallingAllowed" class="flex flex-col gap-2">
         <SettingsHeading>{{ languages.AGENT_SECTION_MCP_SERVERS }}</SettingsHeading>
         <p
           v-for="serverId in missingMcpServers"
@@ -274,12 +279,16 @@
       <template v-if="!template" #reset-fallback>
         <AgentPresetDefaultsActions @reset="template || panel.refreshCapabilityCatalog()" />
       </template>
+
+      <template v-if="showUploader && !template" #after>
+        <Rag @close="showUploader = false" />
+      </template>
     </SettingsTabLayout>
   </TooltipProvider>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { ArrowPathIcon, LockClosedIcon } from '@heroicons/vue/24/outline'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -287,6 +296,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAgentMode } from '@/assets/js/store/agentMode'
+import { useDemoMode } from '@/assets/js/store/demoMode'
+import { useProductMode } from '@/assets/js/store/productMode'
 import { developerMode } from '@/assets/js/store/debugSettings'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useHermesDashboard } from '@/assets/js/store/hermesDashboard'
@@ -296,6 +307,8 @@ import AgentCapabilityChecklist from '@/components/AgentCapabilityChecklist.vue'
 import AgentMcpServerChecklist from '@/components/AgentMcpServerChecklist.vue'
 import AgentPresetDefaultsActions from '@/components/AgentPresetDefaultsActions.vue'
 import DropDownNew from '@/components/DropDownNew.vue'
+import PresetDocumentSettings from '@/components/PresetDocumentSettings.vue'
+import Rag from '@/components/Rag.vue'
 import SettingsBuiltinTools from '@/components/SettingsBuiltinTools.vue'
 import SettingsHeading from '@/components/SettingsHeading.vue'
 import SessionFolderList from '@/components/SessionFolderList.vue'
@@ -313,6 +326,8 @@ import { useSettingsProblemMarks } from '@/assets/js/settingsProblemMarks'
 
 const languages = useI18N().state
 const agentMode = useAgentMode()
+const demoMode = useDemoMode()
+const productMode = useProductMode()
 const sessions = useSessions()
 const hermesDashboard = useHermesDashboard()
 
@@ -323,6 +338,7 @@ const props = defineProps<{
   readOnlyNote?: string
 }>()
 
+const showUploader = ref(false)
 const panel = useAgentSettingsPanel()
 const binding = computed(() => props.template ?? panel.binding)
 const locked = computed(() => (props.template ? props.readOnly : panel.readOnly.value))

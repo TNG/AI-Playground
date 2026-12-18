@@ -136,7 +136,6 @@ function snapshotWith(turns: AgentTurnSnapshot[]): KernelSnapshot {
       services: [],
       agentTurns: turns,
       activeArtifactRun: null,
-      chatTurns: [],
       activities: [],
       inferenceProfile: null,
     },

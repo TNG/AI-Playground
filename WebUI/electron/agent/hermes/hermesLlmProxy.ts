@@ -5,7 +5,7 @@ import { openAiApiBase } from '@/lib/inferenceApiBase'
 import { HERMES_PROXY_MODEL } from '../../adapters/backends/hermesConfig.ts'
 import { outputBudgetFor, promptChars } from '../piOutputBudget.ts'
 import { callTimer } from '../callTiming.ts'
-import type { LlamaCppTimings } from '../../chat/turnEngine.ts'
+import type { LlamaCppTimings } from '@/types/llamaCppTimings'
 import { createToolCallArgumentMemory } from './toolCallArguments.ts'
 import { createPromptMeasure } from './promptMeasure.ts'
 

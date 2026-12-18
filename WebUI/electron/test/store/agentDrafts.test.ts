@@ -214,7 +214,6 @@ const kernelSnapshot = (agentTurns: AgentTurnSnapshot[] = []): KernelSnapshot =>
     services: [],
     agentTurns,
     activeArtifactRun: null,
-    chatTurns: [],
     activities: [],
     inferenceProfile: null,
   },

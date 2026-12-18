@@ -63,9 +63,3 @@ export function formatEnergyWh(wattHours: number): string {
   if (wattHours < 1) return `${wattHours.toFixed(3)} Wh`
   return `${wattHours.toFixed(2)} Wh`
 }
-
-export function formatUsd(value: number): string {
-  if (!Number.isFinite(value)) return '—'
-  const digits = value < 0.01 ? 4 : value < 1 ? 3 : 2
-  return `$${value.toFixed(digits)}`
-}

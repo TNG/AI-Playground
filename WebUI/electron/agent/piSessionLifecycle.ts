@@ -70,6 +70,8 @@ import {
 } from './workspaceAttachments.ts'
 import { agentHistoryReader, buildSessionHistoryTool } from './sessionHistoryTool.ts'
 import { replayChatEngineTurns } from './piHistoryReplay.ts'
+import { createDocumentContextExtension } from './piDocumentContext.ts'
+import { createToolWithholdingExtension } from './piToolWithholding.ts'
 import {
   copySamplingParams,
   ensureModelRuntime,
@@ -486,6 +488,8 @@ async function createSession(
           .filter((section) => section !== '')
           .join('\n\n')
       : undefined
+  const documentContext: ActiveSession['documentContext'] = { current: null }
+  const toolsWithheld: ActiveSession['toolsWithheld'] = { current: false }
   const resourceLoader = new pi.DefaultResourceLoader({
     cwd: workspaceDir,
     agentDir: piAgentDir(),
@@ -508,6 +512,9 @@ async function createSession(
     extensionFactories: [
       ...capabilities.extensionFactories,
       beforeModelCall(sessionId),
+      // Ahead of the output budget, which has to count the document context it adds.
+      createDocumentContextExtension(() => documentContext.current),
+      createToolWithholdingExtension(() => toolsWithheld.current),
       ...(config.modelConfig.source === 'local'
         ? [
             createOutputBudgetExtension(
@@ -619,6 +626,8 @@ async function createSession(
     // wanted, and the request it reopens with is a change to a finished game.
     planPending: Boolean(capabilities.planHandoff) && !sessionFilePath,
     documentSearch: capabilities.isOn('rag'),
+    documentContext,
+    toolsWithheld,
     capabilities,
     folders,
     mountedFolders: sandboxFolders,

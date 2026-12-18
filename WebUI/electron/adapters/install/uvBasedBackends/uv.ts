@@ -454,6 +454,40 @@ export const installBackendWithExtra = async (
   }
 }
 
+const syncActionSchema = z.object({
+  sync: z.object({ action: z.enum(['create', 'replace', 'check', 'sync', 'unknown']) }),
+})
+
+function checkCommand(backend: string, extra?: UvExtra) {
+  const args = ['sync', '--check', '--directory', aipgBaseDir, '--project', backend]
+  // Match the installed torch variant; the base dependencies can resolve a different one.
+  if (extra) args.push('--extra', extra)
+  return args
+}
+
+async function checkSync(command: string[], logger: ReturnType<typeof loggerFor>) {
+  const args = [...command, '--output-format', 'json']
+  const result = await uvWithJsonOutput(args, logger)
+  if (
+    result.exitCode !== 1 ||
+    !isSharedAllUsersInstall() ||
+    syncActionSchema.safeParse(result.jsonOutput).data?.sync.action !== 'replace'
+  ) {
+    return result
+  }
+
+  // Recreating a Windows venv can preserve python.exe's mtime and uv's cached private Python home.
+  logger.warn('Checking proposed shared venv replacement without cached interpreter metadata')
+  const probe = await uvWithJsonOutput(
+    [...args, '--no-cache', '--offline', '--no-python-downloads'],
+    logger,
+  )
+  if (probe.exitCode !== 0) return result
+
+  logger.warn('Shared venv passed uncached validation; refreshing the uv cache')
+  return uvWithJsonOutput([...args, '--refresh', '--no-python-downloads'], logger)
+}
+
 export const checkBackend = async (backend: string, extra?: UvExtra) => {
   const logger = loggerFor(`uv.check.${backend}`)
   await assertUv(logger)
@@ -477,20 +511,21 @@ export const checkBackend = async (backend: string, extra?: UvExtra) => {
       `Python environment for ${backend} is not writable by this account, or its base Python is not readable`,
     )
   }
-  const uvCommand = ['sync', '--check', '--directory', aipgBaseDir, '--project', backend]
-  // Resolve against the same optional-dependency extra the backend was installed
-  // with (e.g. 'xpu'). Without it, uv resolves the base deps — generic torch,
-  // which pulls the CUDA index on Linux — and reports a spurious mismatch
-  // against an xpu/cpu venv.
-  if (extra) uvCommand.push('--extra', extra)
-  logger.info(`Checking backend: ${backend} with ${JSON.stringify(uvCommand)}`)
-
-  return uv(uvCommand, logger)
+  const uvCommand = checkCommand(backend, extra)
+  if (!isSharedAllUsersInstall()) return uv(uvCommand, logger)
+  const result = await checkSync(uvCommand, logger)
+  if (result.exitCode !== 0) {
+    throw new Error(
+      result.stderr.trim() ||
+        result.stdout.trim() ||
+        `UV process exited with code ${result.exitCode}`,
+    )
+  }
 }
 
-export interface BackendCheckDetails {
+export type BackendCheckDetails = {
   venvExists: boolean
-  action: 'create' | 'check' | 'sync' | 'unknown'
+  action: z.infer<typeof syncActionSchema>['sync']['action']
   needsInstallation: boolean
   envMismatch: boolean
   exitCode: number
@@ -555,34 +590,9 @@ export const checkBackendWithDetails = async (
     }
   }
 
-  // Run uv sync --check with JSON output
-  const uvCommand = [
-    'sync',
-    '--check',
-    '--output-format',
-    'json',
-    '--directory',
-    aipgBaseDir,
-    '--project',
-    backend,
-  ]
-  // Match the installed optional-dependency extra (e.g. 'xpu') so the resolution
-  // compares against the same torch variant that was actually installed.
-  // Otherwise uv resolves the base deps (generic torch → CUDA index on Linux)
-  // and reports a phantom xpu→cuda mismatch.
-  if (extra) uvCommand.push('--extra', extra)
-  logger.info(`Checking backend with details: ${backend} with ${JSON.stringify(uvCommand)}`)
-
   try {
-    const result = await uvWithJsonOutput(uvCommand, logger)
-    const parsedResult = z
-      .object({
-        sync: z.object({
-          action: z.enum(['create', 'check', 'sync', 'unknown']),
-        }),
-      })
-      .parse(result.jsonOutput)
-    const action = parsedResult.sync.action
+    const result = await checkSync(checkCommand(backend, extra), logger)
+    const { action } = syncActionSchema.parse(result.jsonOutput).sync
 
     // If exit code is 0, environment is in sync
     if (result.exitCode === 0) {
@@ -602,7 +612,7 @@ export const checkBackendWithDetails = async (
     // If action is 'create', venv doesn't exist yet
     // If action is 'check', venv exists but doesn't match
     const needsInstallation = !venvExists || action === 'create'
-    const envMismatch = venvExists && action === 'check'
+    const envMismatch = venvExists && (action === 'check' || action === 'replace')
 
     return {
       venvExists,

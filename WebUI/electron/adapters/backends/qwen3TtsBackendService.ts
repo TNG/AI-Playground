@@ -266,7 +266,12 @@ export class Qwen3TtsBackendService extends LongLivedPythonApiService {
    * sidecar never silently downloads a model — installs go through the popup only.
    */
   private get modelPathEnv(): Record<string, string> {
-    const env: Record<string, string> = { HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' }
+    const env: Record<string, string> = {
+      HF_HUB_OFFLINE: '1',
+      TRANSFORMERS_OFFLINE: '1',
+      // transformers 5.27+ fetches hub kernels by default, which offline mode cannot.
+      USE_HUB_KERNELS: 'NO',
+    }
     const custom = this.localModelDir(QWEN3_TTS_MODEL_REPOS.customVoice)
     const voiceDesign = this.localModelDir(QWEN3_TTS_MODEL_REPOS.voiceDesign)
     const voiceClone = this.localModelDir(QWEN3_TTS_MODEL_REPOS.voiceClone)

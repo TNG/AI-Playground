@@ -29,17 +29,18 @@ export function buildOvmsCandidates({
       `${STORAGE_BASE_URL}/${versionPath}/ovms_windows_${version}_python_on.zip`,
       // Legacy non-versioned name, for older storage layouts.
       `${STORAGE_BASE_URL}/${versionPath}/ovms_windows_python_on.zip`,
+      // 2026.5+ ship one package per platform, Python included, under a bare name.
+      `${STORAGE_BASE_URL}/${versionPath}/ovms_windows.zip`,
     ]
   }
 
-  return distros.flatMap((distro) => {
-    const pkg = `ovms_${distro}_${version}_python_on.tar.gz`
-    return [
+  return distros.flatMap((distro) =>
+    [`ovms_${distro}_${version}_python_on.tar.gz`, `ovms_${distro}.tar.gz`].flatMap((pkg) => [
       `https://github.com/openvinotoolkit/model_server/releases/download/v${version}/${pkg}`,
       ...(releaseTag ? [`${STORAGE_BASE_URL}/weekly/${version}.${releaseTag}/${pkg}`] : []),
       `${STORAGE_BASE_URL}/${version}/${pkg}`,
-    ]
-  })
+    ]),
+  )
 }
 
 /** One OVMS build: a weekly `releaseTag` is a different binary from the release of that version. */
@@ -50,6 +51,11 @@ export function ovmsBuildId(version: string, releaseTag?: string): string {
 /** The release in `ovms --version` output (`OpenVINO Model Server 2026.3.0.8022ddae3` → `2026.3.0`). */
 export function parseOvmsServerVersion(output: string): string | undefined {
   return output.match(/OpenVINO Model Server\s+(\d+\.\d+\.\d+)/)?.[1]
+}
+
+/** The CPython an OVMS Linux build links, from `ldd` output (`libpython3.14.so.1.0` → `3.14`). */
+export function parseLinkedPythonVersion(lddOutput: string): string | undefined {
+  return lddOutput.match(/\blibpython(3\.\d+)\.so/)?.[1]
 }
 
 /** Major Ubuntu version from /etc/os-release contents, when it states one. */

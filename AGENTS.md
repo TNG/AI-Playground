@@ -59,7 +59,7 @@ All commands run from the **`WebUI/`** directory.
 
 ```bash
 npm install
-npm run dev                  # dev server + Electron (predev fetches Electron + native addons)
+npm run dev                  # dev server + Electron (predev fetches Electron)
 npm test                     # all Vitest tests once
 npx vitest run electron/test/adapters/hardware/deviceArch.test.ts   # one file
 npx vitest run --testNamePattern "getDeviceArch"                    # by name
@@ -223,6 +223,9 @@ a trace only when those are not enough.
 Prettier, EditorConfig and ESLint (`WebUI/eslint.config.ts`) enforce formatting: no semicolons,
 single quotes, 2 spaces, 100 columns. Prefix unused variables with `_` (names ending in `Schema`
 are exempt).
+
+`typescript` is aliased to `@typescript/typescript6`: TypeScript 7 ships no API, and
+typescript-eslint and vue-tsc import it. `tsc` is TypeScript 7 (`@typescript/native`).
 
 ### Comments
 

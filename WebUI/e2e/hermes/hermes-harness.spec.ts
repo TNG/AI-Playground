@@ -1,6 +1,6 @@
 import { test, expect } from '../fixtures'
 import { LLAMACPP_ONLY_TAG } from '../chatBackend'
-import { captureOpenedUrls, expectDashboardChatLive, openedUrls } from '../hermesDashboard'
+import { dashboardChat, dashboardWindows, expectDashboardChatLive } from '../hermesDashboard'
 import { HermesDriver } from '../hermesDriver'
 
 // The Hermes harness itself: it installs from the wizard, an Assistant Session can choose
@@ -91,14 +91,13 @@ test.describe('Hermes harness', { tag: '@hermes' }, () => {
 
   // Runs no turn, so it needs no backend; the llama.cpp suites carry it because every machine runs them.
   test(
-    'Open Hermes shows its start, then opens one tab on a working chat',
+    'Open Hermes shows its start, then opens one window on a working chat',
     { tag: LLAMACPP_ONLY_TAG },
     async ({ app, electronApp, window: mainWindow }) => {
       test.setTimeout(30 * 60_000)
 
       await app.installAllBackends()
       await app.hermes.ensureInstalled()
-      await captureOpenedUrls(electronApp)
 
       await test.step('Choose the Hermes harness for an Assistant Session', async () => {
         expect(await app.main.selectPreset('Assistant', 'Assistant')).toBe(true)
@@ -117,12 +116,14 @@ test.describe('Hermes harness', { tag: '@hermes' }, () => {
         await expect(harness.openDashboardButton).toBeEnabled({ timeout: DASHBOARD_START })
         await expect(harness.dashboardStartStatus).toHaveCount(0)
         expect(await second).toMatchObject({ success: true })
-        expect(await openedUrls(electronApp), 'one start opens one tab').toHaveLength(1)
+        expect(dashboardWindows(electronApp), 'one start opens one window').toHaveLength(1)
       })
 
       await test.step("The opened dashboard's chat is live", async () => {
-        const [url] = await openedUrls(electronApp)
-        const page = await expectDashboardChatLive(electronApp, url, CHAT_LIVE)
+        const page = await expectDashboardChatLive(
+          await dashboardChat(electronApp, CHAT_LIVE, { resumed: false }),
+          CHAT_LIVE,
+        )
         await page.close()
       })
     },

@@ -33,7 +33,7 @@ import {
 } from './mountedFolderTurn.ts'
 import { buildWorkspaceInstructions, ensureWorkspaceRuntime } from './piWorkspaceRuntime.ts'
 import { circumstancesSection, dateChangedNote, localDateIso } from './promptCircumstances.ts'
-import { createSamplingExtension } from './piSampling.ts'
+import { createSamplingExtension, summarySampling } from './piSampling.ts'
 import { createOutputBudgetExtension } from './piOutputBudget.ts'
 import { reconcileHarnessSessionRecord } from './harnessTurns.ts'
 import { laminarPiExtensionPath } from '../observability/laminar.ts'
@@ -324,9 +324,11 @@ async function createSession(
       : cloudSamplingOf(config.modelConfig)
   const sessionTraceContext = traceContext(config.modelConfig, () => samplingParams)
   setAgentTraceContext(sessionTraceContext)
-  // The model still carries it as well, since that is where pi-ai's own request
-  // builders would look if the agent path ever grew support for it.
-  const withSampling = samplingParams ? { ...registered, samplingParams } : registered
+  // Agent requests get the live bag from the extension, over what pi-ai merges from the model.
+  // Compaction skips that hook and gets only the model's copy, so it is the summary's.
+  const withSampling = samplingParams
+    ? { ...registered, samplingParams: summarySampling(samplingParams) }
+    : registered
   const model =
     config.modelConfig.source === 'local'
       ? withLiveEndpoint(withSampling, config.modelConfig)

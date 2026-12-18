@@ -2131,7 +2131,7 @@ export const CHANNELS = {
     result: null as unknown as IpcMutationResult,
   },
   /**
-   * Open the Hermes Agent dashboard in the OS browser, starting it on first use; on the given
+   * Open the Hermes Agent dashboard in an app window, starting it on first use; on the given
    * Harness Session's chat when Hermes has it. Its progress is the `hermes-dashboard` kernel event.
    */
   'hermes:openDashboard': {

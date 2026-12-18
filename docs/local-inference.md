@@ -173,9 +173,11 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   stamp them on the next Pi span.
 - Hermes' config turns off `compression.prepare_ahead`: a summary written ahead is one more model
   call competing with the turn for the single local model.
-- "Open Hermes" opens a one-use launch link (`/api/webapp/window-ticket`), since the dashboard's
-  pages carry no session token; it lands on Hermes' Sessions list, as a launch link can't open
-  `/chat?resume=`.
+- "Open Hermes" opens the dashboard in an app window (`hermesDashboardWindow.ts`), not the OS
+  browser: its pages carry no session token, and a one-use launch link
+  (`/api/webapp/window-ticket`) signs the tab in but always lands on its start page, so the window
+  then loads the Session's `/chat?resume=` itself. The window has its own session partition: the
+  app's session rewrites every `Origin` to `*`, which fails Hermes' same-origin sign-in.
 - OVMS `num_assistant_tokens` is dropped while MTP is not armed (`llmServerMtpArmed`) — a server
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server

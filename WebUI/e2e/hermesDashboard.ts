@@ -1,24 +1,35 @@
 import { type ElectronApplication, type Page, type WebSocket, expect } from '@playwright/test'
+import { VITE_PORT } from './fixtures'
 
-// The Hermes dashboard opens in the OS browser. The test swaps `shell.openExternal` in main for
-// a recorder, so no real browser opens on the test box, then loads the recorded URL in a window
-// of the app itself: the suite installs no separate browser (see localWebBrowser.ts).
-
-/** Record every URL main hands the OS browser from here on, instead of opening it. */
-export async function captureOpenedUrls(electronApp: ElectronApplication): Promise<void> {
-  await electronApp.evaluate(({ shell }) => {
-    const opened: string[] = []
-    ;(globalThis as { __e2eOpenedUrls?: string[] }).__e2eOpenedUrls = opened
-    shell.openExternal = async (url: string) => {
-      opened.push(url)
+/** The app's Hermes dashboard windows: every page served from another port than the app. */
+export function dashboardWindows(electronApp: ElectronApplication): Page[] {
+  return electronApp.windows().filter((page) => {
+    try {
+      const url = new URL(page.url())
+      return url.protocol === 'http:' && url.port !== String(VITE_PORT)
+    } catch {
+      return false
     }
   })
 }
 
-export async function openedUrls(electronApp: ElectronApplication): Promise<string[]> {
-  return electronApp.evaluate(() => [
-    ...((globalThis as { __e2eOpenedUrls?: string[] }).__e2eOpenedUrls ?? []),
-  ])
+/**
+ * The dashboard window's chat after "Open Hermes": the Session's own once Hermes has it
+ * (`resumed`), else a new chat opened once the launch link has signed the window in.
+ */
+export async function dashboardChat(
+  electronApp: ElectronApplication,
+  timeout: number,
+  { resumed }: { resumed: boolean },
+): Promise<Page> {
+  const landed = (page: Page) =>
+    resumed
+      ? page.url().includes('/chat?resume=')
+      : !new URL(page.url()).pathname.startsWith('/webapp/')
+  await expect.poll(() => dashboardWindows(electronApp).some(landed), { timeout }).toBe(true)
+  const page = dashboardWindows(electronApp).find(landed)!
+  if (!resumed) await page.goto(`${new URL(page.url()).origin}/chat`)
+  return page
 }
 
 /** Record every path main hands the OS file manager from here on, instead of opening it. */
@@ -40,26 +51,14 @@ export async function openedPaths(electronApp: ElectronApplication): Promise<str
 }
 
 /**
- * Load the dashboard's chat in a new window and wait for its chat terminal to send output.
- * The page answers long before the terminal works, which is what used to read as "no connection".
+ * Reload the dashboard's chat and wait for its chat terminal to send output. The page answers
+ * long before the terminal works, which is what used to read as "no connection".
  */
-export async function expectDashboardChatLive(
-  electronApp: ElectronApplication,
-  dashboardUrl: string,
-  timeout: number,
-): Promise<Page> {
-  const pagePromise = electronApp.waitForEvent('window')
-  await electronApp.evaluate(async ({ BrowserWindow }) => {
-    const win = new BrowserWindow({ width: 1100, height: 800 })
-    await win.loadURL('about:blank')
-  })
-  const page = await pagePromise
+export async function expectDashboardChatLive(page: Page, timeout: number): Promise<Page> {
   const terminal = terminalOutput(page, timeout)
   terminal.catch(() => {})
-  // The app opens a one-use launch link: it signs this tab in and lands on the Sessions list.
-  await page.goto(dashboardUrl)
-  await page.waitForURL((url) => url.pathname === '/sessions')
-  await page.goto(`${new URL(dashboardUrl).origin}/chat`)
+  // Listening from before the load; the tab keeps its sign-in across the reload.
+  await page.reload()
   await terminal
   await expect(page.getByText('Chat disconnected.')).toHaveCount(0)
   await expect(page.getByText('Chat is reconnecting.')).toHaveCount(0)

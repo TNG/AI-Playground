@@ -270,6 +270,8 @@ Stores that project the bus (`backendServices`, `agentModeIpc`, `imageGeneration
 `kernelLedgerProjection`) each `connectKernelEventStream` — one handshake per store, not one
 shared subscriber. `getServices` remains the wizard / empty-snapshot refresh beside that stream.
 
+- On shared Windows installs, if `uv sync --check` proposes replacing a usable venv, refresh only after the same check passes uncached: the launcher timestamp can outlive a move from private to shared Python.
+
 Setup wizard (`globalSetup.loadingState = setupWizard`) can still be on screen after this hydrate.
 The first preference mutation then flushes `preferences.json` through `snapshot()` (clone-safe). A
 conversation user mutation (rename, TTS) uses `saveThread`. Chat generate does not.

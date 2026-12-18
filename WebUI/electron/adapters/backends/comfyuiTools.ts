@@ -109,6 +109,30 @@ async function installGitRepo(gitRepoUrl: string, targetDir: string): Promise<vo
 }
 
 /**
+ * Whether `targetDir` already holds a clone of `gitRepoUrl`. Such a checkout is updated in place:
+ * deleting it fails while ComfyUI runs (its files are open on Windows), and a failed update would
+ * lose a working node.
+ */
+async function isCloneOf(gitRepoUrl: string, targetDir: string): Promise<boolean> {
+  if (!fs.existsSync(path.join(targetDir, '.git'))) return false
+  try {
+    const origin = (await runGit(['remote', 'get-url', 'origin'], targetDir)).trim()
+    return origin.replace(/\.git$/, '').toLowerCase() === gitRepoUrl.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
+async function fetchGitRepo(gitRepoUrl: string, targetDir: string): Promise<void> {
+  assertGithubCloneUrl(gitRepoUrl)
+  await runGit(
+    ['fetch', '--tags', gitRepoUrl, '+refs/heads/*:refs/remotes/origin/*'],
+    path.resolve(targetDir),
+  )
+  appLoggerInstance.info(`Fetched ${gitRepoUrl} into ${targetDir}`, 'comfyui-tools')
+}
+
+/**
  * Checkout a specific git ref
  */
 async function checkoutGitRef(repoDir: string, gitRef?: string): Promise<void> {
@@ -123,7 +147,8 @@ async function checkoutGitRef(repoDir: string, gitRef?: string): Promise<void> {
 
   assertSafeGitRef(gitRef)
   try {
-    await runGit(['checkout', gitRef], absoluteRepoDir)
+    // Forced: a checkout we patched locally (an older ReActor) must still move to the pin.
+    await runGit(['checkout', '--force', gitRef], absoluteRepoDir)
     appLoggerInstance.info(`Checked out ${gitRef} in ${absoluteRepoDir}`, 'comfyui-tools')
   } catch (error) {
     appLoggerInstance.warn(
@@ -305,12 +330,13 @@ export async function downloadCustomNode(
     return true
   }
 
+  const expectedGitUrl = `https://github.com/${nodeRepoData.username}/${nodeRepoData.repoName}`
+  const updating = await isCloneOf(expectedGitUrl, expectedCustomNodePath)
   try {
-    const expectedGitUrl = `https://github.com/${nodeRepoData.username}/${nodeRepoData.repoName}`
     const potentialNodeRequirements = path.join(expectedCustomNodePath, 'requirements.txt')
 
-    // Install the git repo
-    await installGitRepo(expectedGitUrl, expectedCustomNodePath)
+    if (updating) await fetchGitRepo(expectedGitUrl, expectedCustomNodePath)
+    else await installGitRepo(expectedGitUrl, expectedCustomNodePath)
 
     // Checkout specific git ref if provided
     await checkoutGitRef(expectedCustomNodePath, nodeRepoData.gitRef)
@@ -333,7 +359,7 @@ export async function downloadCustomNode(
     )
     return true
   } catch (error) {
-    removeExistingResource(expectedCustomNodePath)
+    if (!updating) removeExistingResource(expectedCustomNodePath)
     appLoggerInstance.error(
       `Failed to install custom comfy node ${nodeRepoData.username}/${nodeRepoData.repoName} due to: ${error}`,
       'comfyui-tools',

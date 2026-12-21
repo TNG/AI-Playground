@@ -3,6 +3,7 @@
     :read-only="locked"
     :read-only-note="readOnlyNote ?? languages.AGENT_TASK_SESSION_SETTINGS_READ_ONLY"
     :template="!!template"
+    :factory-reset="panel.factoryReset"
     @reset="template || panel.onPresetReset()"
   >
     <!-- Agent Presets are chat presets, so this is also the way back to a plain chat preset. -->

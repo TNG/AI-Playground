@@ -36,8 +36,8 @@ import {
 
 const HERMES_REMOTE = 'https://github.com/NousResearch/hermes-agent.git'
 // A full patch: a minor alone reuses any managed 3.14 already installed, down to 3.14.4, whose
-// SQLite 3.50.4 has the WAL-reset corruption bug Hermes warns about (3.14.9 ships 3.53.1).
-const HERMES_PYTHON = '3.14.9'
+// SQLite 3.50.4 has the WAL-reset corruption bug Hermes warns about (3.14.9+ ship 3.53.1+).
+const HERMES_PYTHON = '3.14.11'
 const DASHBOARD_READY_TIMEOUT_MS = 2 * 60_000
 const FRONTEND_BUILD_TIMEOUT_MS = 20 * 60_000
 const FRONTEND_BUILD_MARKER = 'AIPG_BUILDING_HERMES_FRONTENDS'

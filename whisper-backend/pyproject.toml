@@ -36,14 +36,14 @@ dependencies = [
 # exactly one: 'cuda' in NVIDIA product mode, 'xpu' on Windows, 'cpu' elsewhere.
 [project.optional-dependencies]
 xpu = [
-  "torch>=2.13.0",
+  "torch>=2.15.0,<2.16",
   "triton-xpu>=3.6.0; sys_platform == 'win32' or sys_platform == 'linux'",
 ]
 cuda = [
-  "torch>=2.13.0",
+  "torch>=2.15.0,<2.16",
 ]
 cpu = [
-  "torch>=2.13.0",
+  "torch>=2.15.0,<2.16",
 ]
 
 [tool.uv]
@@ -93,5 +93,5 @@ explicit = true
 
 [[tool.uv.index]]
 name = "pytorch-cuda"
-url = "https://download.pytorch.org/whl/cu130"
+url = "https://download.pytorch.org/whl/cu132"
 explicit = true

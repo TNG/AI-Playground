@@ -548,11 +548,12 @@ export const useAgentMode = defineStore(
     }
 
     /**
-     * "Reset to default": the open Harness Session takes the Default Settings again, repaired
-     * the way a new draft is. Other sessions and the stored defaults stay as they are.
+     * The open Harness Session takes the Default Settings again, repaired the way a new draft
+     * is — the flow behind both "Reset to default" and the factory restore, which differ only
+     * in what the Default Settings hold when they get here. The Session's harness choice
+     * survives; other sessions and the stored defaults stay as they are.
      */
-    function resetToDefault(): void {
-      if (!sessionScoped.value) return
+    function retakeSessionDefaults(): void {
       const keptHarness = sessionSent.value ? openSettings.value?.harness : undefined
       if (sessionOwnsSettings()) {
         settingsPort.value?.drop(agentPresetName.value)
@@ -570,6 +571,15 @@ export const useAgentMode = defineStore(
       const settings = keptHarness ? { ...reset, harness: keptHarness } : { ...reset }
       openSettings.value = settings
       rewriteSession(openSessionId.value, { ...session, settings })
+    }
+
+    /**
+     * "Reset to default": the open Harness Session takes the Default Settings again, repaired
+     * the way a new draft is. Other sessions and the stored defaults stay as they are.
+     */
+    function resetToDefault(): void {
+      if (!sessionScoped.value) return
+      retakeSessionDefaults()
     }
 
     /**
@@ -769,21 +779,21 @@ export const useAgentMode = defineStore(
     }
 
     /**
-     * "Reset Preset Settings" for Agent Mode: put the settings this panel owns
-     * back to what the preset (or the built-in default) asks for. The active
-     * session carries its own capability copy, so it is re-stamped too —
-     * otherwise the checkboxes would snap straight back on the next read.
+     * "Restore factory defaults" for Agent Mode: the settings this panel owns return to what
+     * the preset (or the built-in default) asks for — the Default Settings (cleared by the
+     * composed reset's chat half) and the open Session's copy alike, so the panel visibly
+     * snaps back to them.
      *
      * Workspace folder, sandbox consent and the sessions themselves are
-     * user-owned state, not preset settings, and are left alone. The shared
-     * model settings are reset by textInference's own reset.
+     * user-owned state, not preset settings, and are left alone.
      */
     function resetPresetSettings(): void {
       planningThinkingOnly.value = true
       sessionCapabilities.value = null
       defaultCapabilities.value = [...DEFAULT_CAPABILITIES]
       if (sessionScoped.value) {
-        updateOpenSettings(migrateAgentDefaults())
+        migrateAgentDefaults()
+        retakeSessionDefaults()
         return
       }
       const session = sessions.value[openSessionId.value]

@@ -740,13 +740,9 @@ describe('the memory capability', () => {
     expect(skills[0].body).toBe('Procedure body')
   })
 
-  // The extension keeps everything in SQLite, so a build whose native addon was
-  // not compiled for Electron would fail on the first memory tool call. The
-  // capability has to refuse up front instead.
-  it('finds the SQLite addon this build was set up with', () => {
-    expect(memoryTestables.nativeBinaryPath()).toMatch(
-      /better-sqlite3[\\/](build[\\/]Release[\\/]better_sqlite3|prebuilds[\\/][\w-]+)\.node$/,
-    )
+  it('offers memory when the extension is installed', async () => {
+    const { memoryCapability } = await import('../../agent/capabilities/memory.ts')
+    expect(memoryCapability.unavailableReason?.(hostWith())).toBeUndefined()
   })
 
   it('ignores a skill file it cannot make sense of', () => {

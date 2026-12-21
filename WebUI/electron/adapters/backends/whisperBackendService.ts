@@ -233,7 +233,12 @@ export class WhisperBackendService extends LongLivedPythonApiService {
    * sidecar never silently downloads — installs go through the popup only.
    */
   private get modelPathEnv(): Record<string, string> {
-    const env: Record<string, string> = { HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' }
+    const env: Record<string, string> = {
+      HF_HUB_OFFLINE: '1',
+      TRANSFORMERS_OFFLINE: '1',
+      // transformers 5.27+ fetches hub kernels by default, which offline mode cannot.
+      USE_HUB_KERNELS: 'NO',
+    }
     const sttDir = getSharedModelDir('STT')
     if (sttDir) env.WHISPER_MODEL_DIR = sttDir
     return env

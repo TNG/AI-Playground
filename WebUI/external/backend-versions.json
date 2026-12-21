@@ -1,7 +1,7 @@
 {
-  "comfyui-backend": { "version": "v0.46.1" },
-  "llamacpp-backend": { "version": "b12977" },
-  "openvino-backend": { "version": "2026.4.0" },
-  "hermes-backend": { "version": "f7e2898aaefc8f967dbf7345e3999a65672fe60e" },
+  "comfyui-backend": { "version": "v0.49.0" },
+  "llamacpp-backend": { "version": "b13413" },
+  "openvino-backend": { "version": "2026.5.1" },
+  "hermes-backend": { "version": "bfc3c81caa2837c53baa6930c3c9a458b1c0acc0" },
   "sdcpp-backend": { "version": "6.0.2T2", "releaseTag": "NXWIH602T2" }
 }

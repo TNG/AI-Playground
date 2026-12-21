@@ -147,12 +147,16 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 (`reasoning: false`, `input` from vision support); the session is built in
 `piSessionLifecycle.ts`, which installs per-request `before_provider_request` extensions.
 
+- Pi appends a `<model>` section naming the registered model to every system prompt, even with
+  `systemPromptOverride`, and it cannot be turned off.
 - Sampling is merged by the extension in `piSampling.ts`, not taken from `Model.samplingParams` —
   Pi's agent path ignores that field; the model carries it only for pi-ai's own builders.
 - The sampling bag is read through a callback — a change between two steps of one turn (thinking
   switched off by the planning phase) reaches the very next request.
 - Compaction and branch-summary requests get `enable_thinking: false` — the summary needs no
-  reasoning and Pi holds the turn open until it finishes.
+  reasoning and Pi holds the turn open until it finishes. Pi's compaction calls the stream without
+  the `before_provider_request` hook, so the model's own `samplingParams` is that thinking-off copy
+  (`summarySampling`); agent requests get the live bag from the hook over it.
 - `copySamplingParams` (`piModelRuntime.ts`) copies the bag per session and adds
   `timings_per_token` on llama.cpp — the planning phase mutates it, and the turn config is the
   session-reuse key; timings feed the metrics footer and `piCallTiming.ts`.
@@ -167,6 +171,13 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   accept.
 - Hermes call speeds stay out of Laminar: Hermes has no spans, and `recordAgentCallStats` would
   stamp them on the next Pi span.
+- Hermes' config turns off `compression.prepare_ahead`: a summary written ahead is one more model
+  call competing with the turn for the single local model.
+- "Open Hermes" opens the dashboard in an app window (`hermesDashboardWindow.ts`), not the OS
+  browser: its pages carry no session token, and a one-use launch link
+  (`/api/webapp/window-ticket`) signs the tab in but always lands on its start page, so the window
+  then loads the Session's `/chat?resume=` itself. The window has its own session partition: the
+  app's session rewrites every `Origin` to `*`, which fails Hermes' same-origin sign-in.
 - OVMS `num_assistant_tokens` is dropped while MTP is not armed (`llmServerMtpArmed`) — a server
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server
@@ -181,6 +192,9 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   must not rebuild a live session; `piCallTiming.ts` asks per request too.
 - `allocateLlmPort` takes the previous port back when it is free — `get-port` will not return a
   port it just handed out, so a restart would otherwise always move.
+- On Linux OVMS runs on a uv-managed CPython of the version it links (`ldd` on `bin/ovms` and,
+  since 2026.5, `lib/libovmspython.so`): the ubuntu24 build needs 3.12, ubuntu26 3.14. Never
+  hard-code it.
 
 ## Context window
 

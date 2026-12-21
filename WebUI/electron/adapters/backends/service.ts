@@ -16,6 +16,7 @@ import {
   spawnErrorEvidence,
 } from './applicationControl.ts'
 import { fetchInstallArtifact } from '../install/fetchInstallArtifact.ts'
+import { gitSafeDirectoryEnv } from '../install/sharedGitSafeDirectory.ts'
 import { terminateProcessTree, type ProcessSignature } from '../install/processLifecycle.ts'
 import { assert } from 'node:console'
 import { createHash } from 'crypto'
@@ -380,6 +381,7 @@ export class GitService extends ExecutableService {
     const env = {
       ...extraEnv,
       ...(platformEnv[process.platform] ?? {}),
+      ...gitSafeDirectoryEnv(this.baseDir),
     }
     return super.run(args, env, workDir)
   }

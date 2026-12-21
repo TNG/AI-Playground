@@ -12,8 +12,7 @@
  * SQLite store come up against the config the app writes.
  *
  * No model is called: the provider points at a dead port on purpose, so this runs
- * anywhere in a couple of seconds. It runs on Node, not Electron, so it does NOT
- * prove better-sqlite3 is built for Electron's ABI — that needs the packaged app.
+ * anywhere in a couple of seconds.
  */
 
 import fs from 'node:fs'
@@ -180,7 +179,11 @@ if (piBuiltins.length > 0) failures.push(`Pi builtins registered: ${piBuiltins.j
 
 await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' })
 session.dispose()
-fs.rmSync(root, { recursive: true, force: true })
+try {
+  fs.rmSync(root, { recursive: true, force: true })
+} catch {
+  // pi-hermes-memory holds its process-wide lock database open until exit; Windows can't delete it.
+}
 
 if (failures.length > 0) {
   console.error(`FAILED: ${failures.join('; ')}`)

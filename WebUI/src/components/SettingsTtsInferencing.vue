@@ -6,8 +6,7 @@
       v-if="textToSpeech.selectedEngine === 'qwen3' && !qwen3BackendSetUp"
       class="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"
     >
-      Install the Text To Speech backend from Settings → Installation Management to enable speech
-      synthesis.
+      {{ languages.SETTINGS_SPEECH_TTS_INSTALL_BACKEND }}
     </p>
 
     <!-- Model not yet downloaded for the selected voice: the weights install via the
@@ -19,20 +18,23 @@
       <span>
         {{
           qwen3Tts.defaultMode === 'voice_design'
-            ? "The model for created voices isn't installed yet."
-            : "The model for the built-in voices isn't installed yet."
+            ? languages.SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED
+            : languages.SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_BUILTIN
         }}
-        Built-in voices and voices you create use different models, so each is downloaded once,
-        separately.
+        {{ languages.SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_HINT }}
       </span>
       <Button size="sm" :disabled="installing" @click="installModel">
-        {{ installing ? 'Installing…' : 'Install model' }}
+        {{
+          installing
+            ? languages.SETTINGS_SPEECH_INSTALLING
+            : languages.SETTINGS_SPEECH_INSTALL_MODEL
+        }}
       </Button>
     </div>
 
     <SettingsRow :label="languages.MODEL">
       <drop-down-new
-        title="Model"
+        :title="languages.MODEL"
         :value="textToSpeech.selectedEngine"
         :items="engineItems"
         @change="(v) => (textToSpeech.selectedEngine = v as TtsEngine)"
@@ -43,20 +45,34 @@
 
     <!-- Enabled via the checkbox in App Settings; the endpoint itself is configured
          here. Points at any OpenAI-compatible /v1/audio/speech server. -->
-    <template v-if="textToSpeech.selectedEngine === 'external'">
-      <SettingsRow label="Base URL">
+    <div
+      v-if="textToSpeech.selectedEngine === 'external'"
+      class="grid grid-cols-1 @2xl:grid-cols-2 gap-4"
+    >
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.SETTINGS_SPEECH_BASE_URL }}</Label>
         <Input v-model="textToSpeech.fallback.baseUrl" placeholder="http://127.0.0.1:8080/v1" />
-      </SettingsRow>
-      <SettingsRow label="Model">
+      </div>
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.MODEL }}</Label>
         <Input v-model="textToSpeech.fallback.model" placeholder="tts-1" />
-      </SettingsRow>
-      <SettingsRow label="Voice">
-        <Input v-model="textToSpeech.fallback.voice" placeholder="(optional)" />
-      </SettingsRow>
-      <SettingsRow label="API key">
-        <Input v-model="textToSpeech.fallback.apiKey" type="password" placeholder="(optional)" />
-      </SettingsRow>
-    </template>
+      </div>
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.SETTINGS_SPEECH_VOICE }}</Label>
+        <Input
+          v-model="textToSpeech.fallback.voice"
+          :placeholder="languages.SETTINGS_SPEECH_OPTIONAL"
+        />
+      </div>
+      <div class="flex flex-col gap-1">
+        <Label>{{ languages.SETTINGS_SPEECH_API_KEY }}</Label>
+        <Input
+          v-model="textToSpeech.fallback.apiKey"
+          type="password"
+          :placeholder="languages.SETTINGS_SPEECH_OPTIONAL"
+        />
+      </div>
+    </div>
   </div>
 </template>
 
@@ -64,6 +80,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import DropDownNew from '@/components/DropDownNew.vue'
 import SettingsRow from '@/components/SettingsRow.vue'
 import { useI18N } from '@/assets/js/store/i18n'
@@ -72,6 +89,7 @@ import { useTextToSpeech } from '@/assets/js/store/textToSpeech'
 import type { TtsEngine } from '@/assets/js/store/textToSpeech'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { useOfferedTtsEngines } from '@/assets/js/activeAudioPreset'
+import { fillTemplate } from '@/lib/fillTemplate'
 
 const languages = useI18N().state
 const qwen3Tts = useQwen3TextToSpeech()
@@ -115,14 +133,25 @@ const engineItems = computed(() =>
       return { label: 'Kokoro (OpenVINO)', value: engine, active: textToSpeech.isKokoroAvailable }
     }
     if (engine === 'external') {
-      return { label: 'External endpoint', value: engine, active: textToSpeech.isExternalAvailable }
+      return {
+        label: languages.SETTINGS_SPEECH_EXTERNAL_ENDPOINT,
+        value: engine,
+        active: textToSpeech.isExternalAvailable,
+      }
     }
     return {
       label: 'Qwen TTS',
       value: engine,
       active: ttsModelsDownloadedCount.value === 2,
       partial: ttsModelsDownloadedCount.value === 1,
-      description: `Built-in voices model: ${customVoiceModelDownloaded.value ? 'downloaded' : 'not downloaded'}. Created voices model: ${voiceDesignModelDownloaded.value ? 'downloaded' : 'not downloaded'}.`,
+      description: fillTemplate(languages.SETTINGS_SPEECH_TTS_ENGINE_DESC, {
+        builtin: customVoiceModelDownloaded.value
+          ? languages.SETTINGS_SPEECH_DOWNLOADED
+          : languages.SETTINGS_SPEECH_NOT_DOWNLOADED,
+        created: voiceDesignModelDownloaded.value
+          ? languages.SETTINGS_SPEECH_DOWNLOADED
+          : languages.SETTINGS_SPEECH_NOT_DOWNLOADED,
+      }),
     }
   }),
 )
@@ -149,7 +178,7 @@ async function refreshModelInstalled() {
 async function installModel() {
   installing.value = true
   try {
-    await qwen3Tts.ensureModelInstalled(qwen3Tts.defaultMode)
+    await qwen3Tts.ensureModelInstalled(qwen3Tts.defaultMode, { conversationKey: null })
     await refreshModelInstalled()
   } catch {
     // Cancellation / failure is surfaced by the download dialog itself.

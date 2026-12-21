@@ -23,7 +23,9 @@ dependencies = [
   # setuptools 84.1.0: clears GHSA-xmj3-9gf7-h52w (path escape via
   # namespace_packages.txt in legacy wheel installs).
   "setuptools>=84.1.0",
-  "huggingface_hub",
+  # model_downloader catches httpx2 errors: huggingface_hub 2 moved from httpx to httpx2.
+  "huggingface_hub>=2",
+  "httpx2",
 ]
 [tool.uv]
 python-preference = "only-managed"

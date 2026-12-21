@@ -20,7 +20,7 @@
     "city96/ComfyUI-GGUF@6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
     "AcerPartner/VisionArt@AI-Playground",
     "BetaDoggo/ComfyUI-YetAnotherSafetyChecker@a4e7d9e329c43c90366df73519c50df573ef0a9d",
-    "evanspearman/ComfyMath@939bb813f1c0ace959b62f20bb2da47190c4e211"
+    "evanspearman/ComfyMath@c01177221c31b8e5fbc062778fc8254aeb541638"
   ],
   "requiredPythonPackages": [],
   "requiredModels": [

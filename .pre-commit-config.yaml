@@ -17,7 +17,7 @@
 # `require_serial: true` on both formatters: sharded runs race for `.git/index.lock`.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.20
+    rev: v0.17.7
     hooks:
       # Linter (auto-fix what it safely can)
       - id: ruff
@@ -33,7 +33,7 @@ repos:
         language: system
         # --force-exclude: without it ruff ignores ruff.toml's excludes for the
         # filenames pre-commit passes explicitly, and reformats vendored trees.
-        entry: bash -c 'uvx ruff@0.15.20 format --force-exclude "$@" && git add -- "$@"' --
+        entry: bash -c 'uvx ruff@0.17.7 format --force-exclude "$@" && git add -- "$@"' --
         files: ^(service|home-agent|qwen3-tts|backend_shared|comfyui-deps|OpenVINO)/.*\.py$
         require_serial: true
       # Linter (ESLint with auto-fix)

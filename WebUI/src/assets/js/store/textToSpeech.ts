@@ -239,7 +239,7 @@ export const useTextToSpeech = defineStore('textToSpeech', () => {
     if (!openVinoService?.isSetUp) {
       throw new Error(
         'OpenVINO backend is required for the Kokoro engine. Install it from ' +
-          'Settings → Installation Management, or select the External endpoint engine.',
+          'App Settings → Component Manager, or select the External endpoint engine.',
       )
     }
 

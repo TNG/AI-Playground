@@ -141,6 +141,12 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
   const stopping = ref(false)
   /** "Queued (2nd), waiting for …" while the panel's run waits in the Turn Queue. */
   const queuedLabel = ref<string | null>(null)
+  /** True from submit attempt to settled run — the prep awaits included, so the
+   *  in-flight reset check sees a turn before `processing` rises. */
+  const preparing = ref(false)
+  const turnInFlight = computed(
+    () => processing.value || preparing.value || queuedLabel.value !== null,
+  )
   let panelAbort: AbortController | null = null
 
   const selectedGeneratedImageId = ref<string | null>(null)
@@ -1247,58 +1253,76 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     replaces?: TurnRemoval,
   ): Promise<ArtifactResult | undefined> {
     const mode = request.mode
-    const asked = await sessions.ensureOpenSession()
-    if (asked && !(await sessions.readyWorkspaceForTurn(asked))) return undefined
-    lastError.value = null
-    // Drop abandoned placeholders from a previous cancelled/failed run
-    generatedImages.value = generatedImages.value.filter((item) => item.state === 'done')
-    const inferenceBackendService = backendToService[backend.value]
-    await backendServices.resetLastUsedInferenceBackend(inferenceBackendService)
-    await backendServices.updateLastUsedBackend(inferenceBackendService)
-
-    // Overlay and prompt-bar busy flag used to flip on the renderer websocket's
-    // execution_start; the runner is in main now, so raise them here.
-    processing.value = true
-    currentState.value = 'start_backend'
-    stepText.value = i18nState.COM_GENERATING
-
-    const abort = new AbortController()
-    panelAbort = abort
-    const runId = crypto.randomUUID()
-    let sessionId: string | null = null
-    // UI runs are top-level: no parent activity (the runner resets the stale
-    // tool-parented value the previous chat run may have left behind).
+    // Captured before the first await: session-ensure and the backend reset
+    // leave seconds for a factory reset, whose cleared bag must not reach a
+    // turn the in-flight notice promised keeps its settings.
+    const settingsKey = request.inputs
+      ? presetSettingsKey(request.workflow, request.variant)
+      : getSettingsKey()
+    const run = {
+      ...request,
+      inputs: request.inputs ?? savedInputsFor(settingsKey),
+      safetyCheck: safetyCheck.value,
+      showPreview: showPreview.value,
+      devices: runDeviceChoicesFor(settingsKey),
+    }
+    preparing.value = true
     try {
-      sessionId = await sessions.ensureOpenSession()
-      if (sessionId) {
-        if (replaces) sessions.forgetTimelineMessages(sessionId, replaces.messageIds)
-        sessions.beginMediaTurn(sessionId, {
+      const asked = await sessions.ensureOpenSession()
+      if (asked && !(await sessions.readyWorkspaceForTurn(asked))) return undefined
+      lastError.value = null
+      // Drop abandoned placeholders from a previous cancelled/failed run
+      generatedImages.value = generatedImages.value.filter((item) => item.state === 'done')
+      const inferenceBackendService = backendToService[backend.value]
+      await backendServices.resetLastUsedInferenceBackend(inferenceBackendService)
+      await backendServices.updateLastUsedBackend(inferenceBackendService)
+
+      // Overlay and prompt-bar busy flag used to flip on the renderer websocket's
+      // execution_start; the runner is in main now, so raise them here.
+      processing.value = true
+      currentState.value = 'start_backend'
+      stepText.value = i18nState.COM_GENERATING
+
+      const abort = new AbortController()
+      panelAbort = abort
+      const runId = crypto.randomUUID()
+      let sessionId: string | null = null
+      // UI runs are top-level: no parent activity (the runner resets the stale
+      // tool-parented value the previous chat run may have left behind).
+      try {
+        sessionId = await sessions.ensureOpenSession()
+        if (sessionId) {
+          if (replaces) sessions.forgetTimelineMessages(sessionId, replaces.messageIds)
+          sessions.beginMediaTurn(sessionId, {
+            runId,
+            mode,
+            preset: run.workflow,
+            prompt: run.prompt ?? '',
+            inputImageUrl: turnInputImageUrl,
+            createdAt: Date.now(),
+            size:
+              run.params?.width && run.params.height
+                ? { width: run.params.width, height: run.params.height }
+                : undefined,
+            batchSize: run.params?.batchSize,
+          })
+        }
+        const result = await runArtifact(run, {
+          abortSignal: abort.signal,
+          sessionId: sessionId ?? undefined,
           runId,
-          mode,
-          preset: request.workflow,
-          prompt: request.prompt ?? '',
-          inputImageUrl: turnInputImageUrl,
-          createdAt: Date.now(),
-          size:
-            request.params?.width && request.params.height
-              ? { width: request.params.width, height: request.params.height }
-              : undefined,
-          batchSize: request.params?.batchSize,
         })
+        // A failed redo still replaces: its own failed turn stands in the old one's place.
+        if (sessionId && replaces) await removeTurnFromSession(sessionId, replaces)
+        return result
+      } finally {
+        if (sessionId) sessions.endMediaTurn(sessionId, runId)
+        if (panelAbort === abort) panelAbort = null
+        processing.value = false
+        queuedLabel.value = null
       }
-      const result = await runArtifact(request, {
-        abortSignal: abort.signal,
-        sessionId: sessionId ?? undefined,
-        runId,
-      })
-      // A failed redo still replaces: its own failed turn stands in the old one's place.
-      if (sessionId && replaces) await removeTurnFromSession(sessionId, replaces)
-      return result
     } finally {
-      if (sessionId) sessions.endMediaTurn(sessionId, runId)
-      if (panelAbort === abort) panelAbort = null
-      processing.value = false
-      queuedLabel.value = null
+      preparing.value = false
     }
   }
 
@@ -1400,6 +1424,8 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     activePreset,
     processing,
     queuedLabel,
+    preparing,
+    turnInFlight,
     prompt,
     generatedImages,
     currentState,

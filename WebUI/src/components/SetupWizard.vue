@@ -242,7 +242,7 @@ function infoTooltipFor(serviceName: BackendServiceName): string | undefined {
 function getInfoURL(serviceName: string): string | undefined {
   switch (serviceName) {
     case 'comfyui-backend':
-      return 'https://github.com/comfyanonymous/ComfyUI'
+      return 'https://github.com/Comfy-Org/ComfyUI'
     case 'llamacpp-backend':
       return 'https://github.com/abetlen/llama-cpp-python'
     case 'openvino-backend':

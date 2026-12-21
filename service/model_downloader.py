@@ -13,7 +13,7 @@ from threading import Lock, Thread
 from time import sleep
 from typing import Any
 
-import httpx
+import httpx2
 import psutil
 import requests
 import utils
@@ -24,11 +24,11 @@ from psutil._common import bytes2human
 from utils import is_specific_file_reference
 
 # Network/transient errors that mean "we could not reach HF", as opposed to a
-# definitive "does not exist". huggingface_hub uses httpx for its HTTP calls
-# (hence httpx.HTTPError covers read/connect timeouts); requests is kept for
+# definitive "does not exist". huggingface_hub uses httpx2 for its HTTP calls
+# (hence httpx2.HTTPError covers read/connect timeouts); requests is kept for
 # any legacy code path, and HfHubHTTPError covers transient upstream 5xx/429.
 _HF_TRANSIENT_ERRORS = (
-    httpx.HTTPError,
+    httpx2.HTTPError,
     requests.exceptions.RequestException,
     HfHubHTTPError,
 )

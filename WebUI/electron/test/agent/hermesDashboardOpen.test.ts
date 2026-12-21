@@ -132,6 +132,43 @@ describe('opening the Hermes dashboard', () => {
     fetchMock.mockRestore()
   })
 
+  it('says to update Hermes when it has no window-ticket endpoint', async () => {
+    fakeService(async () => 'http://127.0.0.1:19100', { headers: {} })
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('<html>Not Found</html>', { status: 404 }))
+
+    await expect(openHermesDashboard(undefined, async () => {})).rejects.toMatchObject({
+      problem: 'outdated',
+    })
+    fetchMock.mockRestore()
+  })
+
+  it('reports a refused launch ticket without a parse error when the body is not JSON', async () => {
+    fakeService(async () => 'http://127.0.0.1:19100', { headers: {} })
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('<html>Internal Server Error</html>', { status: 500 }))
+
+    const failure = await openHermesDashboard(undefined, async () => {}).catch((e: Error) => e)
+
+    expect(failure).toMatchObject({ message: expect.stringContaining('HTTP 500') })
+    expect(failure).not.toHaveProperty('problem')
+    fetchMock.mockRestore()
+  })
+
+  it('reports a launch ticket answer without a ticket as refused', async () => {
+    fakeService(async () => 'http://127.0.0.1:19100', { headers: {} })
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 200 }))
+
+    await expect(openHermesDashboard(undefined, async () => {})).rejects.toThrow(
+      'Hermes refused a dashboard launch ticket (HTTP 200)',
+    )
+    fetchMock.mockRestore()
+  })
+
   it('settles back to idle with the reason when the start fails', async () => {
     fakeService(async () => {
       throw hermesDashboardError('timeout', 'Hermes dashboard did not start in time')

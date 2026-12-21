@@ -1629,6 +1629,7 @@
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent 未能启动。详情请查看日志。",
   "SETTINGS_HERMES_OPEN_EXITED": "Hermes 控制面板在启动时停止。详情请查看日志。",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes 控制面板未能及时启动。请重试。",
+  "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent 版本过旧，无法在此打开。请在设置向导中更新 Hermes Agent。",
   "AGENT_SETTINGS_HARNESS": "运行框架",
   "AGENT_SETTINGS_HARNESS_PI": "AI Playground 智能体",
   "AGENT_SETTINGS_HARNESS_PI_HINT": "内置智能体 (Pi)。其文件和 Shell 工具在会话文件夹周围的沙盒中运行。",

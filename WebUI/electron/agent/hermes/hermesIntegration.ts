@@ -217,10 +217,13 @@ async function hermesDashboardTarget(
     headers: access.headers,
     signal: AbortSignal.timeout(5000),
   })
-  const { ticket } = (await response.json()) as { ticket?: unknown }
-  if (!response.ok || typeof ticket !== 'string') {
-    throw new Error(`Hermes refused a dashboard launch ticket (HTTP ${response.status})`)
+  if (response.status === 404) {
+    throw hermesDashboardError('outdated', 'Hermes has no window-ticket endpoint (HTTP 404)')
   }
+  const refused = new Error(`Hermes refused a dashboard launch ticket (HTTP ${response.status})`)
+  if (!response.ok) throw refused
+  const { ticket } = (await response.json().catch(() => ({}))) as { ticket?: unknown }
+  if (typeof ticket !== 'string') throw refused
   return { launch: `${url}/webapp/launch#${new URLSearchParams({ ticket })}`, chat }
 }
 

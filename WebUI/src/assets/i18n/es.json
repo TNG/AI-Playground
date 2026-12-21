@@ -1629,6 +1629,7 @@
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent no se inició. El registro tiene los detalles.",
   "SETTINGS_HERMES_OPEN_EXITED": "El panel de Hermes se detuvo mientras se iniciaba. El registro tiene los detalles.",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "El panel de Hermes no se inició a tiempo. Inténtalo de nuevo.",
+  "SETTINGS_HERMES_OPEN_OUTDATED": "Tu Hermes Agent es demasiado antiguo para abrirse aquí. Actualiza Hermes Agent en el asistente de configuración.",
   "AGENT_SETTINGS_HARNESS": "Arnés",
   "AGENT_SETTINGS_HARNESS_PI": "Agente de AI Playground",
   "AGENT_SETTINGS_HARNESS_PI_HINT": "El agente integrado (Pi). Sus herramientas de archivos y shell se quedan en un entorno aislado alrededor de la carpeta de la sesión.",

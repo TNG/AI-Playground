@@ -1629,6 +1629,7 @@
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent wurde nicht gestartet. Details stehen im Protokoll.",
   "SETTINGS_HERMES_OPEN_EXITED": "Das Hermes-Dashboard wurde beim Starten beendet. Details stehen im Protokoll.",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Das Hermes-Dashboard ist nicht rechtzeitig gestartet. Versuche es erneut.",
+  "SETTINGS_HERMES_OPEN_OUTDATED": "Dein Hermes Agent ist zu alt, um hier geöffnet zu werden. Aktualisiere Hermes Agent im Einrichtungsassistenten.",
   "AGENT_SETTINGS_HARNESS": "Harness",
   "AGENT_SETTINGS_HARNESS_PI": "AI Playground-Agent",
   "AGENT_SETTINGS_HARNESS_PI_HINT": "Der integrierte Agent (Pi). Seine Datei- und Shell-Werkzeuge bleiben in einer Sandbox um den Sitzungsordner.",

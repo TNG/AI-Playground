@@ -1629,6 +1629,7 @@
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Không thể khởi động Hermes Agent. Xem chi tiết trong nhật ký.",
   "SETTINGS_HERMES_OPEN_EXITED": "Bảng điều khiển Hermes đã dừng khi đang khởi động. Xem chi tiết trong nhật ký.",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Bảng điều khiển Hermes không khởi động kịp. Hãy thử lại.",
+  "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent của bạn quá cũ để mở tại đây. Hãy cập nhật Hermes Agent trong Trình hướng dẫn thiết lập.",
   "AGENT_SETTINGS_HARNESS": "Harness",
   "AGENT_SETTINGS_HARNESS_PI": "Tác tử AI Playground",
   "AGENT_SETTINGS_HARNESS_PI_HINT": "Tác tử tích hợp (Pi). Các công cụ tệp và shell của nó nằm trong hộp cát quanh thư mục Phiên.",

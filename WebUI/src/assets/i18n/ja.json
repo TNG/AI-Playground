@@ -1629,6 +1629,7 @@
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent を起動できませんでした。詳細はログを確認してください。",
   "SETTINGS_HERMES_OPEN_EXITED": "Hermes ダッシュボードが起動中に停止しました。詳細はログを確認してください。",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes ダッシュボードが時間内に起動しませんでした。もう一度お試しください。",
+  "SETTINGS_HERMES_OPEN_OUTDATED": "お使いの Hermes Agent は古いため、ここでは開けません。セットアップ ウィザードで Hermes Agent を更新してください。",
   "AGENT_SETTINGS_HARNESS": "ハーネス",
   "AGENT_SETTINGS_HARNESS_PI": "AI Playground エージェント",
   "AGENT_SETTINGS_HARNESS_PI_HINT": "組み込みエージェント (Pi)。ファイルとシェルのツールはセッションフォルダーを囲むサンドボックス内で動作します。",

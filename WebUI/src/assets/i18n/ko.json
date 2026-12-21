@@ -1629,6 +1629,7 @@
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent를 시작하지 못했습니다. 자세한 내용은 로그를 확인하세요.",
   "SETTINGS_HERMES_OPEN_EXITED": "Hermes 대시보드가 시작 중에 중지되었습니다. 자세한 내용은 로그를 확인하세요.",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes 대시보드가 제시간에 시작되지 않았습니다. 다시 시도하세요.",
+  "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent 버전이 너무 오래되어 여기서 열 수 없습니다. 설치 마법사에서 Hermes Agent를 업데이트하세요.",
   "AGENT_SETTINGS_HARNESS": "하니스",
   "AGENT_SETTINGS_HARNESS_PI": "AI Playground 에이전트",
   "AGENT_SETTINGS_HARNESS_PI_HINT": "기본 제공 에이전트(Pi)입니다. 파일 및 셸 도구는 세션 폴더를 둘러싼 샌드박스 안에서 실행됩니다.",

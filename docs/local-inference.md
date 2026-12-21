@@ -190,6 +190,9 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 - The dashboard window hides Hermes' "Web Dashboard is deprecated" banner with CSS on its
   `data-testid`: AI Playground starts the dashboard itself, so the move to `hermes webapp` is ours
   to make, not the user's.
+- A 404 from the window-ticket endpoint means a Hermes older than the pin (app updated, Hermes
+  not), so it is reported as the `outdated` problem ("update Hermes in the Setup Wizard"). The
+  status is checked before the body is parsed, so an HTML error page is no JSON parse error.
 - OVMS `num_assistant_tokens` is dropped while MTP is not armed (`llmServerMtpArmed`) — a server
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server

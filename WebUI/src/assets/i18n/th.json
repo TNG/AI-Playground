@@ -1629,6 +1629,7 @@
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent เริ่มทำงานไม่สำเร็จ ดูรายละเอียดได้ในบันทึก",
   "SETTINGS_HERMES_OPEN_EXITED": "แดชบอร์ด Hermes หยุดทำงานระหว่างเริ่มต้น ดูรายละเอียดได้ในบันทึก",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "แดชบอร์ด Hermes เริ่มทำงานไม่ทันเวลา ลองอีกครั้ง",
+  "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent ของคุณเก่าเกินกว่าจะเปิดที่นี่ได้ อัปเดต Hermes Agent ในตัวช่วยการตั้งค่า",
   "AGENT_SETTINGS_HARNESS": "ฮาร์เนส",
   "AGENT_SETTINGS_HARNESS_PI": "เอเจนต์ AI Playground",
   "AGENT_SETTINGS_HARNESS_PI_HINT": "เอเจนต์ในตัว (Pi) เครื่องมือไฟล์และเชลล์ทำงานในแซนด์บ็อกซ์รอบโฟลเดอร์เซสชัน",

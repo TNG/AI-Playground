@@ -1629,6 +1629,7 @@
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent başlatılamadı. Ayrıntılar günlükte.",
   "SETTINGS_HERMES_OPEN_EXITED": "Hermes panosu başlatılırken durdu. Ayrıntılar günlükte.",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes panosu zamanında başlamadı. Yeniden deneyin.",
+  "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent sürümünüz burada açılamayacak kadar eski. Hermes Agent’ı Kurulum Sihirbazı’ndan güncelleyin.",
   "AGENT_SETTINGS_HARNESS": "Çalışma ortamı",
   "AGENT_SETTINGS_HARNESS_PI": "AI Playground ajanı",
   "AGENT_SETTINGS_HARNESS_PI_HINT": "Yerleşik ajan (Pi). Dosya ve kabuk araçları Oturum klasörünün etrafındaki bir korumalı alanda kalır.",

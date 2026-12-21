@@ -1,45 +1,40 @@
 <template>
   <div class="flex flex-col gap-4">
     <template v-if="textToSpeech.selectedEngine === 'qwen3'">
-      <div
-        role="group"
-        :aria-labelledby="voiceLabelId"
-        class="grid grid-cols-[120px_1fr] items-center gap-4"
-      >
-        <Label :id="voiceLabelId" class="whitespace-nowrap">Voice</Label>
+      <SettingsRow role="group" :aria-labelledby="voiceLabelId">
+        <template #label>
+          <Label :id="voiceLabelId" class="min-w-0 truncate">Voice</Label>
+        </template>
         <drop-down-new
           title="Voice"
           :value="selectedVoiceValue"
           :items="voiceItems"
           @change="onSelectVoice"
         ></drop-down-new>
-      </div>
+      </SettingsRow>
 
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Language</Label>
+      <SettingsRow label="Language">
         <drop-down-new
           title="Language"
           :value="qwen3Tts.defaultLanguage"
           :items="languageItems"
           @change="(v) => (qwen3Tts.defaultLanguage = v as Qwen3TtsLanguage)"
         ></drop-down-new>
-      </div>
+      </SettingsRow>
     </template>
 
     <template v-else-if="textToSpeech.selectedEngine === 'kokoro'">
-      <div
-        role="group"
-        :aria-labelledby="voiceLabelId"
-        class="grid grid-cols-[120px_1fr] items-center gap-4"
-      >
-        <Label :id="voiceLabelId" class="whitespace-nowrap">Voice</Label>
+      <SettingsRow role="group" :aria-labelledby="voiceLabelId">
+        <template #label>
+          <Label :id="voiceLabelId" class="min-w-0 truncate">Voice</Label>
+        </template>
         <drop-down-new
           title="Voice"
           :value="textToSpeech.selectedKokoroVoice"
           :items="kokoroVoiceItems"
           @change="(v) => (textToSpeech.selectedKokoroVoice = v as KokoroVoice)"
         ></drop-down-new>
-      </div>
+      </SettingsRow>
     </template>
 
     <p v-else class="text-xs text-muted-foreground">
@@ -71,8 +66,7 @@
         </p>
       </div>
 
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Name</Label>
+      <SettingsRow label="Name">
         <!-- No Enter-to-save: this button now generates and plays audio, which is
              too heavy an action to fire from a stray keypress in a text field. -->
         <Input
@@ -81,48 +75,49 @@
           placeholder="e.g. Tammy"
           class="h-[30px] text-sm"
         />
-      </div>
+      </SettingsRow>
 
-      <div class="grid grid-cols-[120px_1fr] items-start gap-4">
-        <Label class="whitespace-nowrap pt-2">Description</Label>
+      <SettingsRow align="start">
+        <template #label>
+          <Label class="min-w-0 truncate pt-2">Description</Label>
+        </template>
         <Textarea
           v-model="newVoiceInstruct"
           placeholder="e.g. A calm middle-aged British man, warm and reassuring."
           class="min-h-[72px] text-sm"
         />
-      </div>
+      </SettingsRow>
 
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">Language</Label>
+      <SettingsRow label="Language">
         <drop-down-new
           title="Language"
           :value="newVoiceLanguage"
           :items="languageItems"
           @change="(v) => (newVoiceLanguage = v as Qwen3TtsLanguage)"
         ></drop-down-new>
-      </div>
+      </SettingsRow>
 
       <!-- Same seed row as the image workflows: type one in, roll the dice for a
            different speaker, or reset to the one this name + description imply. -->
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <div class="flex w-[120px] min-w-0 items-center justify-between gap-2">
-          <Label class="min-w-0 truncate whitespace-nowrap">
-            {{ languages.SETTINGS_MODEL_SEED }}
-          </Label>
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <span class="svg-icon i-info h-4 w-4 shrink-0 cursor-help opacity-50" />
-              </TooltipTrigger>
-              <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-                A description is sampled, so it draws a different speaker every time unless the
-                sampler is seeded. This seed fixes which speaker you get when you save — roll it to
-                draw another. It is not what keeps the voice afterwards: once saved, the voice is
-                reproduced from its preview recording.
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        </div>
+      <SettingsRow>
+        <template #label>
+          <div class="flex w-full min-w-0 items-center justify-between gap-2">
+            <Label class="min-w-0 truncate">{{ languages.SETTINGS_MODEL_SEED }}</Label>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <span class="svg-icon i-info h-4 w-4 shrink-0 cursor-help opacity-50" />
+                </TooltipTrigger>
+                <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
+                  A description is sampled, so it draws a different speaker every time unless the
+                  sampler is seeded. This seed fixes which speaker you get when you save — roll it
+                  to draw another. It is not what keeps the voice afterwards: once saved, the voice
+                  is reproduced from its preview recording.
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
+        </template>
         <random-number
           v-model:value="newVoiceSeed"
           :label="languages.SETTINGS_MODEL_SEED"
@@ -132,26 +127,25 @@
           :scale="1"
           @change:current="seedTouched = true"
         ></random-number>
-      </div>
+      </SettingsRow>
 
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <span></span>
+      <SettingsRow>
         <div>
           <Button size="sm" :disabled="!canSaveVoice || savingVoice" @click="saveCurrentVoice">
             {{ savingVoiceLabel }}
           </Button>
         </div>
-      </div>
+      </SettingsRow>
 
-      <!-- Manage saved voices. `minmax(0,1fr)` + `min-w-0`, not a plain `1fr`: a
-           `1fr` track is `minmax(auto,1fr)`, whose floor is the row's min-content
-           width — so a long voice description widened the track past the panel and
-           pushed the row's action buttons off screen instead of being truncated. -->
-      <div
-        v-if="qwen3Tts.savedVoices.length > 0"
-        class="grid grid-cols-[120px_minmax(0,1fr)] items-start gap-4"
-      >
-        <Label class="whitespace-nowrap pt-1">Your voices</Label>
+      <!-- Manage saved voices. The row component's `minmax(0,1fr)` track + `min-w-0`
+           list, not a plain `1fr`: a `1fr` track is `minmax(auto,1fr)`, whose floor
+           is the row's min-content width — so a long voice description widened the
+           track past the panel and pushed the row's action buttons off screen instead
+           of being truncated. -->
+      <SettingsRow v-if="qwen3Tts.savedVoices.length > 0" align="start">
+        <template #label>
+          <Label class="pt-1">Your voices</Label>
+        </template>
         <!-- `list-none pl-0`: Preflight's list reset does not reach this <ul>, so the
              UA's 20px `padding-inline-start` survived and inset every voice card 20px
              right of the pickers above it (and made it 20px narrower). -->
@@ -212,7 +206,7 @@
             </div>
           </li>
         </ul>
-      </div>
+      </SettingsRow>
     </div>
   </div>
 </template>
@@ -227,6 +221,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import DropDownNew from '@/components/DropDownNew.vue'
 import RandomNumber from '@/components/RandomNumber.vue'
 import SettingsHeading from '@/components/SettingsHeading.vue'
+import SettingsRow from '@/components/SettingsRow.vue'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useQwen3TextToSpeech } from '@/assets/js/store/qwen3TextToSpeech'
 import { useTextToSpeech, KOKORO_VOICES } from '@/assets/js/store/textToSpeech'

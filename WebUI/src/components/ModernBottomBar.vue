@@ -1,10 +1,8 @@
 <template>
-  <div
-    class="absolute bottom-14 left-3 flex max-w-[calc(100%-1.5rem)] gap-2 overflow-x-auto overflow-y-hidden"
-  >
+  <div class="flex w-full items-center gap-2 px-3 pt-2 empty:hidden">
     <PromptAttachmentPreviews />
   </div>
-  <div class="absolute bottom-4 left-3 right-3 flex items-center justify-between gap-2">
+  <div class="flex w-full items-center justify-between gap-2 px-2 pb-2">
     <div class="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overflow-y-hidden">
       <DropdownMenu v-if="model.modeSwitch">
         <DropdownMenuTrigger as-child>

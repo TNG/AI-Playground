@@ -72,7 +72,13 @@
           </div>
         </div>
         <DemoSamplePrompts v-if="demoMode.promptLocked" inline class="mb-2" />
-        <div class="relative w-full">
+        <div
+          class="relative w-full rounded-md border border-border bg-background/50"
+          :class="{
+            'ring-[1px] ring-primary': isTextareaFocused,
+            'border-primary bg-primary/10': isOverDropZone,
+          }"
+        >
           <template v-if="demoMode.showSamplePrompts && isFirstPrompt && !demoMode.promptLocked">
             <Popover :open="isTextareaFocused">
               <PopoverAnchor as-child>
@@ -99,12 +105,11 @@
             id="prompt-input"
             aria-label="Prompt"
             ref="textareaRef"
-            class="resize-none w-full h-48 px-4 pb-28 bg-background/50 rounded-md outline-none border border-border focus-visible:ring-[1px] focus-visible:ring-primary"
+            class="resize-none w-full h-40 px-4 pb-3 bg-transparent outline-none"
             :class="{
               [`pt-${checkedRagDocuments.length > 0 && canAttachDocuments && promptStore.getCurrentMode() === 'chat' ? 8 : 3}`]: true,
               'opacity-50 cursor-not-allowed text-transparent placeholder-transparent':
                 !isPromptModifiable,
-              'border-primary bg-primary/10': isOverDropZone,
             }"
             :placeholder="getTextAreaPlaceholder()"
             @focus="isTextareaFocused = true"
@@ -119,7 +124,7 @@
                No text prompt — the transcript is appended as a chat turn. -->
           <div
             v-else
-            class="flex min-h-24 h-48 w-full flex-col items-center justify-center-safe overflow-y-auto gap-4 rounded-md border border-border bg-background/50 px-4 pb-16 pt-3"
+            class="flex min-h-24 h-40 w-full flex-col items-center justify-center-safe gap-4 overflow-y-auto px-4 pb-3 pt-3"
             :class="{ 'pointer-events-none opacity-50': downloadGroup }"
             :aria-disabled="!!downloadGroup"
           >
@@ -302,15 +307,6 @@ const dialogStore = useDialogStore()
 const promptBarStyle = usePromptBarStyle()
 
 const showPromptHeading = useMediaQuery('(min-height: 700px)')
-
-// The bottom-bar buttons overlay the textarea's bottom padding, and Chromium's caret-follow
-// scroll stops at the padding-box edge — without pinning, typed lines land behind the buttons.
-watch(prompt, () =>
-  nextTick(() => {
-    const el = textareaRef.value
-    if (el) el.scrollTop = el.scrollHeight
-  }),
-)
 
 const bottomBarProps = computed(() => ({
   showAttach: shouldShowImageUploadButton.value,

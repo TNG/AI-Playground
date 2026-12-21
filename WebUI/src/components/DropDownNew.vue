@@ -64,7 +64,7 @@ const selectedItem = computed(() => {
               class="absolute inset-y-0 left-0 w-1/2 bg-primary"
             ></div>
           </div>
-          <span class="text-xs flex-grow text-left px-3 text-nowrap">
+          <span class="min-w-0 flex-1 truncate text-left px-3 text-xs">
             {{ props.triggerLabel ?? selectedItem.label }}
           </span>
           <ChevronDownIcon class="size-4 text-muted-foreground"></ChevronDownIcon>

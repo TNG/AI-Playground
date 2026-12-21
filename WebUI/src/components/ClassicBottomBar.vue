@@ -1,16 +1,8 @@
 <template>
-  <div
-    class="absolute bottom-14 left-3 flex max-w-[calc(100%-1.5rem)] gap-2 overflow-x-auto overflow-y-hidden"
-  >
+  <div class="flex w-full items-center gap-2 px-3 pt-2 empty:hidden">
     <PromptAttachmentPreviews />
-    <PromptAttachButton
-      v-if="showAttach"
-      :accepted-file-types="acceptedFileTypes"
-      :is-over-drop-zone="isOverDropZone"
-      @attach="(e: Event) => emit('attach', e)"
-    />
   </div>
-  <div class="absolute bottom-4 left-3 right-3 flex items-center justify-between gap-2">
+  <div class="flex w-full items-center justify-between gap-2 px-2 pb-2">
     <div
       id="mode-buttons"
       :role="pickerOnly ? undefined : 'group'"
@@ -159,6 +151,12 @@
       </Popover>
     </div>
     <div class="flex flex-none gap-2">
+      <PromptAttachButton
+        v-if="showAttach"
+        :accepted-file-types="acceptedFileTypes"
+        :is-over-drop-zone="isOverDropZone"
+        @attach="(e: Event) => emit('attach', e)"
+      />
       <PromptCaptureButtons
         v-if="hasChatAffordances(presetsStore.activePreset)"
         :downloading="downloading"

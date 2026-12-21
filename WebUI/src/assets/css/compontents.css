@@ -238,7 +238,8 @@
   .v-random-input {
     display: flex;
     padding: 4px 8px;
-    width: 150px;
+    flex: 1;
+    min-width: 0;
     flex-direction: column;
     justify-content: center;
     align-items: flex-start;
@@ -250,6 +251,7 @@
 
   .v-random-btns {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 8px;
   }

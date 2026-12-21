@@ -1,22 +1,20 @@
 <template>
   <TooltipProvider :delay-duration="200">
     <div class="flex flex-col gap-4">
-      <div
-        role="group"
-        aria-label="Megapixels"
-        class="grid grid-cols-[120px_1fr] items-center gap-4"
-      >
-        <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">
-          <Label class="whitespace-nowrap truncate min-w-0">Megapixels</Label>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
-            </TooltipTrigger>
-            <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-              {{ languages.SETTINGS_IMAGE_INFO_MEGAPIXEL }}
-            </TooltipContent>
-          </Tooltip>
-        </div>
+      <SettingsRow role="group" aria-label="Megapixels">
+        <template #label>
+          <div class="flex w-full items-center justify-between gap-2">
+            <Label class="min-w-0 truncate">Megapixels</Label>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
+              </TooltipTrigger>
+              <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
+                {{ languages.SETTINGS_IMAGE_INFO_MEGAPIXEL }}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        </template>
         <drop-down-new
           :title="'Megapixels'"
           :value="megaPixelsIndex.toString()"
@@ -28,20 +26,22 @@
             }
           "
         />
-      </div>
+      </SettingsRow>
 
-      <div class="grid grid-cols-[120px_1fr] items-end gap-4">
-        <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">
-          <Label class="whitespace-nowrap truncate min-w-0">Aspect Ratio</Label>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
-            </TooltipTrigger>
-            <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-              {{ languages.SETTINGS_IMAGE_INFO_ASPECT_RATIO }}
-            </TooltipContent>
-          </Tooltip>
-        </div>
+      <SettingsRow align="end">
+        <template #label>
+          <div class="flex w-full items-center justify-between gap-2">
+            <Label class="min-w-0 truncate">Aspect Ratio</Label>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
+              </TooltipTrigger>
+              <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
+                {{ languages.SETTINGS_IMAGE_INFO_ASPECT_RATIO }}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        </template>
         <div
           role="radiogroup"
           aria-label="Aspect Ratio"
@@ -105,20 +105,22 @@
             </span>
           </div>
         </div>
-      </div>
+      </SettingsRow>
 
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">
-          <Label class="whitespace-nowrap truncate min-w-0">Resolution</Label>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
-            </TooltipTrigger>
-            <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-              {{ languages.SETTINGS_IMAGE_INFO_RESOLUTION }}
-            </TooltipContent>
-          </Tooltip>
-        </div>
+      <SettingsRow>
+        <template #label>
+          <div class="flex w-full items-center justify-between gap-2">
+            <Label class="min-w-0 truncate">Resolution</Label>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
+              </TooltipTrigger>
+              <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
+                {{ languages.SETTINGS_IMAGE_INFO_RESOLUTION }}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        </template>
         <div class="flex gap-2 items-center">
           <input
             v-model.number="widthInput"
@@ -136,7 +138,7 @@
             :disabled="props.disabled || demoMode.lockSettings"
           />
         </div>
-      </div>
+      </SettingsRow>
     </div>
   </TooltipProvider>
 </template>
@@ -153,6 +155,7 @@ import {
 } from '@/assets/js/store/imageGenerationUtils'
 import type { ComfyUiPreset } from '@/assets/js/store/presets'
 import { Label } from '@/components/ui/label'
+import SettingsRow from '@/components/SettingsRow.vue'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useI18N } from '@/assets/js/store/i18n'
 import DropDownNew from '@/components/DropDownNew.vue'

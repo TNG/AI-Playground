@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col gap-6 p-4 w-full max-w-3xl mx-auto">
+  <div class="@container flex flex-col gap-6 p-4 w-full max-w-3xl mx-auto">
     <slot name="picker" />
     <p
       v-if="readOnly && readOnlyNote"

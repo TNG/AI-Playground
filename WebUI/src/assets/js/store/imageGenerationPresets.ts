@@ -144,6 +144,9 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
   /** True from submit attempt to settled run — the prep awaits included, so the
    *  in-flight reset check sees a turn before `processing` rises. */
   const preparing = ref(false)
+  const turnInFlight = computed(
+    () => processing.value || preparing.value || queuedLabel.value !== null,
+  )
   let panelAbort: AbortController | null = null
 
   const selectedGeneratedImageId = ref<string | null>(null)
@@ -1422,6 +1425,7 @@ export const useImageGenerationPresets = defineStore('imageGenerationPresets', (
     processing,
     queuedLabel,
     preparing,
+    turnInFlight,
     prompt,
     generatedImages,
     currentState,

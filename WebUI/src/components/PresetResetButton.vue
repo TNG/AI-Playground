@@ -13,7 +13,7 @@ import { useI18N } from '@/assets/js/store/i18n'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
 import { usePresets } from '@/assets/js/store/presets'
 import { Button } from '@/components/ui/button'
-import * as toast from '@/assets/js/toast'
+import { toastResetOutcome } from '@/lib/resetOutcomeToast'
 
 const props = defineProps<{
   /** Restores the preset's settings; returning `false` means there was nothing to reset. */
@@ -39,8 +39,10 @@ function named(template: string) {
 function onClick() {
   const inFlight = props.turnInFlight?.() ?? false
   if (props.reset() === false) return
-  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
-  if (inFlight) toast.warning(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT)
-  else toast.success(named(languages.PRESET_RESET_DONE))
+  toastResetOutcome(
+    inFlight,
+    named(languages.PRESET_RESET_DONE),
+    languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT,
+  )
 }
 </script>

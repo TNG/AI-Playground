@@ -32,6 +32,7 @@ import { useTextInference } from '@/assets/js/store/textInference'
 import PresetResetButton from '@/components/PresetResetButton.vue'
 import { Button } from '@/components/ui/button'
 import * as toast from '@/assets/js/toast'
+import { toastResetOutcome } from '@/lib/resetOutcomeToast'
 
 const emit = defineEmits<{ reset: [] }>()
 
@@ -53,17 +54,21 @@ function resetToDefault() {
   const inFlight = agentMode.processing
   agentMode.resetToDefault()
   emit('reset')
-  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
-  if (inFlight) toast.warning(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT)
-  else toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
+  toastResetOutcome(
+    inFlight,
+    languages.AGENT_RESET_TO_DEFAULT_DONE,
+    languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT,
+  )
 }
 
 function restoreFactoryDefaults() {
   const inFlight = agentMode.processing
   resetPresetSettings()
-  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
-  if (inFlight) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
-  else toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
+  toastResetOutcome(
+    inFlight,
+    languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED,
+    languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT,
+  )
 }
 
 // The workspace folder, its sandbox consent and the sessions are the user's, so they survive.

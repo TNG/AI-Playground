@@ -75,11 +75,8 @@ export class AppSettingsPage {
     resolveDownloads?: () => Promise<unknown>
   }): Promise<void> {
     const card = this.voicesCard
-    // The form fields are the only inputs carrying these placeholders (name = "e.g.
-    // Tammy", description = the "…British man…" example), so they're stable handles
-    // that don't depend on label wiring.
-    await card.getByPlaceholder('e.g. Tammy').fill(opts.name)
-    await card.getByPlaceholder(/British man/).fill(opts.description)
+    await card.getByLabel('Name', { exact: true }).fill(opts.name)
+    await card.getByLabel('Description', { exact: true }).fill(opts.description)
 
     const save = card.getByRole('button', { name: 'Save & preview' })
     await expect(
@@ -106,7 +103,7 @@ export class AppSettingsPage {
     // by a successful save (`resetVoiceForm`), so an empty name field is the
     // unambiguous signal, and an idle button confirms the synthesis finished.
     await expect(
-      card.getByPlaceholder('e.g. Tammy'),
+      card.getByLabel('Name', { exact: true }),
       'the create-voice form is cleared once the save completes',
     ).toHaveValue('', { timeout: 10 * 60_000 })
     // Not `toBeEnabled` on the button: clearing the form is what disables it (the save
@@ -175,7 +172,7 @@ export class AppSettingsPage {
     await this.savedVoiceRow(name)
       .getByRole('button', { name: `Edit ${name}` })
       .click()
-    await expect(this.voicesCard.getByPlaceholder('e.g. Tammy')).toHaveValue(name)
+    await expect(this.voicesCard.getByLabel('Name', { exact: true })).toHaveValue(name)
   }
 
   /**

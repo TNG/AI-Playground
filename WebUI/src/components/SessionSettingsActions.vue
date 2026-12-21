@@ -31,6 +31,7 @@ import { usePresets } from '@/assets/js/store/presets'
 import { useSessionSettings } from '@/assets/js/store/sessionSettings'
 import { Button } from '@/components/ui/button'
 import * as toast from '@/assets/js/toast'
+import { toastResetOutcome } from '@/lib/resetOutcomeToast'
 
 const props = defineProps<{
   /** Restores the preset's Default Settings to factory values; the Session takes them too. */
@@ -59,19 +60,16 @@ async function resetToDefault() {
   const inFlight = turnInFlight()
   if (!(await sessionSettings.resetToDefault())) return
   emit('reset')
-  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
-  if (inFlight) toast.warning(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT)
-  else toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
+  toastResetOutcome(
+    inFlight,
+    languages.AGENT_RESET_TO_DEFAULT_DONE,
+    languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT,
+  )
 }
 
 function turnInFlight(): boolean {
   const preset = presets.activePresetWithVariant
-  if (preset?.type === 'comfy')
-    return (
-      imageGeneration.processing ||
-      imageGeneration.preparing ||
-      imageGeneration.queuedLabel !== null
-    )
+  if (preset?.type === 'comfy') return imageGeneration.turnInFlight
   if (preset?.type === 'chat' && preset.agentPreset) return agentMode.processing
   return openAiCompatibleChat.processing
 }
@@ -80,8 +78,10 @@ async function onFactoryReset() {
   if (!props.factoryReset) return
   const inFlight = turnInFlight()
   if (!(await sessionSettings.restoreFactoryDefaults(props.factoryReset))) return
-  // The toast stage holds a single toast, so the in-flight case must not fire a second one.
-  if (inFlight) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
-  else toast.success(languages.FACTORY_DEFAULTS_RESTORED)
+  toastResetOutcome(
+    inFlight,
+    languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED,
+    languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT,
+  )
 }
 </script>

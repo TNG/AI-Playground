@@ -19,10 +19,11 @@
 
     <div class="grid grid-cols-2 gap-4">
       <div class="flex flex-col gap-1">
-        <Label>{{ languages.SETTINGS_SPEECH_NAME }}</Label>
+        <Label for="tts-voice-name">{{ languages.SETTINGS_SPEECH_NAME }}</Label>
         <!-- No Enter-to-save: this button now generates and plays audio, which is
              too heavy an action to fire from a stray keypress in a text field. -->
         <Input
+          id="tts-voice-name"
           v-model="draft.name"
           type="text"
           :placeholder="languages.SETTINGS_SPEECH_VOICE_NAME_PLACEHOLDER"
@@ -41,8 +42,9 @@
     </div>
 
     <div class="flex flex-col gap-1">
-      <Label>{{ languages.SETTINGS_SPEECH_DESCRIPTION }}</Label>
+      <Label for="tts-voice-description">{{ languages.SETTINGS_SPEECH_DESCRIPTION }}</Label>
       <Textarea
+        id="tts-voice-description"
         v-model="draft.instruct"
         :placeholder="languages.SETTINGS_SPEECH_VOICE_DESCRIPTION_PLACEHOLDER"
         class="min-h-[72px] text-sm"
@@ -54,7 +56,7 @@
     <div class="flex flex-col gap-1">
       <div class="flex items-center gap-1.5">
         <Label>{{ languages.SETTINGS_MODEL_SEED }}</Label>
-        <TooltipProvider>
+        <TooltipProvider :delay-duration="200">
           <Tooltip>
             <TooltipTrigger as-child>
               <span class="svg-icon i-info h-4 w-4 shrink-0 cursor-help opacity-50" />
@@ -89,67 +91,101 @@
       <!-- `list-none pl-0`: Preflight's list reset does not reach this <ul>, so the
            UA's 20px `padding-inline-start` survived and inset every voice card 20px
            right of the pickers above it (and made it 20px narrower). -->
-      <ul class="flex min-w-0 list-none flex-col gap-1 pl-0">
-        <li
-          v-for="voice in qwen3Tts.savedVoices"
-          :key="voice.name"
-          :aria-label="voice.name"
-          class="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-1"
-        >
-          <div class="min-w-0 flex-1">
-            <div class="truncate text-sm text-foreground" :title="voice.name">
-              {{ voice.name }}
+      <TooltipProvider :delay-duration="200">
+        <ul class="flex min-w-0 list-none flex-col gap-1 pl-0">
+          <li
+            v-for="voice in qwen3Tts.savedVoices"
+            :key="voice.name"
+            :aria-label="voice.name"
+            class="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-1"
+          >
+            <div class="min-w-0 flex-1">
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <div class="truncate text-sm text-foreground">
+                    {{ voice.name }}
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent>{{ voice.name }}</TooltipContent>
+              </Tooltip>
+              <!-- The full description only fits in a tooltip; the row keeps to one line. -->
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <div class="truncate text-xs text-muted-foreground">
+                    {{ voice.instruct }}
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent class="max-w-[300px]">{{ voice.instruct }}</TooltipContent>
+              </Tooltip>
             </div>
-            <!-- The full description only fits in a tooltip; the row keeps to one line. -->
-            <div class="truncate text-xs text-muted-foreground" :title="voice.instruct">
-              {{ voice.instruct }}
+            <div class="flex shrink-0 items-center gap-2">
+              <!-- Plays the WAV saved when the voice was created — no synthesis, so
+                   no model load and no wait. That recording is also what later
+                   synthesis clones, so this is exactly how the voice will sound.
+                   Voices saved before previews existed have no file; re-saving them
+                   creates one (and makes them reproducible). -->
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <button
+                    class="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                    :aria-label="
+                      fillTemplate(languages.SETTINGS_SPEECH_PLAY_VOICE, { name: voice.name })
+                    "
+                    :disabled="!voice.previewFilePath"
+                    @click="togglePreview(voice)"
+                  >
+                    <span
+                      class="svg-icon h-4 w-4"
+                      :class="playingVoiceName === voice.name ? 'i-stop' : 'i-speaker'"
+                    ></span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {{
+                    voice.previewFilePath
+                      ? fillTemplate(languages.SETTINGS_SPEECH_PLAY_VOICE, { name: voice.name })
+                      : languages.SETTINGS_SPEECH_NO_PREVIEW_YET
+                  }}
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <button
+                    class="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                    :aria-label="
+                      fillTemplate(languages.SETTINGS_SPEECH_EDIT_VOICE_NAME, { name: voice.name })
+                    "
+                    @click="editVoice(voice)"
+                  >
+                    <span class="svg-icon i-pen h-4 w-4"></span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {{
+                    fillTemplate(languages.SETTINGS_SPEECH_EDIT_VOICE_NAME, { name: voice.name })
+                  }}
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <button
+                    class="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-destructive"
+                    :aria-label="
+                      fillTemplate(languages.SETTINGS_SPEECH_DELETE_VOICE, { name: voice.name })
+                    "
+                    @click="removeVoice(voice.name)"
+                  >
+                    <span class="svg-icon i-delete h-4 w-4"></span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {{ fillTemplate(languages.SETTINGS_SPEECH_DELETE_VOICE, { name: voice.name }) }}
+                </TooltipContent>
+              </Tooltip>
             </div>
-          </div>
-          <div class="flex shrink-0 items-center gap-2">
-            <!-- Plays the WAV saved when the voice was created — no synthesis, so
-                 no model load and no wait. That recording is also what later
-                 synthesis clones, so this is exactly how the voice will sound.
-                 Voices saved before previews existed have no file; re-saving them
-                 creates one (and makes them reproducible). -->
-            <button
-              class="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-              :aria-label="fillTemplate(languages.SETTINGS_SPEECH_PLAY_VOICE, { name: voice.name })"
-              :title="
-                voice.previewFilePath
-                  ? fillTemplate(languages.SETTINGS_SPEECH_PLAY_VOICE, { name: voice.name })
-                  : languages.SETTINGS_SPEECH_NO_PREVIEW_YET
-              "
-              :disabled="!voice.previewFilePath"
-              @click="togglePreview(voice)"
-            >
-              <span
-                class="svg-icon h-4 w-4"
-                :class="playingVoiceName === voice.name ? 'i-stop' : 'i-speaker'"
-              ></span>
-            </button>
-            <button
-              class="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-              :aria-label="
-                fillTemplate(languages.SETTINGS_SPEECH_EDIT_VOICE_NAME, { name: voice.name })
-              "
-              :title="fillTemplate(languages.SETTINGS_SPEECH_EDIT_VOICE_NAME, { name: voice.name })"
-              @click="editVoice(voice)"
-            >
-              <span class="svg-icon i-pen h-4 w-4"></span>
-            </button>
-            <button
-              class="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-destructive"
-              :aria-label="
-                fillTemplate(languages.SETTINGS_SPEECH_DELETE_VOICE, { name: voice.name })
-              "
-              :title="fillTemplate(languages.SETTINGS_SPEECH_DELETE_VOICE, { name: voice.name })"
-              @click="removeVoice(voice.name)"
-            >
-              <span class="svg-icon i-delete h-4 w-4"></span>
-            </button>
-          </div>
-        </li>
-      </ul>
+          </li>
+        </ul>
+      </TooltipProvider>
     </div>
   </div>
 </template>
@@ -169,6 +205,7 @@ import { useQwen3TextToSpeech } from '@/assets/js/store/qwen3TextToSpeech'
 import { useDialogStore } from '@/assets/js/store/dialogs'
 import { useErrors } from '@/assets/js/store/errors'
 import * as toast from '@/assets/js/toast'
+import { createAppError, isCancellation } from '@/assets/js/errors/appError'
 import { stableVoiceSeed } from '@/lib/ttsVoiceSeed'
 import { voicePreviewFileName, voicePreviewSentence } from '@/lib/ttsVoicePreview'
 import { fillTemplate } from '@/lib/fillTemplate'
@@ -306,7 +343,7 @@ async function saveCurrentVoice() {
     toast.success(fillTemplate(languages.SETTINGS_SPEECH_VOICE_SAVED, { name }))
   } catch (error) {
     // A cancelled model download is a decision, not a failure.
-    if (error instanceof Error && /cancel/i.test(error.message)) return
+    if (isCancellation(error)) return
     errors.report(error, {
       category: 'inference',
       code: 'inference/tts-failed',
@@ -346,7 +383,15 @@ async function playPreviewFile(filePath: string, voiceName: string) {
   const result = await window.electronAPI.readLocalAudioAsDataUri(filePath)
   if (editorUnmounted) return
   if (!result.success) {
-    toast.error(result.error)
+    errors.report(
+      createAppError({
+        category: 'file',
+        code: 'tts/voice-preview-read-failed',
+        userMessage: result.error,
+        technicalMessage: result.error,
+        context: { filePath },
+      }),
+    )
     return
   }
   const audio = new Audio(result.dataUri)

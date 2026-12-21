@@ -217,8 +217,9 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   is parsed, so an HTML error page is no JSON parse error.
 - The Hermes window has its own session partition: the app's session rewrites every `Origin` to
   `*`, which fails Hermes' same-origin sign-in.
-- The Session's hash route counts as open once the tab navigates to it (`did-navigate-in-page`),
-  not when its `loadURL` settles: a same-document load may resolve, abort or never settle.
+- The window lets the Webapp start on its start page (loaded, message box shown) before it sets
+  `location.hash` to the Session's route: starting directly on an API session's route crashes the
+  page process (white window). The route counts as open on `did-navigate-in-page`.
 - AIPG sets `model.persist_switch_by_default: true`, or a model picked in the Webapp's chat
   switches only that chat; a `model.default` equal to AIPG's last write is not a pick.
 - Webapp turns are mirrored by polling `/api/sessions` every 3 s while the Webapp serves; every

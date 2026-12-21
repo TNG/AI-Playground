@@ -7,6 +7,8 @@ export type HermesDashboardTarget = { launch: string; chat?: string }
 
 const SIGN_IN_TIMEOUT_MS = 15_000
 const ROUTE_TIMEOUT_MS = 15_000
+const WEBAPP_START_TIMEOUT_MS = 30_000
+const WEBAPP_START_POLL_MS = 250
 // Its own session: the app's rewrites every Origin to `*`, which fails Hermes' same-origin sign-in.
 const PARTITION = 'persist:hermes-dashboard'
 // Hermes has no setting for it, and its dismiss button only lasts the browser session.
@@ -40,7 +42,7 @@ export async function showHermesDashboard(
   if (!(await signedIn)) throw new Error('The Hermes window did not sign in')
   step('window signed in')
   if (!target.chat) return
-  await openRoute(window, target.chat)
+  await openRoute(window, target.chat, step)
   step("window is on the Session's route")
 }
 
@@ -136,31 +138,62 @@ function leftLaunchPage(window: BrowserWindow): Promise<boolean> {
   })
 }
 
-/**
- * Loads a hash route in the signed-in tab, done once the tab is on it: how a same-document
- * `loadURL` settles (resolves, ERR_ABORTED, or not at all) is not something to rely on.
- */
-function openRoute(window: BrowserWindow, url: string): Promise<void> {
+// The Webapp crashes its page when it starts directly on an API session's route, but opens it fine
+// once running: let it start on its start page, then switch routes inside the page.
+async function openRoute(
+  window: BrowserWindow,
+  url: string,
+  step: (message: string) => void,
+): Promise<void> {
   const { webContents } = window
+  await pageLoaded(webContents)
+  if (!(await webappStarted(webContents))) {
+    step('the Webapp showed no message box in time; switching to the Session anyway')
+  }
   const href = new URL(url).href
-  return new Promise((resolve, reject) => {
-    let failure: unknown = new Error('The Hermes window did not open the Session')
+  const reached = new Promise<void>((resolve, reject) => {
     const onNavigate = (_event: unknown, to: string) => {
       if (new URL(to).href === href) done()
     }
-    const timer = setTimeout(() => done(failure), ROUTE_TIMEOUT_MS)
-    function done(error?: unknown) {
+    const timer = setTimeout(
+      () => done(new Error('The Hermes window did not open the Session')),
+      ROUTE_TIMEOUT_MS,
+    )
+    function done(error?: Error) {
       clearTimeout(timer)
       webContents.off('did-navigate', onNavigate)
       webContents.off('did-navigate-in-page', onNavigate)
-      if (error === undefined) resolve()
-      else reject(error)
+      if (error) reject(error)
+      else resolve()
     }
     webContents.on('did-navigate', onNavigate)
     webContents.on('did-navigate-in-page', onNavigate)
-    window.loadURL(url).then(
-      () => done(),
-      (error: unknown) => (failure = error),
-    )
   })
+  await webContents.executeJavaScript(`location.hash = ${JSON.stringify(new URL(url).hash)}`)
+  await reached
+}
+
+function pageLoaded(webContents: BrowserWindow['webContents']): Promise<void> {
+  if (!webContents.isLoading()) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, WEBAPP_START_TIMEOUT_MS)
+    function done() {
+      clearTimeout(timer)
+      webContents.off('did-finish-load', done)
+      resolve()
+    }
+    webContents.on('did-finish-load', done)
+  })
+}
+
+async function webappStarted(webContents: BrowserWindow['webContents']): Promise<boolean> {
+  const deadline = Date.now() + WEBAPP_START_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    const started = await webContents
+      .executeJavaScript(`Boolean(document.querySelector('[role="textbox"]'))`)
+      .catch(() => false)
+    if (started) return true
+    await new Promise((resolve) => setTimeout(resolve, WEBAPP_START_POLL_MS))
+  }
+  return false
 }

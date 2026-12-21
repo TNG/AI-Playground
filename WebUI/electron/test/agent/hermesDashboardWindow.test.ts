@@ -1,18 +1,25 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Load = (window: FakeWindow, url: string) => Promise<void>
-
 type FakeWindow = {
   url: string
   loads: string[]
+  loading: boolean
+  scripts: string[]
   webContents: EventEmitter & { session: object; setWindowOpenHandler: () => void }
   loadURL: (url: string) => Promise<void>
 }
 
+// What the page answers: whether the Webapp shows its message box, and what a hash switch does.
+type Page = {
+  started: (window: FakeWindow) => boolean
+  switchHash: (window: FakeWindow, hash: string) => void
+}
+
 const fake = vi.hoisted(() => ({
   windows: [] as unknown[],
-  loadChat: undefined as unknown,
+  page: undefined as unknown,
+  startsLoading: false,
   logged: [] as { source: string; message: string }[],
 }))
 
@@ -27,12 +34,23 @@ vi.mock('electron', async () => {
   class BrowserWindow extends EventEmitter {
     url = ''
     loads: string[] = []
+    loading = false
+    scripts: string[] = []
     webContents = Object.assign(new EventEmitter(), {
       session: { setPermissionRequestHandler: () => {} },
       setWindowOpenHandler: () => {},
+      isLoading: () => this.loading,
+      executeJavaScript: async (code: string) => {
+        this.scripts.push(code)
+        const page = fake.page as Page
+        const hash = /^location\.hash = (".*")$/.exec(code)
+        if (hash) return page.switchHash(this as never, JSON.parse(hash[1]) as string)
+        return page.started(this as never)
+      },
     })
     constructor() {
       super()
+      this.loading = fake.startsLoading
       fake.windows.push(this)
     }
     isDestroyed = () => false
@@ -41,13 +59,9 @@ vi.mock('electron', async () => {
     focus = () => {}
     async loadURL(url: string): Promise<void> {
       this.loads.push(url)
-      if (new URL(url).pathname.startsWith('/webapp/launch')) {
-        // The launch page spends its ticket and replaces itself with the start page.
-        this.url = new URL('/', url).href
-        this.webContents.emit('did-navigate', {}, this.url)
-        return
-      }
-      return (fake.loadChat as Load)(this as unknown as FakeWindow, url)
+      // The launch page spends its ticket and replaces itself with the start page.
+      this.url = new URL('/', url).href
+      this.webContents.emit('did-navigate', {}, this.url)
     }
   }
   return { BrowserWindow, shell: { openExternal: async () => {} } }
@@ -71,60 +85,79 @@ function navigateInPage(window: FakeWindow, url: string) {
 const windowLog = () =>
   fake.logged.filter((line) => line.source === 'hermes-window').map((line) => line.message)
 
-const aborted = () => Object.assign(new Error('ERR_ABORTED (-3) loading'), { errno: -3 })
+const startedAfter = (polls: number): Page => {
+  let seen = 0
+  return { started: () => ++seen > polls, switchHash: switchInPage }
+}
+
+function switchInPage(window: FakeWindow, hash: string) {
+  navigateInPage(window, new URL(hash, window.url).href)
+}
 
 describe("opening a Harness Session's route in the Hermes window", () => {
   beforeEach(() => {
     fake.windows.length = 0
+    fake.startsLoading = false
   })
 
   afterEach(() => {
     vi.useRealTimers()
   })
 
-  it.each<[string, Load]>([
-    ['settles', async (window, url) => navigateInPage(window, url)],
-    [
-      'is aborted',
-      async (window, url) => {
-        navigateInPage(window, url)
-        throw aborted()
-      },
-    ],
-    [
-      'never settles',
-      (window, url) => {
-        navigateInPage(window, url)
-        return new Promise(() => {})
-      },
-    ],
-    [
-      'fails with another error',
-      async (window, url) => {
-        navigateInPage(window, url)
-        throw Object.assign(new Error('ERR_FAILED (-2) loading'), { errno: -2 })
-      },
-    ],
-  ])('arrives on the route in the signed-in tab when the hash load %s', async (_case, load) => {
-    fake.loadChat = load
+  it('lets the Webapp start on its start page, then switches to the route inside the page', async () => {
+    vi.useFakeTimers()
+    fake.page = startedAfter(3)
     const target = nextTarget()
 
-    await showHermesDashboard(target)
+    const opening = showHermesDashboard(target)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await opening
 
     const [window] = fake.windows as FakeWindow[]
-    expect(fake.windows).toHaveLength(1)
-    expect(window.loads).toEqual([target.launch, target.chat])
+    expect(window.loads).toEqual([target.launch])
+    expect(window.scripts.filter((code) => code.startsWith('location.hash'))).toEqual([
+      'location.hash = "#/session%201"',
+    ])
+    expect(window.scripts.slice(0, 4).every((code) => code.includes('[role="textbox"]'))).toBe(true)
     expect(window.url).toBe(target.chat)
+  })
+
+  it('waits for the start page to finish loading first', async () => {
+    fake.page = startedAfter(0)
+    fake.startsLoading = true
+    const target = nextTarget()
+
+    const opening = showHermesDashboard(target)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const [window] = fake.windows as FakeWindow[]
+    expect(window.scripts).toEqual([])
+    window.loading = false
+    window.webContents.emit('did-finish-load')
+    await opening
+
+    expect(window.url).toBe(target.chat)
+  })
+
+  it('still switches when the Webapp never shows its message box, and says so', async () => {
+    vi.useFakeTimers()
+    fake.page = { started: () => false, switchHash: switchInPage }
+    const target = nextTarget()
+    const steps: string[] = []
+
+    const opening = showHermesDashboard(target, (message) => steps.push(message))
+    await vi.advanceTimersByTimeAsync(60_000)
+    await opening
+
+    expect((fake.windows[0] as FakeWindow).url).toBe(target.chat)
+    expect(steps.some((message) => message.includes('no message box'))).toBe(true)
   })
 
   it('fails when the window never reaches the route', async () => {
     vi.useFakeTimers()
-    fake.loadChat = async () => {
-      throw aborted()
-    }
+    fake.page = { started: () => true, switchHash: () => {} }
 
     const opening = showHermesDashboard(nextTarget())
-    const failure = expect(opening).rejects.toMatchObject({ errno: -3 })
+    const failure = expect(opening).rejects.toThrow('did not open the Session')
     await vi.advanceTimersByTimeAsync(60_000)
     await failure
   })
@@ -137,7 +170,7 @@ describe("the Hermes window's own trouble, in the app log", () => {
   beforeEach(async () => {
     fake.windows.length = 0
     fake.logged.length = 0
-    fake.loadChat = async (target: FakeWindow, url: string) => navigateInPage(target, url)
+    fake.page = startedAfter(0)
     const target = nextTarget()
     launch = target.launch
     await showHermesDashboard({ launch })

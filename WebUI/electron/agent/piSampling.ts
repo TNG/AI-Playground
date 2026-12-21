@@ -27,7 +27,10 @@ export function createSamplingExtension(
       // Pi owns the shape of the request (model, messages, tools, stream); this
       // only adds the sampling fields on top.
       const payload = event.payload as Record<string, unknown>
-      const body = { ...payload, ...withoutThinkingForSummary(payload, sampling) }
+      const body = {
+        ...payload,
+        ...(isSummaryRequest(payload) ? summarySampling(sampling) : sampling),
+      }
       // A stale snapshot starts OVMS without the draft graph; asking for drafted
       // tokens then fails the request, so drop them until the launch is armed.
       if (body.num_assistant_tokens !== undefined && getMtpArmed && !getMtpArmed()) {
@@ -54,15 +57,11 @@ function isSummaryRequest(payload: Record<string, unknown>): boolean {
 }
 
 /**
- * A summary needs no reasoning, and Pi holds the turn open until compaction ends:
- * with thinking on, a small local model spent minutes per summary after the reply.
+ * The sampling bag with thinking off: a summary needs no reasoning, and Pi holds the turn open
+ * until compaction ends (a small local model spent minutes per summary with it on).
  */
-function withoutThinkingForSummary(
-  payload: Record<string, unknown>,
-  sampling: Record<string, unknown>,
-): Record<string, unknown> {
+export function summarySampling(sampling: Record<string, unknown>): Record<string, unknown> {
   const kwargs = sampling.chat_template_kwargs
   if (!kwargs || typeof kwargs !== 'object' || !('enable_thinking' in kwargs)) return sampling
-  if (!isSummaryRequest(payload)) return sampling
   return { ...sampling, chat_template_kwargs: { ...kwargs, enable_thinking: false } }
 }

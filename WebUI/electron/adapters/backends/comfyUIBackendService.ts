@@ -231,7 +231,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   readonly git = new GitService()
   healthEndpointUrl = `${this.baseUrl}/queue`
 
-  private readonly remoteUrl = 'https://github.com/comfyanonymous/ComfyUI.git'
+  private readonly remoteUrl = 'https://github.com/Comfy-Org/ComfyUI.git'
   private revision = getBundledComfyUiGitRefSync()
   private requestedRevision: string | null = null
   private environmentMismatchError: ErrorDetails | null = null
@@ -1434,6 +1434,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
         const managerNode = {
           username: 'Comfy-Org',
           repoName: 'ComfyUI-Manager',
+          gitRef: 'b10aa34f86330c69a60b86622031620aab84727b',
         }
         await downloadCustomNode(managerNode, this.serviceDir, {
           extraEnv: this.getTorchBackendEnv(),
@@ -1506,7 +1507,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   }
 
   private get torchBackendValue(): string {
-    if (this.comfyUiVariant === 'cuda') return 'cu128'
+    if (this.comfyUiVariant === 'cuda') return 'cu132'
     if (this.comfyUiVariant === 'cpu') return 'cpu'
     if (process.platform === 'win32') return 'xpu'
     if (process.platform === 'linux' && linuxHasIntelGpuRuntime()) return 'xpu'

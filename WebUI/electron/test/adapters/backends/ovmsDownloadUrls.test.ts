@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   buildOvmsCandidates,
   ovmsBuildId,
+  parseLinkedPythonVersion,
   parseOvmsServerVersion,
   parseUbuntuMajor,
   ubuntuDistroTargets,
@@ -23,6 +24,7 @@ describe('buildOvmsCandidates', () => {
     ).toEqual([
       `${STORAGE}/weekly/2026.4.0.e5e9afa2/ovms_windows_2026.4.0_python_on.zip`,
       `${STORAGE}/weekly/2026.4.0.e5e9afa2/ovms_windows_python_on.zip`,
+      `${STORAGE}/weekly/2026.4.0.e5e9afa2/ovms_windows.zip`,
     ])
   })
 
@@ -30,6 +32,7 @@ describe('buildOvmsCandidates', () => {
     expect(buildOvmsCandidates({ platform: 'win32', version: '2026.4.0', distros: [] })).toEqual([
       `${STORAGE}/2026.4.0/ovms_windows_2026.4.0_python_on.zip`,
       `${STORAGE}/2026.4.0/ovms_windows_python_on.zip`,
+      `${STORAGE}/2026.4.0/ovms_windows.zip`,
     ])
   })
 
@@ -41,14 +44,16 @@ describe('buildOvmsCandidates', () => {
       distros: ['ubuntu26', 'ubuntu24'],
     })
 
-    const pkg = (distro: string) => `ovms_${distro}_2026.4.0_python_on.tar.gz`
+    const urls = (pkg: string) => [
+      `https://github.com/openvinotoolkit/model_server/releases/download/v2026.4.0/${pkg}`,
+      `${STORAGE}/weekly/2026.4.0.e5e9afa2/${pkg}`,
+      `${STORAGE}/2026.4.0/${pkg}`,
+    ]
     expect(candidates).toEqual([
-      `https://github.com/openvinotoolkit/model_server/releases/download/v2026.4.0/${pkg('ubuntu26')}`,
-      `${STORAGE}/weekly/2026.4.0.e5e9afa2/${pkg('ubuntu26')}`,
-      `${STORAGE}/2026.4.0/${pkg('ubuntu26')}`,
-      `https://github.com/openvinotoolkit/model_server/releases/download/v2026.4.0/${pkg('ubuntu24')}`,
-      `${STORAGE}/weekly/2026.4.0.e5e9afa2/${pkg('ubuntu24')}`,
-      `${STORAGE}/2026.4.0/${pkg('ubuntu24')}`,
+      ...urls('ovms_ubuntu26_2026.4.0_python_on.tar.gz'),
+      ...urls('ovms_ubuntu26.tar.gz'),
+      ...urls('ovms_ubuntu24_2026.4.0_python_on.tar.gz'),
+      ...urls('ovms_ubuntu24.tar.gz'),
     ])
   })
 
@@ -62,6 +67,8 @@ describe('buildOvmsCandidates', () => {
     expect(candidates).toEqual([
       'https://github.com/openvinotoolkit/model_server/releases/download/v2026.4.0/ovms_ubuntu24_2026.4.0_python_on.tar.gz',
       `${STORAGE}/2026.4.0/ovms_ubuntu24_2026.4.0_python_on.tar.gz`,
+      'https://github.com/openvinotoolkit/model_server/releases/download/v2026.4.0/ovms_ubuntu24.tar.gz',
+      `${STORAGE}/2026.4.0/ovms_ubuntu24.tar.gz`,
     ])
   })
 
@@ -115,6 +122,26 @@ describe('ovmsBuildId', () => {
 
   it('is the bare version for a release', () => {
     expect(ovmsBuildId('2026.4.0')).toBe('2026.4.0')
+  })
+})
+
+describe('parseLinkedPythonVersion', () => {
+  it('reads the libpython a build links even when the host lacks it', () => {
+    const ldd = [
+      '\tlibopenvino.so.2700 => /opt/ovms/lib/libopenvino.so.2700 (0x00007f1)',
+      '\tlibpython3.14.so.1.0 => not found',
+      '\tlibxml2.so.16 => /lib/x86_64-linux-gnu/libxml2.so.16 (0x00007f2)',
+    ].join('\n')
+    expect(parseLinkedPythonVersion(ldd)).toBe('3.14')
+  })
+
+  it('reads a resolved libpython too', () => {
+    const ldd = '\tlibpython3.12.so.1.0 => /root/.local/share/uv/python/lib/libpython3.12.so.1.0'
+    expect(parseLinkedPythonVersion(ldd)).toBe('3.12')
+  })
+
+  it('has nothing to say when no libpython is linked', () => {
+    expect(parseLinkedPythonVersion('\tlibc.so.6 => /lib/libc.so.6')).toBeUndefined()
   })
 })
 

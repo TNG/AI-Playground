@@ -12,15 +12,19 @@ const { openHermesDashboard, wireHermesService } =
 const { hermesDashboardError } = await import('../../adapters/backends/hermesBackendService')
 const { onKernelEvent } = await import('../../kernel/kernelBus')
 import type { HermesBackendService } from '../../adapters/backends/hermesBackendService'
+import type { HermesDashboardTarget } from '../../agent/hermes/hermesDashboardWindow'
 import type { HermesDashboardPhase, HermesDashboardState } from '@/types/agentIpc'
 
-function fakeService(start: (onPhase: (phase: HermesDashboardPhase) => void) => Promise<string>) {
+function fakeService(
+  start: (onPhase: (phase: HermesDashboardPhase) => void) => Promise<string>,
+  access?: { headers: Record<string, string> },
+) {
   let running = false
   const service = {
     setIntegrationProvider: () => {},
     setDashboardHooks: () => {},
     dashboardIsRunning: () => running,
-    dashboardAccess: () => undefined,
+    dashboardAccess: () => access,
     ensureDashboard: vi.fn(async (onPhase: (phase: HermesDashboardPhase) => void) => {
       const url = await start(onPhase)
       running = true
@@ -48,7 +52,7 @@ describe('opening the Hermes dashboard', () => {
       return new Promise((resolve) => (finish = resolve))
     })
     const states = recordStates()
-    const openUrl = vi.fn(async (_url: string) => {})
+    const openUrl = vi.fn(async (_target: HermesDashboardTarget) => {})
 
     const clicks = [
       openHermesDashboard(undefined, openUrl),
@@ -60,12 +64,72 @@ describe('opening the Hermes dashboard', () => {
     await Promise.all(clicks)
 
     expect(openUrl).toHaveBeenCalledTimes(1)
-    expect(openUrl).toHaveBeenCalledWith('http://127.0.0.1:19100')
+    expect(openUrl).toHaveBeenCalledWith({ launch: 'http://127.0.0.1:19100' })
     expect(states).toEqual([
       { status: 'starting', phase: 'gateway' },
       { status: 'starting', phase: 'build' },
       { status: 'ready' },
     ])
+  })
+
+  it("opens a one-use launch link minted with the dashboard token, then the Session's chat", async () => {
+    const headers = { 'X-Hermes-Session-Token': 'secret' }
+    fakeService(async () => 'http://127.0.0.1:19100', { headers })
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) =>
+        String(input).endsWith('/api/webapp/window-ticket')
+          ? new Response(JSON.stringify({ ticket: 'tkt-1' }), { status: 200 })
+          : new Response('{}', { status: String(input).endsWith('/session-1') ? 200 : 404 }),
+      )
+    const open = vi.fn(async (_target: HermesDashboardTarget) => {})
+
+    await openHermesDashboard('session-1', open)
+    await openHermesDashboard('unknown', open)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:19100/api/webapp/window-ticket',
+      expect.objectContaining({ method: 'POST', headers }),
+    )
+    expect(open.mock.calls).toEqual([
+      [
+        {
+          launch: 'http://127.0.0.1:19100/webapp/launch#ticket=tkt-1',
+          chat: 'http://127.0.0.1:19100/chat?resume=session-1',
+        },
+      ],
+      [{ launch: 'http://127.0.0.1:19100/webapp/launch#ticket=tkt-1', chat: undefined }],
+    ])
+    fetchMock.mockRestore()
+  })
+
+  it('ends on the Session asked for last when one is asked for while the window opens', async () => {
+    fakeService(async () => 'http://127.0.0.1:19100', { headers: {} })
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) =>
+        String(input).endsWith('/api/webapp/window-ticket')
+          ? new Response(JSON.stringify({ ticket: 'tkt' }), { status: 200 })
+          : new Response('{}', { status: 200 }),
+      )
+    let release: () => void = () => {}
+    const opened: (string | undefined)[] = []
+    const open = vi.fn(async (target: HermesDashboardTarget) => {
+      opened.push(target.chat)
+      if (opened.length === 1) await new Promise<void>((resolve) => (release = resolve))
+    })
+
+    const first = openHermesDashboard('session-a', open)
+    await vi.waitFor(() => expect(opened).toHaveLength(1))
+    const second = openHermesDashboard('session-b', open)
+    release()
+    await Promise.all([first, second])
+
+    expect(opened).toEqual([
+      'http://127.0.0.1:19100/chat?resume=session-a',
+      'http://127.0.0.1:19100/chat?resume=session-b',
+    ])
+    fetchMock.mockRestore()
   })
 
   it('settles back to idle with the reason when the start fails', async () => {

@@ -25,11 +25,11 @@
     "useLookupTable": false
   },
   "requiredCustomNodes": [
-    "kijai/ComfyUI-KJNodes@086ac449a21e9f5e3b970313c2287713b67e8b95",
+    "kijai/ComfyUI-KJNodes@01cec8f4519e35fdbd4f3e40c8e72bcf3fe692db",
     "city96/ComfyUI-GGUF@6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
     "Lightricks/ComfyUI-LTXVideo@ced6bad92b82f90028e1e1fd5a37527302550fc5",
-    "Kosinkadink/ComfyUI-VideoHelperSuite@a7ce59e381934733bfae03b1be029756d6ce936d",
-    "evanspearman/ComfyMath@939bb813f1c0ace959b62f20bb2da47190c4e211"
+    "Kosinkadink/ComfyUI-VideoHelperSuite@079c7abc852394afeec2f516696b13372e23fb35",
+    "evanspearman/ComfyMath@c01177221c31b8e5fbc062778fc8254aeb541638"
   ],
   "requiredPythonPackages": [],
   "requiredModels": [

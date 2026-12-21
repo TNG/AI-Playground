@@ -8,8 +8,8 @@ import { connectKernelEventStream } from '@/assets/js/projection/kernelProjectio
 import type { KernelHermesModelPickedEvent } from '@/types/kernelEvents'
 
 /**
- * Keeps the open Hermes Session and Hermes' dashboard in step: a pick in the dashboard's model
- * picker becomes the Session's model, and the Session's model and tools serve the dashboard's chats.
+ * Keeps the open Hermes Session and Hermes' UI in step: a pick in Hermes' model picker becomes
+ * the Session's model, and the Session's model and tools serve the chats started in Hermes.
  */
 export const useHermesModelSync = defineStore('hermesModelSync', () => {
   const agentMode = useAgentMode()

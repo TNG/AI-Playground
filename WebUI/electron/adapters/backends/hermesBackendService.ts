@@ -93,7 +93,7 @@ export type HermesWebappReadiness = 'serving' | 'starting' | 'missing' | 'stale'
 
 /** What the integration layer hears about the dashboard, which AIPG does not drive. */
 export type HermesDashboardHooks = {
-  /** The dashboard's model picker wrote another `model.default`. */
+  /** Hermes' model picker (Webapp or dashboard) wrote another `model.default`. */
   onModelPicked?: (id: string) => void
   onDashboardRunning?: (running: boolean) => void
 }
@@ -145,6 +145,8 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private pythonUpgradeTried = false
   private configWatcher: fs.FSWatcher | null = null
   private configWatchTimer: ReturnType<typeof setTimeout> | null = null
+  /** The gateway whose run the config watcher spans: Hermes' Webapp picks models in it. */
+  private configGateway: ChildProcess | null = null
   private dashboardHooks: HermesDashboardHooks = {}
   /** Once per app run: a Webapp window's origin and sign-in must survive gateway restarts. */
   private webappPort: number | undefined = undefined
@@ -250,10 +252,10 @@ export class HermesBackendService extends LongLivedPythonApiService {
       : undefined
   }
 
-  /** The model the dashboard shows between runs; a running dashboard is told at once. */
+  /** The model Hermes' UI shows between runs; a running gateway is told at once. */
   async showModel(model: string): Promise<void> {
     this.runSettings = { ...this.runSettings, model }
-    if (this.writtenModel === model || !this.dashboardIsRunning()) return
+    if (this.writtenModel === model || this.currentStatus !== 'running') return
     await this.resolveConfigInputs()
     if (this.endpoints) this.writeRuntimeConfig(this.runSettings)
   }
@@ -468,6 +470,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.configWatchTimer = null
     this.configWatcher?.close()
     this.configWatcher = null
+    this.configGateway = null
   }
 
   private readPickedModel(): void {
@@ -542,9 +545,12 @@ export class HermesBackendService extends LongLivedPythonApiService {
       })
       apiProcess.on('exit', () => {
         this.appLogger.error(`encountered unexpected exit in ${this.name}.`, this.name)
+        if (this.configGateway === apiProcess) this.unwatchConfig()
         resolve(true)
       })
     })
+    this.configGateway = apiProcess
+    this.watchConfig()
     return { process: apiProcess, didProcessExitEarlyTracker }
   }
 
@@ -683,7 +689,6 @@ export class HermesBackendService extends LongLivedPythonApiService {
     child.once('exit', () => {
       if (this.dashboard?.process !== child) return
       this.dashboard = null
-      this.unwatchConfig()
       this.dashboardHooks.onDashboardRunning?.(false)
     })
     while (Date.now() < deadline) {
@@ -692,7 +697,6 @@ export class HermesBackendService extends LongLivedPythonApiService {
       }
       try {
         if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) {
-          this.watchConfig()
           this.dashboardHooks.onDashboardRunning?.(true)
           return url
         }
@@ -708,7 +712,6 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private async stopDashboard(): Promise<void> {
     const dashboard = this.dashboard
     this.dashboard = null
-    this.unwatchConfig()
     if (dashboard) {
       this.dashboardHooks.onDashboardRunning?.(false)
       await terminateProcessTree(dashboard.process, { name: this.name, appLogger: this.appLogger })
@@ -792,6 +795,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
     }
     await this.stopDashboard()
     const status = await super.stop()
+    this.unwatchConfig()
     await killStaleProcesses(
       [{ name: this.name, label: 'venv', executableDirs: this.orphanExecutableDirs() }],
       { excludePids: this.ownedPids(), appLogger: this.appLogger },

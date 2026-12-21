@@ -70,6 +70,8 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
       base_url: baseUrl,
       api_key: input.llm.key,
       context_length: Math.max(input.contextLength, HERMES_MIN_CONTEXT),
+      // Without it a pick in the Webapp switches only that chat, and never reaches the Session.
+      persist_switch_by_default: true,
     },
     providers: {
       [HERMES_PROXY_PROVIDER]: {

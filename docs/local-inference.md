@@ -208,6 +208,10 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   refuses window tickets). Hermes allows no port 0, so AIPG picks one in 19200-19299 once per app
   run and keeps it across gateway restarts, so a Webapp window keeps its origin and sign-in. The
   session token (`HERMES_DASHBOARD_SESSION_TOKEN`) is in the gateway's environment.
+- A model picked in Hermes' UI becomes the Session's model through `config.yaml`: AIPG sets
+  `model.persist_switch_by_default: true` (without it the Webapp's chat picker switches only that
+  chat) and watches the file while the gateway runs. A `model.default` equal to the one AIPG last
+  wrote is its own write, not a pick.
 - Install and update run `hermes webapp --build-only` (Hermes' own Node tooling, no weights); a
   failed build fails the install, since the gateway never builds the bundle. The Webapp counts as
   serving once `/api/status` stops answering 503 and `/` answers 200; 404 is a missing bundle, 503

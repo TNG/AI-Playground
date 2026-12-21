@@ -74,6 +74,10 @@ describe("Hermes' configured model", () => {
     })
   })
 
+  it("is saved by the Webapp's chat picker, which otherwise switches only its own chat", () => {
+    expect(buildHermesConfig(base).model).toMatchObject({ persist_switch_by_default: true })
+  })
+
   it('is read back from the JSON AIPG writes and the YAML the picker writes', () => {
     const json = JSON.stringify(buildHermesConfig({ ...base, model: 'llamaCPP/a.gguf' }))
     expect(configModelDefault(json)).toBe('llamaCPP/a.gguf')

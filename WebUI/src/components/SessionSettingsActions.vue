@@ -67,7 +67,11 @@ function resetToDefault() {
 function turnInFlight(): boolean {
   const preset = presets.activePresetWithVariant
   if (preset?.type === 'comfy')
-    return imageGeneration.processing || imageGeneration.queuedLabel !== null
+    return (
+      imageGeneration.processing ||
+      imageGeneration.preparing ||
+      imageGeneration.queuedLabel !== null
+    )
   if (preset?.type === 'chat' && preset.agentPreset) return agentMode.processing
   return openAiCompatibleChat.processing
 }

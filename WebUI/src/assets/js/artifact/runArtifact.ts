@@ -7,6 +7,7 @@ import {
   type GenerationSettings,
 } from '../store/imageGenerationPresets'
 import type { MediaItem } from '@/types/mediaItem'
+import type { DeviceChoice } from '@/types/chatIpc'
 import { usePresets, type ComfyInput, type ComfyUiPreset, type Preset } from '../store/presets'
 import { imageUrlToDataUri } from '@/lib/utils'
 import { cloneForIpc } from '@/lib/cloneForIpc'
@@ -60,6 +61,14 @@ export type ArtifactRequest = {
   }
   /** Workflow input values keyed `<nodeTitle>.<nodeInput>`, in place of the saved Attributes. */
   inputs?: Record<string, unknown>
+  /**
+   * Settings the panel captured before its preparation awaits, so a reset in
+   * that window cannot reach the already submitted turn. Absent fields keep
+   * today's live-store read (the chat media tools, Channels).
+   */
+  safetyCheck?: boolean
+  showPreview?: boolean
+  devices?: Record<string, DeviceChoice>
 }
 
 export type ArtifactRunContext = {
@@ -261,8 +270,8 @@ export async function runArtifact(
     preset,
     variantName,
     params,
-    imageGen.safetyCheck,
-    imageGen.showPreview,
+    request.safetyCheck ?? imageGen.safetyCheck,
+    request.showPreview ?? imageGen.showPreview,
   )
   const items: MediaItem[] = Array.from({ length: params.batchSize }, (_, i) => ({
     id: crypto.randomUUID(),
@@ -314,15 +323,15 @@ export async function runArtifact(
         // Main asks for missing models as the run joins the queue, so a run
         // waiting on that answer can give up its Turn Queue place.
         modelsConsented: false,
-        showPreview: imageGen.showPreview,
-        safetyCheck: imageGen.safetyCheck,
+        showPreview: request.showPreview ?? imageGen.showPreview,
+        safetyCheck: request.safetyCheck ?? imageGen.safetyCheck,
         keepModelsLoaded: useDeveloperSettings().keepModelsLoaded,
         conversationKey: ctx.conversationKey,
         // The tool activity's id lets queue events relabel it while parked.
         activityId: typeof ctx.parentActivityId === 'string' ? ctx.parentActivityId : undefined,
         sessionId: ctx.sessionId,
         // The Session's device picks for the backends this run may start.
-        devices: imageGen.runDeviceChoicesFor(settingsKey),
+        devices: request.devices ?? imageGen.runDeviceChoicesFor(settingsKey),
         // A panel run has no text model of its own; the Session's summary update needs
         // the Assistant preset's local model resolved here, where the stores are.
         ...(ctx.sessionId ? { summariser: turnSummariser() } : {}),

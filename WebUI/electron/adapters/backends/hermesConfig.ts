@@ -38,6 +38,8 @@ export type HermesConfigInput = {
    * one stamped below its own re-runs migrations, and one above it as written by a newer Hermes.
    */
   configVersion?: number
+  /** The gateway's Webapp listener; Hermes accepts no port 0 and reads it only at startup. */
+  webappPort?: number
 }
 
 /** `hermes-acp` minus everything that reads or writes the disk or runs code. */
@@ -97,6 +99,10 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
     // Hermes' default `smart` lets the local model approve the code and commands it asked to run;
     // `manual` sends each one to the run's client, and AIPG turns deny what they are asked.
     approvals: { mode: 'manual' },
+  }
+  if (input.webappPort !== undefined) {
+    // Another host or any public_url turns on Hermes' sign-in gate, which refuses window tickets.
+    config.webapp = { enabled: true, host: '127.0.0.1', port: input.webappPort, public_url: '' }
   }
   if (input.workspaceDir) config.terminal = { cwd: input.workspaceDir }
   if (input.toolSearch === false) config.tools = { tool_search: { enabled: 'off' } }

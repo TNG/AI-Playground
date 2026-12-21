@@ -194,6 +194,15 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   start processes there too (browser daemon, `http.server`), and on Windows any survivor locks the
   venv's `python.exe` so an update or reinstall fails with EPERM. Stop (and so uninstall and
   update) sweeps it after the tracked processes go; a gateway restart for a run does not.
+- The gateway also serves Hermes' Webapp: AIPG's `config.yaml` has a `webapp` block on
+  `127.0.0.1` with an empty `public_url` (either one otherwise turns on Hermes' sign-in gate, which
+  refuses window tickets). Hermes allows no port 0, so AIPG picks one in 19200-19299 once per app
+  run and keeps it across gateway restarts, so a Webapp window keeps its origin and sign-in. The
+  session token (`HERMES_DASHBOARD_SESSION_TOKEN`) is in the gateway's environment.
+- Install and update run `hermes webapp --build-only` (Hermes' own Node tooling, no weights); a
+  failed build fails the install, since the gateway never builds the bundle. The Webapp counts as
+  serving once `/api/status` stops answering 503 and `/` answers 200; 404 is a missing bundle, 503
+  a stale one (`webappReadiness`).
 - Hermes' orphans are every process whose executable lives in its venv, not a list of its own
   processes: agents start processes there too (browser daemon, `http.server`), and on Windows any
   survivor locks the venv's `python.exe` so an update or reinstall fails with EPERM. It matches the

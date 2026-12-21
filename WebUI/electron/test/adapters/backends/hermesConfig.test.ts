@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hermesShellEnv } from '../../../adapters/backends/hermesConfig'
+import { buildHermesConfig, hermesShellEnv } from '../../../adapters/backends/hermesConfig'
 
 const gitDir = 'C:\\AI Playground\\resources\\portable-git'
 const bundledBash = 'C:\\AI Playground\\resources\\portable-git\\bin\\bash.exe'
@@ -25,4 +25,21 @@ describe('hermesShellEnv', () => {
       expect(hermesShellEnv(os, '/usr/bin', undefined, () => true)).toEqual({})
     },
   )
+})
+
+describe("Hermes' Webapp in the config", () => {
+  const base = { llm: { url: 'http://127.0.0.1:1', key: 'k' }, contextLength: 131072 }
+
+  it('turns the Webapp on at the given port, on loopback and with no public address', () => {
+    expect(buildHermesConfig({ ...base, webappPort: 19234 }).webapp).toEqual({
+      enabled: true,
+      host: '127.0.0.1',
+      port: 19234,
+      public_url: '',
+    })
+  })
+
+  it('leaves the Webapp out while no port is picked', () => {
+    expect(buildHermesConfig(base)).not.toHaveProperty('webapp')
+  })
 })

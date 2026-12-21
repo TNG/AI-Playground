@@ -7,7 +7,7 @@
       id="mode-buttons"
       :role="pickerOnly ? undefined : 'group'"
       :aria-label="pickerOnly ? undefined : i18nState.PROMPT_BAR_MODE"
-      class="flex min-w-0 flex-1 gap-2 overflow-x-auto overflow-y-hidden"
+      class="relative flex min-w-0 flex-1 gap-2 overflow-x-auto overflow-y-hidden"
       @pointerleave="schedulePickerClose"
     >
       <Popover

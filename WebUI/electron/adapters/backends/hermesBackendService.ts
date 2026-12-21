@@ -18,7 +18,6 @@ import {
   killStaleProcesses,
   spawnBackend,
   terminateProcessTree,
-  type ProcessSignature,
 } from '../install/processLifecycle.ts'
 import { getBundledBackendVersionSync } from '../remoteUpdates.ts'
 import type { HermesDashboardPhase, HermesDashboardProblem } from '@/types/agentIpc'
@@ -203,8 +202,8 @@ export class HermesBackendService extends LongLivedPythonApiService {
    * Anything run from Hermes' venv: besides the gateway, dashboard and build, the agents start
    * their own (browser daemon, ad-hoc servers), and on Windows any of them locks the venv.
    */
-  orphanSignatures(): ProcessSignature[] {
-    return [[this.pythonEnvDir + path.sep]]
+  orphanExecutableDirs(): string[] {
+    return [this.pythonEnvDir]
   }
 
   ownedPids(): number[] {
@@ -679,7 +678,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
     await this.stopDashboard()
     const status = await super.stop()
     await killStaleProcesses(
-      [{ name: this.name, label: 'venv', signatures: this.orphanSignatures() }],
+      [{ name: this.name, label: 'venv', executableDirs: this.orphanExecutableDirs() }],
       { excludePids: this.ownedPids(), appLogger: this.appLogger },
     )
     return status

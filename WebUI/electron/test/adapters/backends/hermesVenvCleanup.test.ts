@@ -27,7 +27,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 const { HermesBackendService } = await import('../../../adapters/backends/hermesBackendService')
 const { LongLivedPythonApiService } = await import('../../../adapters/backends/service')
-const { killStaleProcesses } = await import('../../../adapters/install/processLifecycle')
+const { ApiServiceRegistryImpl } = await import('../../../adapters/backends/apiServiceRegistry')
 
 type Hermes = InstanceType<typeof HermesBackendService>
 
@@ -41,6 +41,8 @@ const table = posixTable([
   [101, 1, `${hermesPython} -m browser_harness.daemon`],
   [102, 1, `${hermesPython} -m http.server 8765`],
   [103, 1, `${path.join(hermesVenv, 'bin', 'hermes')} gateway run`],
+  [204, 1, `/usr/bin/code ${path.join(hermesVenv, 'lib', 'x.py')}`],
+  [205, 1, `/usr/local/bin/uv pip install --python ${hermesPython} x`],
   [201, 1, `${path.join(install, 'service', '.venv', 'bin', 'python')} -m http.server 8765`],
   [202, 1, `${path.join(install, 'hermes-agent', '.venv-old', 'bin', 'python')} -m x`],
   [203, 1, '/usr/bin/python3 -m http.server 8765'],
@@ -83,10 +85,12 @@ onPosix("Hermes' venv processes", () => {
     vi.restoreAllMocks()
   })
 
-  it('are all swept at startup, and nothing from another venv or the system', async () => {
+  it('are all swept at startup, and nothing that only names the venv or runs elsewhere', async () => {
     const killed = recordKills()
+    const registry = new ApiServiceRegistryImpl()
+    registry.register(hermes())
 
-    await killStaleProcesses([{ name: 'hermes-backend', signatures: hermes().orphanSignatures() }])
+    await registry.reapOrphansFromPreviousSession()
 
     expect(killed).toEqual([101, 102, 103])
   })

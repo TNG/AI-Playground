@@ -157,7 +157,12 @@ export type StaleProcessGroup = {
   name: string
   /** Optional extra label (e.g. 'ComfyUI') appended to the tag. */
   label?: string
-  signatures: readonly ProcessSignature[]
+  signatures?: readonly ProcessSignature[]
+  /**
+   * Directories whose processes all belong to the backend, matched on the executable: a
+   * process that merely names a path inside one in its arguments is spared.
+   */
+  executableDirs?: readonly string[]
 }
 
 export type KillStaleProcessesOptions = {
@@ -199,7 +204,7 @@ export async function killStaleProcesses(
     const tag = group.label ? `${group.name} ${group.label}` : group.name
     const pids = processes
       .filter(({ pid }) => pid !== process.pid && !excludePids.includes(pid))
-      .filter(({ commandLine }) => group.signatures.some((s) => matchesSignature(commandLine, s)))
+      .filter((entry) => belongsToGroup(entry, group))
       .map(({ pid }) => pid)
       .filter((pid) => !isOwnDescendant(pid, parents))
     if (pids.length === 0) continue
@@ -230,6 +235,28 @@ async function killStaleProcess(pid: number): Promise<void> {
   } catch (_e) {
     process.kill(pid, 'SIGKILL')
   }
+}
+
+function belongsToGroup(entry: ProcessEntry, group: StaleProcessGroup): boolean {
+  return (
+    (group.signatures ?? []).some((s) => matchesSignature(entry.commandLine, s)) ||
+    (group.executableDirs ?? []).some((dir) => runsFrom(entry, dir))
+  )
+}
+
+/**
+ * Does the process's executable live inside `dir`? Windows reports the executable; on POSIX
+ * only argv[0] is known, so a process started by a bare name found on PATH is not seen.
+ */
+function runsFrom(entry: ProcessEntry, dir: string): boolean {
+  const windows = process.platform === 'win32'
+  const fold = (s: string) => (windows ? s.toLowerCase() : s)
+  const executable = fold(entry.executablePath ?? entry.commandLine.replace(/^"/, ''))
+  const prefix = fold(dir.replace(/[\\/]+$/, ''))
+  if (!prefix || !executable.startsWith(prefix)) return false
+  const next = executable.charAt(prefix.length)
+  // The separator check keeps a sibling such as `.venv-old` out.
+  return next === '/' || (windows && next === '\\')
 }
 
 /** Do the fragments occur in this command line, in order? */
@@ -266,13 +293,13 @@ function isOwnDescendant(pid: number, parents: ReadonlyMap<number, number>): boo
   return false
 }
 
-type ProcessEntry = { pid: number; ppid: number; commandLine: string }
+type ProcessEntry = { pid: number; ppid: number; commandLine: string; executablePath?: string }
 
 async function snapshotProcesses(): Promise<ProcessEntry[]> {
   if (process.platform === 'win32') {
     const { stdout } = await execAsync(
       'powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process |' +
-        ' Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress"',
+        ' Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress"',
       { maxBuffer: 32 * 1024 * 1024 },
     )
     return parseWindowsSnapshot(stdout)
@@ -289,12 +316,21 @@ export function parseWindowsSnapshot(stdout: string): ProcessEntry[] {
   // ConvertTo-Json emits a bare object when the result holds a single item.
   const rows = Array.isArray(parsed) ? parsed : [parsed]
   return rows
-    .map((row) => row as { ProcessId?: number; ParentProcessId?: number; CommandLine?: string })
+    .map(
+      (row) =>
+        row as {
+          ProcessId?: number
+          ParentProcessId?: number
+          ExecutablePath?: string | null
+          CommandLine?: string | null
+        },
+    )
     .filter((row) => Number.isInteger(row.ProcessId))
     .map((row) => ({
       pid: row.ProcessId!,
       ppid: Number.isInteger(row.ParentProcessId) ? row.ParentProcessId! : 0,
       commandLine: row.CommandLine ?? '',
+      ...(row.ExecutablePath ? { executablePath: row.ExecutablePath } : {}),
     }))
 }
 

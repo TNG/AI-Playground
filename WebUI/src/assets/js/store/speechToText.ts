@@ -244,7 +244,7 @@ export const useSpeechToText = defineStore(
         if (!svc?.isSetUp) {
           throw new Error(
             'The standalone Whisper backend is not installed. Install it from ' +
-              'Settings → Installation Management, then try again.',
+              'App Settings → Component Manager, then try again.',
           )
         }
         let downloadPrompted = false
@@ -348,7 +348,7 @@ export const useSpeechToText = defineStore(
           if (hasFallback()) return { downloadPrompted: false }
           throw new Error(
             'OpenVINO backend is required for Speech To Text. Install it from ' +
-              'Settings → Installation Management, or configure a fallback endpoint.',
+              'App Settings → Component Manager, or configure a fallback endpoint.',
           )
         }
 

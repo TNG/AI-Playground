@@ -124,7 +124,7 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
     const info = backendServices.info.find((s) => s.serviceName === 'qwen3-tts-backend')
     if (!info?.isSetUp) {
       throw new Error(
-        'Text To Speech is not installed. Install it from Settings → Installation Management, then try again.',
+        'Text To Speech is not installed. Install it from App Settings → Component Manager, then try again.',
       )
     }
     await applySessionTtsDevice()
@@ -149,7 +149,7 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
           code: 'inference/tts-failed',
           userMessage:
             `Text To Speech failed to start — its environment may be incomplete. ` +
-            `Reinstall it from Settings → Installation Management, then try again.${hint}`,
+            `Reinstall it from App Settings → Component Manager, then try again.${hint}`,
         })
       }
     }

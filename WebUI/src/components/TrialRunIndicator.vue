@@ -9,7 +9,7 @@
           @click="open(runs[0].agentId)"
         >
           <span :class="dotClass(runs[0].waiting)" />
-          <span class="max-w-48 truncate">
+          <span v-if="!compact" class="max-w-48 truncate">
             {{ fillTemplate(i18n.AGENT_LIBRARY_TRIAL_RUN_INDICATOR, { name: runs[0].name }) }}
           </span>
         </button>
@@ -30,7 +30,7 @@
               "
             >
               <span :class="dotClass(anyWaiting)" />
-              <span>
+              <span v-if="!compact">
                 {{
                   fillTemplate(i18n.AGENT_LIBRARY_TRIAL_RUN_INDICATOR_MANY, { count: runs.length })
                 }}
@@ -64,6 +64,15 @@ import { useAgentTasks } from '@/assets/js/store/agentTasks'
 import { useAgentTrialRuns } from '@/assets/js/store/agentTrialRuns'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useUIStore } from '@/assets/js/store/ui'
+
+withDefaults(
+  defineProps<{
+    /** Dot-only pill for narrow headers; the tooltip keeps the full label. */ compact?: boolean
+  }>(),
+  {
+    compact: false,
+  },
+)
 import {
   DropdownMenu,
   DropdownMenuContent,

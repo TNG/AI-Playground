@@ -39,7 +39,7 @@
       <DemoModeIndicator />
     </div>
     <div class="flex shrink-0 items-center justify-between gap-5 self-stretch">
-      <TrialRunIndicator v-if="globalSetup.loadingState === 'running' && showIndicators" />
+      <TrialRunIndicator v-if="globalSetup.loadingState === 'running'" :compact="!showIndicators" />
       <TooltipProvider :delay-duration="200">
         <Tooltip
           v-if="

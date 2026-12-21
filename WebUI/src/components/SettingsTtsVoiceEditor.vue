@@ -2,15 +2,15 @@
   <div class="flex flex-col gap-4">
     <div>
       <SettingsHeading sub>{{
-        editingVoiceName
+        draft.editingName
           ? languages.SETTINGS_SPEECH_EDIT_VOICE
           : languages.SETTINGS_SPEECH_CREATE_VOICE
       }}</SettingsHeading>
       <p class="text-xs text-muted-foreground">
         {{ languages.SETTINGS_SPEECH_VOICE_EDITOR_INTRO }}
       </p>
-      <p v-if="editingVoiceName" class="pt-1 text-xs text-primary">
-        {{ fillTemplate(languages.SETTINGS_SPEECH_EDITING_VOICE, { name: editingVoiceName }) }}
+      <p v-if="draft.editingName" class="pt-1 text-xs text-primary">
+        {{ fillTemplate(languages.SETTINGS_SPEECH_EDITING_VOICE, { name: draft.editingName }) }}
         <button class="underline hover:text-foreground" @click="resetVoiceForm">
           {{ languages.SETTINGS_SPEECH_CREATE_NEW_VOICE_INSTEAD }}
         </button>
@@ -23,7 +23,7 @@
         <!-- No Enter-to-save: this button now generates and plays audio, which is
              too heavy an action to fire from a stray keypress in a text field. -->
         <Input
-          v-model="newVoiceName"
+          v-model="draft.name"
           type="text"
           :placeholder="languages.SETTINGS_SPEECH_VOICE_NAME_PLACEHOLDER"
           class="h-[30px] text-sm"
@@ -33,9 +33,9 @@
         <Label>{{ languages.SETTINGS_SPEECH_LANGUAGE }}</Label>
         <drop-down-new
           :title="languages.SETTINGS_SPEECH_LANGUAGE"
-          :value="newVoiceLanguage"
+          :value="draft.language"
           :items="languageItems"
-          @change="(v) => (newVoiceLanguage = v as Qwen3TtsLanguage)"
+          @change="(v) => (draft.language = v as Qwen3TtsLanguage)"
         ></drop-down-new>
       </div>
     </div>
@@ -43,7 +43,7 @@
     <div class="flex flex-col gap-1">
       <Label>{{ languages.SETTINGS_SPEECH_DESCRIPTION }}</Label>
       <Textarea
-        v-model="newVoiceInstruct"
+        v-model="draft.instruct"
         :placeholder="languages.SETTINGS_SPEECH_VOICE_DESCRIPTION_PLACEHOLDER"
         class="min-h-[72px] text-sm"
       />
@@ -66,13 +66,13 @@
         </TooltipProvider>
       </div>
       <random-number
-        v-model:value="newVoiceSeed"
+        v-model:value="draft.seed"
         :label="languages.SETTINGS_MODEL_SEED"
         :default="derivedSeed"
         :min="0"
         :max="2147483647"
         :scale="1"
-        @change:current="seedTouched = true"
+        @change:current="draft.seedTouched = true"
       ></random-number>
     </div>
 
@@ -180,35 +180,26 @@ const qwen3Tts = useQwen3TextToSpeech()
 const dialogs = useDialogStore()
 const errors = useErrors()
 
+// The draft lives in the qwen3 store so engine switches, settings tabs and dialog
+// closes — every one of them unmounts this editor — leave it intact.
+const draft = qwen3Tts.voiceDraft
+
 const languageItems = QWEN3_TTS_LANGUAGES.map((lang) => ({
   label: lang,
   value: lang,
   active: true,
 }))
 
-const newVoiceName = ref('')
-const newVoiceInstruct = ref('')
-const newVoiceLanguage = ref<Qwen3TtsLanguage>('Auto')
-const newVoiceSeed = ref(stableVoiceSeed('', ''))
-/**
- * Whether the user has taken the seed over (typed one, rolled the dice, or reset).
- * Until they do, the seed tracks the description — otherwise every voice created
- * without touching the row would share the one seed the empty form started with.
- */
-const seedTouched = ref(false)
-/** Name of the voice being edited, so saving knows it is replacing rather than adding. */
-const editingVoiceName = ref('')
-
 const canSaveVoice = computed(
-  () => newVoiceName.value.trim().length > 0 && newVoiceInstruct.value.trim().length > 0,
+  () => draft.name.trim().length > 0 && draft.instruct.trim().length > 0,
 )
 
 // The seed the current name + description imply. The seed row's reset button returns
 // here, which is also the seed a voice saved before the row existed already had.
-const derivedSeed = computed(() => stableVoiceSeed(newVoiceName.value, newVoiceInstruct.value))
+const derivedSeed = computed(() => stableVoiceSeed(draft.name, draft.instruct))
 
 watch(derivedSeed, (seed) => {
-  if (!seedTouched.value) newVoiceSeed.value = seed
+  if (!draft.seedTouched) draft.seed = seed
 })
 
 const savingVoice = ref(false)
@@ -220,30 +211,30 @@ const savingVoiceLabel = computed(() => {
 })
 
 function resetVoiceForm() {
-  newVoiceName.value = ''
-  newVoiceInstruct.value = ''
-  newVoiceLanguage.value = 'Auto'
-  newVoiceSeed.value = derivedSeed.value
-  seedTouched.value = false
-  editingVoiceName.value = ''
+  draft.name = ''
+  draft.instruct = ''
+  draft.language = 'Auto'
+  draft.seed = derivedSeed.value
+  draft.seedTouched = false
+  draft.editingName = ''
 }
 
 /** Load a saved voice back into the form so it can be adjusted and re-saved. */
 function editVoice(voice: Qwen3TtsSavedVoice) {
-  newVoiceName.value = voice.name
-  newVoiceInstruct.value = voice.instruct
-  newVoiceLanguage.value = voice.language ?? 'Auto'
+  draft.name = voice.name
+  draft.instruct = voice.instruct
+  draft.language = voice.language ?? 'Auto'
   // The loaded voice's pinned seed is the point of editing it — don't let the
   // description watcher overwrite it.
-  newVoiceSeed.value = voice.seed ?? stableVoiceSeed(voice.name, voice.instruct)
-  seedTouched.value = true
-  editingVoiceName.value = voice.name
+  draft.seed = voice.seed ?? stableVoiceSeed(voice.name, voice.instruct)
+  draft.seedTouched = true
+  draft.editingName = voice.name
 }
 
 async function removeVoice(name: string) {
   // Stop first: the preview file is about to be deleted from under the player.
   if (playingVoiceName.value === name) stopPreview()
-  if (editingVoiceName.value.toLowerCase() === name.toLowerCase()) resetVoiceForm()
+  if (draft.editingName.toLowerCase() === name.toLowerCase()) resetVoiceForm()
   await qwen3Tts.deleteVoice(name)
 }
 
@@ -258,10 +249,10 @@ async function removeVoice(name: string) {
  */
 async function saveCurrentVoice() {
   if (!canSaveVoice.value || savingVoice.value) return
-  const name = newVoiceName.value.trim()
-  const instruct = newVoiceInstruct.value.trim()
-  const language = newVoiceLanguage.value
-  const seed = newVoiceSeed.value
+  const name = draft.name.trim()
+  const instruct = draft.instruct.trim()
+  const language = draft.language
+  const seed = draft.seed
 
   // Overwriting is destructive (the old speaker is gone), so it needs a yes —
   // whether the user got here via Edit or by retyping an existing name.

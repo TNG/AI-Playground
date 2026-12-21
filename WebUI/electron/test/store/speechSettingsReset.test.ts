@@ -98,6 +98,14 @@ function driftEverything(): void {
     seed: 7,
     previewFilePath: 'voices/tammy.wav',
   })
+  qwen3Tts.voiceDraft = {
+    name: 'Tammy',
+    instruct: 'A calm voice',
+    language: 'English',
+    seed: 7,
+    seedTouched: true,
+    editingName: 'Tammy',
+  }
 
   speechToText.selectedSttEngine = 'external'
   speechToText.selectedOvmsModel = 'OpenVINO/whisper-small-int8-ov'
@@ -129,6 +137,13 @@ describe('useSpeechSettingsReset', () => {
     expect(qwen3Tts.defaultInstruct).toBe('')
     expect(qwen3Tts.defaultVoiceName).toBe('')
     expect(qwen3Tts.savedVoices.map((v) => v.name)).toEqual(['Tammy'])
+    expect(qwen3Tts.voiceDraft).toMatchObject({
+      name: '',
+      instruct: '',
+      language: 'Auto',
+      seedTouched: false,
+      editingName: '',
+    })
 
     expect(speechToText.selectedSttEngine).toBe('whisper')
     expect(speechToText.selectedOvmsModel).toBe(DEFAULT_WHISPER_OVMS_MODEL)

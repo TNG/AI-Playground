@@ -41,6 +41,22 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
   /** User-created named voice directions, reusable from settings, chat, and the agent. */
   const savedVoices = ref<Qwen3TtsSavedVoice[]>([])
 
+  function freshVoiceDraft() {
+    return {
+      name: '',
+      instruct: '',
+      language: 'Auto' as Qwen3TtsLanguage,
+      seed: stableVoiceSeed('', ''),
+      seedTouched: false,
+      editingName: '',
+    }
+  }
+  /**
+   * The half-written voice being drafted in settings. It outlives the editor,
+   * which engine switches, settings tabs and dialog closes all unmount.
+   */
+  const voiceDraft = ref(freshVoiceDraft())
+
   // Step 8 (§6.1): the default voice and the saved voice list are kernel-owned
   // preferences (preferences.json), hydrated before mount.
   const prefs = makeFileBackedPreference({
@@ -449,6 +465,7 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
     defaultMode.value = 'custom_voice'
     defaultInstruct.value = ''
     defaultVoiceName.value = ''
+    voiceDraft.value = freshVoiceDraft()
   }
 
   function resolveVoice(name: string): Qwen3TtsSavedVoice | undefined {
@@ -463,6 +480,7 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
     defaultInstruct,
     defaultVoiceName,
     savedVoices,
+    voiceDraft,
     modelRepoForMode,
     synthesize,
     saveWavToDisk,

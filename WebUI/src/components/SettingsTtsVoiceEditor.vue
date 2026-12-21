@@ -326,6 +326,9 @@ async function saveCurrentVoice() {
 // voices can never talk over each other.
 let previewAudio: HTMLAudioElement | null = null
 const playingVoiceName = ref('')
+// The engine switch can unmount this editor while a preview read is pending;
+// a playback started from that dead closure could never be stopped.
+let editorUnmounted = false
 
 function stopPreview() {
   if (previewAudio) {
@@ -338,8 +341,10 @@ function stopPreview() {
 
 /** Play a preview WAV off disk. No synthesis — the file is the saved take. */
 async function playPreviewFile(filePath: string, voiceName: string) {
+  if (editorUnmounted) return
   stopPreview()
   const result = await window.electronAPI.readLocalAudioAsDataUri(filePath)
+  if (editorUnmounted) return
   if (!result.success) {
     toast.error(result.error)
     return
@@ -361,5 +366,8 @@ function togglePreview(voice: Qwen3TtsSavedVoice) {
   void playPreviewFile(voice.previewFilePath, voice.name)
 }
 
-onUnmounted(stopPreview)
+onUnmounted(() => {
+  editorUnmounted = true
+  stopPreview()
+})
 </script>

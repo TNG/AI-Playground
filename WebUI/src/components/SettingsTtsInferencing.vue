@@ -175,7 +175,7 @@ async function refreshModelInstalled() {
 async function installModel() {
   installing.value = true
   try {
-    await qwen3Tts.ensureModelInstalled(qwen3Tts.defaultMode)
+    await qwen3Tts.ensureModelInstalled(qwen3Tts.defaultMode, { conversationKey: null })
     await refreshModelInstalled()
   } catch {
     // Cancellation / failure is surfaced by the download dialog itself.

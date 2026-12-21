@@ -78,15 +78,17 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
    * model-download popup only when that mode's model is missing. Custom-voice and
    * voice-design are separate models, so creating a designed voice never pulls the
    * custom-voice model and vice-versa. Resolves once installed; rejects if the user
-   * cancels or the download fails.
+   * cancels or the download fails. A settings panel passes `conversationKey: null`
+   * so its download is never attributed to a turn.
    */
   async function ensureModelInstalled(
     mode: Qwen3TtsSynthesisMode = defaultMode.value,
+    options?: { conversationKey?: string | null },
   ): Promise<void> {
     const models = useModels()
     const missing = await models.getMissingQwenTtsModels([modelRepoForMode(mode)])
     if (missing.length === 0) return
-    await requestDownload(missing).catch(
+    await requestDownload(missing, { conversationKey: options?.conversationKey }).catch(
       rethrowCancellationAs('Text To Speech model download was cancelled'),
     )
     await restartForDownloadedModel()

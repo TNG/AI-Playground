@@ -475,7 +475,7 @@ export const useModelLibrary = defineStore('modelLibrary', () => {
     const params = entriesToDownloadParams(entriesToDownload, models.getModelPath)
     if (params.length === 0) return
     try {
-      await requestDownload(params)
+      await requestDownload(params, { conversationKey: null })
       clearSelection()
     } catch {
       // Download declined or failed; either way the list may have changed.

@@ -27,7 +27,8 @@ vi.mock('@/assets/js/store/models', () => ({
   }),
 }))
 
-const requestDownload = vi.fn<() => Promise<void>>()
+const requestDownload =
+  vi.fn<(models: unknown, options?: { conversationKey?: string | null }) => Promise<void>>()
 vi.mock('@/assets/js/permissions/permissions', () => ({
   requestDownload,
   notify: vi.fn(),
@@ -107,5 +108,21 @@ describe('a failed speech-model download', () => {
     tts.selectedEngine = 'kokoro'
     const error = await failureOf(() => tts.ensureKokoroReady())
     expect(isCancellation(error)).toBe(false)
+  })
+})
+
+describe('the download owner scope', () => {
+  beforeEach(() => {
+    requestDownload.mockResolvedValue(undefined)
+  })
+
+  it('forwards a panel scope so a settings download is attributed to no turn', async () => {
+    await useQwen3TextToSpeech().ensureModelInstalled('voice_design', { conversationKey: null })
+    expect(requestDownload).toHaveBeenCalledWith(expect.anything(), { conversationKey: null })
+  })
+
+  it('leaves an unscoped download to turn-owner inference', async () => {
+    await useQwen3TextToSpeech().ensureModelInstalled()
+    expect(requestDownload).toHaveBeenCalledWith(expect.anything(), { conversationKey: undefined })
   })
 })

@@ -280,8 +280,8 @@ async function saveCurrentVoice() {
     // the preview. Fetch both now, at the one moment the user is deliberately making
     // a voice, so that using it never ambushes them with a download mid-chat.
     savingPhase.value = 'loading'
-    await qwen3Tts.ensureModelInstalled('voice_design')
-    await qwen3Tts.ensureModelInstalled('voice_clone')
+    await qwen3Tts.ensureModelInstalled('voice_design', { conversationKey: null })
+    await qwen3Tts.ensureModelInstalled('voice_clone', { conversationKey: null })
     if (!(await qwen3Tts.isModelLoaded('voice_design'))) {
       await qwen3Tts.ensureModelLoaded('voice_design')
     }

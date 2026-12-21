@@ -211,6 +211,8 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   `/#/<url-encoded id>` itself (the start page when `/api/sessions/<id>` 404s). The window has its
   own session partition: the app's session rewrites every `Origin` to `*`, which fails Hermes'
   same-origin sign-in. It is recreated only when the Webapp's origin changes.
+- The hash route counts as open once the tab navigates to it (`did-navigate-in-page`), not when
+  its `loadURL` settles: a same-document load may resolve, abort with ERR_ABORTED or never settle.
 - "Open Hermes" (`ensureWebapp`) builds a missing or stale bundle itself ("Preparing Hermes Agent's
   window…") and waits again: installs at the current pin predate the build step, and the wizard
   offers them no update. Only a failed build is a problem (`build`).

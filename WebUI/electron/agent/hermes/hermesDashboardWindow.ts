@@ -4,6 +4,7 @@ import { BrowserWindow, shell } from 'electron'
 export type HermesDashboardTarget = { launch: string; chat?: string }
 
 const SIGN_IN_TIMEOUT_MS = 15_000
+const ROUTE_TIMEOUT_MS = 15_000
 // Its own session: the app's rewrites every Origin to `*`, which fails Hermes' same-origin sign-in.
 const PARTITION = 'persist:hermes-dashboard'
 // Hermes has no setting for it, and its dismiss button only lasts the browser session.
@@ -29,12 +30,7 @@ export async function showHermesDashboard(target: HermesDashboardTarget): Promis
   window.show()
   window.focus()
   if (!(await signedIn)) throw new Error('The Hermes window did not sign in')
-  if (target.chat) {
-    // Interrupting the start page's own load is expected (-3, ERR_ABORTED).
-    await window.loadURL(target.chat).catch((error: { errno?: number }) => {
-      if (error.errno !== -3) throw error
-    })
-  }
+  if (target.chat) await openRoute(window, target.chat)
 }
 
 function createDashboardWindow(origin: string): BrowserWindow {
@@ -83,5 +79,34 @@ function leftLaunchPage(window: BrowserWindow): Promise<boolean> {
       resolve(result)
     }
     webContents.on('did-navigate', onNavigate)
+  })
+}
+
+/**
+ * Loads a hash route in the signed-in tab, done once the tab is on it: how a same-document
+ * `loadURL` settles (resolves, ERR_ABORTED, or not at all) is not something to rely on.
+ */
+function openRoute(window: BrowserWindow, url: string): Promise<void> {
+  const { webContents } = window
+  const href = new URL(url).href
+  return new Promise((resolve, reject) => {
+    let failure: unknown = new Error('The Hermes window did not open the Session')
+    const onNavigate = (_event: unknown, to: string) => {
+      if (new URL(to).href === href) done()
+    }
+    const timer = setTimeout(() => done(failure), ROUTE_TIMEOUT_MS)
+    function done(error?: unknown) {
+      clearTimeout(timer)
+      webContents.off('did-navigate', onNavigate)
+      webContents.off('did-navigate-in-page', onNavigate)
+      if (error === undefined) resolve()
+      else reject(error)
+    }
+    webContents.on('did-navigate', onNavigate)
+    webContents.on('did-navigate-in-page', onNavigate)
+    window.loadURL(url).then(
+      () => done(),
+      (error: unknown) => (failure = error),
+    )
   })
 }

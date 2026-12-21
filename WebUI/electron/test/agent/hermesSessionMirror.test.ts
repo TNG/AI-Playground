@@ -56,7 +56,7 @@ const {
   setDashboardToolNames,
 } = await import('../../agent/hermes/hermesDashboardResults')
 
-// Turns typed in Hermes' dashboard land in the session AIPG runs; the mirror copies them into
+// Turns typed in Hermes' Webapp land in the session AIPG runs; the mirror copies them into
 // its AIPG Session once, and never copies back a turn AIPG ran itself.
 
 const AIPG_TURN = [
@@ -68,7 +68,7 @@ const AIPG_TURN = [
     finish_reason: 'stop',
   },
 ]
-const DASHBOARD_TURN = [
+const WEBAPP_TURN = [
   { id: 3, role: 'user', content: 'haiku about giraffes' },
   {
     id: 4,
@@ -93,7 +93,7 @@ beforeEach(async () => {
   appended.length = 0
   settled.length = 0
   agentTurns.clear()
-  rows = [...AIPG_TURN, ...DASHBOARD_TURN]
+  rows = [...AIPG_TURN, ...WEBAPP_TURN]
   server = http.createServer((req, res) => {
     if (req.headers['x-hermes-session-token'] !== 'tok') {
       res.writeHead(401).end()
@@ -117,11 +117,11 @@ afterEach(async () => {
 
 describe('grouping a transcript into turns', () => {
   it('waits for a turn whose model still has a tool to call', () => {
-    expect(completeExchanges(DASHBOARD_TURN.slice(0, 3))).toEqual([])
-    expect(completeExchanges(DASHBOARD_TURN)).toHaveLength(1)
-    expect(
-      completeExchanges([...DASHBOARD_TURN, { id: 7, role: 'user', content: 'more' }]),
-    ).toEqual([expect.objectContaining({ ask: expect.objectContaining({ id: 3 }) })])
+    expect(completeExchanges(WEBAPP_TURN.slice(0, 3))).toEqual([])
+    expect(completeExchanges(WEBAPP_TURN)).toHaveLength(1)
+    expect(completeExchanges([...WEBAPP_TURN, { id: 7, role: 'user', content: 'more' }])).toEqual([
+      expect.objectContaining({ ask: expect.objectContaining({ id: 3 }) }),
+    ])
   })
 
   it('keeps a turn open across a reply that only announced its work, and drops the nudge', () => {
@@ -181,17 +181,17 @@ describe('grouping a transcript into turns', () => {
 
   it("skips Hermes' hidden scaffolding", () => {
     const hidden = { id: 7, role: 'user', content: 'nudge', display_kind: 'hidden' }
-    expect(completeExchanges([...DASHBOARD_TURN, hidden])).toHaveLength(1)
+    expect(completeExchanges([...WEBAPP_TURN, hidden])).toHaveLength(1)
   })
 
   it('starts a session never mirrored past the prompts its record already holds', () => {
-    expect(bootstrapWatermark([...AIPG_TURN, ...DASHBOARD_TURN], 1)).toBe(2)
-    expect(bootstrapWatermark([...AIPG_TURN, ...DASHBOARD_TURN], 2)).toBe(6)
+    expect(bootstrapWatermark([...AIPG_TURN, ...WEBAPP_TURN], 1)).toBe(2)
+    expect(bootstrapWatermark([...AIPG_TURN, ...WEBAPP_TURN], 2)).toBe(6)
   })
 })
 
 describe('mirroring a Hermes session', () => {
-  it('copies a dashboard turn into its AIPG Session and History, once', async () => {
+  it('copies a Webapp turn into its AIPG Session and History, once', async () => {
     await mirrorHermesSession('s1', access)
 
     expect(appended).toHaveLength(1)
@@ -218,7 +218,7 @@ describe('mirroring a Hermes session', () => {
     expect(appended).toHaveLength(1)
   })
 
-  it("shows the media a dashboard turn's AIPG tool made, through Hermes' tool search", async () => {
+  it("shows the media a Webapp turn's AIPG tool made, through Hermes' tool search", async () => {
     const full = {
       content: [{ type: 'text', text: 'Saved images/cheese.png' }],
       details: { items: [{ path: 'images/cheese.png' }] },
@@ -289,7 +289,7 @@ describe('mirroring a Hermes session', () => {
 describe("finding a turn's prompt row", () => {
   it('records the row an AIPG turn stored its prompt as', async () => {
     watermarks.set('s1', 2)
-    rows = [...AIPG_TURN, ...DASHBOARD_TURN]
+    rows = [...AIPG_TURN, ...WEBAPP_TURN]
     await markHermesSessionMirrored('s1', access, { turnId: 't2', input: 'haiku about giraffes' })
     expect(await hermesTurnRow('s1', 't2')).toBe(3)
   })
@@ -306,7 +306,7 @@ describe("finding a turn's prompt row", () => {
     expect(picked?.id).toBe(8)
   })
 
-  it("reads a mirrored dashboard turn's row from its turn id", async () => {
+  it("reads a mirrored Webapp turn's row from its turn id", async () => {
     expect(await hermesTurnRow('s1', 'hermes-s1-3')).toBe(3)
     expect(await hermesTurnRow('s1', 'some-aipg-turn')).toBeUndefined()
   })

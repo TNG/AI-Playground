@@ -51,6 +51,7 @@ function hermes(): Hermes {
     git: { dir: path.join(home, 'git') },
     pythonUpgradeTried: true,
     dashboardToken: 'session-token',
+    dashboardHooks: {},
   })
 }
 
@@ -196,5 +197,58 @@ describe('whether the gateway serves its Webapp', () => {
     const service = await runningGateway()
     answers = { status: 503, root: 503 }
     expect(await service.waitForWebapp({ pollMs: 5, timeoutMs: 30 })).toBe('starting')
+  })
+})
+
+describe('telling the integration whether the Webapp serves', () => {
+  let serving: boolean[]
+
+  async function watchedGateway(): Promise<Hermes> {
+    const service = hermes()
+    serving = []
+    service.setDashboardHooks({ onWebappServing: (value) => serving.push(value) })
+    await service.prepareRun({})
+    service.currentStatus = 'running'
+    return service
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 200 })),
+    )
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('says so once when a check finds it serving, and again only when that changes', async () => {
+    const service = await watchedGateway()
+    await service.webappReadiness()
+    await service.webappReadiness()
+    vi.mocked(fetch).mockResolvedValue(new Response('', { status: 503 }))
+    await service.webappReadiness()
+    expect(serving).toEqual([true, false])
+  })
+
+  it('says it stopped serving when the gateway restarts or stops', async () => {
+    const service = await watchedGateway()
+    await service.webappReadiness()
+    await service.spawnAPIProcess()
+    expect(serving).toEqual([true, false])
+    await service.webappReadiness()
+    vi.spyOn(Object.getPrototypeOf(HermesBackendService.prototype), 'stop').mockResolvedValue(
+      'stopped',
+    )
+    await service.stop()
+    expect(serving).toEqual([true, false, true, false])
+  })
+
+  it('checks the Webapp whenever the gateway is started, so the mirror follows a restart', async () => {
+    const service = await watchedGateway()
+    vi.spyOn(Object.getPrototypeOf(HermesBackendService.prototype), 'start').mockResolvedValue(
+      'running',
+    )
+    expect(await service.start()).toBe('running')
+    await vi.waitFor(() => expect(serving).toEqual([true]))
   })
 })

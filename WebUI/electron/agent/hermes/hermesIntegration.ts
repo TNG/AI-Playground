@@ -110,7 +110,7 @@ export function hermesIntegration(): Promise<HermesIntegration> {
   return integration
 }
 
-// ── Turns typed in the dashboard: mirrored into their AIPG Session while it runs ──
+// ── Turns typed in the Webapp: mirrored into their AIPG Session while the gateway serves it ──
 
 let mirrorPoll: ReturnType<typeof setInterval> | null = null
 let polling = false
@@ -120,7 +120,7 @@ async function pollMirror(): Promise<void> {
   if (polling) return
   polling = true
   try {
-    const access = service?.dashboardAccess()
+    const access = service?.webappAccess()
     if (!access) return
     for (const session of await recentHermesSessions(access)) {
       if (seenStamps.get(session.id) === session.stamp) continue
@@ -152,8 +152,8 @@ export function wireHermesService(next: HermesBackendService): void {
   })
   next.setDashboardHooks({
     onModelPicked: (id) => void emitPick(id),
-    onDashboardRunning: (running) => {
-      if (running) {
+    onWebappServing: (serving) => {
+      if (serving) {
         startMirrorPoll()
         return
       }

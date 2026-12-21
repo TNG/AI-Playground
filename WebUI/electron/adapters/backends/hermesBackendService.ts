@@ -96,6 +96,8 @@ export type HermesDashboardHooks = {
   /** Hermes' model picker (Webapp or dashboard) wrote another `model.default`. */
   onModelPicked?: (id: string) => void
   onDashboardRunning?: (running: boolean) => void
+  /** The gateway started or stopped serving its Webapp. */
+  onWebappServing?: (serving: boolean) => void
 }
 
 export type HermesRunSettings = {
@@ -151,6 +153,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   /** Once per app run: a Webapp window's origin and sign-in must survive gateway restarts. */
   private webappPort: number | undefined = undefined
   private webappServing = false
+  private webappCheck: Promise<HermesWebappReadiness> | null = null
 
   constructor(name: BackendServiceName, port: number, win: BrowserWindow, settings: LocalSettings) {
     super(name, port, win, settings)
@@ -224,8 +227,27 @@ export class HermesBackendService extends LongLivedPythonApiService {
     const root = status === undefined || status === 503 ? undefined : await statusOf('/')
     const readiness: HermesWebappReadiness =
       root === 200 ? 'serving' : root === 404 ? 'missing' : root === 503 ? 'stale' : 'starting'
-    this.webappServing = readiness === 'serving'
+    this.setWebappServing(readiness === 'serving')
     return readiness
+  }
+
+  private setWebappServing(serving: boolean): void {
+    if (Boolean(this.webappServing) === serving) return
+    this.webappServing = serving
+    this.dashboardHooks.onWebappServing?.(serving)
+  }
+
+  /** Every start checks the Webapp in the background, so the integration hears it serve again. */
+  async start(): Promise<BackendStatus> {
+    const status = await super.start()
+    if (status === 'running' && !this.webappServing) {
+      this.webappCheck ??= this.waitForWebapp()
+        .catch((): HermesWebappReadiness => 'stopped')
+        .finally(() => {
+          this.webappCheck = null
+        })
+    }
+    return status
   }
 
   /** Polls a starting gateway until its Webapp serves or cannot; `starting` after the timeout. */
@@ -522,7 +544,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
     didProcessExitEarlyTracker: Promise<boolean>
   }> {
     this.apiKey = randomBytes(32).toString('hex')
-    this.webappServing = false
+    this.setWebappServing(false)
     this.gatewayToolCatalog = this.pendingToolCatalog
     this.gatewayWorkspaceDir = this.runSettings.workspaceDir
     this.gatewayToolSearch = this.runSettings.toolSearch
@@ -545,7 +567,10 @@ export class HermesBackendService extends LongLivedPythonApiService {
       })
       apiProcess.on('exit', () => {
         this.appLogger.error(`encountered unexpected exit in ${this.name}.`, this.name)
-        if (this.configGateway === apiProcess) this.unwatchConfig()
+        if (this.configGateway === apiProcess) {
+          this.unwatchConfig()
+          this.setWebappServing(false)
+        }
         resolve(true)
       })
     })
@@ -796,6 +821,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
     await this.stopDashboard()
     const status = await super.stop()
     this.unwatchConfig()
+    this.setWebappServing(false)
     await killStaleProcesses(
       [{ name: this.name, label: 'venv', executableDirs: this.orphanExecutableDirs() }],
       { excludePids: this.ownedPids(), appLogger: this.appLogger },

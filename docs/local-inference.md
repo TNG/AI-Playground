@@ -216,6 +216,12 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   failed build fails the install, since the gateway never builds the bundle. The Webapp counts as
   serving once `/api/status` stops answering 503 and `/` answers 200; 404 is a missing bundle, 503
   a stale one (`webappReadiness`).
+- Turns typed in the Webapp are mirrored into their AIPG Session by polling the Webapp listener's
+  `/api/sessions` every 3 s with the session token while the gateway serves the Webapp
+  (`onWebappServing`). Every gateway start checks the Webapp in the background, so the poll
+  follows a restart without "Open Hermes"; a restart or stop ends it, clears its seen stamps and
+  drops "Open Hermes" back to idle. An AIPG turn moves the watermark past its own rows, so those
+  are never copied back.
 - Hermes' orphans are every process whose executable lives in its venv, not a list of its own
   processes: agents start processes there too (browser daemon, `http.server`), and on Windows any
   survivor locks the venv's `python.exe` so an update or reinstall fails with EPERM. It matches the

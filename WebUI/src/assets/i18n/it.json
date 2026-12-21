@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "Riconoscimento vocale",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "Voci personalizzate",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Ripristina le impostazioni vocali ai valori predefiniti",
+  "SETTINGS_SPEECH_RESET_BUSY": "Attendi che la registrazione o la trascrizione termini prima di ripristinare le impostazioni vocali.",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Impostazioni vocali ripristinate ai valori predefiniti",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Installa il backend di sintesi vocale da Impostazioni app → Gestione componenti per abilitare la sintesi vocale.",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "Il modello per le voci create non è ancora installato.",

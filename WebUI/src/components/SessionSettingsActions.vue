@@ -55,9 +55,9 @@ function saveAsDefault() {
   if (sessionSettings.saveAsDefault()) toast.success(languages.SESSION_SETTINGS_SAVED_AS_DEFAULT)
 }
 
-function resetToDefault() {
+async function resetToDefault() {
   const inFlight = turnInFlight()
-  if (!sessionSettings.resetToDefault()) return
+  if (!(await sessionSettings.resetToDefault())) return
   emit('reset')
   // The toast stage holds a single toast, so the in-flight case must not fire a second one.
   if (inFlight) toast.warning(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT)
@@ -76,12 +76,12 @@ function turnInFlight(): boolean {
   return openAiCompatibleChat.processing
 }
 
-function onFactoryReset() {
+async function onFactoryReset() {
   if (!props.factoryReset) return
   const inFlight = turnInFlight()
-  if (!sessionSettings.restoreFactoryDefaults(props.factoryReset)) return
+  if (!(await sessionSettings.restoreFactoryDefaults(props.factoryReset))) return
   // The toast stage holds a single toast, so the in-flight case must not fire a second one.
   if (inFlight) toast.warning(languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT)
-  else toast.success(languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED)
+  else toast.success(languages.FACTORY_DEFAULTS_RESTORED)
 }
 </script>

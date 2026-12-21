@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "Sprache-zu-Text",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "Benutzerdefinierte Stimmen",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Spracheinstellungen auf Standard zurücksetzen",
+  "SETTINGS_SPEECH_RESET_BUSY": "Warte, bis die Aufnahme oder Transkription abgeschlossen ist, bevor du die Spracheinstellungen zurücksetzt.",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Spracheinstellungen auf Standard zurückgesetzt",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Installieren Sie das Text-zu-Sprache-Backend über App-Einstellungen → Komponentenverwaltung, um die Sprachsynthese zu aktivieren.",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "Das Modell für erstellte Stimmen ist noch nicht installiert.",

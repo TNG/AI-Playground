@@ -3,7 +3,14 @@ import { createPinia, setActivePinia } from 'pinia'
 
 // App Settings → Speech owns the speech reset: resetAllSpeechSettings snaps
 // both sides with no audio preset active. Created voices and the external
-// endpoint credentials are user data (ADR-0004) and must survive it.
+// endpoint credentials are user data (ADR-0004) and must survive it. A
+// recording or transcription in flight keeps the engine it prepared.
+
+const audioRecorderApi = vi.hoisted(() => ({ isRecording: false, isTranscribing: false }))
+
+vi.mock('@/assets/js/store/audioRecorder', () => ({
+  useAudioRecorder: () => audioRecorderApi,
+}))
 
 vi.mock('@/assets/js/speech/speechIO', () => ({ stopSpeaking: vi.fn() }))
 
@@ -116,6 +123,8 @@ function driftEverything(): void {
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.mocked(stopSpeaking).mockClear()
+  audioRecorderApi.isRecording = false
+  audioRecorderApi.isTranscribing = false
 })
 
 describe('useSpeechSettingsReset', () => {
@@ -157,5 +166,31 @@ describe('useSpeechSettingsReset', () => {
 
     expect(useTextToSpeech().fallback).toEqual(TTS_FALLBACK)
     expect(useSpeechToText().fallback).toEqual(STT_FALLBACK)
+  })
+
+  it('refuses the reset while a recording or transcription is in flight', () => {
+    driftEverything()
+
+    audioRecorderApi.isRecording = true
+    expect(useSpeechSettingsReset().resetAllSpeechSettings()).toBe(false)
+    audioRecorderApi.isRecording = false
+    audioRecorderApi.isTranscribing = true
+    expect(useSpeechSettingsReset().resetAllSpeechSettings()).toBe(false)
+    audioRecorderApi.isTranscribing = false
+
+    expect(stopSpeaking).not.toHaveBeenCalled()
+    expect(useTextToSpeech().selectedEngine).toBe('kokoro')
+    expect(useSpeechToText().selectedSttEngine).toBe('external')
+  })
+
+  it('resets once the recorder is idle again', () => {
+    driftEverything()
+
+    audioRecorderApi.isTranscribing = true
+    expect(useSpeechSettingsReset().resetAllSpeechSettings()).toBe(false)
+    audioRecorderApi.isTranscribing = false
+    expect(useSpeechSettingsReset().resetAllSpeechSettings()).toBe(true)
+
+    expect(useSpeechToText().selectedSttEngine).toBe('whisper')
   })
 })

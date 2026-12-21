@@ -1,4 +1,5 @@
 import { computed, watch } from 'vue'
+import { useAudioRecorder } from '@/assets/js/store/audioRecorder'
 import { usePresets, type ChatPreset } from '@/assets/js/store/presets'
 import { useProductMode } from '@/assets/js/store/productMode'
 import { useQwen3TextToSpeech } from '@/assets/js/store/qwen3TextToSpeech'
@@ -29,13 +30,21 @@ export function useSpeechSettingsReset() {
   const textToSpeech = useTextToSpeech()
   const qwen3Tts = useQwen3TextToSpeech()
   const speechToText = useSpeechToText()
+  const audioRecorder = useAudioRecorder()
 
-  /** Resets both sides with no audio preset active (App Settings → Speech). */
-  function resetAllSpeechSettings(): void {
+  /**
+   * Resets both sides with no audio preset active (App Settings → Speech). Created voices
+   * and endpoint credentials are user data, so they survive. A recording or transcription
+   * in flight keeps the engine it prepared: resetting under it would reroute its endpoint
+   * resolution, so a busy recorder refuses the reset.
+   */
+  function resetAllSpeechSettings(): boolean {
+    if (audioRecorder.isRecording || audioRecorder.isTranscribing) return false
     stopSpeaking()
     textToSpeech.resetToDefaults()
     qwen3Tts.resetToDefaults()
     speechToText.resetToDefaults()
+    return true
   }
 
   return { resetAllSpeechSettings }

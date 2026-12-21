@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "Speech to Text",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "Custom voices",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Reset speech settings to default",
+  "SETTINGS_SPEECH_RESET_BUSY": "Wait for the recording or transcription to finish before resetting speech settings.",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Speech settings reset to default",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Install the Text To Speech backend from App Settings → Component Manager to enable speech synthesis.",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "The model for created voices isn't installed yet.",

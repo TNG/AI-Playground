@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "음성 텍스트 변환",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "사용자 지정 음성",
   "SETTINGS_SPEECH_RESET_DEFAULT": "음성 설정을 기본값으로 재설정",
+  "SETTINGS_SPEECH_RESET_BUSY": "음성 설정을 재설정하기 전에 녹음 또는 전사가 완료될 때까지 기다려 주세요.",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "음성 설정을 기본값으로 재설정했습니다",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "앱 설정 → 구성 요소 관리자에서 텍스트 음성 변환 백엔드를 설치하여 음성 합성을 활성화하세요.",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "생성한 음성용 모델이 아직 설치되지 않았습니다.",

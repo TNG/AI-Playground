@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "語音轉文字",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "自訂聲音",
   "SETTINGS_SPEECH_RESET_DEFAULT": "將語音設定還原為預設值",
+  "SETTINGS_SPEECH_RESET_BUSY": "重設語音設定前，請等待錄音或轉錄完成。",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "已將語音設定還原為預設值",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "從 應用程式設定 → 元件管理員 安裝文字轉語音後端以啟用語音合成。",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "建立聲音所需的模型尚未安裝。",

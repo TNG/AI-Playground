@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "Konuşmadan metne",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "Özel sesler",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Konuşma ayarlarını varsayılana sıfırla",
+  "SETTINGS_SPEECH_RESET_BUSY": "Konuşma ayarlarını sıfırlamadan önce kaydın veya transkripsiyonun bitmesini bekleyin.",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Konuşma ayarları varsayılana sıfırlandı",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Konuşma sentezini etkinleştirmek için Metinden konuşmaya arka ucunu Uygulama Ayarları → Bileşen Yöneticisi'nden yükleyin.",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "Oluşturulan sesler için model henüz yüklü değil.",

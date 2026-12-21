@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "Voz a texto",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "Voces personalizadas",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Restablecer la configuración de voz a los valores predeterminados",
+  "SETTINGS_SPEECH_RESET_BUSY": "Espera a que termine la grabación o la transcripción antes de restablecer la configuración de voz.",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Configuración de voz restablecida a los valores predeterminados",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Instala el backend de texto a voz desde Ajustes de la app → Administrador de componentes para activar la síntesis de voz.",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "El modelo para las voces creadas aún no está instalado.",

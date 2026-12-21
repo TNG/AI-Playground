@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "音声書き起こし",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "カスタム音声",
   "SETTINGS_SPEECH_RESET_DEFAULT": "音声設定をデフォルトに戻す",
+  "SETTINGS_SPEECH_RESET_BUSY": "音声設定をリセットする前に、録音または文字起こしが完了するまでお待ちください。",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "音声設定をデフォルトに戻しました",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "アプリ設定 → コンポーネント マネージャー からテキスト読み上げバックエンドをインストールして、音声合成を有効にしてください。",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "作成した音声用のモデルはまだインストールされていません。",

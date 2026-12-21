@@ -329,9 +329,8 @@ describe('Session Settings for every preset', () => {
     expect(fakes.comfy.seed).toBe(7)
 
     fakes.comfy.setSeed(9)
-    store.resetToDefault()
+    await store.resetToDefault()
     expect(fakes.comfy.seed).toBe(7)
-    await flushPromises()
     const bag = (await onDisk(sessions.openSessionId!))['Fast Image'] as {
       bags: Record<string, unknown>
     }
@@ -349,17 +348,17 @@ describe('Session Settings for every preset', () => {
 
     // What the settings components wire to their factory-reset button: the store drops
     // the Session's bag, then the preset's resetDefaults clears the Default Settings and
-    // reloads, re-seeding the Session from them.
-    expect(
+    // reloads, re-seeding the Session from them. Success settles both persistence owners,
+    // so the bag is on disk once the call resolves.
+    await expect(
       store.restoreFactoryDefaults(() => {
         fakes.comfy.settingsPerPreset['Fast Image:Fast'] = { seed: 42 }
         fakes.comfy.loadSettingsForActivePreset()
       }),
-    ).toBe(true)
+    ).resolves.toBe(true)
 
     expect(fakes.comfy.seed).toBe(42)
     expect(fakes.comfy.settingsPerPreset['Fast Image:Fast']).toEqual({ seed: 42 })
-    await flushPromises()
     expect(await onDisk(sessions.openSessionId!)).toEqual({
       'Fast Image': {
         variant: 'Fast',

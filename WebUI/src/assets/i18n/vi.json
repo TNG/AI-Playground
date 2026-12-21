@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "Chuyển giọng nói thành văn bản",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "Giọng nói tùy chỉnh",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Đặt lại cài đặt giọng nói về mặc định",
+  "SETTINGS_SPEECH_RESET_BUSY": "Hãy đợi bản ghi âm hoặc bản transcribe hoàn tất trước khi đặt lại cài đặt giọng nói.",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Đã đặt lại cài đặt giọng nói về mặc định",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Cài đặt backend chuyển văn bản thành giọng nói từ Cài đặt ứng dụng → Trình quản lý thành phần để bật tổng hợp giọng nói.",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "Mô hình cho giọng nói do bạn tạo chưa được cài.",

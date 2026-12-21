@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "Rozpoznawanie mowy",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "Własne głosy",
   "SETTINGS_SPEECH_RESET_DEFAULT": "Przywróć ustawienia mowy do wartości domyślnych",
+  "SETTINGS_SPEECH_RESET_BUSY": "Poczekaj na zakończenie nagrywania lub transkrypcji przed przywróceniem ustawień mowy.",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "Przywrócono domyślne ustawienia mowy",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "Zainstaluj backend syntezy mowy z Ustawienia aplikacji → Menedżer komponentów, aby włączyć syntezę mowy.",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "Model dla tworzonych głosów nie jest jeszcze zainstalowany.",

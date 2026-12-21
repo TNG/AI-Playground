@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "语音转文字",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "自定义声音",
   "SETTINGS_SPEECH_RESET_DEFAULT": "将语音设置重置为默认值",
+  "SETTINGS_SPEECH_RESET_BUSY": "重置语音设置前，请等待录音或转录完成。",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "已将语音设置重置为默认值",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "从 应用设置 → 组件管理器 安装文字转语音后端以启用语音合成。",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "创建声音所需的模型尚未安装。",

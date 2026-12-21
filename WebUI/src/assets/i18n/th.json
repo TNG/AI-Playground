@@ -469,6 +469,7 @@
   "SETTINGS_SPEECH_STT_HEADING": "แปลงเสียงเป็นข้อความ",
   "SETTINGS_SPEECH_CUSTOM_VOICES": "เสียงแบบกำหนดเอง",
   "SETTINGS_SPEECH_RESET_DEFAULT": "รีเซ็ตการตั้งค่าเสียงเป็นค่าเริ่มต้น",
+  "SETTINGS_SPEECH_RESET_BUSY": "รอให้การบันทึกเสียงหรือการถอดเสียงเสร็จสิ้นก่อนรีเซ็ตการตั้งค่าเสียง",
   "SETTINGS_SPEECH_RESET_DEFAULT_DONE": "รีเซ็ตการตั้งค่าเสียงเป็นค่าเริ่มต้นแล้ว",
   "SETTINGS_SPEECH_TTS_INSTALL_BACKEND": "ติดตั้งแบ็กเอนด์แปลงข้อความเป็นเสียงจาก การตั้งค่าแอป → ตัวจัดการคอมโพเนนต์ เพื่อเปิดใช้งานการสังเคราะห์เสียง",
   "SETTINGS_SPEECH_TTS_MODEL_NOT_INSTALLED_CREATED": "โมเดลสำหรับเสียงที่สร้างขึ้นยังไม่ได้ติดตั้ง",

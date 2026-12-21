@@ -55,23 +55,39 @@
     </section>
 
     <div class="border-t border-border pt-4">
-      <Button variant="secondary" class="px-3 py-1.5 rounded text-sm" @click="resetSpeech">
-        {{ languages.SETTINGS_SPEECH_RESET_DEFAULT }}
-      </Button>
+      <TooltipProvider :delay-duration="200">
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <Button
+              variant="secondary"
+              class="px-3 py-1.5 rounded text-sm"
+              :disabled="speechBusy"
+              @click="resetSpeech"
+            >
+              {{ languages.SETTINGS_SPEECH_RESET_DEFAULT }}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent v-if="speechBusy">
+            {{ languages.SETTINGS_SPEECH_RESET_BUSY }}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 import * as toast from '@/assets/js/toast'
 import { useSpeechSettingsReset } from '@/assets/js/activeAudioPreset'
+import { useAudioRecorder } from '@/assets/js/store/audioRecorder'
 import { useSpeechToText } from '@/assets/js/store/speechToText'
 import { useTextToSpeech } from '@/assets/js/store/textToSpeech'
 import { useI18N } from '@/assets/js/store/i18n'
 import AppSettingsRow from '@/components/AppSettingsRow.vue'
 import SettingsHeading from '@/components/SettingsHeading.vue'
 import SettingsStt from '@/components/SettingsStt.vue'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import SettingsTtsInferencing from '@/components/SettingsTtsInferencing.vue'
 import SettingsTtsVoiceEditor from '@/components/SettingsTtsVoiceEditor.vue'
 import SettingsTtsVoicePickers from '@/components/SettingsTtsVoicePickers.vue'
@@ -81,6 +97,7 @@ import { Switch } from '@/components/ui/switch'
 const speechToText = useSpeechToText()
 const textToSpeech = useTextToSpeech()
 const languages = useI18N().state
+const audioRecorder = useAudioRecorder()
 const { resetAllSpeechSettings } = useSpeechSettingsReset()
 
 // Naming the cards lets the e2e page object scope by card (MachineSettingsGroup pattern).
@@ -88,8 +105,10 @@ const ttsHeadingId = useId()
 const voicesHeadingId = useId()
 const sttHeadingId = useId()
 
+const speechBusy = computed(() => audioRecorder.isRecording || audioRecorder.isTranscribing)
+
 function resetSpeech() {
-  resetAllSpeechSettings()
+  if (!resetAllSpeechSettings()) return
   toast.success(languages.SETTINGS_SPEECH_RESET_DEFAULT_DONE)
 }
 </script>

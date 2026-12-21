@@ -62,6 +62,7 @@ function hermes(): Hermes {
     configWatcher: null,
     configWatchTimer: null,
     webappPort: 19200,
+    webappServing: false,
   })
   service.setDashboardHooks({ onModelPicked: (id) => picks.push(id) })
   return service

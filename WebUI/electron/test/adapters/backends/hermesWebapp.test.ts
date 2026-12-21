@@ -57,6 +57,7 @@ function hermes(): Hermes {
     pythonUpgradeTried: true,
     dashboardToken: 'session-token',
     dashboardHooks: {},
+    webappServing: false,
   })
 }
 
@@ -271,5 +272,126 @@ describe('telling the integration whether the Webapp serves', () => {
     )
     expect(await service.start()).toBe('running')
     await vi.waitFor(() => expect(serving).toEqual([true]))
+  })
+})
+
+describe("making sure the gateway serves its Webapp, for 'Open Hermes'", () => {
+  let bundle: 'built' | 'missing' | 'stale'
+  let phases: string[]
+
+  const built = () => spawns.list.some((spawn) => spawn.args.includes('--build-only'))
+
+  async function runningGateway(): Promise<Hermes> {
+    const service = hermes()
+    await service.prepareRun({})
+    service.currentStatus = 'running'
+    return service
+  }
+
+  beforeEach(() => {
+    bundle = 'built'
+    phases = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        if (new URL(String(input)).pathname === '/api/status') return new Response('{}')
+        if (bundle === 'built' || built()) return new Response('<html></html>')
+        return new Response('', { status: bundle === 'missing' ? 404 : 503 })
+      }),
+    )
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each(['missing', 'stale'] as const)(
+    'builds a %s bundle on demand, says so, and then serves it',
+    async (state) => {
+      bundle = state
+      const service = await runningGateway()
+
+      const access = await service.ensureWebapp((phase) => phases.push(phase))
+
+      expect(spawns.list.map((spawn) => spawn.args)).toEqual([['webapp', '--build-only']])
+      expect(phases).toContain('build')
+      expect(access).toEqual(service.webappAccess())
+      expect(access?.baseUrl).toBe(service.webappUrl())
+    },
+  )
+
+  it('starts one gateway and one build for calls made while it starts, and says what it waits on', async () => {
+    bundle = 'missing'
+    const service = Object.assign(hermes(), { serviceIsSetUp: async () => true })
+    await service.prepareRun({})
+    const gatewayStart = vi
+      .spyOn(Object.getPrototypeOf(HermesBackendService.prototype), 'start')
+      .mockImplementation(async function (this: Hermes) {
+        this.currentStatus = 'running'
+        return 'running'
+      })
+
+    const calls = [1, 2, 3].map(() => service.ensureWebapp((phase) => phases.push(phase)))
+    const [first, ...rest] = await Promise.all(calls)
+
+    expect(gatewayStart).toHaveBeenCalledTimes(1)
+    expect(spawns.list.filter((spawn) => spawn.args.includes('--build-only'))).toHaveLength(1)
+    expect(rest).toEqual([first, first])
+    expect(phases).toEqual(['gateway', 'build'])
+  })
+
+  it('reports Hermes as not installed instead of starting it', async () => {
+    const service = Object.assign(hermes(), { serviceIsSetUp: async () => false })
+
+    await expect(service.ensureWebapp()).rejects.toMatchObject({ problem: 'not-installed' })
+  })
+
+  it('reports a gateway that does not start', async () => {
+    const service = Object.assign(hermes(), { serviceIsSetUp: async () => true })
+    vi.spyOn(Object.getPrototypeOf(HermesBackendService.prototype), 'start').mockResolvedValue(
+      'failed',
+    )
+
+    await expect(service.ensureWebapp()).rejects.toMatchObject({ problem: 'gateway' })
+  })
+
+  it('reports a failed build as its own problem', async () => {
+    bundle = 'missing'
+    spawns.exitCode = 1
+    const service = await runningGateway()
+
+    await expect(service.ensureWebapp()).rejects.toMatchObject({
+      problem: 'build',
+      message: expect.stringMatching(/Webapp build failed/),
+    })
+  })
+
+  describe('when the Webapp never answers within the wait', () => {
+    let now: number
+
+    function checkout(service: Hermes, head: string): Hermes {
+      fs.mkdirSync(path.join(home, '.git'), { recursive: true })
+      return Object.assign(service, { git: { run: async () => `${head}\n` } })
+    }
+
+    beforeEach(() => {
+      now = 0
+      vi.spyOn(Date, 'now').mockImplementation(() => now)
+      vi.mocked(fetch).mockImplementation(async () => {
+        now += 5 * 60_000
+        return new Response('{}', { status: 503 })
+      })
+    })
+
+    it('says to update a Hermes older than the pin, which never serves a Webapp', async () => {
+      const service = checkout(await runningGateway(), 'an-older-revision')
+
+      await expect(service.ensureWebapp()).rejects.toMatchObject({ problem: 'outdated' })
+    })
+
+    it('reports a timeout for a Hermes at the pin', async () => {
+      const service = await runningGateway()
+      checkout(service, service.revision)
+
+      await expect(service.ensureWebapp()).rejects.toMatchObject({ problem: 'timeout' })
+    })
   })
 })

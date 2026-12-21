@@ -20,7 +20,7 @@ import {
   terminateProcessTree,
 } from '../install/processLifecycle.ts'
 import { getBundledBackendVersionSync } from '../remoteUpdates.ts'
-import type { HermesDashboardProblem } from '@/types/agentIpc'
+import type { HermesDashboardPhase, HermesDashboardProblem } from '@/types/agentIpc'
 import {
   buildHermesConfig,
   buildHermesEnv,
@@ -69,7 +69,6 @@ export type HermesWebappReadiness = 'serving' | 'starting' | 'missing' | 'stale'
 export type HermesDashboardHooks = {
   /** Hermes' model picker wrote another `model.default`. */
   onModelPicked?: (id: string) => void
-  /** The gateway started or stopped serving its Webapp. */
   onWebappServing?: (serving: boolean) => void
 }
 
@@ -123,6 +122,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private webappPort: number | undefined = undefined
   private webappServing = false
   private webappCheck: Promise<HermesWebappReadiness> | null = null
+  private webappEnsuring: Promise<HermesApiAccess> | null = null
 
   constructor(name: BackendServiceName, port: number, win: BrowserWindow, settings: LocalSettings) {
     super(name, port, win, settings)
@@ -160,7 +160,6 @@ export class HermesBackendService extends LongLivedPythonApiService {
       : undefined
   }
 
-  /** The origin of the gateway's Webapp, once its port is picked. */
   webappUrl(): string | undefined {
     return this.webappPort === undefined ? undefined : `http://127.0.0.1:${this.webappPort}`
   }
@@ -197,7 +196,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   }
 
   private setWebappServing(serving: boolean): void {
-    if (Boolean(this.webappServing) === serving) return
+    if (this.webappServing === serving) return
     this.webappServing = serving
     this.dashboardHooks.onWebappServing?.(serving)
   }
@@ -207,7 +206,10 @@ export class HermesBackendService extends LongLivedPythonApiService {
     const status = await super.start()
     if (status === 'running' && !this.webappServing) {
       this.webappCheck ??= this.waitForWebapp()
-        .catch((): HermesWebappReadiness => 'stopped')
+        .catch((error): HermesWebappReadiness => {
+          this.appLogger.warn(`Hermes' Webapp check failed: ${error}`, this.name)
+          return 'stopped'
+        })
         .finally(() => {
           this.webappCheck = null
         })
@@ -217,7 +219,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
 
   /** Polls a starting gateway until its Webapp serves or cannot; `starting` after the timeout. */
   async waitForWebapp(
-    options: { timeoutMs?: number; pollMs?: number; signal?: AbortSignal } = {},
+    options: { timeoutMs?: number; pollMs?: number } = {},
   ): Promise<HermesWebappReadiness> {
     const deadline = Date.now() + (options.timeoutMs ?? WEBAPP_READY_TIMEOUT_MS)
     for (;;) {
@@ -228,8 +230,63 @@ export class HermesBackendService extends LongLivedPythonApiService {
         }
         return readiness
       }
-      await pause(options.pollMs ?? WEBAPP_POLL_MS, undefined, { signal: options.signal })
+      await pause(options.pollMs ?? WEBAPP_POLL_MS)
     }
+  }
+
+  /**
+   * The Webapp's REST API, starting the gateway and building a missing or stale bundle first.
+   * Calls while it starts share one start, which tells the first caller what it waits on.
+   */
+  async ensureWebapp(onPhase?: (phase: HermesDashboardPhase) => void): Promise<HermesApiAccess> {
+    const access = this.webappAccess()
+    if (access) return access
+    this.webappEnsuring ??= this.startWebapp(onPhase).finally(() => {
+      this.webappEnsuring = null
+    })
+    return this.webappEnsuring
+  }
+
+  private async startWebapp(
+    onPhase?: (phase: HermesDashboardPhase) => void,
+  ): Promise<HermesApiAccess> {
+    onPhase?.('gateway')
+    if (this.currentStatus !== 'running') {
+      if (!(await this.serviceIsSetUp())) {
+        throw hermesDashboardError('not-installed', 'Hermes Agent is not installed')
+      }
+      if ((await this.start()) !== 'running') {
+        throw hermesDashboardError('gateway', 'Hermes gateway did not start')
+      }
+    }
+    let readiness = await this.waitForWebapp()
+    if (readiness === 'missing' || readiness === 'stale') {
+      onPhase?.('build')
+      await this.buildWebapp().catch((error: Error) => {
+        throw hermesDashboardError('build', error.message)
+      })
+      readiness = await this.waitForWebapp()
+    }
+    const served = this.webappAccess()
+    if (readiness === 'serving' && served) return served
+    if (readiness === 'missing' || readiness === 'stale') {
+      throw hermesDashboardError(
+        'build',
+        `Hermes' Webapp bundle is still ${readiness} after a build`,
+      )
+    }
+    if (readiness === 'starting') {
+      // A Hermes older than the pin has no Webapp listener at all.
+      const installed = (await this.getInstalledVersion())?.version
+      if (installed !== undefined && installed !== this.revision) {
+        throw hermesDashboardError(
+          'outdated',
+          `Hermes ${installed} is not the pinned ${this.revision}`,
+        )
+      }
+      throw hermesDashboardError('timeout', "Hermes' Webapp did not get ready in time")
+    }
+    throw hermesDashboardError('stopped', 'Hermes was stopped while its Webapp started')
   }
 
   /** The model Hermes' UI shows between runs; a running gateway is told at once. */

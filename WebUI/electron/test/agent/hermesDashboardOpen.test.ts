@@ -10,42 +10,26 @@ vi.mock('electron', () => ({
 const { openHermesDashboard, wireHermesService } =
   await import('../../agent/hermes/hermesIntegration')
 const { onKernelEvent } = await import('../../kernel/kernelBus')
-import type {
-  HermesBackendService,
-  HermesWebappReadiness,
-} from '../../adapters/backends/hermesBackendService'
+import type { HermesBackendService } from '../../adapters/backends/hermesBackendService'
 import type { HermesDashboardTarget } from '../../agent/hermes/hermesDashboardWindow'
-import type { HermesDashboardState } from '@/types/agentIpc'
+import type { HermesDashboardPhase, HermesDashboardState } from '@/types/agentIpc'
 
 const WEBAPP = 'http://127.0.0.1:19200'
 const headers = { 'X-Hermes-Session-Token': 'secret' }
 
-type FakeHermes = {
-  setUp?: boolean
-  gatewayRunning?: boolean
-  startGateway?: () => Promise<string>
-  webappReady?: () => Promise<HermesWebappReadiness>
-}
+type OnPhase = (phase: HermesDashboardPhase) => void
 
-function fakeService(fake: FakeHermes = {}) {
-  let gateway = fake.gatewayRunning ?? true
+function fakeService(ensure?: (onPhase: OnPhase) => Promise<void>) {
   let serving = false
   const service = {
     setIntegrationProvider: () => {},
     setDashboardHooks: () => {},
-    serviceIsSetUp: async () => fake.setUp ?? true,
-    gatewayAccess: () => (gateway ? { baseUrl: 'http://127.0.0.1:8642', headers: {} } : undefined),
-    start: vi.fn(async () => {
-      const status = fake.startGateway ? await fake.startGateway() : 'running'
-      gateway = status === 'running'
-      return status
-    }),
-    webappUrl: () => WEBAPP,
-    webappAccess: () => (gateway && serving ? { baseUrl: WEBAPP, headers } : undefined),
-    waitForWebapp: vi.fn(async () => {
-      const readiness = fake.webappReady ? await fake.webappReady() : 'serving'
-      serving = readiness === 'serving'
-      return readiness
+    webappAccess: () => (serving ? { baseUrl: WEBAPP, headers } : undefined),
+    ensureWebapp: vi.fn(async (onPhase: OnPhase) => {
+      if (serving) return { baseUrl: WEBAPP, headers }
+      await ensure?.(onPhase)
+      serving = true
+      return { baseUrl: WEBAPP, headers }
     }),
   }
   wireHermesService(service as unknown as HermesBackendService)
@@ -107,11 +91,12 @@ describe('opening Hermes', () => {
     expect(open.mock.calls).toEqual([[{ launch: LAUNCH }], [{ launch: LAUNCH }]])
   })
 
-  it('opens one window for clicks made while the gateway starts, and says it waits on it', async () => {
-    let finish: (status: string) => void = () => {}
-    const service = fakeService({
-      gatewayRunning: false,
-      startGateway: () => new Promise((resolve) => (finish = resolve)),
+  it('opens one window for clicks made while Hermes gets ready, and says what it waits on', async () => {
+    let finish: () => void = () => {}
+    const service = fakeService(async (onPhase) => {
+      onPhase('gateway')
+      await new Promise<void>((resolve) => (finish = resolve))
+      onPhase('build')
     })
     fakeWebappHttp()
     const states = recordStates()
@@ -122,24 +107,27 @@ describe('opening Hermes', () => {
       openHermesDashboard(undefined, open),
       openHermesDashboard(undefined, open),
     ]
-    await vi.waitFor(() => expect(service.start).toHaveBeenCalled())
-    finish('running')
+    await vi.waitFor(() => expect(service.ensureWebapp).toHaveBeenCalled())
+    finish()
     await Promise.all(clicks)
 
-    expect(service.start).toHaveBeenCalledTimes(1)
+    expect(service.ensureWebapp).toHaveBeenCalledTimes(1)
     expect(open).toHaveBeenCalledTimes(1)
-    expect(states).toEqual([{ status: 'starting', phase: 'gateway' }, { status: 'ready' }])
+    expect(states).toEqual([
+      { status: 'starting', phase: 'gateway' },
+      { status: 'starting', phase: 'build' },
+      { status: 'ready' },
+    ])
   })
 
   it('opens without a starting state once the gateway already serves the Webapp', async () => {
-    const service = fakeService()
+    fakeService(async (onPhase) => onPhase('gateway'))
     fakeWebappHttp()
     await openHermesDashboard(undefined, async () => {})
     const states = recordStates()
 
     await openHermesDashboard(undefined, async () => {})
 
-    expect(service.waitForWebapp).toHaveBeenCalledTimes(1)
     expect(states).toEqual([{ status: 'ready' }])
   })
 
@@ -162,28 +150,15 @@ describe('opening Hermes', () => {
     expect(opened).toEqual([`${WEBAPP}/#/session-a`, `${WEBAPP}/#/session-b`])
   })
 
-  it.each<[string, FakeHermes, string]>([
-    ['Hermes is not installed', { setUp: false, gatewayRunning: false }, 'not-installed'],
-    [
-      'the gateway does not start',
-      { gatewayRunning: false, startGateway: async () => 'failed' },
-      'gateway',
-    ],
-    ['the Webapp bundle is missing', { webappReady: async () => 'missing' }, 'outdated'],
-    ['the Webapp bundle is stale', { webappReady: async () => 'stale' }, 'outdated'],
-    [
-      'the Webapp is still starting after the wait',
-      { webappReady: async () => 'starting' },
-      'timeout',
-    ],
-    ['Hermes was stopped meanwhile', { webappReady: async () => 'stopped' }, 'stopped'],
-  ])('reports why it cannot open when %s', async (_case, fake, problem) => {
-    fakeService(fake)
+  it('reports why Hermes cannot serve its Webapp, without asking it for a window', async () => {
+    fakeService(async () => {
+      throw Object.assign(new Error("Hermes' Webapp build failed"), { problem: 'build' })
+    })
     const fetchMock = fakeWebappHttp()
     const states = recordStates()
     const open = vi.fn(async (_target: HermesDashboardTarget) => {})
 
-    await expect(openHermesDashboard(undefined, open)).rejects.toMatchObject({ problem })
+    await expect(openHermesDashboard(undefined, open)).rejects.toMatchObject({ problem: 'build' })
     expect(open).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(states.at(-1)).toEqual({ status: 'idle' })

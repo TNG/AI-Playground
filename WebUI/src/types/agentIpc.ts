@@ -244,10 +244,10 @@ export const AgentModeTurnConfigSchema = z.object({
 export type HermesIdleTargetRequest = AgentModeTurnConfig
 
 /** What opening Hermes waits on: the gateway, until it serves the Webapp. */
-export type HermesDashboardPhase = 'gateway'
+export type HermesDashboardPhase = 'gateway' | 'build'
 
 export type HermesDashboardProblem =
-  'not-installed' | 'gateway' | 'timeout' | 'stopped' | 'outdated'
+  'not-installed' | 'gateway' | 'build' | 'timeout' | 'stopped' | 'outdated'
 
 export type HermesDashboardState =
   { status: 'idle' } | { status: 'starting'; phase: HermesDashboardPhase } | { status: 'ready' }

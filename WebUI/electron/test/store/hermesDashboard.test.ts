@@ -39,6 +39,7 @@ describe('hermesDashboard', () => {
       technicalMessage: 'HTTP 404',
     })
   })
+
   it('says it starts Hermes while the gateway gets ready', () => {
     const store = useHermesDashboard()
 
@@ -46,6 +47,24 @@ describe('hermesDashboard', () => {
 
     expect(store.starting).toBe(true)
     expect(store.startingLabel).toBe(enUS.SETTINGS_HERMES_STARTING_GATEWAY)
+  })
+
+  it("says it prepares Hermes' window while the Webapp builds", () => {
+    const store = useHermesDashboard()
+
+    pushEvent({ type: 'hermes-dashboard', state: { status: 'starting', phase: 'build' } })
+
+    expect(store.startingLabel).toBe(enUS.SETTINGS_HERMES_STARTING_BUILD)
+  })
+
+  it("says preparing Hermes' window failed when the Webapp build fails", async () => {
+    openDashboard.mockResolvedValue({ success: false, problem: 'build', error: 'exit code 1' })
+
+    await useHermesDashboard().open()
+
+    expect(report.mock.calls[0][0]).toMatchObject({
+      userMessage: enUS.SETTINGS_HERMES_OPEN_BUILD_FAILED,
+    })
   })
 
   it('tells the user to retry when Hermes did not get ready in time', async () => {

@@ -38,9 +38,8 @@ function wire() {
   wireHermesService({
     setIntegrationProvider: () => {},
     setDashboardHooks: (next: HermesDashboardHooks) => (hooks = next),
-    gatewayAccess: () => ({ baseUrl: 'http://127.0.0.1:8642', headers: {} }),
     webappAccess: () => (serving ? access : undefined),
-    waitForWebapp: async () => 'serving',
+    ensureWebapp: async () => access,
   } as unknown as HermesBackendService)
 }
 

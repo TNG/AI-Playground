@@ -60,6 +60,7 @@ function hermes(): Hermes {
     appLogger: { info: () => {}, warn: () => {}, error: () => {} },
     encapsulatedProcess: null,
     unwatchConfig: () => {},
+    webappServing: false,
   })
 }
 

@@ -16,13 +16,17 @@ export const useHermesDashboard = defineStore('hermesDashboard', () => {
 
   /** What the start waits on, for the button and its tooltip. */
   const startingLabel = computed(() => {
-    return state.value.status === 'starting' ? i18n.state.SETTINGS_HERMES_STARTING_GATEWAY : null
+    if (state.value.status !== 'starting') return null
+    return state.value.phase === 'build'
+      ? i18n.state.SETTINGS_HERMES_STARTING_BUILD
+      : i18n.state.SETTINGS_HERMES_STARTING_GATEWAY
   })
 
   function problemMessage(problem: HermesDashboardProblem | undefined): string {
     const languages = i18n.state
     if (problem === 'not-installed') return languages.SETTINGS_HERMES_OPEN_NOT_INSTALLED
     if (problem === 'gateway') return languages.SETTINGS_HERMES_OPEN_GATEWAY_FAILED
+    if (problem === 'build') return languages.SETTINGS_HERMES_OPEN_BUILD_FAILED
     if (problem === 'timeout') return languages.SETTINGS_HERMES_OPEN_TIMEOUT
     if (problem === 'outdated') return languages.SETTINGS_HERMES_OPEN_OUTDATED
     return languages.SETTINGS_HERMES_OPEN_FAILED

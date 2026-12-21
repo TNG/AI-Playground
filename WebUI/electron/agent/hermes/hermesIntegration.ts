@@ -3,7 +3,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   hermesDashboardError,
-  type HermesApiAccess,
   type HermesBackendService,
 } from '../../adapters/backends/hermesBackendService.ts'
 import { cloudProviderKey } from '../../adapters/cloudUpstream.ts'
@@ -201,37 +200,14 @@ export function openHermesDashboard(
   return opening
 }
 
-/** The Webapp listener's API, starting the gateway first when it is not running. */
-async function servingWebapp(): Promise<HermesApiAccess> {
-  if (!service) throw hermesDashboardError('not-installed', 'Hermes Agent is not available')
-  const access = service.webappAccess()
-  if (access) return access
-  emitHermesDashboard({ status: 'starting', phase: 'gateway' })
-  if (!service.gatewayAccess()) {
-    if (!(await service.serviceIsSetUp())) {
-      throw hermesDashboardError('not-installed', 'Hermes Agent is not installed')
-    }
-    if ((await service.start()) !== 'running') {
-      throw hermesDashboardError('gateway', 'Hermes gateway did not start')
-    }
-  }
-  const readiness = await service.waitForWebapp()
-  const served = service.webappAccess()
-  if (readiness === 'serving' && served) return served
-  if (readiness === 'missing' || readiness === 'stale') {
-    throw hermesDashboardError('outdated', `Hermes' Webapp bundle is ${readiness}`)
-  }
-  if (readiness === 'starting') {
-    throw hermesDashboardError('timeout', "Hermes' Webapp did not get ready in time")
-  }
-  throw hermesDashboardError('stopped', 'Hermes was stopped while its Webapp started')
-}
-
 /** A fresh one-use launch link (a tab signs in only through it) and the Harness Session's route. */
 async function hermesWebappTarget(
   harnessSessionId: string | undefined,
 ): Promise<HermesDashboardTarget> {
-  const { baseUrl, headers } = await servingWebapp()
+  if (!service) throw hermesDashboardError('not-installed', 'Hermes Agent is not available')
+  const { baseUrl, headers } = await service.ensureWebapp((phase) =>
+    emitHermesDashboard({ status: 'starting', phase }),
+  )
   const chat = await harnessSessionRoute(baseUrl, headers, harnessSessionId)
   const response = await fetch(`${baseUrl}/api/webapp/window-ticket`, {
     method: 'POST',

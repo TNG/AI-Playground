@@ -211,9 +211,11 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   `/#/<url-encoded id>` itself (the start page when `/api/sessions/<id>` 404s). The window has its
   own session partition: the app's session rewrites every `Origin` to `*`, which fails Hermes'
   same-origin sign-in. It is recreated only when the Webapp's origin changes.
-- "Open Hermes" waits only for the gateway (one "Starting Hermes Agent…" step) until the Webapp
-  serves; it skips the wait once a check saw it serving. A missing or stale bundle is the
-  `outdated` problem (install/update rebuilds it), still starting after the wait is `timeout`.
+- "Open Hermes" (`ensureWebapp`) builds a missing or stale bundle itself ("Preparing Hermes Agent's
+  window…") and waits again: installs at the current pin predate the build step, and the wizard
+  offers them no update. Only a failed build is a problem (`build`).
+- A Webapp still not answering after the 2-minute wait is `outdated` when the installed revision
+  is not the pin (an older Hermes has no Webapp listener), else `timeout`.
 - A 404 from the window-ticket endpoint means a Hermes older than the pin (app updated, Hermes
   not), so it is reported as the `outdated` problem ("update Hermes in the Setup Wizard"). The
   status is checked before the body is parsed, so an HTML error page is no JSON parse error.

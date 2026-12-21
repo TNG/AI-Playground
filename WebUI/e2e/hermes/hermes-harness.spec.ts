@@ -7,7 +7,7 @@ import { HermesDriver } from '../hermesDriver'
 // it, a plain text turn runs on it, and the choice locks once the Session has run. The
 // other agent presets run on Pi only, so they must not offer the choice at all.
 
-/** Gateway plus dashboard; the install already built the dashboard and its chat terminal. */
+/** The gateway until it serves the Webapp; the install already built the Webapp. */
 const DASHBOARD_START = 5 * 60_000
 const CHAT_LIVE = 90_000
 
@@ -119,7 +119,7 @@ test.describe('Hermes harness', { tag: '@hermes' }, () => {
         expect(dashboardWindows(electronApp), 'one start opens one window').toHaveLength(1)
       })
 
-      await test.step("The opened dashboard's chat is live", async () => {
+      await test.step("The opened Webapp's chat is live", async () => {
         const page = await expectDashboardChatLive(
           await dashboardChat(electronApp, CHAT_LIVE, { resumed: false }),
           CHAT_LIVE,

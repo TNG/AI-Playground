@@ -286,9 +286,7 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
         `2a. Hermes: prompt a 16:9 title image made with ${image}`,
         async () => {
           dashboard = await openHermes(app, electronApp, true)
-          expect(dashboard.url(), 'Open Hermes should load the current Session').toContain(
-            'resume=',
-          )
+          expect(dashboard.url(), 'Open Hermes should load the current Session').toContain('/#/')
           const turnEnd = nextDashboardTurnEnd(electronApp, TITLE_IMAGE_TIMEOUT)
           turnEnd.catch(() => {})
           await sendDashboardPrompt(dashboard, titleImagePrompt(image))

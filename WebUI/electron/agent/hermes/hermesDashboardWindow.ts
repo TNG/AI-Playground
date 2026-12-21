@@ -1,6 +1,6 @@
 import { BrowserWindow, shell } from 'electron'
 
-/** Where to open the dashboard: a one-use launch link, then the chat to land on once signed in. */
+/** Where to open Hermes' Webapp: a one-use launch link, then the Harness Session's route. */
 export type HermesDashboardTarget = { launch: string; chat?: string }
 
 const SIGN_IN_TIMEOUT_MS = 15_000
@@ -13,8 +13,8 @@ const HIDE_DEPRECATION_BANNER =
 let dashboard: { window: BrowserWindow; origin: string } | null = null
 
 /**
- * Opens the dashboard in an app window, which can follow the launch link with a resumed chat:
- * the launch page signs the tab in but always lands on its start page.
+ * Opens the Webapp in an app window, which can follow the launch link with a Harness Session's
+ * route: the launch page signs the tab in but always lands on the start page.
  */
 export async function showHermesDashboard(target: HermesDashboardTarget): Promise<void> {
   const origin = new URL(target.launch).origin
@@ -28,7 +28,7 @@ export async function showHermesDashboard(target: HermesDashboardTarget): Promis
   await window.loadURL(target.launch)
   window.show()
   window.focus()
-  if (!(await signedIn)) throw new Error('The Hermes dashboard window did not sign in')
+  if (!(await signedIn)) throw new Error('The Hermes window did not sign in')
   if (target.chat) {
     // Interrupting the start page's own load is expected (-3, ERR_ABORTED).
     await window.loadURL(target.chat).catch((error: { errno?: number }) => {

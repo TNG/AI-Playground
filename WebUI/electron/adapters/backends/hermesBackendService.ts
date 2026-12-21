@@ -650,13 +650,11 @@ export class HermesBackendService extends LongLivedPythonApiService {
         throw hermesDashboardError('gateway', 'Hermes gateway did not start')
       }
     }
-    onPhase?.('server')
-    const prebuilt = await this.prepareFrontends(() => onPhase?.('build'))
+    const prebuilt = await this.prepareFrontends()
     throwIfStopped()
     if (!prebuilt) {
       this.appLogger.warn('Hermes frontends not prebuilt; the dashboard builds them', this.name)
     }
-    onPhase?.('server')
     await this.resolveConfigInputs()
     this.writeRuntimeConfig(this.runSettings)
     const port = await getPort({ port: portNumbers(19100, 19199) })
@@ -675,7 +673,6 @@ export class HermesBackendService extends LongLivedPythonApiService {
       const text = data.toString()
       if (text.includes(DASHBOARD_BUILD_LINE) && this.dashboard?.process === child) {
         deadline = Date.now() + FRONTEND_BUILD_TIMEOUT_MS
-        onPhase?.('build')
       }
       this.appLogger.info(`dashboard: ${text.trim()}`, this.name)
     })

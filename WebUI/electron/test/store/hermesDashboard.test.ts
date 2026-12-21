@@ -5,8 +5,12 @@ import enUS from '@/assets/i18n/en-US.json'
 const report = vi.fn()
 vi.mock('@/assets/js/store/errors', () => ({ useErrors: () => ({ report }) }))
 vi.mock('@/assets/js/store/i18n', () => ({ useI18N: () => ({ state: enUS }) }))
+let pushEvent: (event: unknown) => void = () => {}
 vi.mock('@/assets/js/projection/kernelProjection', () => ({
-  connectKernelEventStream: () => ({ ready: Promise.resolve(), dispose: () => undefined }),
+  connectKernelEventStream: (onEvent: (event: unknown) => void) => {
+    pushEvent = onEvent
+    return { ready: Promise.resolve(), dispose: () => undefined }
+  },
 }))
 
 import { useHermesDashboard } from '@/assets/js/store/hermesDashboard'
@@ -34,5 +38,31 @@ describe('hermesDashboard', () => {
       userMessage: enUS.SETTINGS_HERMES_OPEN_OUTDATED,
       technicalMessage: 'HTTP 404',
     })
+  })
+  it('says it starts Hermes while the gateway gets ready', () => {
+    const store = useHermesDashboard()
+
+    pushEvent({ type: 'hermes-dashboard', state: { status: 'starting', phase: 'gateway' } })
+
+    expect(store.starting).toBe(true)
+    expect(store.startingLabel).toBe(enUS.SETTINGS_HERMES_STARTING_GATEWAY)
+  })
+
+  it('tells the user to retry when Hermes did not get ready in time', async () => {
+    openDashboard.mockResolvedValue({ success: false, problem: 'timeout', error: 'still starting' })
+
+    await useHermesDashboard().open()
+
+    expect(report.mock.calls[0][0]).toMatchObject({
+      userMessage: enUS.SETTINGS_HERMES_OPEN_TIMEOUT,
+    })
+  })
+
+  it('stays quiet when Hermes was stopped while it opened', async () => {
+    openDashboard.mockResolvedValue({ success: false, problem: 'stopped', error: 'stopped' })
+
+    await useHermesDashboard().open()
+
+    expect(report).not.toHaveBeenCalled()
   })
 })

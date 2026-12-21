@@ -6,7 +6,7 @@ import { connectKernelEventStream } from '@/assets/js/projection/kernelProjectio
 import { createAppError } from '@/assets/js/errors/appError'
 import type { HermesDashboardProblem, HermesDashboardState } from '@/types/agentIpc'
 
-/** Opening the Hermes dashboard, as the kernel reports it; every window shows the same start. */
+/** Opening Hermes' Webapp, as the kernel reports it; every window shows the same start. */
 export const useHermesDashboard = defineStore('hermesDashboard', () => {
   const errors = useErrors()
   const i18n = useI18N()
@@ -16,11 +16,7 @@ export const useHermesDashboard = defineStore('hermesDashboard', () => {
 
   /** What the start waits on, for the button and its tooltip. */
   const startingLabel = computed(() => {
-    const languages = i18n.state
-    if (state.value.status !== 'starting') return null
-    if (state.value.phase === 'gateway') return languages.SETTINGS_HERMES_STARTING_GATEWAY
-    if (state.value.phase === 'build') return languages.SETTINGS_HERMES_STARTING_BUILD
-    return languages.SETTINGS_HERMES_STARTING_SERVER
+    return state.value.status === 'starting' ? i18n.state.SETTINGS_HERMES_STARTING_GATEWAY : null
   })
 
   function problemMessage(problem: HermesDashboardProblem | undefined): string {

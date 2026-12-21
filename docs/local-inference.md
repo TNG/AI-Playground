@@ -194,6 +194,15 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   start processes there too (browser daemon, `http.server`), and on Windows any survivor locks the
   venv's `python.exe` so an update or reinstall fails with EPERM. Stop (and so uninstall and
   update) sweeps it after the tracked processes go; a gateway restart for a run does not.
+- "Open Hermes" opens the gateway's Webapp in an app window (`hermesDashboardWindow.ts`), not the
+  OS browser: a one-use launch link (`/api/webapp/window-ticket`) signs the tab in but always
+  lands on the start page, so the window then loads the Harness Session's hash route
+  `/#/<url-encoded id>` itself (the start page when `/api/sessions/<id>` 404s). The window has its
+  own session partition: the app's session rewrites every `Origin` to `*`, which fails Hermes'
+  same-origin sign-in. It is recreated only when the Webapp's origin changes.
+- "Open Hermes" waits only for the gateway (one "Starting Hermes Agent…" step) until the Webapp
+  serves; it skips the wait once a check saw it serving. A missing or stale bundle is the
+  `outdated` problem (install/update rebuilds it), still starting after the wait is `timeout`.
 - The gateway also serves Hermes' Webapp: AIPG's `config.yaml` has a `webapp` block on
   `127.0.0.1` with an empty `public_url` (either one otherwise turns on Hermes' sign-in gate, which
   refuses window tickets). Hermes allows no port 0, so AIPG picks one in 19200-19299 once per app

@@ -1,7 +1,7 @@
-import { type ElectronApplication, type Page, type WebSocket, expect } from '@playwright/test'
+import { type ElectronApplication, type Page, expect } from '@playwright/test'
 import { VITE_PORT } from './fixtures'
 
-/** The app's Hermes dashboard windows: every page served from another port than the app. */
+/** The app's Hermes windows: every page served from another port than the app. */
 export function dashboardWindows(electronApp: ElectronApplication): Page[] {
   return electronApp.windows().filter((page) => {
     try {
@@ -14,22 +14,21 @@ export function dashboardWindows(electronApp: ElectronApplication): Page[] {
 }
 
 /**
- * The dashboard window's chat after "Open Hermes": the Session's own once Hermes has it
- * (`resumed`), else a new chat opened once the launch link has signed the window in.
+ * The Hermes window's Webapp chat after "Open Hermes": the Session's own route (`/#/<id>`) once
+ * Hermes has it (`resumed`), else the Webapp's start page once the launch link has signed it in.
  */
 export async function dashboardChat(
   electronApp: ElectronApplication,
   timeout: number,
   { resumed }: { resumed: boolean },
 ): Promise<Page> {
-  const landed = (page: Page) =>
-    resumed
-      ? page.url().includes('/chat?resume=')
-      : !new URL(page.url()).pathname.startsWith('/webapp/')
+  const landed = (page: Page) => {
+    const url = new URL(page.url())
+    if (url.pathname.startsWith('/webapp/')) return false
+    return resumed ? url.hash.length > '#/'.length : true
+  }
   await expect.poll(() => dashboardWindows(electronApp).some(landed), { timeout }).toBe(true)
-  const page = dashboardWindows(electronApp).find(landed)!
-  if (!resumed) await page.goto(`${new URL(page.url()).origin}/chat`)
-  return page
+  return dashboardWindows(electronApp).find(landed)!
 }
 
 /** Record every path main hands the OS file manager from here on, instead of opening it. */
@@ -50,53 +49,27 @@ export async function openedPaths(electronApp: ElectronApplication): Promise<str
   ])
 }
 
-/**
- * Reload the dashboard's chat and wait for its chat terminal to send output. The page answers
- * long before the terminal works, which is what used to read as "no connection".
- */
-export async function expectDashboardChatLive(page: Page, timeout: number): Promise<Page> {
-  const terminal = terminalOutput(page, timeout)
-  terminal.catch(() => {})
-  // Listening from before the load; the tab keeps its sign-in across the reload.
-  await page.reload()
-  await terminal
-  await expect(page.getByText('Chat disconnected.')).toHaveCount(0)
-  await expect(page.getByText('Chat is reconnecting.')).toHaveCount(0)
-  return page
+/** The Webapp composer's input: "Message", or "Message Hermes" in Hermes' redesigned shell. */
+function composer(page: Page) {
+  return page.getByRole('textbox', { name: /^Message( Hermes)?$/ })
 }
 
 /**
- * Resolves on the chat terminal's first output, listening from before the page loads. Hermes
- * reports a terminal that cannot start as one red line and a close, and control messages as JSON.
+ * Wait until the Webapp chat can send: Hermes keeps Send disabled while its gateway socket is not
+ * open, and the button only reads "Send" once the composer holds text.
  */
-function terminalOutput(page: Page, timeout: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const settle = (error?: Error) => {
-      clearTimeout(timer)
-      page.off('websocket', onSocket)
-      if (error) reject(error)
-      else resolve()
-    }
-    const timer = setTimeout(
-      () => settle(new Error('The dashboard chat terminal sent no output')),
-      timeout,
-    )
-    const onSocket = (socket: WebSocket) => {
-      if (!socket.url().includes('/api/pty')) return
-      socket.on('framereceived', ({ payload }) => {
-        const text = payload.toString()
-        if (text.startsWith('\r\n\x1b[31m')) {
-          settle(new Error(`The dashboard chat terminal did not start: ${text.trim()}`))
-        } else if (!text.trimStart().startsWith('{')) {
-          settle()
-        }
-      })
-      socket.on('close', () =>
-        settle(new Error('The dashboard chat terminal closed before it sent output')),
-      )
-    }
-    page.on('websocket', onSocket)
-  })
+export async function expectDashboardChatLive(page: Page, timeout: number): Promise<Page> {
+  const input = composer(page)
+  await expect(input, 'the Webapp chat should show its composer').toBeVisible({ timeout })
+  await input.click()
+  await page.keyboard.type('ping')
+  await expect(
+    page.getByRole('button', { name: 'Send', exact: true }),
+    'the Webapp chat should be connected to its gateway',
+  ).toBeEnabled({ timeout })
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.press('Backspace')
+  return page
 }
 
 export type DashboardTurnEnd = { outcome: string; endedAt?: string }
@@ -143,22 +116,19 @@ export function nextDashboardTurnEnd(
 }
 
 /**
- * Type a prompt into the dashboard chat's terminal and submit it, as a user at the keyboard does.
- * The terminal runs in screen-reader mode, so the TUI's status line is readable text: keys typed
- * before it says "ready" are lost, and "running…" or the interrupt hint shows the turn took it.
+ * Type a prompt into the Webapp chat's composer and send it, as a user does. While a turn runs and
+ * the composer is empty, Hermes turns Send into Stop, which shows the turn took the prompt.
  */
 export async function sendDashboardPrompt(page: Page, prompt: string): Promise<void> {
-  const terminal = page.getByRole('region', { name: 'Chat terminal' })
-  await expect(
-    terminal.getByText(/\bready\b/).last(),
-    'the dashboard chat should be ready for a prompt',
-  ).toBeAttached({ timeout: 120_000 })
-  await terminal.getByRole('textbox', { name: 'Terminal input' }).focus()
+  await composer(page).click()
   await page.keyboard.type(prompt)
-  await page.keyboard.press('Enter')
-  // "running…" lasts only until the first event; the interrupt hint stays for the whole turn.
+  const send = page.getByRole('button', { name: 'Send', exact: true })
+  await expect(send, 'the Webapp chat should be ready for a prompt').toBeEnabled({
+    timeout: 120_000,
+  })
+  await send.click()
   await expect(
-    terminal.getByText(/running…|Ctrl\+C to interrupt/).last(),
-    'the dashboard chat should start a turn on the prompt',
-  ).toBeAttached({ timeout: 60_000 })
+    page.getByRole('button', { name: 'Stop', exact: true }),
+    'the Webapp chat should start a turn on the prompt',
+  ).toBeVisible({ timeout: 60_000 })
 }

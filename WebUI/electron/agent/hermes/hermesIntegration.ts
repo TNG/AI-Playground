@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   hermesDashboardError,
+  type HermesApiAccess,
   type HermesBackendService,
 } from '../../adapters/backends/hermesBackendService.ts'
 import { cloudProviderKey } from '../../adapters/cloudUpstream.ts'
@@ -13,7 +14,7 @@ import { finishTextRequest, submitTextRequest } from '../../kernel/orchestrator.
 import { appShutdown } from '../../kernel/shutdown.ts'
 import { readPreferenceSection } from '../../persist/preferencesFile.ts'
 import { appLoggerInstance } from '../../observability/logger.ts'
-import type { HermesDashboardPhase, HermesIdleTargetRequest } from '@/types/agentIpc'
+import type { HermesIdleTargetRequest } from '@/types/agentIpc'
 import { startHermesLlmProxy, type HermesLlmProxy } from './hermesLlmProxy.ts'
 import { startAipgMcpServer, type AipgMcpServer } from './aipgMcpServer.ts'
 import { storedAttachmentsFolder } from '../piSessionLifecycle.ts'
@@ -172,7 +173,7 @@ let opening: Promise<void> | null = null
 let openingFor: string | undefined
 
 /**
- * Opens the dashboard once it is up, on the given Harness Session's chat when Hermes has it.
+ * Opens Hermes' Webapp once the gateway serves it, on the given Harness Session when Hermes has it.
  * Clicks while it opens share that one open, which ends on the Session asked for last.
  */
 export function openHermesDashboard(
@@ -184,16 +185,14 @@ export function openHermesDashboard(
     try {
       for (;;) {
         const sessionId = openingFor
-        const target = await hermesDashboardTarget(sessionId, (phase) =>
-          emitHermesDashboard({ status: 'starting', phase }),
-        )
+        const target = await hermesWebappTarget(sessionId)
         if (openingFor !== sessionId) continue
         emitHermesDashboard({ status: 'ready' })
         await open(target)
         if (openingFor === sessionId) return
       }
     } catch (error) {
-      emitHermesDashboard({ status: service?.dashboardIsRunning() ? 'ready' : 'idle' })
+      emitHermesDashboard({ status: service?.webappAccess() ? 'ready' : 'idle' })
       throw error
     }
   })().finally(() => {
@@ -202,19 +201,41 @@ export function openHermesDashboard(
   return opening
 }
 
-/** A fresh one-use launch link (the dashboard's pages carry no session token) and the chat. */
-async function hermesDashboardTarget(
-  harnessSessionId: string | undefined,
-  onPhase: (phase: HermesDashboardPhase) => void,
-): Promise<HermesDashboardTarget> {
+/** The Webapp listener's API, starting the gateway first when it is not running. */
+async function servingWebapp(): Promise<HermesApiAccess> {
   if (!service) throw hermesDashboardError('not-installed', 'Hermes Agent is not available')
-  const url = await service.ensureDashboard(onPhase)
-  const access = service.dashboardAccess()
-  if (!access) return { launch: url }
-  const chat = await resumableChat(url, access.headers, harnessSessionId)
-  const response = await fetch(`${url}/api/webapp/window-ticket`, {
+  const access = service.webappAccess()
+  if (access) return access
+  emitHermesDashboard({ status: 'starting', phase: 'gateway' })
+  if (!service.gatewayAccess()) {
+    if (!(await service.serviceIsSetUp())) {
+      throw hermesDashboardError('not-installed', 'Hermes Agent is not installed')
+    }
+    if ((await service.start()) !== 'running') {
+      throw hermesDashboardError('gateway', 'Hermes gateway did not start')
+    }
+  }
+  const readiness = await service.waitForWebapp()
+  const served = service.webappAccess()
+  if (readiness === 'serving' && served) return served
+  if (readiness === 'missing' || readiness === 'stale') {
+    throw hermesDashboardError('outdated', `Hermes' Webapp bundle is ${readiness}`)
+  }
+  if (readiness === 'starting') {
+    throw hermesDashboardError('timeout', "Hermes' Webapp did not get ready in time")
+  }
+  throw hermesDashboardError('stopped', 'Hermes was stopped while its Webapp started')
+}
+
+/** A fresh one-use launch link (a tab signs in only through it) and the Harness Session's route. */
+async function hermesWebappTarget(
+  harnessSessionId: string | undefined,
+): Promise<HermesDashboardTarget> {
+  const { baseUrl, headers } = await servingWebapp()
+  const chat = await harnessSessionRoute(baseUrl, headers, harnessSessionId)
+  const response = await fetch(`${baseUrl}/api/webapp/window-ticket`, {
     method: 'POST',
-    headers: access.headers,
+    headers,
     signal: AbortSignal.timeout(5000),
   })
   if (response.status === 404) {
@@ -224,25 +245,27 @@ async function hermesDashboardTarget(
     ? ((await response.json().catch(() => ({}))) as { ticket?: unknown })
     : {}
   if (typeof ticket !== 'string') {
-    throw new Error(`Hermes refused a dashboard launch ticket (HTTP ${response.status})`)
+    throw new Error(`Hermes refused a window ticket (HTTP ${response.status})`)
   }
-  return { launch: `${url}/webapp/launch#${new URLSearchParams({ ticket })}`, chat }
+  const launch = `${baseUrl}/webapp/launch#${new URLSearchParams({ ticket })}`
+  return chat ? { launch, chat } : { launch }
 }
 
-/** The chat of the given Harness Session, when Hermes has it. */
-async function resumableChat(
-  url: string,
+/** The Webapp's route to the given Harness Session, when Hermes has it. */
+async function harnessSessionRoute(
+  baseUrl: string,
   headers: Record<string, string>,
   harnessSessionId: string | undefined,
 ): Promise<string | undefined> {
   if (!harnessSessionId) return undefined
-  const known = await fetch(`${url}/api/sessions/${encodeURIComponent(harnessSessionId)}`, {
+  const id = encodeURIComponent(harnessSessionId)
+  const known = await fetch(`${baseUrl}/api/sessions/${id}`, {
     headers,
     signal: AbortSignal.timeout(5000),
   })
     .then((response) => response.ok)
     .catch(() => false)
-  return known ? `${url}/chat?resume=${encodeURIComponent(harnessSessionId)}` : undefined
+  return known ? `${baseUrl}/#/${id}` : undefined
 }
 
 // ── The open Hermes Session's model, for the dashboard's own chats ──

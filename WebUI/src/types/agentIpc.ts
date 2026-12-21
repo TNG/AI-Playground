@@ -243,8 +243,8 @@ export const AgentModeTurnConfigSchema = z.object({
 /** The turn the open Hermes Session would run: its model and tools serve the dashboard's chats. */
 export type HermesIdleTargetRequest = AgentModeTurnConfig
 
-/** What opening the Hermes dashboard waits on: the gateway, a frontend build, the server. */
-export type HermesDashboardPhase = 'gateway' | 'build' | 'server'
+/** What opening Hermes waits on: the gateway, until it serves the Webapp. */
+export type HermesDashboardPhase = 'gateway'
 
 export type HermesDashboardProblem =
   'not-installed' | 'gateway' | 'exited' | 'timeout' | 'stopped' | 'outdated'

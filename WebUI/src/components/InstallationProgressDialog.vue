@@ -4,7 +4,7 @@
       class="dialog-mask absolute left-0 top-0 w-full h-full bg-background/55 flex justify-center items-center"
     >
       <div
-        class="py-10 px-20 w-600px flex flex-col items-center justify-center bg-card rounded-3xl gap-6 text-foreground"
+        class="py-10 px-20 w-[min(600px,90vw)] max-h-[90vh] overflow-y-auto flex flex-col items-center justify-center bg-card rounded-3xl gap-6 text-foreground"
         :class="{ 'animate-scale-in': animate }"
       >
         <h2 class="text-xl font-semibold text-center">

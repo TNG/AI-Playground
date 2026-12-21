@@ -1,5 +1,5 @@
 <template>
-  <div class="px-12 py-5 max-w-5xl w-5xl">
+  <div class="px-12 py-5 w-full max-w-5xl">
     <h1 class="text-center py-1 px-4 rounded-sm text-3xl font-bold">
       {{ t('DEMO_MODE_SETUP_TITLE') }}
     </h1>

@@ -199,7 +199,7 @@ onMounted(() => {
           <div
             role="tablist"
             :aria-label="i18n.AGENT_LIBRARY_EDITOR_TABS"
-            class="flex flex-none gap-1 border-b border-border px-4"
+            class="flex flex-none gap-1 overflow-x-auto overflow-y-hidden border-b border-border px-4"
             @keydown="onTabKeydown"
           >
             <button
@@ -212,7 +212,7 @@ onMounted(() => {
               :aria-selected="shownTab === tab"
               :aria-controls="`agent-library-tabpanel-${tab}`"
               :tabindex="shownTab === tab ? 0 : -1"
-              class="relative -mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm transition-colors"
+              class="relative -mb-px flex flex-none items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors"
               :class="
                 shownTab === tab
                   ? 'border-primary text-foreground'

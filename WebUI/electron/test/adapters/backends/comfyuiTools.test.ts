@@ -6,6 +6,11 @@ import { assertSafeCustomNodeRepoId, parseCustomNodeSpec } from '@/lib/customNod
 const spawnProcessAsync = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]): Promise<string> => ''),
 )
+const gitEnv = vi.hoisted(() => ({
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'safe.directory',
+  GIT_CONFIG_VALUE_0: '/tmp/aipg/*',
+}))
 
 vi.mock('electron', () => ({
   app: { isPackaged: false },
@@ -25,6 +30,10 @@ vi.mock('../../../adapters/install/uvBasedBackends/uv', () => ({
 
 vi.mock('../../../adapters/install/osProcessHelper', () => ({
   spawnProcessAsync,
+}))
+
+vi.mock('../../../adapters/install/sharedGitSafeDirectory.ts', () => ({
+  gitSafeDirectoryEnv: (root: string) => (root === '/tmp/aipg' ? gitEnv : {}),
 }))
 
 import {
@@ -160,7 +169,7 @@ describe('downloadCustomNode', () => {
       git,
       ['clone', `https://github.com/city96/${repoName}`, dest],
       expect.any(Function),
-      undefined,
+      gitEnv,
       undefined,
     )
     expect(spawnProcessAsync).toHaveBeenNthCalledWith(
@@ -168,7 +177,7 @@ describe('downloadCustomNode', () => {
       git,
       ['checkout', '--force', SHA],
       expect.any(Function),
-      undefined,
+      gitEnv,
       dest,
     )
   })

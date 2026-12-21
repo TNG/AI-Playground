@@ -37,11 +37,12 @@ import {
   RECENT_LOG_NAME,
   recentAppLog,
   type RecentAppLog,
+  readBackLinesInAppLogFile,
+  readBackLinesInRecentLog,
   sessionTurnSummaries,
   sessionTurnSummaryWindows,
-  turnSummariesInAppLogFile,
-  turnSummariesInRecentLog,
 } from './bugReportRecentLog'
+import type { HermesOpenLine } from '../agent/hermes/hermesOpenLog'
 import {
   HERMES_CONFIG_ENTRY,
   hermesEnvironmentNames,
@@ -418,7 +419,12 @@ type LogSources = {
   recentLog: RecentLogSnapshot
 }
 
-type SessionSummaries = { summaries: TurnSummary[]; sourceDays: string[] }
+type SessionSummaries = {
+  summaries: TurnSummary[]
+  sourceDays: string[]
+  /** Every "Open Hermes" step read back, of any Session; the Hermes log keeps its own. */
+  hermesOpens: HermesOpenLine[]
+}
 
 function logSourcesFor(deps: BugReportDeps, file: SessionFile): LogSources {
   const now = deps.now()
@@ -440,19 +446,20 @@ async function readSessionSummaries(
   sources: LogSources,
 ): Promise<SessionSummaries> {
   const session = sessionTurnRef(file)
-  const summaries = sessionTurnSummaries(
-    turnSummariesInRecentLog(sources.recentLog.entries),
-    session,
-  )
+  const recent = readBackLinesInRecentLog(sources.recentLog.entries)
+  const summaries = sessionTurnSummaries(recent.summaries, session)
+  const hermesOpens = recent.hermesOpens
   const sourceDays: string[] = []
   for (const log of sources.appLogs) {
     if (log.day < sources.startDay || log.day > sources.endDay) continue
-    const own = sessionTurnSummaries(await turnSummariesInAppLogFile(log.path), session)
+    const read = await readBackLinesInAppLogFile(log.path)
+    hermesOpens.push(...read.hermesOpens)
+    const own = sessionTurnSummaries(read.summaries, session)
     if (own.length === 0) continue
     summaries.push(...own)
     sourceDays.push(log.day)
   }
-  return { summaries, sourceDays }
+  return { summaries, sourceDays, hermesOpens }
 }
 
 function turnWindowsFor(file: SessionFile, summaries: TurnSummary[], now: Date): TurnWindow[] {
@@ -519,6 +526,7 @@ async function collectLogs(
     budget,
     scrubHome,
     turnSummaryWindows: turnWindowsFor(file, summaries.summaries, now),
+    hermesOpens: summaries.hermesOpens,
   })
   for (const log of hermes.entries) {
     entries.push({ entry: `${HERMES_LOGS_DIR}/${log.name}`, data: log.data })
@@ -645,9 +653,14 @@ function readmeFor({
       '  outcome; toolNames are the AI Playground tools the turn was offered, harnessToolNames',
       "  Pi's own file and shell tools. A turn typed in Hermes' Webapp has no start, model or",
       "  toolNames: they are not known when it is copied in; Hermes' log has them.",
+      '  Each "Open Hermes" step is a hermes-open line tagged with its Harness Session id (gateway',
+      '  start, Webapp readiness, the build with its duration and failed output, the window ticket,',
+      "  sign-in, route, result); the Hermes window's console warnings and errors, failed loads,",
+      '  crashes, hangs and navigations are hermes-window lines, with launch tickets redacted.',
       `${LOGS_DIR}/${RECENT_LOG_NAME} - this app run's info, warn and error lines (debug lines too when`,
       "  debug logging is on), kept in memory by the app and cut to the Session's turns (padded a",
-      '  few seconds); one line per entry as <utc-iso>|<level>|<source>|<message>, with the',
+      '  few seconds) and Open Hermes attempts (padded a few minutes); one line per entry as',
+      '  <utc-iso>|<level>|<source>|<message>, with the',
       "  user's home folder replaced by ~. Earlier runs are not covered.",
       `${LOGS_DIR}/comfyui_<port>.log - the running ComfyUI backend's current log, when it overlaps.`,
       `${LOGS_DIR}/${LLAMA_SERVER_REPORT_NAME} - every llama-server (LLM and embedding) line written during the`,
@@ -656,11 +669,12 @@ function readmeFor({
       "  same time span appear too. The user's home folder is replaced by ~.",
       `${HERMES_LOGS_DIR}/agent.log - Hermes' own log cut to this Session: lines tagged with one of its`,
       '  Hermes Harness Session ids, plus untagged lines inside its Hermes turns (padded a few',
-      "  seconds), minus Hermes' startup noise. Lines are verbatim, in the reporter's local time,",
+      '  seconds) or within a few minutes of one of its Open Hermes steps in the app log, minus',
+      "  Hermes' startup noise. Lines are verbatim, in the reporter's local time,",
       "  except that the user's home folder is replaced by ~ in these files.",
       `${HERMES_LOGS_DIR}/gateway.log - the log of Hermes' gateway, which runs AI Playground's turns and`,
       "  serves Hermes' Webapp (its listener, sockets and Webapp chats), with its rotated files, cut",
-      '  to the same turn windows; written only when a line falls inside one.',
+      '  to the same windows; written only when a line falls inside one.',
       ...hermesReadme(hermesConfig),
       `${MANIFEST_ENTRY} - which log days were included, truncated, dropped or absent, and which`,
       '  Hermes log files were read and how many lines were kept.',

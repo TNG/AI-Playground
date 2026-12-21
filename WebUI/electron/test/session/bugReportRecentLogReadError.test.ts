@@ -23,11 +23,11 @@ vi.mock('node:fs', async (importOriginal) => ({
     }),
 }))
 
-const { turnSummariesInAppLogFile } = await import('../../session/bugReportRecentLog')
+const { readBackLinesInAppLogFile } = await import('../../session/bugReportRecentLog')
 
-describe('turnSummariesInAppLogFile', () => {
+describe('readBackLinesInAppLogFile', () => {
   it('keeps the summaries read before the file failed partway through', async () => {
-    const summaries = await turnSummariesInAppLogFile('aip-2026-12-11.log')
+    const { summaries } = await readBackLinesInAppLogFile('aip-2026-12-11.log')
     expect(summaries.map((found) => found.turnId)).toEqual(['t1'])
   })
 })

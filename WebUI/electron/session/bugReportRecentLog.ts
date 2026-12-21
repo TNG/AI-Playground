@@ -6,6 +6,11 @@ import {
   parseTurnSummaryLine,
   type TurnSummary,
 } from '../agent/turnSummary'
+import {
+  hermesOpenEntry,
+  hermesOpenLogLine,
+  type HermesOpenLine,
+} from '../agent/hermes/hermesOpenLog'
 import type { RecentLogEntry, RecentLogSnapshot } from '../observability/recentLogBuffer'
 import { insideTurnWindows, type TurnWindow } from './bugReportTurnWindows'
 
@@ -15,28 +20,36 @@ export type SessionTurnRef = { sessionId: string; harnessSessionIds: ReadonlySet
 
 const isSummary = (summary: TurnSummary | null): summary is TurnSummary => summary !== null
 
-export async function turnSummariesInAppLogFile(filePath: string): Promise<TurnSummary[]> {
-  const summaries: TurnSummary[] = []
+/** The lines a report reads back: Turn Summaries and "Open Hermes" steps. */
+export type ReadBackLines = { summaries: TurnSummary[]; hermesOpens: HermesOpenLine[] }
+
+export async function readBackLinesInAppLogFile(filePath: string): Promise<ReadBackLines> {
+  const found: ReadBackLines = { summaries: [], hermesOpens: [] }
   const stream = createReadStream(filePath, { encoding: 'utf8' })
   try {
     for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
       const summary = parseTurnSummaryLine(line)
-      if (summary) summaries.push(summary)
+      if (summary) found.summaries.push(summary)
+      const open = summary ? null : hermesOpenLogLine(line)
+      if (open) found.hermesOpens.push(open)
     }
   } catch {
     // A file locked or rotated partway through still gives the lines read before.
-    return summaries
+    return found
   } finally {
     stream.destroy()
   }
-  return summaries
+  return found
 }
 
-export function turnSummariesInRecentLog(entries: RecentLogEntry[]): TurnSummary[] {
-  return entries
-    .filter((entry) => entry.source === TURN_SUMMARY_SOURCE)
-    .map((entry) => parseTurnSummary(entry.message))
-    .filter(isSummary)
+export function readBackLinesInRecentLog(entries: RecentLogEntry[]): ReadBackLines {
+  return {
+    summaries: entries
+      .filter((entry) => entry.source === TURN_SUMMARY_SOURCE)
+      .map((entry) => parseTurnSummary(entry.message))
+      .filter(isSummary),
+    hermesOpens: entries.map(hermesOpenEntry).filter((open) => open !== null),
+  }
 }
 
 export function sessionTurnSummaries(

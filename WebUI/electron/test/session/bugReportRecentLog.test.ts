@@ -6,8 +6,8 @@ import type { RecentLogEntry } from '../../observability/recentLogBuffer'
 import {
   recentAppLog,
   sessionTurnSummaryWindows,
-  turnSummariesInAppLogFile,
-  turnSummariesInRecentLog,
+  readBackLinesInAppLogFile,
+  readBackLinesInRecentLog,
 } from '../../session/bugReportRecentLog'
 
 const SESSION = 'session-1'
@@ -44,7 +44,7 @@ describe('Turn Summary windows', () => {
 
     let summaries
     try {
-      summaries = await turnSummariesInAppLogFile(file)
+      summaries = (await readBackLinesInAppLogFile(file)).summaries
     } finally {
       await fs.rm(directory, { recursive: true, force: true })
     }
@@ -60,8 +60,8 @@ describe('Turn Summary windows', () => {
   })
 
   it('reads no summaries from a log file that cannot be read', async () => {
-    expect(await turnSummariesInAppLogFile(path.join(os.tmpdir(), 'aipg-no-such-log.log'))).toEqual(
-      [],
+    expect(await readBackLinesInAppLogFile(path.join(os.tmpdir(), 'aipg-no-such-log.log'))).toEqual(
+      { summaries: [], hermesOpens: [] },
     )
   })
 
@@ -75,7 +75,9 @@ describe('Turn Summary windows', () => {
       },
       { time: '2026-12-11T10:01:00.000Z', level: 'info', source: 'agent', message: '{}' },
     ]
-    expect(turnSummariesInRecentLog(entries).map((found) => found.sessionRef)).toEqual([SESSION])
+    expect(readBackLinesInRecentLog(entries).summaries.map((found) => found.sessionRef)).toEqual([
+      SESSION,
+    ])
   })
 })
 

@@ -13,6 +13,13 @@ type FakeWindow = {
 const fake = vi.hoisted(() => ({
   windows: [] as unknown[],
   loadChat: undefined as unknown,
+  logged: [] as { source: string; message: string }[],
+}))
+
+vi.mock('../../observability/logger', () => ({
+  appLoggerInstance: {
+    logMessageToFile: (message: string, source: string) => fake.logged.push({ source, message }),
+  },
 }))
 
 vi.mock('electron', async () => {
@@ -60,6 +67,9 @@ function navigateInPage(window: FakeWindow, url: string) {
   window.url = url
   window.webContents.emit('did-navigate-in-page', {}, url, true)
 }
+
+const windowLog = () =>
+  fake.logged.filter((line) => line.source === 'hermes-window').map((line) => line.message)
 
 const aborted = () => Object.assign(new Error('ERR_ABORTED (-3) loading'), { errno: -3 })
 
@@ -117,5 +127,88 @@ describe("opening a Harness Session's route in the Hermes window", () => {
     const failure = expect(opening).rejects.toMatchObject({ errno: -3 })
     await vi.advanceTimersByTimeAsync(60_000)
     await failure
+  })
+})
+
+describe("the Hermes window's own trouble, in the app log", () => {
+  let window: FakeWindow & EventEmitter
+  let launch: string
+
+  beforeEach(async () => {
+    fake.windows.length = 0
+    fake.logged.length = 0
+    fake.loadChat = async (target: FakeWindow, url: string) => navigateInPage(target, url)
+    const target = nextTarget()
+    launch = target.launch
+    await showHermesDashboard({ launch })
+    window = fake.windows[0] as FakeWindow & EventEmitter
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('logs where it navigated, never the launch ticket', () => {
+    expect(windowLog().join('\n')).not.toContain('ticket=t')
+    expect(windowLog()).toContain(`[info] did-navigate ${new URL('/', launch).href}`)
+    window.webContents.emit('did-navigate-in-page', {}, `${new URL('/', launch).href}#/abc`, true)
+    expect(windowLog().at(-1)).toBe(`[info] did-navigate-in-page ${new URL('/', launch).href}#/abc`)
+  })
+
+  it('logs console warnings and errors with their source, but not other console lines', () => {
+    const { webContents } = window
+    webContents.emit('console-message', {
+      level: 'info',
+      message: 'loaded',
+      sourceId: 'app.js',
+      lineNumber: 1,
+    })
+    webContents.emit('console-message', {
+      level: 'error',
+      message: `Uncaught TypeError: x is undefined at ${launch}`,
+      sourceId: 'http://127.0.0.1/assets/index.js',
+      lineNumber: 42,
+    })
+    expect(windowLog().filter((line) => line.startsWith('[console'))).toEqual([
+      '[console error] Uncaught TypeError: x is undefined at ' +
+        `${launch.replace('ticket=t', 'ticket=<redacted>')} (http://127.0.0.1/assets/index.js:42)`,
+    ])
+  })
+
+  it('caps a hot console loop at a few lines a second', () => {
+    vi.useFakeTimers()
+    const burst = () => {
+      for (let i = 0; i < 50; i++) {
+        window.webContents.emit('console-message', {
+          level: 'error',
+          message: `boom ${i}`,
+          sourceId: 'a.js',
+          lineNumber: 1,
+        })
+      }
+    }
+    burst()
+    const firstSecond = windowLog().filter((line) => line.startsWith('[console'))
+    expect(firstSecond).toHaveLength(10)
+    expect(windowLog().at(-1)).toMatch(/suppress/)
+    vi.advanceTimersByTime(1100)
+    burst()
+    expect(windowLog().filter((line) => line.startsWith('[console'))).toHaveLength(20)
+  })
+
+  it('logs failed loads, a crashed page and a hung page', () => {
+    const { webContents } = window
+    webContents.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', launch, true)
+    webContents.emit('did-fail-provisional-load', {}, -3, 'ERR_ABORTED', 'http://x/', false)
+    webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 5 })
+    window.emit('unresponsive')
+    window.emit('responsive')
+    expect(windowLog().slice(-5)).toEqual([
+      `[error] did-fail-load -102 ERR_CONNECTION_REFUSED ${launch.replace('ticket=t', 'ticket=<redacted>')} (main frame)`,
+      '[error] did-fail-provisional-load -3 ERR_ABORTED http://x/ (subframe)',
+      '[error] render-process-gone reason=crashed exitCode=5',
+      '[warn] unresponsive',
+      '[info] responsive again',
+    ])
   })
 })

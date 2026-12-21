@@ -229,6 +229,14 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   executable, not the command line, spares processes that only name the venv.
 - The Turn Summary origin `'dashboard'` (a turn typed in the Webapp) stays: existing logs carry it.
 - Bug Reports cut Hermes' `gateway.log` to the Session's turn windows: the Webapp's chats log there.
+- Each "Open Hermes" step goes to the app log file as `hermes-open`, tagged with the Harness
+  Session id; info lines otherwise skip the file once the window is up. The Hermes window's console
+  warnings/errors, failed loads, crashes, hangs and navigations go there as `hermes-window`, written
+  straight to the file (the logger's echo to the app window's console would come back as
+  `renderer` lines) and capped at 10 console lines a second. Launch tickets are always redacted.
+- Bug Reports also keep `agent.log` / `gateway.log` lines within 3 minutes of each of the Session's
+  `hermes-open` lines, read back from the app log like Turn Summaries: an open that fails before
+  any turn has no turn window.
 - OVMS `num_assistant_tokens` is dropped while MTP is not armed (`llmServerMtpArmed`) — a server
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server

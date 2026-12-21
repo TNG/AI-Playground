@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { HERMES_OPEN_STARTED, type HermesOpenLine } from '../agent/hermes/hermesOpenLog'
 import { cappedLogBudget, tailOf, type LogBudget } from './bugReportLogBudget'
 import { textLines, type TextMapper } from './bugReportText'
 import {
@@ -152,6 +153,8 @@ export type HermesLogInput = {
   scrubHome: TextMapper
   /** The Session's Turn Summary windows, unpadded; joined with the Hermes turn spans. */
   turnSummaryWindows?: TurnWindow[]
+  /** "Open Hermes" steps read back from the app log; those of this Session's ids are kept. */
+  hermesOpens?: HermesOpenLine[]
 }
 
 export type HermesLogEntry = { name: string; data: Buffer }
@@ -164,6 +167,7 @@ export type HermesLogs = {
 }
 
 export const HERMES_LOG_CAP_BYTES = 8 * 1024 * 1024
+export const OPEN_HERMES_PADDING_MS = 3 * 60_000
 
 const AGENT_LOG = 'agent.log'
 // The gateway serves Hermes' Webapp; its own components (listener, sockets, API turns) log here.
@@ -268,6 +272,16 @@ function spendBudget(cuts: CutLog[], budget: LogBudget, scrubHome: TextMapper) {
   return { entries, lines }
 }
 
+function openAttemptsLine(opens: HermesOpenLine[]): string {
+  const starts = opens
+    .filter((open) => open.step === HERMES_OPEN_STARTED)
+    .map((open) => new Date(open.timeMs).toISOString())
+    .sort()
+  return starts.length === 0
+    ? 'Open Hermes attempts of this Session: none in the app log read.'
+    : `Open Hermes attempts of this Session: ${starts.length} (${starts.join(', ')}); lines from ${OPEN_HERMES_PADDING_MS / 60_000} minutes before to ${OPEN_HERMES_PADDING_MS / 60_000} after each step are kept.`
+}
+
 export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLogs> {
   const summaryWindows = input.turnSummaryWindows ?? []
   const onlySummaries = mergeTurnWindows(summaryWindows)
@@ -290,7 +304,16 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
   const records = parseHermesLog(agentText)
   const ids = new Set(input.harnessSessions.map((session) => session.id))
   const clock: LocalClock = { timeZone: input.timeZone, utcOffsetMinutes: input.utcOffsetMinutes }
-  const windows = mergeTurnWindows([...summaryWindows, ...hermesTurnWindows(records, ids, clock)])
+  const opens = (input.hermesOpens ?? []).filter((open) => ids.has(open.harnessSessionId))
+  const openWindows = opens.map(({ timeMs }) => ({
+    startMs: timeMs - OPEN_HERMES_PADDING_MS,
+    endMs: timeMs + OPEN_HERMES_PADDING_MS,
+  }))
+  const windows = mergeTurnWindows([
+    ...summaryWindows,
+    ...hermesTurnWindows(records, ids, clock),
+    ...openWindows,
+  ])
   const selected = selectHermesAgentRecords(records, { ids, windows, clock })
 
   const read = [...agentNames]
@@ -320,6 +343,7 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
       `Harness Sessions: ${[...ids].sort().join(', ')}`,
       `Times in ${AGENT_LOG} and ${GATEWAY_LOG} are the reporter's local time with no offset written.`,
       ...clockLines(clock),
+      openAttemptsLine(opens),
       `Read: ${read.join(', ') || 'nothing'}`,
       ...spent.lines,
       retentionLine(records, agentNames.length > 1, input.harnessSessions, clock),

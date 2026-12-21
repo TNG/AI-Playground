@@ -7,15 +7,16 @@ import {
   showHermesDashboard,
   type HermesDashboardTarget,
 } from '../../agent/hermes/hermesDashboardWindow'
+import { redactHermesSecrets } from '../../agent/hermes/hermesOpenLog'
 import type { HermesInvokeName, InvokeHandlerMap } from '../ipcRegistries'
-import { ipcFail } from '../typedIpc'
+import { ipcErrorText, ipcFail } from '../typedIpc'
 
 export type HermesDeps = {
   hermesService: () => HermesBackendService | null
   setIdleTarget: (request: HermesIdleTargetRequest | null) => Promise<void>
   openDashboard: (
     harnessSessionId: string | undefined,
-    open: (target: HermesDashboardTarget) => Promise<void>,
+    open: (target: HermesDashboardTarget, step: (message: string) => void) => Promise<void>,
   ) => Promise<void>
 }
 
@@ -30,7 +31,8 @@ export function buildHermesRegistry(deps: HermesDeps) {
         return { success: true as const }
       } catch (e) {
         const problem = hermesDashboardProblemOf(e)
-        return { ...ipcFail(e), ...(problem ? { problem } : {}) }
+        // The renderer's error sink logs it, and a failed load names the launch link.
+        return { ...ipcFail(redactHermesSecrets(ipcErrorText(e))), ...(problem ? { problem } : {}) }
       }
     },
     'hermes:setIdleTarget': async (_event, request) => {

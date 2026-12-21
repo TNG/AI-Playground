@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   hermesDashboardError,
+  hermesDashboardProblemOf,
   type HermesBackendService,
 } from '../../adapters/backends/hermesBackendService.ts'
 import { cloudProviderKey } from '../../adapters/cloudUpstream.ts'
@@ -36,6 +37,7 @@ import {
 } from './hermesModelCatalog.ts'
 import type { HermesDashboardTarget } from './hermesDashboardWindow.ts'
 import { parseHermesModelId } from './hermesModelId.ts'
+import { HERMES_OPEN_STARTED, hermesOpenLog, type HermesOpenStep } from './hermesOpenLog.ts'
 import { hermesProxyTarget } from './hermesProxyTarget.ts'
 import { mirrorHermesSession, recentHermesSessions } from './hermesSessionMirror.ts'
 
@@ -177,17 +179,32 @@ let openingFor: string | undefined
  */
 export function openHermesDashboard(
   harnessSessionId: string | undefined,
-  open: (target: HermesDashboardTarget) => Promise<void>,
+  open: (target: HermesDashboardTarget, step: (message: string) => void) => Promise<void>,
 ): Promise<void> {
   openingFor = harnessSessionId
   opening ??= (async () => {
     try {
       for (;;) {
         const sessionId = openingFor
-        const target = await hermesWebappTarget(sessionId)
-        if (openingFor !== sessionId) continue
-        emitHermesDashboard({ status: 'ready' })
-        await open(target)
+        const step = hermesOpenLog(sessionId)
+        const startedAt = Date.now()
+        const seconds = () => `${((Date.now() - startedAt) / 1000).toFixed(1)} s`
+        step(HERMES_OPEN_STARTED)
+        try {
+          const target = await hermesWebappTarget(sessionId, step)
+          if (openingFor !== sessionId) {
+            step('superseded by an open for another Session')
+            continue
+          }
+          emitHermesDashboard({ status: 'ready' })
+          await open(target, step)
+          step(`opened in ${seconds()}`)
+        } catch (error) {
+          const problem = hermesDashboardProblemOf(error)
+          const message = error instanceof Error ? error.message : String(error)
+          step(`failed after ${seconds()}: ${problem ? `[${problem}] ` : ''}${message}`, 'warn')
+          throw error
+        }
         if (openingFor === sessionId) return
       }
     } catch (error) {
@@ -203,12 +220,18 @@ export function openHermesDashboard(
 /** A fresh one-use launch link (a tab signs in only through it) and the Harness Session's route. */
 async function hermesWebappTarget(
   harnessSessionId: string | undefined,
+  step: HermesOpenStep,
 ): Promise<HermesDashboardTarget> {
   if (!service) throw hermesDashboardError('not-installed', 'Hermes Agent is not available')
-  const { baseUrl, headers } = await service.ensureWebapp((phase) =>
-    emitHermesDashboard({ status: 'starting', phase }),
+  const { baseUrl, headers } = await service.ensureWebapp(
+    (phase) => emitHermesDashboard({ status: 'starting', phase }),
+    step,
   )
   const chat = await harnessSessionRoute(baseUrl, headers, harnessSessionId)
+  if (chat) step('Hermes has the Harness Session; opening its route')
+  else if (harnessSessionId) {
+    step(`Hermes has no Harness Session ${harnessSessionId}; opening its start page`)
+  }
   const response = await fetch(`${baseUrl}/api/webapp/window-ticket`, {
     method: 'POST',
     headers,
@@ -223,6 +246,7 @@ async function hermesWebappTarget(
   if (typeof ticket !== 'string') {
     throw new Error(`Hermes refused a window ticket (HTTP ${response.status})`)
   }
+  step('window ticket minted')
   const launch = `${baseUrl}/webapp/launch#${new URLSearchParams({ ticket })}`
   return chat ? { launch, chat } : { launch }
 }

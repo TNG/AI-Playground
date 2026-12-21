@@ -11,7 +11,7 @@ vi.mock('electron', () => ({
 }))
 
 type Spawned = { bin: string; args: string[]; env: NodeJS.ProcessEnv; exitCode: number }
-const spawns = vi.hoisted(() => ({ list: [] as Spawned[], exitCode: 0 }))
+const spawns = vi.hoisted(() => ({ list: [] as Spawned[], exitCode: 0, output: [] as string[] }))
 vi.mock('../../../adapters/install/processLifecycle.ts', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('../../../adapters/install/processLifecycle.ts')>()
@@ -21,8 +21,13 @@ vi.mock('../../../adapters/install/processLifecycle.ts', async (importOriginal) 
     spawnBackend: (bin: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
       const exitCode = spawns.exitCode
       spawns.list.push({ bin, args, env: options.env, exitCode })
-      const child = Object.assign(new EventEmitter(), { pid: 4242, exitCode: null })
-      setImmediate(() => child.emit('exit', exitCode))
+      const stdout = new EventEmitter()
+      const child = Object.assign(new EventEmitter(), { pid: 4242, exitCode: null, stdout })
+      const output = [...spawns.output]
+      setImmediate(() => {
+        for (const chunk of output) stdout.emit('data', Buffer.from(chunk))
+        child.emit('exit', exitCode)
+      })
       return child
     },
   }
@@ -68,6 +73,7 @@ function writtenWebapp(): { port: number; host: string; public_url: string } {
 beforeEach(() => {
   spawns.list = []
   spawns.exitCode = 0
+  spawns.output = []
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-webapp-'))
 })
 
@@ -336,6 +342,67 @@ describe("making sure the gateway serves its Webapp, for 'Open Hermes'", () => {
     expect(spawns.list.filter((spawn) => spawn.args.includes('--build-only'))).toHaveLength(1)
     expect(rest).toEqual([first, first])
     expect(phases).toEqual(['gateway', 'build'])
+  })
+
+  it("writes each step to the caller's log: gateway, readiness and the build with its duration", async () => {
+    bundle = 'missing'
+    const service = Object.assign(hermes(), { serviceIsSetUp: async () => true })
+    await service.prepareRun({})
+    vi.spyOn(Object.getPrototypeOf(HermesBackendService.prototype), 'start').mockImplementation(
+      async function (this: Hermes) {
+        this.currentStatus = 'running'
+        return 'running'
+      },
+    )
+    const steps: string[] = []
+
+    await service.ensureWebapp(undefined, (message, level = 'info') =>
+      steps.push(`${level} ${message}`),
+    )
+
+    expect(steps[0]).toBe('info starting the gateway')
+    expect(steps[1]).toBe('info gateway running')
+    expect(steps[2]).toBe('info Webapp readiness: missing')
+    expect(steps[3]).toBe('info building the missing Webapp bundle')
+    expect(steps[4]).toMatch(/^info Webapp build finished in \d+\.\d s$/)
+    expect(steps[5]).toBe('info Webapp readiness: serving')
+  })
+
+  it("logs a failed build's duration and the tail of its output", async () => {
+    bundle = 'stale'
+    spawns.exitCode = 1
+    spawns.output = [
+      Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n'),
+      'npm ERR! missing script: build\n',
+    ]
+    const service = await runningGateway()
+    const steps: string[] = []
+
+    await expect(
+      service.ensureWebapp(undefined, (message, level = 'info') =>
+        steps.push(`${level} ${message}`),
+      ),
+    ).rejects.toMatchObject({ problem: 'build' })
+
+    const failure = steps.find((step) => step.startsWith('warn'))!
+    expect(failure).toMatch(
+      /^warn Webapp build failed after \d+\.\d s \(exit code 1\); last output:\n/,
+    )
+    const tail = failure.split('\n').slice(1)
+    expect(tail.at(-1)).toBe('npm ERR! missing script: build')
+    expect(tail).toHaveLength(20)
+    expect(tail[0]).toBe('line 12')
+  })
+
+  it('writes the steps to the log file under its own name when no caller asks for them', async () => {
+    const info = vi.fn()
+    const service = Object.assign(await runningGateway(), {
+      appLogger: { info, warn: vi.fn(), error: vi.fn() },
+    })
+
+    await service.ensureWebapp()
+
+    expect(info).toHaveBeenCalledWith('Webapp readiness: serving', 'hermes-backend', true)
   })
 
   it('reports Hermes as not installed instead of starting it', async () => {

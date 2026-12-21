@@ -45,6 +45,7 @@ const GATEWAY_HEALTH_TIMEOUT_MS = 5000
 const GATEWAY_IDLE_POLL_MS = 1000
 const WEBAPP_READY_TIMEOUT_MS = 2 * 60_000
 const WEBAPP_POLL_MS = 500
+const WEBAPP_BUILD_TAIL_LINES = 20
 
 export function hermesDashboardError(problem: HermesDashboardProblem, message: string): Error {
   return Object.assign(new Error(message), { problem })
@@ -61,6 +62,9 @@ export type HermesIntegrationEndpoints = { llm: HermesEndpoint; mcp?: HermesEndp
 export type HermesCli = { bin: string; env: NodeJS.ProcessEnv; cwd: string }
 
 export type HermesApiAccess = { baseUrl: string; headers: Record<string, string> }
+
+/** Where a caller wants the steps of starting the Webapp written. */
+export type HermesStepLog = (message: string, level?: 'info' | 'warn') => void
 
 /** `missing` and `stale` bundles need `hermes webapp --build-only` (install or update). */
 export type HermesWebappReadiness = 'serving' | 'starting' | 'missing' | 'stale' | 'stopped'
@@ -160,6 +164,10 @@ export class HermesBackendService extends LongLivedPythonApiService {
       : undefined
   }
 
+  private fileLog(): HermesStepLog {
+    return (message, level = 'info') => this.appLogger[level](message, this.name, true)
+  }
+
   webappUrl(): string | undefined {
     return this.webappPort === undefined ? undefined : `http://127.0.0.1:${this.webappPort}`
   }
@@ -238,10 +246,13 @@ export class HermesBackendService extends LongLivedPythonApiService {
    * The Webapp's REST API, starting the gateway and building a missing or stale bundle first.
    * Calls while it starts share one start, which tells the first caller what it waits on.
    */
-  async ensureWebapp(onPhase?: (phase: HermesDashboardPhase) => void): Promise<HermesApiAccess> {
+  async ensureWebapp(
+    onPhase?: (phase: HermesDashboardPhase) => void,
+    log?: HermesStepLog,
+  ): Promise<HermesApiAccess> {
     const access = this.webappAccess()
     if (access) return access
-    this.webappEnsuring ??= this.startWebapp(onPhase).finally(() => {
+    this.webappEnsuring ??= this.startWebapp(onPhase, log).finally(() => {
       this.webappEnsuring = null
     })
     return this.webappEnsuring
@@ -249,23 +260,30 @@ export class HermesBackendService extends LongLivedPythonApiService {
 
   private async startWebapp(
     onPhase?: (phase: HermesDashboardPhase) => void,
+    log: HermesStepLog = this.fileLog(),
   ): Promise<HermesApiAccess> {
     onPhase?.('gateway')
     if (this.currentStatus !== 'running') {
       if (!(await this.serviceIsSetUp())) {
         throw hermesDashboardError('not-installed', 'Hermes Agent is not installed')
       }
-      if ((await this.start()) !== 'running') {
-        throw hermesDashboardError('gateway', 'Hermes gateway did not start')
+      log('starting the gateway')
+      const status = await this.start()
+      if (status !== 'running') {
+        throw hermesDashboardError('gateway', `Hermes gateway did not start (${status})`)
       }
     }
+    log('gateway running')
     let readiness = await this.waitForWebapp()
+    log(`Webapp readiness: ${readiness}`)
     if (readiness === 'missing' || readiness === 'stale') {
       onPhase?.('build')
-      await this.buildWebapp().catch((error: Error) => {
+      log(`building the ${readiness} Webapp bundle`)
+      await this.buildWebapp(log).catch((error: Error) => {
         throw hermesDashboardError('build', error.message)
       })
       readiness = await this.waitForWebapp()
+      log(`Webapp readiness: ${readiness}`)
     }
     const served = this.webappAccess()
     if (readiness === 'serving' && served) return served
@@ -584,22 +602,24 @@ export class HermesBackendService extends LongLivedPythonApiService {
    * Builds the bundle the gateway serves as its Webapp; the gateway never builds it itself. Hermes'
    * receipt skips a current build. Downloads only Hermes' own Node tooling.
    */
-  async buildWebapp(): Promise<void> {
+  async buildWebapp(log: HermesStepLog = this.fileLog()): Promise<void> {
+    const startedAt = Date.now()
     fs.mkdirSync(this.hermesHome, { recursive: true })
     const child = spawnBackend(this.hermesBin, ['webapp', '--build-only'], {
       cwd: this.hermesHome,
       env: this.childEnv(),
     })
     this.webappBuild = child
-    let lastLine = ''
-    const log = (data: Buffer, level: 'info' | 'warn') => {
+    let tail: string[] = []
+    const output = (data: Buffer, level: 'info' | 'warn') => {
       const text = data.toString().trim()
       if (!text) return
-      lastLine = text.split('\n').at(-1) ?? lastLine
+      tail = [...tail, ...text.split(/\r?\n/)].slice(-WEBAPP_BUILD_TAIL_LINES)
       this.appLogger[level](`webapp build: ${text}`, this.name)
     }
-    child.stdout?.on('data', (data: Buffer) => log(data, 'info'))
-    child.stderr?.on('data', (data: Buffer) => log(data, 'warn'))
+    child.stdout?.on('data', (data: Buffer) => output(data, 'info'))
+    child.stderr?.on('data', (data: Buffer) => output(data, 'warn'))
+    const seconds = () => `${((Date.now() - startedAt) / 1000).toFixed(1)} s`
     const timeout = setTimeout(
       () => void terminateProcessTree(child, { name: this.name, appLogger: this.appLogger }),
       WEBAPP_BUILD_TIMEOUT_MS,
@@ -610,10 +630,16 @@ export class HermesBackendService extends LongLivedPythonApiService {
         child.once('exit', (code) => resolve(code === 0 ? null : `exit code ${code}`))
       })
       if (outcome !== null) {
+        log(
+          `Webapp build failed after ${seconds()} (${outcome}); last output:\n${tail.join('\n')}`,
+          'warn',
+        )
+        const lastLine = tail.at(-1)
         throw new Error(
           `Hermes' Webapp build failed (${outcome})${lastLine ? `: ${lastLine}` : ''}`,
         )
       }
+      log(`Webapp build finished in ${seconds()}`)
     } finally {
       clearTimeout(timeout)
       if (this.webappBuild === child) this.webappBuild = null

@@ -1625,7 +1625,6 @@
   "SETTINGS_HERMES_STARTING_GATEWAY": "正在启动 Hermes Agent…",
   "SETTINGS_HERMES_OPEN_NOT_INSTALLED": "未安装 Hermes Agent。请在设置向导中安装。",
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent 未能启动。详情请查看日志。",
-  "SETTINGS_HERMES_OPEN_EXITED": "Hermes 控制面板在启动时停止。详情请查看日志。",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes Agent 未能及时就绪。请重试。",
   "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent 版本过旧，无法在此打开。请在设置向导中更新 Hermes Agent。",
   "AGENT_SETTINGS_HARNESS": "运行框架",

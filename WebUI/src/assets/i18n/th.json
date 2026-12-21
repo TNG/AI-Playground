@@ -1625,7 +1625,6 @@
   "SETTINGS_HERMES_STARTING_GATEWAY": "กำลังเริ่ม Hermes Agent…",
   "SETTINGS_HERMES_OPEN_NOT_INSTALLED": "ยังไม่ได้ติดตั้ง Hermes Agent ติดตั้งได้ในตัวช่วยการตั้งค่า",
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent เริ่มทำงานไม่สำเร็จ ดูรายละเอียดได้ในบันทึก",
-  "SETTINGS_HERMES_OPEN_EXITED": "แดชบอร์ด Hermes หยุดทำงานระหว่างเริ่มต้น ดูรายละเอียดได้ในบันทึก",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes Agent ไม่พร้อมทันเวลา ลองอีกครั้ง",
   "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent ของคุณเก่าเกินกว่าจะเปิดที่นี่ได้ อัปเดต Hermes Agent ในตัวช่วยการตั้งค่า",
   "AGENT_SETTINGS_HARNESS": "ฮาร์เนส",

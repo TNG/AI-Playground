@@ -58,9 +58,6 @@ function hermes(): Hermes {
     git: { dir: path.join(home, 'git') },
     pythonUpgradeTried: true,
     dashboardToken: 'session-token',
-    dashboard: null,
-    dashboardGeneration: 0,
-    frontendBuild: null,
     webappBuild: null,
     configWatcher: null,
     configWatchTimer: null,
@@ -102,7 +99,7 @@ afterEach(() => {
 })
 
 describe("a model picked in Hermes' Webapp", () => {
-  it('is reported while the gateway runs, with no dashboard', async () => {
+  it('is reported while the gateway runs', async () => {
     const service = await runningGateway('llamaCPP/a.gguf')
     pickInWebapp('llamaCPP/b.gguf')
     await vi.waitFor(() => expect(picks).toEqual(['llamaCPP/b.gguf']), { timeout: 3000 })

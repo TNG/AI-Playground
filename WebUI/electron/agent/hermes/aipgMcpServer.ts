@@ -33,7 +33,7 @@ export type AipgMcpServer = {
   url: string
   key: string
   setTurn(turn: AipgMcpTurn | null): void
-  /** The open Hermes Session's tools, for the dashboard's own chats while no AIPG turn runs. */
+  /** The open Hermes Session's tools, for chats typed in Hermes' Webapp while no AIPG turn runs. */
   setIdleTurn(turn: AipgMcpTurn | null): void
   close(): Promise<void>
 }

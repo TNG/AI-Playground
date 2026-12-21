@@ -1,13 +1,13 @@
 import { test, expect } from '../fixtures'
 import { connectAipgMcp } from '../aipgMcpProbe'
 
-// The Hermes dashboard reads AIPG's tools over the `aipg` MCP server between AIPG turns and
+// Hermes' Webapp chats read AIPG's tools over the `aipg` MCP server between AIPG turns and
 // re-lists them on every change notice. A rebuild that announced an empty catalog first could
-// leave a dashboard session built in that gap without them.
+// leave a Webapp chat built in that gap without them.
 
 const SETTLE_MS = 3_000
 
-test.describe('Hermes dashboard: AIPG tools between turns', { tag: '@hermes' }, () => {
+test.describe("Hermes' Webapp: AIPG tools between turns", { tag: '@hermes' }, () => {
   test('a Session prompted in AIPG keeps its media tool listed through settings changes', async ({
     app,
     electronApp,

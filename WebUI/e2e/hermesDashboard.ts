@@ -75,9 +75,8 @@ export async function expectDashboardChatLive(page: Page, timeout: number): Prom
 export type DashboardTurnEnd = { outcome: string; endedAt?: string }
 
 /**
- * Resolves with the next dashboard turn's `turn-summary`, which main logs to stdout when the turn
- * ends. Call it before sending the prompt; the TUI's status line is no reliable end signal, since
- * its scrollback keeps every earlier status.
+ * Resolves with the next Webapp turn's `turn-summary`, which main logs to stdout when the turn
+ * ends. Call it before sending the prompt.
  */
 export function nextDashboardTurnEnd(
   electronApp: ElectronApplication,
@@ -94,7 +93,7 @@ export function nextDashboardTurnEnd(
       else resolve(end!)
     }
     const timer = setTimeout(
-      () => settle(new Error(`No dashboard turn ended within ${timeout / 60_000} min`)),
+      () => settle(new Error(`No Webapp turn ended within ${timeout / 60_000} min`)),
       timeout,
     )
     const onData = (chunk: Buffer) => {

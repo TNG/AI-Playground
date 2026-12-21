@@ -58,10 +58,7 @@ function hermes(): Hermes {
     name: 'hermes-backend',
     pythonEnvDir: hermesVenv,
     appLogger: { info: () => {}, warn: () => {}, error: () => {} },
-    dashboard: null,
-    frontendBuild: null,
     encapsulatedProcess: null,
-    dashboardGeneration: 0,
     unwatchConfig: () => {},
   })
 }

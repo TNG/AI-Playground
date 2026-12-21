@@ -1625,7 +1625,6 @@
   "SETTINGS_HERMES_STARTING_GATEWAY": "Hermes Agent başlatılıyor…",
   "SETTINGS_HERMES_OPEN_NOT_INSTALLED": "Hermes Agent yüklü değil. Kurulum Sihirbazı’ndan yükleyin.",
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent başlatılamadı. Ayrıntılar günlükte.",
-  "SETTINGS_HERMES_OPEN_EXITED": "Hermes panosu başlatılırken durdu. Ayrıntılar günlükte.",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes Agent zamanında hazır olmadı. Yeniden deneyin.",
   "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent sürümünüz burada açılamayacak kadar eski. Hermes Agent’ı Kurulum Sihirbazı’ndan güncelleyin.",
   "AGENT_SETTINGS_HARNESS": "Çalışma ortamı",

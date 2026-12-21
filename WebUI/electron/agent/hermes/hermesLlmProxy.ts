@@ -43,14 +43,14 @@ export type CompletionUsage = {
   prompt_tokens_details?: { cached_tokens?: number }
 }
 
-/** What serves requests no AIPG turn made (the dashboard's own chat); it loads before each. */
+/** What serves requests no AIPG turn made (chats typed in Hermes' Webapp); it loads before each. */
 export type HermesIdleTarget = HermesProxyTarget & {
   /** Waits for the GPU and loads the model; the returned release runs when the reply ends. */
   prepare?: (signal: AbortSignal) => Promise<() => void>
 }
 
 export type HermesLlmProxyOptions = {
-  /** Every model the dashboard's picker may offer, as Hermes ids. */
+  /** Every model the Webapp's picker may offer, as Hermes ids. */
   listModels?: () => Promise<string[]>
   /** One line per completion request: the slot and output cap it was given, and why. */
   log?: (line: string) => void
@@ -224,7 +224,7 @@ function guarded<T>(report: (value: T) => void): (value: T) => void {
   }
 }
 
-/** The dashboard keeps using a finished turn's model, but must not report into that turn. */
+/** Hermes' Webapp keeps using a finished turn's model, but must not report into that turn. */
 function withoutTurnCallbacks(target: HermesProxyTarget): HermesProxyTarget {
   const { onUsage: _onUsage, onCallTimings: _onCallTimings, ...rest } = target
   return rest
@@ -253,7 +253,7 @@ export async function startHermesLlmProxy(
 ): Promise<HermesLlmProxy> {
   let turnTarget: HermesProxyTarget | null = null
   let idleTarget: HermesIdleTarget | null = null
-  // Serves the dashboard when no Session told the proxy what to load, as before idle targets.
+  // Serves the Webapp when no Session told the proxy what to load, as before idle targets.
   let lastTurnTarget: HermesProxyTarget | null = null
   const current = (): HermesIdleTarget | null => turnTarget ?? idleTarget ?? lastTurnTarget
   const toolCallArguments = createToolCallArgumentMemory()

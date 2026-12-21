@@ -141,19 +141,6 @@ export function cutHermesLocalLog(text: string, windows: TurnWindow[], clock: Lo
   )
 }
 
-const UTC_STAMP = /^(?:\[[^\]]*\] )?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\b/
-
-export function cutHermesUtcLog(text: string, windows: TurnWindow[]): string {
-  const entries: { timeMs: number; raw: string }[] = []
-  for (const line of textLines(text)) {
-    const stamp = UTC_STAMP.exec(line)?.[1]
-    const previous = entries.at(-1)
-    if (stamp) entries.push({ timeMs: Date.parse(stamp), raw: line })
-    else if (previous) previous.raw += `\n${line}`
-  }
-  return hermesLogText(entries.filter((entry) => insideTurnWindows(windows, entry.timeMs)))
-}
-
 export type HermesHarnessSession = { id: string; createdAt: number }
 
 export type HermesLogInput = {
@@ -179,9 +166,10 @@ export type HermesLogs = {
 export const HERMES_LOG_CAP_BYTES = 8 * 1024 * 1024
 
 const AGENT_LOG = 'agent.log'
-const GUI_LOG = 'gui.log'
-const CRASH_LOG = 'tui_gateway_crash.log'
+// The gateway serves Hermes' Webapp; its own components (listener, sockets, API turns) log here.
+const GATEWAY_LOG = 'gateway.log'
 const AGENT_LOG_FILE = /^agent\.log(?:\.(\d+))?$/
+const GATEWAY_LOG_FILE = /^gateway\.log(?:\.(\d+))?$/
 
 type CutLog = { name: string; text: string; linesRead: number }
 
@@ -217,7 +205,7 @@ async function readOptional(filePath: string): Promise<string | null> {
   }
 }
 
-async function agentLogNamesNewestFirst(logDirectory: string): Promise<string[] | null> {
+async function logNamesNewestFirst(logDirectory: string, file: RegExp): Promise<string[] | null> {
   let names: string[]
   try {
     names = await fs.readdir(logDirectory)
@@ -225,10 +213,18 @@ async function agentLogNamesNewestFirst(logDirectory: string): Promise<string[] 
     return null
   }
   return names
-    .map((name) => ({ name, match: AGENT_LOG_FILE.exec(name) }))
+    .map((name) => ({ name, match: file.exec(name) }))
     .filter((file) => file.match)
     .sort((a, b) => Number(a.match![1] ?? 0) - Number(b.match![1] ?? 0))
     .map((file) => file.name)
+}
+
+async function readOldestFirst(logDirectory: string, namesNewestFirst: string[]): Promise<string> {
+  const texts: string[] = []
+  for (const name of [...namesNewestFirst].reverse()) {
+    texts.push((await readOptional(path.join(logDirectory, name))) ?? '')
+  }
+  return texts.map((text) => text.replace(/\r?\n$/, '')).join('\n')
 }
 
 function emptyHermesLogs(reason: string, windows: TurnWindow[]): HermesLogs {
@@ -285,16 +281,12 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
     )
   }
   const logDirectory = path.join(input.hermesHome, 'logs')
-  const agentNames = await agentLogNamesNewestFirst(logDirectory)
+  const agentNames = await logNamesNewestFirst(logDirectory, AGENT_LOG_FILE)
   if (agentNames === null) {
     return emptyHermesLogs('Hermes has no log directory; no Hermes log included.', onlySummaries)
   }
 
-  const agentTexts: string[] = []
-  for (const name of [...agentNames].reverse()) {
-    agentTexts.push((await readOptional(path.join(logDirectory, name))) ?? '')
-  }
-  const agentText = agentTexts.map((text) => text.replace(/\r?\n$/, '')).join('\n')
+  const agentText = await readOldestFirst(logDirectory, agentNames)
   const records = parseHermesLog(agentText)
   const ids = new Set(input.harnessSessions.map((session) => session.id))
   const clock: LocalClock = { timeZone: input.timeZone, utcOffsetMinutes: input.utcOffsetMinutes }
@@ -305,22 +297,14 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
   const cuts: CutLog[] = [
     { name: AGENT_LOG, text: hermesLogText(selected), linesRead: lineCount(agentText) },
   ]
-  const gui = await readOptional(path.join(logDirectory, GUI_LOG))
-  if (gui !== null) {
-    read.push(GUI_LOG)
+  const gatewayNames = (await logNamesNewestFirst(logDirectory, GATEWAY_LOG_FILE)) ?? []
+  if (gatewayNames.length > 0) {
+    const gateway = await readOldestFirst(logDirectory, gatewayNames)
+    read.push(...[...gatewayNames].reverse())
     cuts.push({
-      name: GUI_LOG,
-      text: cutHermesLocalLog(gui, windows, clock),
-      linesRead: lineCount(gui),
-    })
-  }
-  const crash = await readOptional(path.join(logDirectory, CRASH_LOG))
-  if (crash !== null) {
-    read.push(CRASH_LOG)
-    cuts.push({
-      name: CRASH_LOG,
-      text: cutHermesUtcLog(crash, windows),
-      linesRead: lineCount(crash),
+      name: GATEWAY_LOG,
+      text: cutHermesLocalLog(gateway, windows, clock),
+      linesRead: lineCount(gateway),
     })
   }
 
@@ -334,9 +318,8 @@ export async function collectHermesLogs(input: HermesLogInput): Promise<HermesLo
       'Hermes',
       '------',
       `Harness Sessions: ${[...ids].sort().join(', ')}`,
-      `Times in ${AGENT_LOG} and ${GUI_LOG} are the reporter's local time with no offset written.`,
+      `Times in ${AGENT_LOG} and ${GATEWAY_LOG} are the reporter's local time with no offset written.`,
       ...clockLines(clock),
-      `${CRASH_LOG} is UTC.`,
       `Read: ${read.join(', ') || 'nothing'}`,
       ...spent.lines,
       retentionLine(records, agentNames.length > 1, input.harnessSessions, clock),

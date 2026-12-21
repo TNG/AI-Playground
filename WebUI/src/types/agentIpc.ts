@@ -240,14 +240,14 @@ export const AgentModeTurnConfigSchema = z.object({
   userMessageId: z.string().min(1).optional(),
 })
 
-/** The turn the open Hermes Session would run: its model and tools serve the dashboard's chats. */
+/** The turn the open Hermes Session would run: its model and tools serve the Webapp's chats. */
 export type HermesIdleTargetRequest = AgentModeTurnConfig
 
 /** What opening Hermes waits on: the gateway, until it serves the Webapp. */
 export type HermesDashboardPhase = 'gateway'
 
 export type HermesDashboardProblem =
-  'not-installed' | 'gateway' | 'exited' | 'timeout' | 'stopped' | 'outdated'
+  'not-installed' | 'gateway' | 'timeout' | 'stopped' | 'outdated'
 
 export type HermesDashboardState =
   { status: 'idle' } | { status: 'starting'; phase: HermesDashboardPhase } | { status: 'ready' }

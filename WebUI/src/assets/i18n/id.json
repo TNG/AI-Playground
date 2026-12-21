@@ -1625,7 +1625,6 @@
   "SETTINGS_HERMES_STARTING_GATEWAY": "Memulai Hermes Agent…",
   "SETTINGS_HERMES_OPEN_NOT_INSTALLED": "Hermes Agent belum terpasang. Pasang melalui Wizard Penyiapan.",
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent tidak dapat dimulai. Detailnya ada di log.",
-  "SETTINGS_HERMES_OPEN_EXITED": "Dasbor Hermes berhenti saat dimulai. Detailnya ada di log.",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes Agent tidak siap tepat waktu. Coba lagi.",
   "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent Anda terlalu lama untuk dibuka di sini. Perbarui Hermes Agent melalui Wizard Penyiapan.",
   "AGENT_SETTINGS_HARNESS": "Harness",

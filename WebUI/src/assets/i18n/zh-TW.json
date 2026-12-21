@@ -1625,7 +1625,6 @@
   "SETTINGS_HERMES_STARTING_GATEWAY": "正在啟動 Hermes Agent…",
   "SETTINGS_HERMES_OPEN_NOT_INSTALLED": "尚未安裝 Hermes Agent。請在設定精靈中安裝。",
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent 未能啟動。詳細資訊請查看記錄。",
-  "SETTINGS_HERMES_OPEN_EXITED": "Hermes 控制台在啟動時停止。詳細資訊請查看記錄。",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes Agent 未能及時就緒。請再試一次。",
   "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent 版本過舊，無法在此開啟。請在設定精靈中更新 Hermes Agent。",
   "AGENT_SETTINGS_HARNESS": "執行框架",

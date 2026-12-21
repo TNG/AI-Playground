@@ -28,6 +28,11 @@ vi.mock('../../../adapters/install/processLifecycle.ts', async (importOriginal) 
   }
 })
 
+vi.mock('../../../adapters/install/uvBasedBackends/uv.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../adapters/install/uvBasedBackends/uv.ts')>()),
+  syncUpstreamProject: async () => {},
+}))
+
 const { HermesBackendService } = await import('../../../adapters/backends/hermesBackendService')
 
 type Hermes = InstanceType<typeof HermesBackendService>
@@ -71,7 +76,7 @@ afterEach(() => {
 })
 
 describe("the gateway's Webapp port", () => {
-  it('is picked before the first gateway start, apart from the dashboard ports', async () => {
+  it('is picked in its own range before the first gateway start', async () => {
     const service = hermes()
     await service.prepareRun({ workspaceDir: path.resolve('/sessions/one') })
     const { port } = writtenWebapp()
@@ -111,6 +116,22 @@ describe("building the gateway's Webapp", () => {
   it('fails with a clear error when the build fails', async () => {
     spawns.exitCode = 1
     await expect(hermes().buildWebapp()).rejects.toThrow(/Webapp build failed/)
+  })
+
+  it('is the only frontend the install builds: no dashboard, no chat terminal', async () => {
+    const installSteps: object = {
+      git: { dir: path.join(home, 'git'), ensureInstalled: async () => {}, run: async () => '' },
+      checkoutPinnedRevision: async () => {},
+      prepareCleanPythonEnv: async () => {},
+      updateCachedVersion: async () => {},
+      setStatus: () => {},
+    }
+    const service = Object.assign(hermes(), installSteps)
+    const steps: string[] = []
+    for await (const progress of service.set_up()) steps.push(progress.step)
+    expect(steps.at(-1)).toBe('end')
+    expect(steps).not.toContain('build dashboard')
+    expect(spawns.list.map((spawn) => spawn.args)).toEqual([['webapp', '--build-only']])
   })
 })
 

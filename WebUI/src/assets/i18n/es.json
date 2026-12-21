@@ -1625,7 +1625,6 @@
   "SETTINGS_HERMES_STARTING_GATEWAY": "Iniciando Hermes Agent…",
   "SETTINGS_HERMES_OPEN_NOT_INSTALLED": "Hermes Agent no está instalado. Instálalo en el asistente de configuración.",
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Hermes Agent no se inició. El registro tiene los detalles.",
-  "SETTINGS_HERMES_OPEN_EXITED": "El panel de Hermes se detuvo mientras se iniciaba. El registro tiene los detalles.",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes Agent no estuvo listo a tiempo. Inténtalo de nuevo.",
   "SETTINGS_HERMES_OPEN_OUTDATED": "Tu Hermes Agent es demasiado antiguo para abrirse aquí. Actualiza Hermes Agent en el asistente de configuración.",
   "AGENT_SETTINGS_HARNESS": "Arnés",

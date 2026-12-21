@@ -23,7 +23,6 @@ export const useHermesDashboard = defineStore('hermesDashboard', () => {
     const languages = i18n.state
     if (problem === 'not-installed') return languages.SETTINGS_HERMES_OPEN_NOT_INSTALLED
     if (problem === 'gateway') return languages.SETTINGS_HERMES_OPEN_GATEWAY_FAILED
-    if (problem === 'exited') return languages.SETTINGS_HERMES_OPEN_EXITED
     if (problem === 'timeout') return languages.SETTINGS_HERMES_OPEN_TIMEOUT
     if (problem === 'outdated') return languages.SETTINGS_HERMES_OPEN_OUTDATED
     return languages.SETTINGS_HERMES_OPEN_FAILED

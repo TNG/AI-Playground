@@ -148,7 +148,7 @@ export type DashboardTurnSummaryInput = {
   endedAt: Date
 }
 
-/** The mirror knows neither when a dashboard turn started nor its tools; Hermes' own log does. */
+/** The mirror knows neither when a Webapp turn started nor its tools; Hermes' own log does. */
 export function dashboardTurnSummary(input: DashboardTurnSummaryInput): TurnSummary {
   return {
     ...(input.sessionRef ? { sessionRef: input.sessionRef } : {}),

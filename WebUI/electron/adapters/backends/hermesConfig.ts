@@ -22,7 +22,7 @@ export type HermesConfigInput = {
   llm: HermesEndpoint
   mcp?: HermesEndpoint
   contextLength: number
-  /** The id the dashboard shows and its picker selects; the proxy routes by it, not Hermes. */
+  /** The id the Webapp shows and its picker selects; the proxy routes by it, not Hermes. */
   model?: string
   workspaceDir?: string
   /** Absent means on, which is what Pi gives a preset that does not own its prompt. */

@@ -1625,7 +1625,6 @@
   "SETTINGS_HERMES_STARTING_GATEWAY": "Đang khởi động Hermes Agent…",
   "SETTINGS_HERMES_OPEN_NOT_INSTALLED": "Hermes Agent chưa được cài đặt. Hãy cài đặt trong Trình hướng dẫn thiết lập.",
   "SETTINGS_HERMES_OPEN_GATEWAY_FAILED": "Không thể khởi động Hermes Agent. Xem chi tiết trong nhật ký.",
-  "SETTINGS_HERMES_OPEN_EXITED": "Bảng điều khiển Hermes đã dừng khi đang khởi động. Xem chi tiết trong nhật ký.",
   "SETTINGS_HERMES_OPEN_TIMEOUT": "Hermes Agent không sẵn sàng kịp. Hãy thử lại.",
   "SETTINGS_HERMES_OPEN_OUTDATED": "Hermes Agent của bạn quá cũ để mở tại đây. Hãy cập nhật Hermes Agent trong Trình hướng dẫn thiết lập.",
   "AGENT_SETTINGS_HARNESS": "Harness",

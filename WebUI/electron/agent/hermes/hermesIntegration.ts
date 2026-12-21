@@ -268,9 +268,9 @@ async function harnessSessionRoute(
   return known ? `${baseUrl}/#/${id}` : undefined
 }
 
-// ── The open Hermes Session's model, for the dashboard's own chats ──
+// ── The open Hermes Session's model, for chats typed in Hermes' Webapp ──
 
-/** Holds the GPU and loads the model for one dashboard request, as a turn would. */
+/** Holds the GPU and loads the model for one Webapp request, as a turn would. */
 async function admitDashboardRequest(
   request: HermesIdleTargetRequest,
   readiness: NonNullable<HermesIdleTargetRequest['readiness']>,
@@ -302,7 +302,7 @@ let idleTools: {
 } | null = null
 let idleToolsBuild = 0
 
-/** Media saved into the workspace while no AIPG turn runs there is the dashboard turn's. */
+/** Media saved into the workspace while no AIPG turn runs there is the Webapp turn's. */
 function collectDashboardMedia(sessionId: string, workspaceDir: string): () => void {
   return onGeneratedMedia((savedIn, relativePaths, sessionCopies) => {
     if (agentTurns.has(sessionId) || path.resolve(savedIn) !== workspaceDir) return
@@ -370,7 +370,7 @@ async function serveIdleTools(mcp: AipgMcpServer, request: HermesIdleTargetReque
     })
     retire(previous)
   } catch (error) {
-    appLoggerInstance.warn(`Hermes dashboard tools unavailable: ${error}`, LOG_SOURCE)
+    appLoggerInstance.warn(`Hermes Webapp tools unavailable: ${error}`, LOG_SOURCE)
     if (build === idleToolsBuild) clear()
   }
 }

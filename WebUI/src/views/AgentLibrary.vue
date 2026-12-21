@@ -196,12 +196,12 @@ onMounted(() => {
         <div class="flex min-h-0 min-w-0 flex-1 flex-col">
           <!-- One scroll region: the details form scrolls away, the tabs stay pinned. The
                Trial Run tab opts out (overflow-hidden) — its chat pane manages its own scroll
-               and needs a bounded height, so the details stay visible above it. -->
+               and needs a bounded height, so the details form is hidden above it. -->
           <div
             class="flex min-h-0 flex-1 flex-col"
             :class="shownTab === 'trial' ? 'overflow-hidden' : 'overflow-y-auto'"
           >
-            <div class="flex-none px-6 py-4">
+            <div v-if="shownTab !== 'trial'" class="flex-none px-6 py-4">
               <AgentLibraryDetails :agent="selected" />
             </div>
             <div

@@ -3,8 +3,9 @@
     <div
       role="tablist"
       :aria-label="i18nState.SESSION_TABS_LABEL"
-      class="flex-none flex gap-1 px-4 border-b border-border"
+      class="flex-none flex gap-1 overflow-x-auto overflow-y-hidden px-4 border-b border-border"
       @keydown="onKeydown"
+      @wheel="onWheel"
     >
       <button
         v-for="tab in sessionTabs.tabs"
@@ -16,7 +17,7 @@
         :aria-selected="sessionTabs.shown === tab"
         :aria-controls="panelId(tab)"
         :tabindex="sessionTabs.shown === tab ? 0 : -1"
-        class="relative flex items-center gap-2 px-3 py-2 text-sm -mb-px border-b-2 transition-colors"
+        class="relative flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-2 text-sm -mb-px border-b-2 transition-colors"
         :class="
           sessionTabs.shown === tab
             ? 'border-primary text-foreground'
@@ -103,5 +104,19 @@ function onKeydown(event: KeyboardEvent) {
   event.preventDefault()
   sessionTabs.select(target)
   tabRefs.get(target)?.focus()
+}
+
+// The strip scrolls horizontally only, so a vertical wheel must map onto scrollLeft or a
+// mouse wheel would do nothing over the overflowing tablist.
+function onWheel(event: WheelEvent) {
+  const el = event.currentTarget
+  if (!(el instanceof HTMLElement)) return
+  const overflow = el.scrollWidth - el.clientWidth
+  if (overflow <= 0) return
+  const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX
+  const next = Math.min(Math.max(el.scrollLeft + delta, 0), overflow)
+  if (next === el.scrollLeft) return
+  event.preventDefault()
+  el.scrollLeft = next
 }
 </script>

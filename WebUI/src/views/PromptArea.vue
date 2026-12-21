@@ -39,7 +39,7 @@
           {{ languages?.KM_WARMUP_CANCEL }}
         </Button>
       </div>
-      <p class="text-2xl font-bold">Let's Generate</p>
+      <p v-if="showPromptHeading" class="text-2xl font-bold">Let's Generate</p>
       <ModelDownloadCard v-if="downloadGroup" :group="downloadGroup" />
       <div class="w-full flex flex-col">
         <PromptStatusBar />
@@ -99,7 +99,7 @@
             id="prompt-input"
             aria-label="Prompt"
             ref="textareaRef"
-            class="resize-none w-full h-48 px-4 pb-16 bg-background/50 rounded-md outline-none border border-border focus-visible:ring-[1px] focus-visible:ring-primary"
+            class="resize-none w-full h-48 px-4 pb-28 bg-background/50 rounded-md outline-none border border-border focus-visible:ring-[1px] focus-visible:ring-primary"
             :class="{
               [`pt-${checkedRagDocuments.length > 0 && canAttachDocuments && promptStore.getCurrentMode() === 'chat' ? 8 : 3}`]: true,
               'opacity-50 cursor-not-allowed text-transparent placeholder-transparent':
@@ -119,7 +119,7 @@
                No text prompt — the transcript is appended as a chat turn. -->
           <div
             v-else
-            class="flex h-48 w-full flex-col items-center justify-center gap-4 rounded-md border border-border bg-background/50 px-4 pb-16 pt-3"
+            class="flex min-h-24 h-48 w-full flex-col items-center justify-center-safe overflow-y-auto gap-4 rounded-md border border-border bg-background/50 px-4 pb-16 pt-3"
             :class="{ 'pointer-events-none opacity-50': downloadGroup }"
             :aria-disabled="!!downloadGroup"
           >
@@ -255,7 +255,7 @@ import { isSamplePrompt } from '@/lib/demoSamplePrompts'
 import { useProductMode } from '@/assets/js/store/productMode'
 import { PaperClipIcon, MusicalNoteIcon, StopIcon, XMarkIcon } from '@heroicons/vue/24/outline'
 import { Label } from '@/components/ui/label'
-import { useDropZone, useEventListener, useNow } from '@vueuse/core'
+import { useDropZone, useEventListener, useMediaQuery, useNow } from '@vueuse/core'
 import { modelDownloads } from '@/assets/js/models/modelDownloadQueue'
 import ModelDownloadCard from '@/components/ModelDownloadCard.vue'
 import * as toast from '@/assets/js/toast'
@@ -300,6 +300,17 @@ const isTextareaFocused = ref(false)
 const presetsStore = usePresets()
 const dialogStore = useDialogStore()
 const promptBarStyle = usePromptBarStyle()
+
+const showPromptHeading = useMediaQuery('(min-height: 700px)')
+
+// The bottom-bar buttons overlay the textarea's bottom padding, and Chromium's caret-follow
+// scroll stops at the padding-box edge — without pinning, typed lines land behind the buttons.
+watch(prompt, () =>
+  nextTick(() => {
+    const el = textareaRef.value
+    if (el) el.scrollTop = el.scrollHeight
+  }),
+)
 
 const bottomBarProps = computed(() => ({
   showAttach: shouldShowImageUploadButton.value,

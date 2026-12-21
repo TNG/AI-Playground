@@ -1107,6 +1107,8 @@ async function createWindow() {
     // fullscreen: true,
     width: 1440,
     height: 951,
+    minWidth: 640,
+    minHeight: 640,
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.js'),
       contextIsolation: true,

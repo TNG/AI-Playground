@@ -294,13 +294,13 @@
           <DropdownMenuContent
             side="top"
             align="start"
-            class="z-[40010] min-w-48 flex flex-col max-h-[var(--reka-dropdown-menu-content-available-height)]"
+            class="z-[40010] min-w-48 flex flex-col overflow-y-auto max-h-[calc(var(--reka-dropdown-menu-content-available-height)-58px)]"
           >
             <DropdownMenuGroup
               v-for="group in listing?.groups ?? []"
               :key="group.kind"
               :aria-label="group.kind === 'agent' ? languages.MODE_AGENT : undefined"
-              class="flex min-h-0 flex-col"
+              class="flex flex-col"
             >
               <DropdownMenuSeparator v-if="group.kind !== 'main'" />
               <DropdownMenuLabel v-if="groupHeading(group.kind)" class="text-xs">{{
@@ -350,7 +350,6 @@
                 v-if="group.agents.length > 0"
                 :model-value="pickedAgentId ?? ''"
                 :aria-label="languages.AGENT_LIBRARY_LIST"
-                class="min-h-0 overflow-y-auto"
                 @update:model-value="(id) => pickAgent(id as string)"
               >
                 <TooltipProvider :delay-duration="200">

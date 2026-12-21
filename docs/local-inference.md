@@ -201,49 +201,34 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   so AIPG picks one in 19200-19299 once per app run and keeps it across gateway restarts, so a
   Webapp window keeps its origin and sign-in. The session token (`HERMES_DASHBOARD_SESSION_TOKEN`)
   is in the gateway's environment.
+- Hermes' UI is the gateway's Webapp in an app window (ADR 0026, which also covers the launch
+  link, the start page and the kept "dashboard" internal names).
+- The Webapp's port (19200-19299) is picked once per app run, so a window keeps its origin and
+  sign-in across gateway restarts; Hermes allows no port 0.
+- The Webapp serves once `/api/status` stops answering 503 and `/` answers 200; 404 is a missing
+  bundle, 503 a stale one (`webappReadiness`).
 - Install and update run `hermes webapp --build-only` (Hermes' own Node tooling, no weights); a
-  failed build fails the install, since the gateway never builds the bundle. The Webapp counts as
-  serving once `/api/status` stops answering 503 and `/` answers 200; 404 is a missing bundle, 503
-  a stale one (`webappReadiness`).
-- "Open Hermes" opens the gateway's Webapp in an app window (`hermesDashboardWindow.ts`), not the
-  OS browser: a one-use launch link (`/api/webapp/window-ticket`) signs the tab in but always
-  lands on the start page, so the window then loads the Harness Session's hash route
-  `/#/<url-encoded id>` itself (the start page when `/api/sessions/<id>` 404s). The window has its
-  own session partition: the app's session rewrites every `Origin` to `*`, which fails Hermes'
-  same-origin sign-in. It is recreated only when the Webapp's origin changes.
-- The hash route counts as open once the tab navigates to it (`did-navigate-in-page`), not when
-  its `loadURL` settles: a same-document load may resolve, abort with ERR_ABORTED or never settle.
-- "Open Hermes" (`ensureWebapp`) builds a missing or stale bundle itself ("Preparing Hermes Agent's
-  window…") and waits again: installs at the current pin predate the build step, and the wizard
-  offers them no update. Only a failed build is a problem (`build`).
+  failed build fails the install, since the gateway never builds the bundle.
+- "Open Hermes" (`ensureWebapp`) builds a missing or stale bundle itself and waits again: installs
+  at the current pin predate the build step, and the wizard offers them no update.
 - A Webapp still not answering after the 2-minute wait is `outdated` when the installed revision
   is not the pin (an older Hermes has no Webapp listener), else `timeout`.
-- A 404 from the window-ticket endpoint means a Hermes older than the pin (app updated, Hermes
-  not), so it is reported as the `outdated` problem ("update Hermes in the Setup Wizard"). The
-  status is checked before the body is parsed, so an HTML error page is no JSON parse error.
-- A model picked in Hermes' UI becomes the Session's model through `config.yaml`: AIPG sets
-  `model.persist_switch_by_default: true` (without it the Webapp's chat picker switches only that
-  chat) and watches the file while the gateway runs. A `model.default` equal to the one AIPG last
-  wrote is its own write, not a pick.
-- Turns typed in the Webapp are mirrored into their AIPG Session by polling the Webapp listener's
-  `/api/sessions` every 3 s with the session token while the gateway serves the Webapp
-  (`onWebappServing`). Every gateway start checks the Webapp in the background, so the poll
-  follows a restart without "Open Hermes"; a restart or stop ends it, clears its seen stamps and
-  drops "Open Hermes" back to idle. An AIPG turn moves the watermark past its own rows, so those
-  are never copied back.
-- Hermes' orphans are every process whose executable lives in its venv, not a list of its own
-  processes: agents start processes there too (browser daemon, `http.server`), and on Windows any
-  survivor locks the venv's `python.exe` so an update or reinstall fails with EPERM. It matches the
-  executable (Windows `ExecutablePath`; POSIX argv[0]), not a command-line substring, so a process
-  that only names the venv in its arguments survives, and a bare `python` found on the venv-first
-  PATH is caught on Windows. Stop (and so uninstall and update) sweeps it after the tracked
-  processes go; a gateway restart for a run does not.
-- Internal names keep "dashboard" (`hermes:openDashboard`, the `hermes-dashboard` event, the
-  `hermesDashboard` store, the `persist:hermes-dashboard` partition); renaming them buys the user
-  nothing. The Turn Summary origin `'dashboard'` (a turn typed in the Webapp) stays because
-  existing logs carry it.
-- Bug Reports cut Hermes' `gateway.log` (and its rotations) to the Session's turn windows beside
-  `agent.log`: the gateway serves the Webapp, and its listener, sockets and Webapp chats log there.
+- A 404 from `/api/webapp/window-ticket` is `outdated` too; its status is checked before the body
+  is parsed, so an HTML error page is no JSON parse error.
+- The Hermes window has its own session partition: the app's session rewrites every `Origin` to
+  `*`, which fails Hermes' same-origin sign-in.
+- The Session's hash route counts as open once the tab navigates to it (`did-navigate-in-page`),
+  not when its `loadURL` settles: a same-document load may resolve, abort or never settle.
+- AIPG sets `model.persist_switch_by_default: true`, or a model picked in the Webapp's chat
+  switches only that chat; a `model.default` equal to AIPG's last write is not a pick.
+- Webapp turns are mirrored by polling `/api/sessions` every 3 s while the Webapp serves; every
+  gateway start checks it in the background so the poll follows a restart. An AIPG turn moves the
+  watermark past its own rows, so they are never copied back.
+- Hermes' orphans are every process whose executable lives in its venv: agents start their own
+  there, and on Windows any survivor locks the venv so an update fails with EPERM. Matching the
+  executable, not the command line, spares processes that only name the venv.
+- The Turn Summary origin `'dashboard'` (a turn typed in the Webapp) stays: existing logs carry it.
+- Bug Reports cut Hermes' `gateway.log` to the Session's turn windows: the Webapp's chats log there.
 - OVMS `num_assistant_tokens` is dropped while MTP is not armed (`llmServerMtpArmed`) — a server
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server

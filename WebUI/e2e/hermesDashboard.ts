@@ -54,6 +54,10 @@ function composer(page: Page) {
   return page.getByRole('textbox', { name: /^Message( Hermes)?$/ })
 }
 
+function sendButton(page: Page) {
+  return page.getByRole('button', { name: 'Send', exact: true })
+}
+
 /**
  * Wait until the Webapp chat can send: Hermes keeps Send disabled while its gateway socket is not
  * open, and the button only reads "Send" once the composer holds text.
@@ -63,10 +67,9 @@ export async function expectDashboardChatLive(page: Page, timeout: number): Prom
   await expect(input, 'the Webapp chat should show its composer').toBeVisible({ timeout })
   await input.click()
   await page.keyboard.type('ping')
-  await expect(
-    page.getByRole('button', { name: 'Send', exact: true }),
-    'the Webapp chat should be connected to its gateway',
-  ).toBeEnabled({ timeout })
+  await expect(sendButton(page), 'the Webapp chat should be connected to its gateway').toBeEnabled({
+    timeout,
+  })
   await page.keyboard.press('ControlOrMeta+A')
   await page.keyboard.press('Backspace')
   return page
@@ -121,7 +124,7 @@ export function nextDashboardTurnEnd(
 export async function sendDashboardPrompt(page: Page, prompt: string): Promise<void> {
   await composer(page).click()
   await page.keyboard.type(prompt)
-  const send = page.getByRole('button', { name: 'Send', exact: true })
+  const send = sendButton(page)
   await expect(send, 'the Webapp chat should be ready for a prompt').toBeEnabled({
     timeout: 120_000,
   })

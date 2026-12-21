@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
@@ -39,6 +40,7 @@ const props = defineProps<{
 const emit = defineEmits<{ reset: [] }>()
 
 const languages = useI18N().state
+const agentMode = useAgentMode()
 const sessionSettings = useSessionSettings()
 const presets = usePresets()
 const oemBranding = useOemBranding()
@@ -63,8 +65,10 @@ function resetToDefault() {
 }
 
 function turnInFlight(): boolean {
-  if (presets.activePresetWithVariant?.type === 'comfy')
+  const preset = presets.activePresetWithVariant
+  if (preset?.type === 'comfy')
     return imageGeneration.processing || imageGeneration.queuedLabel !== null
+  if (preset?.type === 'chat' && preset.agentPreset) return agentMode.processing
   return openAiCompatibleChat.processing
 }
 

@@ -4,6 +4,7 @@
       :read-only="locked"
       :read-only-note="readOnlyNote ?? languages.AGENT_TASK_SESSION_SETTINGS_READ_ONLY"
       :template="!!template"
+      :factory-reset="panel.factoryReset"
       @reset="template || panel.onPresetReset()"
     >
       <section v-if="binding.harnessSupported" class="flex flex-col gap-2">

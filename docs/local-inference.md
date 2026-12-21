@@ -190,6 +190,10 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 - The dashboard window hides Hermes' "Web Dashboard is deprecated" banner with CSS on its
   `data-testid`: AI Playground starts the dashboard itself, so the move to `hermes webapp` is ours
   to make, not the user's.
+- Hermes' orphan signature is its whole venv directory, not a list of its own processes: agents
+  start processes there too (browser daemon, `http.server`), and on Windows any survivor locks the
+  venv's `python.exe` so an update or reinstall fails with EPERM. Stop (and so uninstall and
+  update) sweeps it after the tracked processes go; a gateway restart for a run does not.
 - A 404 from the window-ticket endpoint means a Hermes older than the pin (app updated, Hermes
   not), so it is reported as the `outdated` problem ("update Hermes in the Setup Wizard"). The
   status is checked before the body is parsed, so an HTML error page is no JSON parse error.

@@ -15,6 +15,7 @@ import {
   venvManagedPythonVersion,
 } from '../install/uvBasedBackends/uv.ts'
 import {
+  killStaleProcesses,
   spawnBackend,
   terminateProcessTree,
   type ProcessSignature,
@@ -198,14 +199,12 @@ export class HermesBackendService extends LongLivedPythonApiService {
     if (!this.endpoints && this.endpointProvider) this.endpoints = await this.endpointProvider()
   }
 
+  /**
+   * Anything run from Hermes' venv: besides the gateway, dashboard and build, the agents start
+   * their own (browser daemon, ad-hoc servers), and on Windows any of them locks the venv.
+   */
   orphanSignatures(): ProcessSignature[] {
-    return [
-      [this.hermesBin, 'gateway'],
-      [this.hermesBin, 'dashboard'],
-      // The one a dashboard launches itself, detached, when it finds no gateway running.
-      [this.pythonEnvDir, 'hermes_cli.main', 'gateway'],
-      [this.venvPythonPath, FRONTEND_BUILD_MARKER],
-    ]
+    return [[this.pythonEnvDir + path.sep]]
   }
 
   ownedPids(): number[] {
@@ -678,6 +677,11 @@ export class HermesBackendService extends LongLivedPythonApiService {
     const build = this.frontendBuild
     if (build) await terminateProcessTree(build, { name: this.name, appLogger: this.appLogger })
     await this.stopDashboard()
-    return super.stop()
+    const status = await super.stop()
+    await killStaleProcesses(
+      [{ name: this.name, label: 'venv', signatures: this.orphanSignatures() }],
+      { excludePids: this.ownedPids(), appLogger: this.appLogger },
+    )
+    return status
   }
 }

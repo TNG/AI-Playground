@@ -125,9 +125,8 @@
           >
             <p v-if="!sttAvailable" class="text-sm text-warning">
               <template v-if="productModeStore.isNvidiaModeSelected">
-                Install the standalone Whisper backend from Settings → Installation Management, or
-                set an external transcription endpoint in this preset's settings, to transcribe
-                speech.
+                Install the standalone Whisper backend from App Settings → Component Manager, or set
+                an external transcription endpoint in this preset's settings, to transcribe speech.
               </template>
               <template v-else>
                 Install the OpenVINO backend or standalone Whisper backend, or set an external

@@ -36,9 +36,12 @@ export function buildPermissionsRegistry(deps: PermissionsDeps) {
     'permissions:requestDownload': async (event, models, options) => {
       try {
         if (!Array.isArray(models)) throw new Error('download models must be an array')
+        // An explicit null is a panel's download: forward it so it is never attributed to a turn.
         const conversationKey = options?.conversationKey
         await deps.requestDownloadConsent(models, {
-          ...(typeof conversationKey === 'string' && conversationKey ? { conversationKey } : {}),
+          ...(conversationKey === null || (typeof conversationKey === 'string' && conversationKey)
+            ? { conversationKey }
+            : {}),
           caller: remoteCallerOf(event),
         })
         return { success: true as const }

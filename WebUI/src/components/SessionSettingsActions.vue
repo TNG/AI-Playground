@@ -9,24 +9,44 @@
     <Button variant="secondary" class="px-3 py-1.5 rounded text-sm" @click="resetToDefault">
       {{ named(languages.SESSION_SETTINGS_RESET_TO_DEFAULT_NAMED) }}
     </Button>
+    <Button
+      v-if="factoryReset"
+      variant="secondary"
+      class="px-3 py-1.5 rounded text-sm"
+      @click="onFactoryReset"
+    >
+      {{ named(languages.SESSION_SETTINGS_RESTORE_FACTORY_DEFAULTS_NAMED) }}
+    </Button>
   </div>
   <slot v-else />
 </template>
 
 <script setup lang="ts">
+import { useAgentMode } from '@/assets/js/store/agentMode'
 import { useI18N } from '@/assets/js/store/i18n'
+import { useImageGenerationPresets } from '@/assets/js/store/imageGenerationPresets'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
+import { useOpenAiCompatibleChat } from '@/assets/js/store/openAiCompatibleChat'
 import { usePresets } from '@/assets/js/store/presets'
 import { useSessionSettings } from '@/assets/js/store/sessionSettings'
 import { Button } from '@/components/ui/button'
 import * as toast from '@/assets/js/toast'
+import { toastResetOutcome } from '@/lib/resetOutcomeToast'
+
+const props = defineProps<{
+  /** Restores the preset's Default Settings to factory values; the Session takes them too. */
+  factoryReset?: () => void
+}>()
 
 const emit = defineEmits<{ reset: [] }>()
 
 const languages = useI18N().state
+const agentMode = useAgentMode()
 const sessionSettings = useSessionSettings()
 const presets = usePresets()
 const oemBranding = useOemBranding()
+const imageGeneration = useImageGenerationPresets()
+const openAiCompatibleChat = useOpenAiCompatibleChat()
 
 function named(template: string) {
   return template.replace('{preset}', oemBranding.presetLabel(presets.activePresetName ?? ''))
@@ -36,9 +56,32 @@ function saveAsDefault() {
   if (sessionSettings.saveAsDefault()) toast.success(languages.SESSION_SETTINGS_SAVED_AS_DEFAULT)
 }
 
-function resetToDefault() {
-  if (!sessionSettings.resetToDefault()) return
+async function resetToDefault() {
+  const inFlight = turnInFlight()
+  if (!(await sessionSettings.resetToDefault())) return
   emit('reset')
-  toast.success(languages.AGENT_RESET_TO_DEFAULT_DONE)
+  toastResetOutcome(
+    inFlight,
+    languages.AGENT_RESET_TO_DEFAULT_DONE,
+    languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT,
+  )
+}
+
+function turnInFlight(): boolean {
+  const preset = presets.activePresetWithVariant
+  if (preset?.type === 'comfy') return imageGeneration.turnInFlight
+  if (preset?.type === 'chat' && preset.agentPreset) return agentMode.processing
+  return openAiCompatibleChat.processing
+}
+
+async function onFactoryReset() {
+  if (!props.factoryReset) return
+  const inFlight = turnInFlight()
+  if (!(await sessionSettings.restoreFactoryDefaults(props.factoryReset))) return
+  toastResetOutcome(
+    inFlight,
+    languages.SESSION_SETTINGS_FACTORY_DEFAULTS_RESTORED,
+    languages.SESSION_SETTINGS_FACTORY_RESET_IN_FLIGHT,
+  )
 }
 </script>

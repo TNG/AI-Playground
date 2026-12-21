@@ -495,7 +495,7 @@ export const useSetupWizard = defineStore('setupWizard', () => {
 
   const isBusy = computed(() => backendRows.value.some((r) => r.isInstalling))
 
-  /** Same idea as Installation Management: Llama.cpp status is often stopped/running/notYetStarted while GGUF or Phison artifacts are still missing. */
+  /** Same idea as the Component Manager: Llama.cpp status is often stopped/running/notYetStarted while GGUF or Phison artifacts are still missing. */
   function llamacppWizardNeedsInstall(row: BackendRowViewModel): boolean {
     if (!installSelection.value.has('llamacpp-backend')) return false
     const info = backendServices.info.find((s) => s.serviceName === 'llamacpp-backend')

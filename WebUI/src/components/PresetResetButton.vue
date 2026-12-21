@@ -13,7 +13,7 @@ import { useI18N } from '@/assets/js/store/i18n'
 import { useOemBranding } from '@/assets/js/store/oemBranding'
 import { usePresets } from '@/assets/js/store/presets'
 import { Button } from '@/components/ui/button'
-import * as toast from '@/assets/js/toast'
+import { toastResetOutcome } from '@/lib/resetOutcomeToast'
 
 const props = defineProps<{
   /** Restores the preset's settings; returning `false` means there was nothing to reset. */
@@ -21,6 +21,8 @@ const props = defineProps<{
   presetName?: string
   /** A `{preset}` template; defaults to "Reset {preset} to default". */
   label?: string
+  /** True while a turn is running on this preset; the toast then says it keeps its settings. */
+  turnInFlight?: () => boolean
 }>()
 
 const languages = useI18N().state
@@ -35,7 +37,12 @@ function named(template: string) {
 }
 
 function onClick() {
+  const inFlight = props.turnInFlight?.() ?? false
   if (props.reset() === false) return
-  toast.success(named(languages.PRESET_RESET_DONE))
+  toastResetOutcome(
+    inFlight,
+    named(languages.PRESET_RESET_DONE),
+    languages.SESSION_SETTINGS_RESET_TO_DEFAULT_IN_FLIGHT,
+  )
 }
 </script>

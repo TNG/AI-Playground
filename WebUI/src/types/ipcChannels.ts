@@ -1124,11 +1124,11 @@ export const CHANNELS = {
 
   // ── Permissions (step 13): policy in main, dialogs in the renderer ──
 
-  /** Model-download consent; a Chat turn names its conversation, which shows the download card. */
+  /** Model-download consent; a Chat turn names its conversation, which shows the download card. `null` = a panel's download, attributed to no turn. */
   'permissions:requestDownload': {
     kind: 'invoke',
     owner: 'main',
-    args: [] as unknown as readonly [unknown[], { conversationKey?: string }?],
+    args: [] as unknown as readonly [unknown[], { conversationKey?: string | null }?],
     result: null as unknown as
       { success: true } | { success: false; error: string; cancelled?: boolean },
   },

@@ -1,6 +1,6 @@
 <template>
   <TooltipProvider :delay-duration="200">
-    <SettingsTabLayout>
+    <SettingsTabLayout :factory-reset="imageGeneration.resetActivePresetSettings">
       <PresetVariantPicker @update:variant="changeVariant" />
 
       <!-- The in-process OpenVINO upscale device is a workflow input, so it stays the Session's. -->
@@ -161,7 +161,10 @@
       <SessionFolderList />
 
       <template #reset-fallback>
-        <PresetResetButton :reset="imageGeneration.resetActivePresetSettings" />
+        <PresetResetButton
+          :reset="imageGeneration.resetActivePresetSettings"
+          :turn-in-flight="() => imageGeneration.turnInFlight"
+        />
       </template>
     </SettingsTabLayout>
   </TooltipProvider>

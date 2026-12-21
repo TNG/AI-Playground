@@ -285,7 +285,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       onPush('artifact:request', callback),
   },
   permissions: {
-    requestDownload: (models: unknown[], options?: { conversationKey?: string }) =>
+    requestDownload: (models: unknown[], options?: { conversationKey?: string | null }) =>
       invoke('permissions:requestDownload', cloneForIpc(models), options),
     requestVramWarning: (req: { presetName: string; message: string }) =>
       invoke('permissions:requestVramWarning', req),

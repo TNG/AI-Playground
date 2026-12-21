@@ -1,5 +1,5 @@
 <template>
-  <SettingsTabLayout>
+  <SettingsTabLayout :no-session-actions="!offersSessionActions">
     <template #picker>
       <PresetSelector
         type="chat"
@@ -32,15 +32,10 @@
       />
     </SettingsRow>
 
-    <!-- The speech engines are global (ADR-0004), so their settings apply to all sessions. -->
-    <template v-if="isTtsPreset || isSttPreset" #machine>
-      <SettingsTtsInferencing v-if="isTtsPreset" />
-      <SettingsStt v-else />
-      <PresetResetButton
-        :reset="resetSpeechSettings"
-        :label="languages.AUDIO_RESET_SPEECH_DEFAULTS"
-      />
-    </template>
+    <!-- The speech engines are global (ADR-0004); the session tabs keep only the device picks. -->
+    <p class="text-xs text-muted-foreground rounded-sm ring-1 ring-border px-2 py-1">
+      {{ languages.AUDIO_SPEECH_MACHINE_SETTINGS_NOTE }}
+    </p>
   </SettingsTabLayout>
 </template>
 
@@ -54,13 +49,11 @@ import { useSpeechToText } from '@/assets/js/store/speechToText'
 import { useBackendServices } from '@/assets/js/store/backendServices'
 import { OVMS_STT_DEVICE_KEY, OVMS_TTS_DEVICE_KEY } from '@/lib/deviceChoice'
 import DeviceSelector from '@/components/DeviceSelector.vue'
-import PresetResetButton from '@/components/PresetResetButton.vue'
 import PresetSelector from '@/components/PresetSelector.vue'
 import SettingsRow from '@/components/SettingsRow.vue'
-import SettingsStt from '@/components/SettingsStt.vue'
 import SettingsTabLayout from '@/components/SettingsTabLayout.vue'
-import SettingsTtsInferencing from '@/components/SettingsTtsInferencing.vue'
-import { useActiveAudioPreset, useSpeechSettingsReset } from '@/assets/js/activeAudioPreset'
+import { useActiveAudioPreset, useOfferedTtsEngines } from '@/assets/js/activeAudioPreset'
+import { audioOffersSessionActions } from '@/lib/audioSessionSettings'
 import { usePresetPicker } from '@/assets/js/presetPicker'
 
 const languages = useI18N().state
@@ -70,8 +63,14 @@ const textToSpeech = useTextToSpeech()
 const speechToText = useSpeechToText()
 const backendServices = useBackendServices()
 const { isTtsPreset, isSttPreset } = useActiveAudioPreset()
-const { resetSpeechSettings } = useSpeechSettingsReset()
+// The engine pickers moved to App Settings → Speech, but this watch must stay live in
+// the audio mode: an engine that stops being offered falls back to Qwen TTS.
+useOfferedTtsEngines()
 const { changePreset } = usePresetPicker({ skipModeSwitch: true })
+
+const offersSessionActions = computed(() =>
+  audioOffersSessionActions(presetsStore.activePresetWithVariant),
+)
 
 /** The service whose device the Session picks for the active speech engine. */
 const sessionDeviceBackend = computed(() => {

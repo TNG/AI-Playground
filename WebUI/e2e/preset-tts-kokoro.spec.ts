@@ -2,8 +2,9 @@ import { test, expect } from './fixtures'
 import { skipOpenVinoOnNvidia } from './hardware'
 
 // Text-to-Speech preset on the Kokoro (OpenVINO) engine: install backends, confirm
-// OpenVINO is offered in this product mode (Kokoro runs on OVMS), switch the TTS
-// preset's engine to Kokoro, synthesize once, and assert a playable audio result.
+// OpenVINO is offered in this product mode (Kokoro runs on OVMS), switch the app's
+// TTS engine (App Settings → Speech — engine settings are machine-level) to Kokoro,
+// synthesize once, and assert a playable audio result.
 //
 // Kokoro is OpenVINO-only, so this SKIPS where OpenVINO isn't installable (e.g. the
 // NVIDIA product mode, where the app filters OpenVINO out) — mirroring how the
@@ -37,9 +38,9 @@ test.describe('Text to Speech (Kokoro)', { tag: '@openvino' }, () => {
     await test.step('Select the Text to Speech preset and switch to the Kokoro engine', async () => {
       const available = await app.main.selectPreset('Audio', TTS_PRESET)
       expect(available, `Preset "${TTS_PRESET}" must be available`).toBe(true)
-      await app.settings.open()
-      await app.settings.selectTtsEngine(KOKORO_ENGINE)
-      await app.settings.close()
+      await app.appSettings.open()
+      await app.appSettings.selectTtsEngine(KOKORO_ENGINE)
+      await app.appSettings.close()
     })
 
     await test.step('Synthesize speech with Kokoro and expect a playable audio result', async () => {

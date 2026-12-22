@@ -22,13 +22,11 @@
       {{ languages.SESSION_TURN_CANCELLED }}
     </p>
     <template v-else>
-      <audio
+      <AudioPlayer
         v-if="playbackSrc"
-        controls
-        controlsList="nodownload"
         class="min-w-0 flex-1"
         :src="playbackSrc"
-        aria-label="Generated speech"
+        :label="languages.ARTIFACT_AUDIO_SPEECH"
       />
       <div v-else class="h-10 flex-1 animate-pulse rounded-md bg-muted"></div>
       <ArtifactToolbar :actions="artifact.actions" class="shrink-0" @action="runAction" />
@@ -50,6 +48,7 @@ import { useGallery } from '@/assets/js/store/gallery'
 import { useI18N } from '@/assets/js/store/i18n'
 import ArtifactProgress from '@/components/ArtifactProgress.vue'
 import ArtifactToolbar from '@/components/ArtifactToolbar.vue'
+import AudioPlayer from '@/components/AudioPlayer.vue'
 import DeleteArtifactDialog from '@/components/DeleteArtifactDialog.vue'
 import type { AudioArtifact } from '@/lib/audioArtifacts'
 import type { ArtifactAction } from '@/lib/turnArtifacts'

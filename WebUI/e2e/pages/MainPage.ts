@@ -159,22 +159,23 @@ export class MainPage {
   }
 
   /**
-   * The <audio> player of the audio card (AudioArtifactCard) in the last assistant turn. It
-   * appears only once synthesis succeeds AND the saved WAV has been loaded into a
-   * playback source (before that the card shows a placeholder), so its presence
-   * is a strong success signal for a Text-to-Speech turn.
+   * The speech player (AudioArtifactCard's AudioPlayer, a `role="group"` named
+   * "Generated speech") of the last assistant turn. It appears only once
+   * synthesis succeeds AND the saved WAV has been loaded into a playback source
+   * (before that the card shows a placeholder), so its presence is a strong
+   * success signal for a Text-to-Speech turn.
    */
   get ttsAudioPlayer(): Locator {
-    return this.assistantResponses.last().locator('audio')
+    return this.assistantResponses.last().getByRole('group', { name: 'Generated speech' })
   }
 
   /**
-   * Every rendered TTS `<audio>` player across the whole conversation — one per
+   * Every rendered TTS speech player across the whole conversation — one per
    * successful synthesis. Used to prove a *second* Text-to-Speech turn produced a
    * new audio bubble rather than the first one lingering.
    */
   get ttsAudioPlayers(): Locator {
-    return this.assistantResponses.locator('audio')
+    return this.assistantResponses.getByRole('group', { name: 'Generated speech' })
   }
 
   /**
@@ -222,7 +223,7 @@ export class MainPage {
       timeout: 15_000,
     })
     return target.evaluate(async (el) => {
-      const src = (el as HTMLAudioElement).getAttribute('src') ?? ''
+      const src = el.querySelector('audio')?.getAttribute('src') ?? ''
       const bytes = new Uint8Array(await (await fetch(src)).arrayBuffer())
       let hash = 5381
       for (let i = 0; i < bytes.length; i++) {
@@ -582,8 +583,8 @@ export class MainPage {
 
   /**
    * Wait for a Text-to-Speech turn to finish and render a playable audio result.
-   * The synthesizeTextToSpeech tool emits an AudioArtifactCard with an
-   * `<audio controls>` element once the WAV is produced and loaded.
+   * The synthesizeTextToSpeech tool emits an AudioArtifactCard with its
+   * AudioPlayer once the WAV is produced and loaded.
    */
   async waitForTtsAudio(timeout: number = MainPage.TEXT_TIMEOUT): Promise<void> {
     await reportingAppErrors(this.page, async () => {

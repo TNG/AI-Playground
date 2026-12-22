@@ -15,12 +15,11 @@
       <p v-if="sessions.isFileDeleted(clip.url)" class="text-sm text-muted-foreground">
         {{ languages.SESSION_FILE_DELETED }}
       </p>
-      <audio
+      <AudioPlayer
         v-else
-        controls
         class="w-full max-w-md"
         :src="clip.url"
-        :aria-label="clip.name ?? languages.SESSION_TURN_INPUT_AUDIO"
+        :label="clip.name ?? languages.SESSION_TURN_INPUT_AUDIO"
       />
     </template>
     <Collapsible v-if="prompt.agentRun" v-model:open="runPromptOpen" class="flex flex-col gap-2">
@@ -151,6 +150,7 @@ import type { ChannelKind } from '@/assets/js/store/channels/types'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useSessions } from '@/assets/js/store/sessions'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
+import AudioPlayer from '@/components/AudioPlayer.vue'
 import SessionUserBubble from '@/components/SessionUserBubble.vue'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'

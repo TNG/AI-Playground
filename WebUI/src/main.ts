@@ -22,6 +22,7 @@ import { useImageGenerationPresets } from './assets/js/store/imageGenerationPres
 import { useTheme } from './assets/js/store/theme'
 import { usePromptBarStyle } from './assets/js/store/promptBarStyle'
 import { useMessageHiding } from './assets/js/store/messageHiding'
+import { useAudioPlayback } from './assets/js/store/audioPlayback'
 import { useChatAware } from './assets/js/store/chatAware'
 import { useMediaModes } from './assets/js/store/mediaModes'
 import { useDeveloperSettings } from './assets/js/store/developerSettings'
@@ -160,6 +161,7 @@ await Promise.all([
   useTheme().init(),
   usePromptBarStyle().init(),
   useMessageHiding().init(),
+  useAudioPlayback().init(),
   useChatAware().init(),
   useMediaModes().init(),
   useDeveloperSettings().init(),

@@ -16,6 +16,7 @@ import { useSessions } from '@/assets/js/store/sessions'
 import { useSessionTabs } from '@/assets/js/store/sessionTabs'
 import DeleteArtifactDialog from '@/components/DeleteArtifactDialog.vue'
 import FileArtifactCard from '@/components/FileArtifactCard.vue'
+import AudioPlayer from '@/components/AudioPlayer.vue'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -228,12 +229,11 @@ async function confirmDelete() {
                 />
                 <div v-else class="flex w-full flex-col items-center gap-3 px-3">
                   <MusicalNoteIcon class="size-12 text-muted-foreground" />
-                  <audio
+                  <AudioPlayer
                     :src="entry.artifact.url"
-                    controls
-                    preload="metadata"
+                    :label="entry.artifact.prompt || entry.artifact.preset"
                     class="w-full"
-                  ></audio>
+                  />
                 </div>
               </div>
               <div class="flex flex-1 flex-col gap-1 px-3 py-2">

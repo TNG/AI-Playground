@@ -24,7 +24,13 @@ const fromPeer = { remotePeerId: 'device-1' } as unknown as IpcMainInvokeEvent
 
 describe('device-scoped preferences on the workstation', () => {
   it('scopes the look and the developer toggles to the device, inference to the kernel', () => {
-    for (const section of ['theme', 'promptBarStyle', 'developerSettings', 'messageHiding']) {
+    for (const section of [
+      'theme',
+      'promptBarStyle',
+      'developerSettings',
+      'messageHiding',
+      'audioPlayback',
+    ]) {
       expect(isDevicePreferenceSection(section), section).toBe(true)
     }
     for (const section of ['textInference', 'presets', 'cloudMode', 'modelPreferences']) {

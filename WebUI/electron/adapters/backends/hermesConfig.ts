@@ -50,6 +50,9 @@ const HERMES_TOOLSETS_WITHOUT_FILES = [
   'session_search',
 ]
 
+// Hermes' `OFFER_VERSION` (shared_metrics_consent.py): a "No thanks" stamped lower is asked again.
+const HERMES_METRICS_OFFER_VERSION = 2
+
 /**
  * Hermes' `config.yaml`. It copies `terminal.cwd` into its environment only at gateway startup,
  * so a run in another folder needs a restart (`startForRun`). JSON is valid YAML, so no YAML
@@ -87,6 +90,10 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
     // model; plugin auto-updates install code unattended.
     compression: { prepare_ahead: false },
     plugins: { auto_apply: false },
+    // The rewrite on every run would drop a user's answer, so the dashboard would ask forever.
+    telemetry: {
+      shared_metrics: { enabled: false, send: false, offer_version: HERMES_METRICS_OFFER_VERSION },
+    },
   }
   if (input.workspaceDir) config.terminal = { cwd: input.workspaceDir }
   if (input.toolSearch === false) config.tools = { tool_search: { enabled: 'off' } }

@@ -173,11 +173,18 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   stamp them on the next Pi span.
 - Hermes' config turns off `compression.prepare_ahead`: a summary written ahead is one more model
   call competing with the turn for the single local model.
+- Hermes' config answers its "Help improve Hermes?" shared-metrics offer with No thanks
+  (`offer_version` 2, Hermes' `OFFER_VERSION`): AIPG rewrites `config.yaml` every run, so a user's
+  answer would not survive and the dashboard banner would ask forever. A Hermes pin that bumps
+  `OFFER_VERSION` brings the banner back until the constant follows.
 - "Open Hermes" opens the dashboard in an app window (`hermesDashboardWindow.ts`), not the OS
   browser: its pages carry no session token, and a one-use launch link
   (`/api/webapp/window-ticket`) signs the tab in but always lands on its start page, so the window
   then loads the Session's `/chat?resume=` itself. The window has its own session partition: the
   app's session rewrites every `Origin` to `*`, which fails Hermes' same-origin sign-in.
+- The dashboard window hides Hermes' "Web Dashboard is deprecated" banner with CSS on its
+  `data-testid`: AI Playground starts the dashboard itself, so the move to `hermes webapp` is ours
+  to make, not the user's.
 - OVMS `num_assistant_tokens` is dropped while MTP is not armed (`llmServerMtpArmed`) — a server
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server

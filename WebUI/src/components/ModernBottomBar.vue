@@ -42,6 +42,10 @@
           <TooltipContent side="top">{{ i18nState.PROMPT_BAR_OPEN_INFERENCING }}</TooltipContent>
         </Tooltip>
       </TooltipProvider>
+    </div>
+    <!-- relative: the recording meter (-top-11) hangs above this cluster; inside the scroller
+         above, overflow-y-hidden would clip it away -->
+    <div class="relative flex flex-none gap-2 empty:hidden">
       <PromptAttachButton
         v-if="showAttach"
         :accepted-file-types="acceptedFileTypes"

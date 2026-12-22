@@ -150,7 +150,8 @@
         </PopoverContent>
       </Popover>
     </div>
-    <div class="flex flex-none gap-2">
+    <!-- relative: the recording meter (-top-11) hangs above this cluster -->
+    <div class="relative flex flex-none gap-2">
       <PromptAttachButton
         v-if="showAttach"
         :accepted-file-types="acceptedFileTypes"

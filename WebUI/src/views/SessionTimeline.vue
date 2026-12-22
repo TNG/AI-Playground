@@ -7,7 +7,7 @@
   >
     <!-- Game Agent works on one game at a time, and what to do with that game
          belongs next to it, reachable once the timeline has scrolled past it. -->
-    <div v-if="showsGameBar" class="sticky top-0 z-5 flex justify-end pl-32 pr-32">
+    <div v-if="showsGameBar" class="sticky top-0 z-5 mx-auto flex w-[calc(100%-16rem)] justify-end">
       <GameBar />
     </div>
     <template v-if="items.length === 0 && !chatBusy">

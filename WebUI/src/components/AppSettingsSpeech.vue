@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="@container flex flex-col gap-4">
     <section class="rounded-md border border-border" :aria-labelledby="ttsHeadingId">
       <SettingsHeading :id="ttsHeadingId" class="px-3 py-2">
         {{ languages.SETTINGS_SPEECH_TTS_HEADING }}

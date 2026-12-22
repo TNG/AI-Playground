@@ -46,8 +46,9 @@ const TAB_LABELS = {
   trial: 'AGENT_LIBRARY_TRIAL_RUN',
 } as const satisfies Record<AgentLibraryTab, string>
 
-// Below this width the Trial Run pane does not fit beside the tabs, so it becomes one of them.
-const wide = useMediaQuery('(min-width: 1024px)')
+// Below this width the fixed Trial Run pane leaves the editor column too narrow, so the run
+// becomes one of the tabs instead (list 256px + pane 576px need a ≥1280px window).
+const wide = useMediaQuery('(min-width: 1280px)')
 
 const tabs = computed((): AgentLibraryTab[] => [
   'steps',
@@ -192,59 +193,67 @@ onMounted(() => {
       <AgentLibraryList :selected-id="selected?.id" :agents="listed" />
 
       <main v-if="selected" :key="selected.id" class="flex min-w-0 flex-1">
-        <div class="flex min-w-0 flex-1 flex-col">
-          <div class="flex-none px-6 py-4">
-            <AgentLibraryDetails :agent="selected" />
-          </div>
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+          <!-- One scroll region: the details form scrolls away, the tabs stay pinned. The
+               Trial Run tab opts out (overflow-hidden) — its chat pane manages its own scroll
+               and needs a bounded height, so the details form is hidden above it. -->
           <div
-            role="tablist"
-            :aria-label="i18n.AGENT_LIBRARY_EDITOR_TABS"
-            class="flex flex-none gap-1 border-b border-border px-4"
-            @keydown="onTabKeydown"
-          >
-            <button
-              v-for="tab in tabs"
-              :id="`agent-library-tab-${tab}`"
-              :key="tab"
-              :ref="(el) => setTabRef(tab, el)"
-              role="tab"
-              type="button"
-              :aria-selected="shownTab === tab"
-              :aria-controls="`agent-library-tabpanel-${tab}`"
-              :tabindex="shownTab === tab ? 0 : -1"
-              class="relative -mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm transition-colors"
-              :class="
-                shownTab === tab
-                  ? 'border-primary text-foreground'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              "
-              @click="pickedTab = tab"
-            >
-              {{ i18n[TAB_LABELS[tab]] }}
-            </button>
-          </div>
-          <div
-            v-for="tab in tabs"
-            v-show="shownTab === tab"
-            :id="`agent-library-tabpanel-${tab}`"
-            :key="tab"
-            role="tabpanel"
-            :aria-labelledby="`agent-library-tab-${tab}`"
             class="flex min-h-0 flex-1 flex-col"
-            :class="{ 'overflow-y-auto px-6 py-4': tab !== 'trial' }"
+            :class="shownTab === 'trial' ? 'overflow-hidden' : 'overflow-y-auto'"
           >
-            <AgentLibrarySteps v-if="tab === 'steps'" :agent="selected" />
-            <AgentLibrarySettings
-              v-else-if="tab === 'inferencing' || tab === 'attributes'"
-              :agent="selected"
-              :part="tab"
-            />
-            <AgentLibrarySchedules
-              v-else-if="tab === 'schedules'"
-              :agent="selected"
-              :session-ref="sessionFilter"
-            />
-            <AgentLibraryTrialRun v-else :agent="selected" class="flex-1" />
+            <div v-if="shownTab !== 'trial'" class="flex-none px-6 py-4">
+              <AgentLibraryDetails :agent="selected" />
+            </div>
+            <div
+              role="tablist"
+              :aria-label="i18n.AGENT_LIBRARY_EDITOR_TABS"
+              class="sticky top-0 z-10 flex flex-none gap-1 overflow-x-auto overflow-y-hidden border-b border-border bg-background px-4"
+              @keydown="onTabKeydown"
+            >
+              <button
+                v-for="tab in tabs"
+                :id="`agent-library-tab-${tab}`"
+                :key="tab"
+                :ref="(el) => setTabRef(tab, el)"
+                role="tab"
+                type="button"
+                :aria-selected="shownTab === tab"
+                :aria-controls="`agent-library-tabpanel-${tab}`"
+                :tabindex="shownTab === tab ? 0 : -1"
+                class="relative -mb-px flex flex-none items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors"
+                :class="
+                  shownTab === tab
+                    ? 'border-primary text-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
+                "
+                @click="pickedTab = tab"
+              >
+                {{ i18n[TAB_LABELS[tab]] }}
+              </button>
+            </div>
+            <div
+              v-for="tab in tabs"
+              v-show="shownTab === tab"
+              :id="`agent-library-tabpanel-${tab}`"
+              :key="tab"
+              role="tabpanel"
+              :aria-labelledby="`agent-library-tab-${tab}`"
+              class="flex flex-col"
+              :class="tab === 'trial' ? 'min-h-0 flex-1' : 'px-6 py-4'"
+            >
+              <AgentLibrarySteps v-if="tab === 'steps'" :agent="selected" />
+              <AgentLibrarySettings
+                v-else-if="tab === 'inferencing' || tab === 'attributes'"
+                :agent="selected"
+                :part="tab"
+              />
+              <AgentLibrarySchedules
+                v-else-if="tab === 'schedules'"
+                :agent="selected"
+                :session-ref="sessionFilter"
+              />
+              <AgentLibraryTrialRun v-else :agent="selected" class="flex-1" />
+            </div>
           </div>
           <AgentLibraryDraftBar :agent="selected" />
         </div>

@@ -13,8 +13,8 @@ withDefaults(
     label?: string
     /** Id of the control the label belongs to, so clicking the label reaches it. */
     labelFor?: string
-    /** Top-align a row whose control is taller than one line (e.g. a textarea). */
-    align?: 'center' | 'start'
+    /** Vertical alignment of the two tracks; `start` for a taller control (e.g. a textarea). */
+    align?: 'center' | 'start' | 'end'
   }>(),
   { align: 'center' },
 )
@@ -22,11 +22,11 @@ withDefaults(
 
 <template>
   <div
-    class="grid min-h-[30px] grid-cols-[120px_1fr] gap-4"
-    :class="align === 'start' ? 'items-start' : 'items-center'"
+    class="grid min-h-[30px] grid-cols-[minmax(0,120px)_minmax(0,1fr)] gap-4 @max-md:grid-cols-1"
+    :class="align === 'center' ? 'items-center' : align === 'start' ? 'items-start' : 'items-end'"
   >
     <slot name="label">
-      <Label :for="labelFor" class="whitespace-nowrap">{{ label }}</Label>
+      <Label :for="labelFor" class="min-w-0 truncate">{{ label }}</Label>
     </slot>
     <slot />
   </div>

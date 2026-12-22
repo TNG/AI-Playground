@@ -1,5 +1,5 @@
 <template>
-  <div :class="embedded ? 'flex w-full min-w-0 flex-col gap-4' : 'px-12 py-5 max-w-5xl w-5xl'">
+  <div :class="embedded ? 'flex w-full min-w-0 flex-col gap-4' : 'px-12 py-5 w-full max-w-5xl'">
     <p v-if="embedded" class="text-xs text-muted-foreground">
       {{ i18n.CHANNELS_ONLY_WHILE_OPEN }}
     </p>

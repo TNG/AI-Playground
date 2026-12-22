@@ -4,51 +4,53 @@
     :key="`${input.label}${input.nodeTitle}${input.nodeInput}`"
   >
     <!-- Outpaint Canvas - button to open editor -->
-    <div
-      v-if="input.type === 'outpaintCanvas'"
-      class="grid grid-cols-[120px_1fr] items-center gap-4"
-    >
-      <Label>
-        {{ languages[getTranslationLabel('SETTINGS_IMAGE_COMFY_', input.label)] ?? input.label }}
-      </Label>
+    <SettingsRow v-if="input.type === 'outpaintCanvas'">
+      <template #label>
+        <Label class="min-w-0 truncate">
+          {{ languages[getTranslationLabel('SETTINGS_IMAGE_COMFY_', input.label)] ?? input.label }}
+        </Label>
+      </template>
       <Button variant="outline" @click="dialogStore.showMaskEditorDialog('outpaint')">
         Open Mask Editor
       </Button>
-    </div>
+    </SettingsRow>
 
     <!-- Inpaint Mask - button to open editor -->
-    <div
-      v-else-if="input.type === 'inpaintMask'"
-      class="grid grid-cols-[120px_1fr] items-center gap-4"
-    >
-      <Label>
-        {{ languages[getTranslationLabel('SETTINGS_IMAGE_COMFY_', input.label)] ?? input.label }}
-      </Label>
+    <SettingsRow v-else-if="input.type === 'inpaintMask'">
+      <template #label>
+        <Label class="min-w-0 truncate">
+          {{ languages[getTranslationLabel('SETTINGS_IMAGE_COMFY_', input.label)] ?? input.label }}
+        </Label>
+      </template>
       <Button variant="outline" @click="dialogStore.showMaskEditorDialog('inpaint')">
         Open Mask Editor
       </Button>
-    </div>
+    </SettingsRow>
 
     <!-- Regular inputs -->
-    <div v-else class="grid grid-cols-[120px_1fr] items-center gap-4">
-      <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">
-        <Label
-          :title="
-            languages[getTranslationLabel('SETTINGS_IMAGE_COMFY_', input.label)] ?? input.label
-          "
-          class="truncate min-w-0"
-        >
-          {{ languages[getTranslationLabel('SETTINGS_IMAGE_COMFY_', input.label)] ?? input.label }}
-        </Label>
-        <Tooltip v-if="getSettingTooltipKey(input)">
-          <TooltipTrigger as-child>
-            <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
-          </TooltipTrigger>
-          <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-            {{ languages[getSettingTooltipKey(input)!] }}
-          </TooltipContent>
-        </Tooltip>
-      </div>
+    <SettingsRow v-else>
+      <template #label>
+        <div class="flex w-full items-center justify-between gap-2">
+          <Label
+            :title="
+              languages[getTranslationLabel('SETTINGS_IMAGE_COMFY_', input.label)] ?? input.label
+            "
+            class="truncate min-w-0"
+          >
+            {{
+              languages[getTranslationLabel('SETTINGS_IMAGE_COMFY_', input.label)] ?? input.label
+            }}
+          </Label>
+          <Tooltip v-if="getSettingTooltipKey(input)">
+            <TooltipTrigger as-child>
+              <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
+            </TooltipTrigger>
+            <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
+              {{ languages[getSettingTooltipKey(input)!] }}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      </template>
 
       <!--    Number    -->
       <div v-if="input.type === 'number'" class="flex gap-2">
@@ -122,7 +124,7 @@
           (value: boolean | 'indeterminate') => (input.current.value = value === true)
         "
       />
-    </div>
+    </SettingsRow>
   </template>
 </template>
 
@@ -141,6 +143,7 @@ import { usePresets } from '@/assets/js/store/presets'
 import { useI18N } from '@/assets/js/store/i18n'
 import Slider from './ui/slider/Slider.vue'
 import { Label } from '@/components/ui/label'
+import SettingsRow from '@/components/SettingsRow.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'

@@ -1,29 +1,26 @@
 <template>
   <div class="flex flex-col gap-4">
-    <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-      <Label class="whitespace-nowrap">{{ languages.MICROPHONE }}</Label>
+    <SettingsRow :label="languages.MICROPHONE">
       <drop-down-new
         :title="languages.MICROPHONE"
         @change="onSelect"
         :value="selectedDeviceId"
         :items="items"
       ></drop-down-new>
-    </div>
+    </SettingsRow>
 
-    <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-      <Label class="whitespace-nowrap">{{ languages.SETTINGS_AUDIO_SILENCE_DETECTION }}</Label>
+    <SettingsRow :label="languages.SETTINGS_AUDIO_SILENCE_DETECTION" label-for="silence-detection">
       <Checkbox
         id="silence-detection"
         :modelValue="audioRecorder.config.enableSilenceDetection"
         @update:modelValue="toggleSilenceDetection"
       />
-    </div>
+    </SettingsRow>
 
-    <div
+    <SettingsRow
       v-if="audioRecorder.config.enableSilenceDetection"
-      class="grid grid-cols-[120px_1fr] items-center gap-4"
+      :label="languages.SETTINGS_AUDIO_SILENCE_DURATION"
     >
-      <Label class="whitespace-nowrap">{{ languages.SETTINGS_AUDIO_SILENCE_DURATION }}</Label>
       <input
         type="number"
         :value="audioRecorder.config.silenceDuration"
@@ -33,14 +30,14 @@
         step="0.5"
         class="rounded-sm text-foreground text-center h-7 w-20 leading-7 p-0 bg-transparent border border-border"
       />
-    </div>
+    </SettingsRow>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, computed } from 'vue'
 import DropDownNew from './DropDownNew.vue'
-import { Label } from '@/components/ui/label'
+import SettingsRow from '@/components/SettingsRow.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useAudioRecorder } from '../assets/js/store/audioRecorder'
 import { useI18N } from '@/assets/js/store/i18n.ts'

@@ -7,7 +7,7 @@
         role="dialog"
         aria-modal="true"
         :aria-label="dialogStore.maskEditorMode === 'outpaint' ? 'Outpaint Canvas' : 'Inpaint Mask'"
-        class="py-8 px-8 min-w-[800px] max-w-[90vw] max-h-[90vh] flex flex-col bg-card rounded-3xl gap-6 text-foreground overflow-auto"
+        class="py-8 px-8 min-w-[min(800px,90vw)] max-w-[90vw] max-h-[90vh] flex flex-col bg-card rounded-3xl gap-6 text-foreground overflow-auto"
         :class="{ 'animate-scale-in': animate }"
       >
         <!-- Header -->

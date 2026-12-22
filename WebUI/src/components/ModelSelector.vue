@@ -244,7 +244,9 @@ watchEffect(() => {
         </div>
       </div>
       <DropdownMenuSeparator class="bg-border" />
-      <div class="py-1 max-h-[280px] overflow-y-auto">
+      <div
+        class="py-1 max-h-[min(280px,calc(var(--reka-dropdown-menu-content-available-height)-116px))] overflow-y-auto"
+      >
         <div v-if="families.length === 0" class="px-4 py-2 text-xs text-muted-foreground">
           No models match your search and filters.
         </div>

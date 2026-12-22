@@ -424,7 +424,7 @@ const showMenuButton = computed(
   </AlertDialog>
 
   <Dialog v-if="showSettings" v-model:open="settingsDialogOpen">
-    <DialogContent>
+    <DialogContent class="max-h-[85vh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{{
           i18nState.BACKEND_SETTINGS_TITLE.replace(

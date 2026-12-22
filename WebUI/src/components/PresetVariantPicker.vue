@@ -1,22 +1,18 @@
 <template>
-  <div
-    v-if="variantSelectorOptions.length > 1"
-    class="grid grid-cols-[120px_1fr] items-center gap-4"
-  >
-    <Label class="whitespace-nowrap">Variant</Label>
+  <SettingsRow v-if="variantSelectorOptions.length > 1" label="Variant">
     <VariantSelector
       v-model="selectedVariantValue"
       :options="variantSelectorOptions"
       :columns="Math.min(variantSelectorOptions.length, 3)"
     />
-  </div>
+  </SettingsRow>
 </template>
 
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { usePresets } from '@/assets/js/store/presets'
 import { useBackendServices } from '@/assets/js/store/backendServices'
-import { Label } from '@/components/ui/label'
+import SettingsRow from '@/components/SettingsRow.vue'
 import VariantSelector, { type VariantOption } from '@/components/VariantSelector.vue'
 
 const emits = defineEmits<{

@@ -6,7 +6,7 @@
       <div
         role="dialog"
         aria-label="Warning"
-        class="py-10 px-20 w-500px flex flex-col items-center justify-center bg-card rounded-3xl gap-6 text-foreground"
+        class="py-10 px-20 w-[min(500px,90vw)] max-h-[90vh] overflow-y-auto flex flex-col items-center bg-card rounded-3xl gap-6 text-foreground"
         :class="{ 'animate-scale-in': animate }"
       >
         <p v-html="warningMessage"></p>

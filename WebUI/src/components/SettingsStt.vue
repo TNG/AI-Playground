@@ -13,43 +13,40 @@
 
     <!-- Backend row: pick the transcription backend (OpenVINO / Standalone / External).
          The dot reflects usability of each. -->
-    <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-      <Label class="whitespace-nowrap">{{ languages.SETTINGS_SPEECH_BACKEND }}</Label>
+    <SettingsRow :label="languages.SETTINGS_SPEECH_BACKEND">
       <drop-down-new
         :title="languages.SETTINGS_SPEECH_BACKEND"
         :value="speechToText.selectedSttEngine"
         :items="engineItems"
         @change="(v) => (speechToText.selectedSttEngine = v as SttEngine)"
       ></drop-down-new>
-    </div>
+    </SettingsRow>
 
     <!-- OpenVINO (OVMS) Whisper: pick the model. OVMS takes the model per server
          launch, so switching restarts it on the next transcription. The device
          row moved to the Session area — see SettingsAudioInferencing. -->
     <template v-if="speechToText.selectedSttEngine === 'whisper'">
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
+      <SettingsRow :label="languages.MODEL">
         <drop-down-new
           :title="languages.MODEL"
           :value="speechToText.selectedOvmsModel"
           :items="ovmsModelItems"
           @change="(v) => (speechToText.selectedOvmsModel = v as WhisperOvmsModel)"
         ></drop-down-new>
-      </div>
+      </SettingsRow>
     </template>
 
     <!-- Standalone (torch) Whisper: pick the model. The device row moved to the
          Session area — see SettingsAudioInferencing. -->
     <template v-if="speechToText.selectedSttEngine === 'standalone'">
-      <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-        <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
+      <SettingsRow :label="languages.MODEL">
         <drop-down-new
           :title="languages.MODEL"
           :value="speechToText.selectedStandaloneModel"
           :items="standaloneModelItems"
           @change="(v) => (speechToText.selectedStandaloneModel = v as WhisperStandaloneModel)"
         ></drop-down-new>
-      </div>
+      </SettingsRow>
       <p v-if="!speechToText.isStandaloneAvailable" class="text-xs text-warning">
         {{ languages.SETTINGS_SPEECH_STT_STANDALONE_HINT }}
       </p>
@@ -58,7 +55,10 @@
     <!-- External endpoint config: enabled via the checkbox in App Settings; the
          endpoint itself is configured here. Any OpenAI-compatible transcription
          server (e.g. a local whisper.cpp whisper-server). -->
-    <div v-if="speechToText.selectedSttEngine === 'external'" class="grid grid-cols-2 gap-4">
+    <div
+      v-if="speechToText.selectedSttEngine === 'external'"
+      class="grid grid-cols-1 @2xl:grid-cols-2 gap-4"
+    >
       <div class="flex flex-col gap-1">
         <Label>{{ languages.SETTINGS_SPEECH_BASE_URL }}</Label>
         <Input v-model="speechToText.fallback.baseUrl" placeholder="http://127.0.0.1:2022/v1" />
@@ -83,6 +83,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
+import SettingsRow from '@/components/SettingsRow.vue'
 import DropDownNew from '@/components/DropDownNew.vue'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useSpeechToText } from '@/assets/js/store/speechToText'

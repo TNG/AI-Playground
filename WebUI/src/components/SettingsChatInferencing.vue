@@ -35,7 +35,7 @@
       <!-- The gear sits in the label column so it never narrows the picker's model name. -->
       <template #label>
         <div class="flex items-center justify-between gap-2">
-          <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
+          <Label class="min-w-0 truncate">{{ languages.MODEL }}</Label>
           <SettingsButton
             class="shrink-0"
             :title="languages.MODEL_MANAGER_MANAGE"
@@ -71,7 +71,7 @@
         "
       />
     </SettingsRow>
-    <div class="grid grid-cols-2 gap-4">
+    <div class="grid grid-cols-1 @2xl:grid-cols-2 gap-4">
       <SettingsRow :label="languages.ANSWER_MAX_TOKENS" label-for="chat-max-tokens">
         <div class="flex flex-col gap-1">
           <input
@@ -143,7 +143,7 @@
       />
     </SettingsRow>
     <!-- `for` already forwards a label click to the checkbox, so a handler here would toggle it twice. -->
-    <div class="flex min-h-[30px] items-center gap-2">
+    <div class="flex min-h-[30px] flex-wrap items-center gap-2">
       <!-- One checkbox, two capabilities: a local template that reads
            `enable_thinking`, or a cloud model that passes the strict reasoning
            gate — the toggle then asks it to think via a request parameter. -->

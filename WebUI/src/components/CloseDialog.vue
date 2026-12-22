@@ -6,7 +6,7 @@
       <div
         role="alertdialog"
         aria-labelledby="close-dialog-heading"
-        class="py-10 px-20 w-500px flex flex-col justify-center bg-card rounded-3xl gap-4 text-foreground animate-scale-in"
+        class="py-10 px-20 w-[min(500px,90vw)] max-h-[90vh] overflow-y-auto flex flex-col bg-card rounded-3xl gap-4 text-foreground animate-scale-in"
       >
         <template v-if="lines.length > 0">
           <p id="close-dialog-heading">{{ i18nState.CLOSE_QUESTION_INTRO }}</p>

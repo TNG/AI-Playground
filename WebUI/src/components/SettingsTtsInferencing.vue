@@ -32,21 +32,23 @@
       </Button>
     </div>
 
-    <div class="grid grid-cols-[120px_1fr] items-center gap-4">
-      <Label class="whitespace-nowrap">{{ languages.MODEL }}</Label>
+    <SettingsRow :label="languages.MODEL">
       <drop-down-new
         :title="languages.MODEL"
         :value="textToSpeech.selectedEngine"
         :items="engineItems"
         @change="(v) => (textToSpeech.selectedEngine = v as TtsEngine)"
       ></drop-down-new>
-    </div>
+    </SettingsRow>
 
     <!-- The device row moved to the Session area — see SettingsAudioInferencing. -->
 
     <!-- Enabled via the checkbox in App Settings; the endpoint itself is configured
          here. Points at any OpenAI-compatible /v1/audio/speech server. -->
-    <div v-if="textToSpeech.selectedEngine === 'external'" class="grid grid-cols-2 gap-4">
+    <div
+      v-if="textToSpeech.selectedEngine === 'external'"
+      class="grid grid-cols-1 @2xl:grid-cols-2 gap-4"
+    >
       <div class="flex flex-col gap-1">
         <Label>{{ languages.SETTINGS_SPEECH_BASE_URL }}</Label>
         <Input v-model="textToSpeech.fallback.baseUrl" placeholder="http://127.0.0.1:8080/v1" />
@@ -76,10 +78,11 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import DropDownNew from '@/components/DropDownNew.vue'
+import SettingsRow from '@/components/SettingsRow.vue'
 import { useI18N } from '@/assets/js/store/i18n'
 import { useQwen3TextToSpeech } from '@/assets/js/store/qwen3TextToSpeech'
 import { useTextToSpeech } from '@/assets/js/store/textToSpeech'

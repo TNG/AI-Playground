@@ -1,179 +1,184 @@
 <template>
-  <div class="absolute bottom-14 left-3 flex gap-2">
+  <div class="flex w-full items-center gap-2 px-3 pt-2 empty:hidden">
     <PromptAttachmentPreviews />
-    <PromptAttachButton
-      v-if="showAttach"
-      :accepted-file-types="acceptedFileTypes"
-      :is-over-drop-zone="isOverDropZone"
-      @attach="(e: Event) => emit('attach', e)"
-    />
   </div>
-  <div
-    id="mode-buttons"
-    :role="pickerOnly ? undefined : 'group'"
-    :aria-label="pickerOnly ? undefined : i18nState.PROMPT_BAR_MODE"
-    class="absolute bottom-4 left-3 flex gap-2"
-    @pointerleave="schedulePickerClose"
-  >
-    <Popover
-      v-for="mode in bar.modes"
-      :key="mode"
-      :open="openPickerMode === mode"
-      @update:open="(val: boolean) => onPickerOpenChange(mode, val)"
+  <div class="flex w-full items-center justify-between gap-2 px-2 pb-2">
+    <div
+      id="mode-buttons"
+      :role="pickerOnly ? undefined : 'group'"
+      :aria-label="pickerOnly ? undefined : i18nState.PROMPT_BAR_MODE"
+      class="relative flex min-w-0 flex-1 gap-2 overflow-x-auto overflow-y-hidden"
+      @pointerleave="schedulePickerClose"
     >
-      <!-- Shared anchor pinned to the left edge of the button row, so every
-           mode's picker opens from the same point (using the full width) -->
-      <PopoverAnchor as-child>
-        <span aria-hidden="true" class="pointer-events-none absolute left-0 top-0 bottom-0 w-0" />
-      </PopoverAnchor>
-      <PopoverTrigger as-child>
-        <Button
-          :variant="buttonModeFor(promptStore.getCurrentMode()) === mode ? 'default' : 'secondary'"
-          :id="'mode-button-' + mode"
-          @pointerenter="(e: PointerEvent) => onPickerPointerEnter(mode, e)"
-          @pointerdown="onPickerPointerDown"
-          @focus="(e: FocusEvent) => onPickerFocus(mode, e)"
-          @blur="schedulePickerClose()"
-          :aria-label="
-            pickerOnly ? `${i18nState.PROMPT_BAR_PRESET}: ${bar.activeLabel}` : undefined
-          "
-          @click="handleModeClick(mode)"
-        >
-          {{ pickerOnly ? bar.activeLabel : mapModeToLabel(mode) }}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="start"
-        :side-offset="8"
-        class="z-[40010] w-auto max-w-[80vw] max-h-[var(--reka-popover-content-available-height)] overflow-y-auto rounded-lg border border-border bg-card p-2 shadow-xl"
-        @open-auto-focus.prevent
-        @close-auto-focus.prevent
+      <Popover
+        v-for="mode in bar.modes"
+        :key="mode"
+        :open="openPickerMode === mode"
+        @update:open="(val: boolean) => onPickerOpenChange(mode, val)"
       >
-        <!-- Hover handlers live on this inner div rather than <PopoverContent>:
-             that wrapper's root is a Teleport (PopoverPortal), which drops attrs. -->
-        <div
-          data-aipg-help="preset-selector"
-          class="flex gap-2 overflow-x-auto max-w-[76vw] pb-1"
-          @pointerenter="cancelPickerClose"
-          @pointerleave="schedulePickerClose"
-          @focusin="cancelPickerClose"
-        >
-          <TooltipProvider :delay-duration="200">
-            <template v-for="group in bar.listings[mode]?.groups ?? []" :key="group.kind">
-              <Tooltip v-for="preset in group.presets" :key="preset.name">
-                <TooltipTrigger as-child>
-                  <button
-                    type="button"
-                    :aria-label="preset.label"
-                    :aria-pressed="pickedPresetName === preset.name"
-                    :aria-disabled="!preset.enabled"
-                    :data-aipg-preset-name="preset.name"
-                    class="relative flex-none w-16 h-16 rounded-md overflow-hidden border-2 transition-all duration-150"
-                    :class="[
-                      pickedPresetName === preset.name
-                        ? 'border-primary ring-2 ring-primary'
-                        : 'border-transparent',
-                      preset.enabled
-                        ? 'hover:border-primary'
-                        : 'opacity-40 grayscale cursor-not-allowed',
-                    ]"
-                    @click="selectPresetFromPicker(preset)"
-                  >
-                    <img
-                      v-if="preset.image"
-                      :src="preset.image"
-                      :alt="preset.label"
-                      class="absolute inset-0 w-full h-full object-cover"
-                    />
-                    <div class="absolute bottom-0 w-full bg-background/70 px-0.5 py-0.5">
-                      <span
-                        class="block text-foreground text-[9px] leading-tight font-medium text-center truncate"
-                      >
-                        {{ preset.label }}
-                      </span>
-                    </div>
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="top" class="z-[40011] max-w-[260px]">
-                  <p class="font-semibold">{{ preset.label }}</p>
-                  <p v-if="preset.description" class="mt-1 text-primary-foreground/80">
-                    {{ preset.description }}
-                  </p>
-                  <p v-if="preset.reason" class="mt-1 text-warning text-xs">
-                    {{ i18nState[preset.reason] }}
-                  </p>
-                </TooltipContent>
-              </Tooltip>
-              <Tooltip v-for="agent in group.agents" :key="agent.id">
-                <TooltipTrigger as-child>
-                  <button
-                    type="button"
-                    :aria-label="agent.name"
-                    :aria-pressed="pickedAgentId === agent.id"
-                    class="relative flex-none w-16 h-16 rounded-md overflow-hidden border-2 bg-muted transition-all duration-150 hover:border-primary"
-                    :class="
-                      pickedAgentId === agent.id
-                        ? 'border-primary ring-2 ring-primary'
-                        : 'border-transparent'
-                    "
-                    @click="selectAgentFromPicker(agent.id)"
-                  >
-                    <img
-                      v-if="agent.image"
-                      :src="agent.image"
-                      :alt="agent.name"
-                      class="absolute inset-0 w-full h-full object-cover"
-                    />
-                    <div class="absolute bottom-0 w-full bg-background/70 px-0.5 py-0.5">
-                      <span
-                        class="block text-foreground text-[9px] leading-tight font-medium text-center truncate"
-                      >
-                        {{ agent.name }}
-                      </span>
-                    </div>
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="top" class="z-[40011] max-w-[260px]">
-                  <p class="font-semibold">{{ agent.name }}</p>
-                  <p v-if="agent.description" class="mt-1 text-primary-foreground/80">
-                    {{ agent.description }}
-                  </p>
-                </TooltipContent>
-              </Tooltip>
-            </template>
-          </TooltipProvider>
-          <p
-            v-if="!bar.listings[mode]?.groups.length"
-            class="text-xs text-muted-foreground px-2 py-4 whitespace-nowrap"
+        <!-- Shared anchor pinned to the left edge of the button row, so every
+           mode's picker opens from the same point (using the full width) -->
+        <PopoverAnchor as-child>
+          <span aria-hidden="true" class="pointer-events-none absolute left-0 top-0 bottom-0 w-0" />
+        </PopoverAnchor>
+        <PopoverTrigger as-child>
+          <Button
+            :variant="
+              buttonModeFor(promptStore.getCurrentMode()) === mode ? 'default' : 'secondary'
+            "
+            :id="'mode-button-' + mode"
+            @pointerenter="(e: PointerEvent) => onPickerPointerEnter(mode, e)"
+            @pointerdown="onPickerPointerDown"
+            @focus="(e: FocusEvent) => onPickerFocus(mode, e)"
+            @blur="schedulePickerClose()"
+            :aria-label="
+              pickerOnly ? `${i18nState.PROMPT_BAR_PRESET}: ${bar.activeLabel}` : undefined
+            "
+            @click="handleModeClick(mode)"
           >
-            No presets available
-          </p>
-        </div>
-      </PopoverContent>
-    </Popover>
-  </div>
-  <div class="absolute bottom-4 right-3 flex gap-2">
-    <PromptCaptureButtons
-      v-if="hasChatAffordances(presetsStore.activePreset)"
-      :downloading="downloading"
-      :stt-available="sttAvailable"
-      :stt-unavailable-hint="sttUnavailableHint"
-      @camera="emit('camera')"
-      @record="emit('record')"
-    />
-    <PromptSendButtons
-      :show-send="showSend"
-      :ready-for-new-submit="readyForNewSubmit"
-      :picked-agent-name="pickedAgentName"
-      :agent-composer="agentComposer"
-      :settings-blocked="settingsBlocked"
-      :is-slash-command="isSlashCommand"
-      :is-stopping="isStopping"
-      @send="emit('send')"
-      @run-agent="emit('runAgent')"
-      @cancel="emit('cancel')"
-    />
+            {{ pickerOnly ? bar.activeLabel : mapModeToLabel(mode) }}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          side="top"
+          align="start"
+          :side-offset="8"
+          class="z-[40010] w-auto max-w-[80vw] max-h-[var(--reka-popover-content-available-height)] overflow-y-auto rounded-lg border border-border bg-card p-2 shadow-xl"
+          @open-auto-focus.prevent
+          @close-auto-focus.prevent
+        >
+          <!-- Hover handlers live on this inner div rather than <PopoverContent>:
+             that wrapper's root is a Teleport (PopoverPortal), which drops attrs. -->
+          <div
+            data-aipg-help="preset-selector"
+            class="flex gap-2 overflow-x-auto max-w-[76vw] pb-1"
+            @pointerenter="cancelPickerClose"
+            @pointerleave="schedulePickerClose"
+            @focusin="cancelPickerClose"
+          >
+            <TooltipProvider :delay-duration="200">
+              <template v-for="group in bar.listings[mode]?.groups ?? []" :key="group.kind">
+                <Tooltip v-for="preset in group.presets" :key="preset.name">
+                  <TooltipTrigger as-child>
+                    <button
+                      type="button"
+                      :aria-label="preset.label"
+                      :aria-pressed="pickedPresetName === preset.name"
+                      :aria-disabled="!preset.enabled"
+                      :data-aipg-preset-name="preset.name"
+                      class="relative flex-none w-16 h-16 rounded-md overflow-hidden border-2 transition-all duration-150"
+                      :class="[
+                        pickedPresetName === preset.name
+                          ? 'border-primary ring-2 ring-primary'
+                          : 'border-transparent',
+                        preset.enabled
+                          ? 'hover:border-primary'
+                          : 'opacity-40 grayscale cursor-not-allowed',
+                      ]"
+                      @click="selectPresetFromPicker(preset)"
+                    >
+                      <img
+                        v-if="preset.image"
+                        :src="preset.image"
+                        :alt="preset.label"
+                        class="absolute inset-0 w-full h-full object-cover"
+                      />
+                      <div class="absolute bottom-0 w-full bg-background/70 px-0.5 py-0.5">
+                        <span
+                          class="block text-foreground text-[9px] leading-tight font-medium text-center truncate"
+                        >
+                          {{ preset.label }}
+                        </span>
+                      </div>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" class="z-[40011] max-w-[260px]">
+                    <p class="font-semibold">{{ preset.label }}</p>
+                    <p v-if="preset.description" class="mt-1 text-primary-foreground/80">
+                      {{ preset.description }}
+                    </p>
+                    <p v-if="preset.reason" class="mt-1 text-warning text-xs">
+                      {{ i18nState[preset.reason] }}
+                    </p>
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip v-for="agent in group.agents" :key="agent.id">
+                  <TooltipTrigger as-child>
+                    <button
+                      type="button"
+                      :aria-label="agent.name"
+                      :aria-pressed="pickedAgentId === agent.id"
+                      class="relative flex-none w-16 h-16 rounded-md overflow-hidden border-2 bg-muted transition-all duration-150 hover:border-primary"
+                      :class="
+                        pickedAgentId === agent.id
+                          ? 'border-primary ring-2 ring-primary'
+                          : 'border-transparent'
+                      "
+                      @click="selectAgentFromPicker(agent.id)"
+                    >
+                      <img
+                        v-if="agent.image"
+                        :src="agent.image"
+                        :alt="agent.name"
+                        class="absolute inset-0 w-full h-full object-cover"
+                      />
+                      <div class="absolute bottom-0 w-full bg-background/70 px-0.5 py-0.5">
+                        <span
+                          class="block text-foreground text-[9px] leading-tight font-medium text-center truncate"
+                        >
+                          {{ agent.name }}
+                        </span>
+                      </div>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" class="z-[40011] max-w-[260px]">
+                    <p class="font-semibold">{{ agent.name }}</p>
+                    <p v-if="agent.description" class="mt-1 text-primary-foreground/80">
+                      {{ agent.description }}
+                    </p>
+                  </TooltipContent>
+                </Tooltip>
+              </template>
+            </TooltipProvider>
+            <p
+              v-if="!bar.listings[mode]?.groups.length"
+              class="text-xs text-muted-foreground px-2 py-4 whitespace-nowrap"
+            >
+              No presets available
+            </p>
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+    <!-- relative: the recording meter (-top-11) hangs above this cluster -->
+    <div class="relative flex flex-none gap-2">
+      <PromptAttachButton
+        v-if="showAttach"
+        :accepted-file-types="acceptedFileTypes"
+        :is-over-drop-zone="isOverDropZone"
+        @attach="(e: Event) => emit('attach', e)"
+      />
+      <PromptCaptureButtons
+        v-if="hasChatAffordances(presetsStore.activePreset)"
+        :downloading="downloading"
+        :stt-available="sttAvailable"
+        :stt-unavailable-hint="sttUnavailableHint"
+        @camera="emit('camera')"
+        @record="emit('record')"
+      />
+      <PromptSendButtons
+        :show-send="showSend"
+        :ready-for-new-submit="readyForNewSubmit"
+        :picked-agent-name="pickedAgentName"
+        :agent-composer="agentComposer"
+        :settings-blocked="settingsBlocked"
+        :is-slash-command="isSlashCommand"
+        :is-stopping="isStopping"
+        @send="emit('send')"
+        @run-agent="emit('runAgent')"
+        @cancel="emit('cancel')"
+      />
+    </div>
   </div>
 </template>
 

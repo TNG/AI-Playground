@@ -1,74 +1,80 @@
 <template>
-  <div class="absolute bottom-14 left-3 flex gap-2">
+  <div class="flex w-full items-center gap-2 px-3 pt-2 empty:hidden">
     <PromptAttachmentPreviews />
   </div>
-  <div class="absolute bottom-4 left-3 flex items-center gap-2">
-    <DropdownMenu v-if="model.modeSwitch">
-      <DropdownMenuTrigger as-child>
-        <Button
-          id="mode-dropdown"
-          variant="secondary"
-          class="gap-1"
-          :aria-label="`${i18nState.PROMPT_BAR_MODE}: ${mapModeToLabel(shownMode)}`"
-        >
-          {{ mapModeToLabel(shownMode) }}
-          <ChevronDownIcon class="size-4" aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" class="z-[40010] min-w-40">
-        <DropdownMenuRadioGroup
-          :model-value="shownMode"
-          @update:model-value="(mode) => pickMode(mode as ModeType)"
-        >
-          <DropdownMenuRadioItem v-for="mode in model.modes" :key="mode" :value="mode">
-            {{ mapModeToLabel(mode) }}
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-    <TooltipProvider v-if="sessionTabs.tabs.includes('inferencing')" :delay-duration="200">
-      <Tooltip>
-        <TooltipTrigger as-child>
+  <div class="flex w-full items-center justify-between gap-2 px-2 pb-2">
+    <div class="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overflow-y-hidden">
+      <DropdownMenu v-if="model.modeSwitch">
+        <DropdownMenuTrigger as-child>
           <Button
+            id="mode-dropdown"
             variant="secondary"
-            class="px-2"
-            :aria-label="i18nState.PROMPT_BAR_OPEN_INFERENCING"
-            @click="sessionTabs.select('inferencing')"
+            class="gap-1"
+            :aria-label="`${i18nState.PROMPT_BAR_MODE}: ${mapModeToLabel(shownMode)}`"
           >
-            <Cog6ToothIcon class="size-5" aria-hidden="true" />
+            {{ mapModeToLabel(shownMode) }}
+            <ChevronDownIcon class="size-4" aria-hidden="true" />
           </Button>
-        </TooltipTrigger>
-        <TooltipContent side="top">{{ i18nState.PROMPT_BAR_OPEN_INFERENCING }}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-    <PromptAttachButton
-      v-if="showAttach"
-      :accepted-file-types="acceptedFileTypes"
-      :is-over-drop-zone="isOverDropZone"
-      @attach="(e: Event) => emit('attach', e)"
-    />
-    <PromptCaptureButtons
-      v-if="model.capture"
-      :downloading="downloading"
-      :stt-available="sttAvailable"
-      :stt-unavailable-hint="sttUnavailableHint"
-      @camera="emit('camera')"
-      @record="emit('record')"
-    />
-  </div>
-  <div class="absolute bottom-4 right-3 flex gap-2">
-    <PromptSendButtons
-      :show-send="showSend"
-      :ready-for-new-submit="readyForNewSubmit"
-      :picked-agent-name="pickedAgentName"
-      :agent-composer="agentComposer"
-      :settings-blocked="settingsBlocked"
-      :is-slash-command="isSlashCommand"
-      :is-stopping="isStopping"
-      @send="emit('send')"
-      @run-agent="emit('runAgent')"
-      @cancel="emit('cancel')"
-    />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" class="z-[40010] min-w-40">
+          <DropdownMenuRadioGroup
+            :model-value="shownMode"
+            @update:model-value="(mode) => pickMode(mode as ModeType)"
+          >
+            <DropdownMenuRadioItem v-for="mode in model.modes" :key="mode" :value="mode">
+              {{ mapModeToLabel(mode) }}
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <TooltipProvider v-if="sessionTabs.tabs.includes('inferencing')" :delay-duration="200">
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <Button
+              variant="secondary"
+              class="px-2"
+              :aria-label="i18nState.PROMPT_BAR_OPEN_INFERENCING"
+              @click="sessionTabs.select('inferencing')"
+            >
+              <Cog6ToothIcon class="size-5" aria-hidden="true" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">{{ i18nState.PROMPT_BAR_OPEN_INFERENCING }}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    </div>
+    <!-- relative: the recording meter (-top-11) hangs above this cluster; inside the scroller
+         above, overflow-y-hidden would clip it away -->
+    <div class="relative flex flex-none gap-2 empty:hidden">
+      <PromptAttachButton
+        v-if="showAttach"
+        :accepted-file-types="acceptedFileTypes"
+        :is-over-drop-zone="isOverDropZone"
+        @attach="(e: Event) => emit('attach', e)"
+      />
+      <PromptCaptureButtons
+        v-if="model.capture"
+        :downloading="downloading"
+        :stt-available="sttAvailable"
+        :stt-unavailable-hint="sttUnavailableHint"
+        @camera="emit('camera')"
+        @record="emit('record')"
+      />
+    </div>
+    <div class="flex flex-none gap-2">
+      <PromptSendButtons
+        :show-send="showSend"
+        :ready-for-new-submit="readyForNewSubmit"
+        :picked-agent-name="pickedAgentName"
+        :agent-composer="agentComposer"
+        :settings-blocked="settingsBlocked"
+        :is-slash-command="isSlashCommand"
+        :is-stopping="isStopping"
+        @send="emit('send')"
+        @run-agent="emit('runAgent')"
+        @cancel="emit('cancel')"
+      />
+    </div>
   </div>
 </template>
 

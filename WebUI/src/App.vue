@@ -14,26 +14,32 @@
     class="main-title text-2xl font-bold flex justify-between items-center px-4 border-b border-border/20 text-foreground bg-background/20"
     :class="{ 'bg-muted/50': theme.baseTheme === 'light' }"
   >
-    <div class="flex items-center gap-4">
-      <h1 class="select-none flex gap-2 items-baseline">
-        <span class="text-[#00c4fa]">AI</span>
-        <span>PLAYGROUND</span>
-        <span v-if="productModeStore.productMode" class="text-muted-foreground/60 font-medium">{{
-          productModeStore.productMode === 'essentials'
-            ? 'essentials'
-            : productModeStore.productMode === 'agent-box' ||
-                productModeStore.productMode === 'nvidia'
-              ? 'agent box'
-              : 'studio'
+    <div class="flex min-w-0 items-center gap-4">
+      <h1 class="select-none flex min-w-0 items-baseline gap-2">
+        <span class="shrink-0 text-[#00c4fa]">AI</span>
+        <span class="min-w-0 truncate">PLAYGROUND</span>
+        <span
+          v-if="productModeStore.productMode"
+          class="min-w-0 truncate text-muted-foreground/60 font-medium"
+          >{{
+            productModeStore.productMode === 'essentials'
+              ? 'essentials'
+              : productModeStore.productMode === 'agent-box' ||
+                  productModeStore.productMode === 'nvidia'
+                ? 'agent box'
+                : 'studio'
+          }}</span
+        >
+        <span v-if="platformTitle" class="min-w-0 truncate text-sm font-normal">{{
+          platformTitle
         }}</span>
-        <span v-if="platformTitle" class="text-sm font-normal">{{ platformTitle }}</span>
       </h1>
     </div>
-    <div class="flex items-center">
+    <div v-if="showIndicators" class="flex min-w-0 items-center">
       <DemoModeIndicator />
     </div>
-    <div class="flex justify-between items-center gap-5 self-stretch">
-      <TrialRunIndicator v-if="globalSetup.loadingState === 'running'" />
+    <div class="flex shrink-0 items-center justify-between gap-5 self-stretch">
+      <TrialRunIndicator v-if="globalSetup.loadingState === 'running'" :compact="!showIndicators" />
       <TooltipProvider :delay-duration="200">
         <Tooltip
           v-if="
@@ -296,7 +302,7 @@ import { Cog6ToothIcon } from '@heroicons/vue/24/solid'
 import { Bot } from 'lucide-vue-next'
 import AgentLibrary from '@/views/AgentLibrary.vue'
 import TrialRunIndicator from '@/components/TrialRunIndicator.vue'
-import { useColorMode } from '@vueuse/core'
+import { useColorMode, useMediaQuery } from '@vueuse/core'
 import { useDemoMode } from './assets/js/store/demoMode.ts'
 import SessionTimeline from '@/views/SessionTimeline.vue'
 import Chat from '@/views/Chat.vue'
@@ -356,6 +362,10 @@ useHermesModelSync()
 const sessions = useSessions()
 const sessionTabs = useSessionTabs()
 const sessionOverviews = useSessionOverviews()
+
+// Header ladder as the window narrows: suffixes and then "PLAYGROUND" truncate; the
+// indicators give way below 720px. The icon buttons and window controls always stay.
+const showIndicators = useMediaQuery('(min-width: 720px)')
 
 // Once the app is actually running, pick up the pending Overview Summary markers an
 // interrupted run left behind. Waiting for `running` keeps a half-installed app from

@@ -18,25 +18,26 @@
         :disabled="!modifiable('resolution')"
       />
 
-      <div
+      <SettingsRow
         v-if="modifiableOrDisplayed('inferenceSteps')"
         role="group"
         :aria-label="languages.SETTINGS_MODEL_IMAGE_STEPS"
-        class="grid grid-cols-[120px_1fr] items-center gap-4"
       >
-        <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">
-          <Label class="whitespace-nowrap truncate min-w-0">
-            {{ languages.SETTINGS_MODEL_IMAGE_STEPS }}
-          </Label>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
-            </TooltipTrigger>
-            <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-              {{ languages.SETTINGS_IMAGE_INFO_STEPS }}
-            </TooltipContent>
-          </Tooltip>
-        </div>
+        <template #label>
+          <div class="flex w-full items-center justify-between gap-2">
+            <Label class="min-w-0 truncate">
+              {{ languages.SETTINGS_MODEL_IMAGE_STEPS }}
+            </Label>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
+              </TooltipTrigger>
+              <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
+                {{ languages.SETTINGS_IMAGE_INFO_STEPS }}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        </template>
         <div class="flex gap-2">
           <Slider
             v-model="imageGeneration.inferenceSteps"
@@ -47,27 +48,28 @@
           />
           <span>{{ imageGeneration.inferenceSteps }}</span>
         </div>
-      </div>
+      </SettingsRow>
 
-      <div
+      <SettingsRow
         v-if="modifiableOrDisplayed('batchSize')"
         role="group"
         :aria-label="languages.SETTINGS_MODEL_BATCH_COUNT"
-        class="grid grid-cols-[120px_1fr] items-center gap-4"
       >
-        <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">
-          <Label class="whitespace-nowrap truncate min-w-0">
-            {{ languages.SETTINGS_MODEL_BATCH_COUNT }}
-          </Label>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
-            </TooltipTrigger>
-            <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-              {{ languages.SETTINGS_IMAGE_INFO_BATCH_COUNT }}
-            </TooltipContent>
-          </Tooltip>
-        </div>
+        <template #label>
+          <div class="flex w-full items-center justify-between gap-2">
+            <Label class="min-w-0 truncate">
+              {{ languages.SETTINGS_MODEL_BATCH_COUNT }}
+            </Label>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
+              </TooltipTrigger>
+              <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
+                {{ languages.SETTINGS_IMAGE_INFO_BATCH_COUNT }}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        </template>
         <div class="flex gap-2">
           <Slider
             v-model="imageGeneration.batchSize"
@@ -78,49 +80,47 @@
           />
           <span>{{ imageGeneration.batchSize }}</span>
         </div>
-      </div>
+      </SettingsRow>
 
-      <div
-        v-if="modifiableOrDisplayed('negativePrompt')"
-        class="grid grid-cols-[120px_1fr] items-start gap-4"
-      >
-        <div class="flex items-center justify-between gap-2 min-w-0 w-[120px] mt-2">
-          <Label class="whitespace-nowrap truncate min-w-0">
-            {{ languages.SETTINGS_MODEL_NEGATIVE_PROMPT }}
-          </Label>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
-            </TooltipTrigger>
-            <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-              {{ languages.SETTINGS_IMAGE_INFO_NEGATIVE_PROMPT }}
-            </TooltipContent>
-          </Tooltip>
-        </div>
+      <SettingsRow v-if="modifiableOrDisplayed('negativePrompt')" align="start">
+        <template #label>
+          <div class="mt-2 flex w-full items-center justify-between gap-2">
+            <Label class="min-w-0 truncate">
+              {{ languages.SETTINGS_MODEL_NEGATIVE_PROMPT }}
+            </Label>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
+              </TooltipTrigger>
+              <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
+                {{ languages.SETTINGS_IMAGE_INFO_NEGATIVE_PROMPT }}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        </template>
         <textarea
           class="h-24 rounded-lg resize-none bg-input border border-border text-foreground p-2"
           v-model="imageGeneration.negativePrompt"
           :disabled="!modifiable('negativePrompt') || demoMode.promptLocked"
         ></textarea>
-      </div>
+      </SettingsRow>
 
-      <div
-        v-if="modifiableOrDisplayed('seed')"
-        class="grid grid-cols-[120px_1fr] items-center gap-4"
-      >
-        <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">
-          <Label class="whitespace-nowrap truncate min-w-0">
-            {{ languages.SETTINGS_MODEL_SEED }}
-          </Label>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
-            </TooltipTrigger>
-            <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-              {{ languages.SETTINGS_IMAGE_INFO_SEED }}
-            </TooltipContent>
-          </Tooltip>
-        </div>
+      <SettingsRow v-if="modifiableOrDisplayed('seed')">
+        <template #label>
+          <div class="flex w-full items-center justify-between gap-2">
+            <Label class="min-w-0 truncate">
+              {{ languages.SETTINGS_MODEL_SEED }}
+            </Label>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
+              </TooltipTrigger>
+              <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
+                {{ languages.SETTINGS_IMAGE_INFO_SEED }}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        </template>
         <random-number
           v-model:value="imageGeneration.seed"
           :label="languages.SETTINGS_MODEL_SEED"
@@ -130,31 +130,30 @@
           :scale="1"
           :disabled="!modifiable('seed')"
         ></random-number>
-      </div>
+      </SettingsRow>
 
-      <div
-        v-if="modifiableOrDisplayed('showPreview')"
-        class="grid grid-cols-[120px_1fr] items-center gap-4"
-      >
-        <div class="flex items-center justify-between gap-2 min-w-0 w-[120px]">
-          <Label class="whitespace-nowrap truncate min-w-0">
-            {{ languages.SETTINGS_MODEL_SHOW_PREVIEW || 'Show Preview' }}
-          </Label>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
-            </TooltipTrigger>
-            <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
-              {{ languages.SETTINGS_IMAGE_INFO_SHOW_PREVIEW }}
-            </TooltipContent>
-          </Tooltip>
-        </div>
+      <SettingsRow v-if="modifiableOrDisplayed('showPreview')">
+        <template #label>
+          <div class="flex w-full items-center justify-between gap-2">
+            <Label class="min-w-0 truncate">
+              {{ languages.SETTINGS_MODEL_SHOW_PREVIEW || 'Show Preview' }}
+            </Label>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <span class="svg-icon i-info w-4 h-4 shrink-0 opacity-50 cursor-help" />
+              </TooltipTrigger>
+              <TooltipContent side="right" class="max-w-[300px] text-sm text-justify">
+                {{ languages.SETTINGS_IMAGE_INFO_SHOW_PREVIEW }}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        </template>
         <Checkbox
           :model-value="imageGeneration.showPreview"
           :disabled="!modifiable('showPreview')"
           @update:model-value="(value) => (imageGeneration.showPreview = value === true)"
         />
-      </div>
+      </SettingsRow>
 
       <ComfyDynamic />
 

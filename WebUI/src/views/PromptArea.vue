@@ -39,7 +39,7 @@
           {{ languages?.KM_WARMUP_CANCEL }}
         </Button>
       </div>
-      <p class="text-2xl font-bold">Let's Generate</p>
+      <p v-if="showPromptHeading" class="text-2xl font-bold">Let's Generate</p>
       <ModelDownloadCard v-if="downloadGroup" :group="downloadGroup" />
       <div class="w-full flex flex-col">
         <PromptStatusBar />
@@ -72,7 +72,13 @@
           </div>
         </div>
         <DemoSamplePrompts v-if="demoMode.promptLocked" inline class="mb-2" />
-        <div class="relative w-full">
+        <div
+          class="relative w-full rounded-md border border-border bg-background/50"
+          :class="{
+            'ring-[1px] ring-primary': isTextareaFocused,
+            'border-primary bg-primary/10': isOverDropZone,
+          }"
+        >
           <template v-if="demoMode.showSamplePrompts && isFirstPrompt && !demoMode.promptLocked">
             <Popover :open="isTextareaFocused">
               <PopoverAnchor as-child>
@@ -99,12 +105,11 @@
             id="prompt-input"
             aria-label="Prompt"
             ref="textareaRef"
-            class="resize-none w-full h-48 px-4 pb-16 bg-background/50 rounded-md outline-none border border-border focus-visible:ring-[1px] focus-visible:ring-primary"
+            class="resize-none w-full h-40 px-4 pb-3 bg-transparent outline-none"
             :class="{
               [`pt-${checkedRagDocuments.length > 0 && canAttachDocuments && promptStore.getCurrentMode() === 'chat' ? 8 : 3}`]: true,
               'opacity-50 cursor-not-allowed text-transparent placeholder-transparent':
                 !isPromptModifiable,
-              'border-primary bg-primary/10': isOverDropZone,
             }"
             :placeholder="getTextAreaPlaceholder()"
             @focus="isTextareaFocused = true"
@@ -119,7 +124,7 @@
                No text prompt — the transcript is appended as a chat turn. -->
           <div
             v-else
-            class="flex h-48 w-full flex-col items-center justify-center gap-4 rounded-md border border-border bg-background/50 px-4 pb-16 pt-3"
+            class="flex min-h-24 h-40 w-full flex-col items-center justify-center-safe gap-4 overflow-y-auto px-4 pb-3 pt-3"
             :class="{ 'pointer-events-none opacity-50': downloadGroup }"
             :aria-disabled="!!downloadGroup"
           >
@@ -254,7 +259,7 @@ import { isSamplePrompt } from '@/lib/demoSamplePrompts'
 import { useProductMode } from '@/assets/js/store/productMode'
 import { PaperClipIcon, MusicalNoteIcon, StopIcon, XMarkIcon } from '@heroicons/vue/24/outline'
 import { Label } from '@/components/ui/label'
-import { useDropZone, useEventListener, useIntervalFn, useNow } from '@vueuse/core'
+import { useDropZone, useEventListener, useIntervalFn, useMediaQuery, useNow } from '@vueuse/core'
 import { modelDownloads } from '@/assets/js/models/modelDownloadQueue'
 import ModelDownloadCard from '@/components/ModelDownloadCard.vue'
 import * as toast from '@/assets/js/toast'
@@ -299,6 +304,8 @@ const isTextareaFocused = ref(false)
 const presetsStore = usePresets()
 const dialogStore = useDialogStore()
 const promptBarStyle = usePromptBarStyle()
+
+const showPromptHeading = useMediaQuery('(min-height: 700px)')
 
 const bottomBarProps = computed(() => ({
   showAttach: shouldShowImageUploadButton.value,

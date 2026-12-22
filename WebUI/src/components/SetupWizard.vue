@@ -17,7 +17,7 @@
     <DemoModeSetupPage v-else-if="wizard.wizardPage === 'demoModeSetup'" />
 
     <template v-else>
-      <div class="px-12 py-5 max-w-5xl w-5xl">
+      <div class="px-12 py-5 w-full max-w-5xl">
         <h1 class="text-center py-1 px-4 rounded-sm text-3xl font-bold">
           {{ languages.SETUP_WIZARD_TITLE || 'AI Playground Setup' }}
         </h1>

@@ -135,6 +135,51 @@ export function configModelDefault(text: string): string | undefined {
   return typeof value === 'string' && value ? value : undefined
 }
 
+/** Hermes' machine-level Webapp preferences, in its home (`hermes_cli/ui_preferences.py`). */
+export const HERMES_UI_PREFERENCES_FILE = 'ui-preferences.json'
+
+const GUIDANCE_LEDGER_KEY = 'hermes.desktop.guidance.v1'
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function parseRecord(text: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(text)
+    return isRecord(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * `ui-preferences.json` with Hermes' first-time splash settled, or undefined when it already is or
+ * the file is unreadable. The splash makes the chat inert until it is dismissed; the Webapp hydrates
+ * this store before its first render, so a mark here keeps every window off it.
+ */
+export function settleHermesWelcomeSplash(
+  text: string | undefined,
+  newGeneration: () => string,
+): string | undefined {
+  const store = text === undefined ? {} : parseRecord(text.replace(/^﻿/, ''))
+  if (!store) return undefined
+  const values = isRecord(store.values) ? store.values : {}
+  const stored = values[GUIDANCE_LEDGER_KEY]
+  const ledger = (typeof stored === 'string' && parseRecord(stored)) || {}
+  if (ledger.firstTimeSplash !== undefined) return undefined
+  return JSON.stringify({
+    ...store,
+    version: typeof store.version === 'number' ? store.version : 1,
+    revision: (typeof store.revision === 'number' ? store.revision : 0) + 1,
+    generation:
+      typeof store.generation === 'string' && store.generation ? store.generation : newGeneration(),
+    values: {
+      ...values,
+      [GUIDANCE_LEDGER_KEY]: JSON.stringify({ ...ledger, firstTimeSplash: 'not_applicable' }),
+    },
+  })
+}
+
 /** The `_config_version` default in the source of Hermes' `hermes_cli/config_defaults.py`. */
 export function hermesConfigVersion(configDefaultsSource: string): number | undefined {
   const match = /^\s*["']_config_version["']\s*:\s*(\d+)/m.exec(configDefaultsSource)

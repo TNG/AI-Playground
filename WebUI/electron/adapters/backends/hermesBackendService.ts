@@ -27,9 +27,11 @@ import {
   configModelDefault,
   HERMES_MIN_CONTEXT,
   HERMES_PROXY_MODEL,
+  HERMES_UI_PREFERENCES_FILE,
   hermesConfigVersion,
   hermesGatewayBusy,
   hermesShellEnv,
+  settleHermesWelcomeSplash,
   staleGatewayReason,
   type HermesEndpoint,
 } from './hermesConfig.ts'
@@ -489,6 +491,18 @@ export class HermesBackendService extends LongLivedPythonApiService {
     fs.writeFileSync(path.join(this.hermesHome, 'config.yaml'), JSON.stringify(config, null, 2))
   }
 
+  /** Written while no gateway runs: the gateway is the store's only other writer. */
+  private settleWelcomeSplash(): void {
+    const file = path.join(this.hermesHome, HERMES_UI_PREFERENCES_FILE)
+    try {
+      const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : undefined
+      const settled = settleHermesWelcomeSplash(text, () => randomBytes(8).toString('hex'))
+      if (settled !== undefined) fs.writeFileSync(file, settled)
+    } catch (error) {
+      this.appLogger.warn(`cannot settle Hermes' first-time splash: ${error}`, this.name)
+    }
+  }
+
   /** Hermes' picker rewrites `config.yaml`, often by rename, so the folder is watched, not the file. */
   private watchConfig(): void {
     if (this.configWatcher) return
@@ -572,6 +586,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
     fs.mkdirSync(this.hermesHome, { recursive: true })
     fs.writeFileSync(path.join(this.hermesHome, '.env'), buildHermesEnv(this.port, this.apiKey))
     this.writeRuntimeConfig(this.runSettings)
+    this.settleWelcomeSplash()
 
     // A leftover gateway on this home holds the host lock with a stale port and key; without
     // --replace, `gateway run` attaches to it and exits 0. Gateways of other homes are never touched.

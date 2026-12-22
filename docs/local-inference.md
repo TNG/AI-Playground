@@ -220,6 +220,10 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 - The window lets the Webapp start on its start page (loaded, message box shown) before it sets
   `location.hash` to the Session's route: starting directly on an API session's route crashes the
   page process (white window). The route counts as open on `did-navigate-in-page`.
+- Each gateway start marks Hermes' first-time splash `not_applicable` in its home's
+  `ui-preferences.json`, which the Webapp loads before it renders: the splash makes the chat inert
+  until dismissed. Written only while the mark is missing, and before the gateway runs (its only
+  other writer).
 - AIPG sets `model.persist_switch_by_default: true`, or a model picked in the Webapp's chat
   switches only that chat; a `model.default` equal to AIPG's last write is not a pick.
 - Webapp turns are mirrored by polling `/api/sessions` every 3 s while the Webapp serves; every

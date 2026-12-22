@@ -762,6 +762,8 @@ export class AppDriver {
       await this.appSettings.deleteTtsVoiceIfPresent(opts.newVoice.name)
       await this.appSettings.selectTtsVoice(/^Ryan\b/)
       await this.appSettings.close()
+      // Selecting the preset left the Inferencing tab shown; the prompt bar is on the Viewport.
+      await this.settings.close()
     })
 
     await test.step('Synthesize speech with the default voice', async () => {

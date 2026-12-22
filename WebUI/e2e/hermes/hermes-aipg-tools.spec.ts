@@ -149,7 +149,7 @@ test.describe('Hermes with AI Playground tools', { tag: '@hermes' }, () => {
 
     await app.hermes.toolTurn(
       'Call the web_fetch tool of the aipg server (not web_extract) to open ' +
-        'https://example.com and tell me the heading of the page.',
+        'https://example.com and tell me the title of the page.',
       { web_fetch: ['web_fetch'] },
     )
     expect(await app.hermes.expectReply()).toMatch(/example domain/i)

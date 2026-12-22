@@ -56,6 +56,7 @@ import {
   type HermesIntegration,
 } from './hermesIntegration.ts'
 import { hermesRunInput } from './hermesRunInput.ts'
+import { denyHermesApproval } from './hermesApprovalDeny.ts'
 import { takeHermesGateway } from './hermesGatewayLock.ts'
 import { hermesInstructions } from './hermesInstructions.ts'
 import { aipgToolsFor } from './hermesAipgTools.ts'
@@ -173,10 +174,15 @@ export async function startHermesTurn(
         'so it was denied; run it from the Hermes dashboard instead.',
     )
     if (!gateway || !runId) return
-    await hermesFetch(gateway.baseUrl, gateway.key, `/v1/runs/${runId}/approval`, {
-      method: 'POST',
-      body: JSON.stringify({ choice: 'deny', request_id: event.request_id }),
-    }).catch(() => undefined)
+    const { baseUrl, key } = gateway
+    const refused = await denyHermesApproval(
+      (route, init) => hermesFetch(baseUrl, key, route, init),
+      runId,
+      event.request_id,
+    )
+    // Hermes waits out approvals.timeout (5 min) on an approval it did not take the deny for.
+    if (refused)
+      logger.warn(`Hermes refused the approval deny of run ${runId}: ${refused}`, LOG_SOURCE)
   }
 
   const ready = async () => {

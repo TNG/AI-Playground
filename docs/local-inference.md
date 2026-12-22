@@ -180,6 +180,8 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 - Hermes' config sets `approvals.mode: manual`. Its default `smart` lets the local model approve
   `execute_code` and dangerous commands; `manual` asks the run's client, and AIPG turns deny
   (`denyApproval`), so nothing gated runs without a person.
+- The deny reads the run's `execution_generation` (`GET /v1/runs/{id}`) and sends it: a run on
+  Hermes' session authority refuses an answer without it, and then waits out `approvals.timeout`.
 - "Open Hermes" opens the dashboard in an app window (`hermesDashboardWindow.ts`), not the OS
   browser: its pages carry no session token, and a one-use launch link
   (`/api/webapp/window-ticket`) signs the tab in but always lands on its start page, so the window

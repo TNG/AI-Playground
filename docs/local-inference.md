@@ -173,6 +173,10 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   stamp them on the next Pi span.
 - Hermes' config turns off `compression.prepare_ahead`: a summary written ahead is one more model
   call competing with the turn for the single local model.
+- Hermes' config answers its "Help improve Hermes?" shared-metrics offer with No thanks
+  (`offer_version` 2, Hermes' `OFFER_VERSION`): AIPG rewrites `config.yaml` every run, so a user's
+  answer would not survive and the dashboard banner would ask forever. A Hermes pin that bumps
+  `OFFER_VERSION` brings the banner back until the constant follows.
 - "Open Hermes" opens the dashboard in an app window (`hermesDashboardWindow.ts`), not the OS
   browser: its pages carry no session token, and a one-use launch link
   (`/api/webapp/window-ticket`) signs the tab in but always lands on its start page, so the window

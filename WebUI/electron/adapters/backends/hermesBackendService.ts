@@ -15,9 +15,9 @@ import {
   venvManagedPythonVersion,
 } from '../install/uvBasedBackends/uv.ts'
 import {
+  killStaleProcesses,
   spawnBackend,
   terminateProcessTree,
-  type ProcessSignature,
 } from '../install/processLifecycle.ts'
 import { getBundledBackendVersionSync } from '../remoteUpdates.ts'
 import type { HermesDashboardPhase, HermesDashboardProblem } from '@/types/agentIpc'
@@ -27,9 +27,11 @@ import {
   configModelDefault,
   HERMES_MIN_CONTEXT,
   HERMES_PROXY_MODEL,
+  HERMES_UI_PREFERENCES_FILE,
   hermesConfigVersion,
   hermesGatewayBusy,
   hermesShellEnv,
+  settleHermesWelcomeSplash,
   staleGatewayReason,
   type HermesEndpoint,
 } from './hermesConfig.ts'
@@ -38,35 +40,14 @@ const HERMES_REMOTE = 'https://github.com/NousResearch/hermes-agent.git'
 // A full patch: a minor alone reuses any managed 3.14 already installed, down to 3.14.4, whose
 // SQLite 3.50.4 has the WAL-reset corruption bug Hermes warns about (3.14.9+ ship 3.53.1+).
 const HERMES_PYTHON = '3.14.11'
-const DASHBOARD_READY_TIMEOUT_MS = 2 * 60_000
-const FRONTEND_BUILD_TIMEOUT_MS = 20 * 60_000
-const FRONTEND_BUILD_MARKER = 'AIPG_BUILDING_HERMES_FRONTENDS'
-const DASHBOARD_BUILD_LINE = 'Building web UI'
+// Hermes waits up to 30 minutes for another build's lock before its own build starts.
+const WEBAPP_BUILD_TIMEOUT_MS = 45 * 60_000
 const CONFIG_WATCH_DEBOUNCE_MS = 300
 const GATEWAY_HEALTH_TIMEOUT_MS = 5000
 const GATEWAY_IDLE_POLL_MS = 1000
-
-// Hermes' own builders, so its freshness receipts decide: current builds are left alone, and a
-// later change to the checkout is still rebuilt lazily by Hermes itself.
-const PREPARE_FRONTENDS_SCRIPT = `
-import sys
-from pathlib import Path
-from hermes_cli.main_web_build import _build_web_ui, _web_ui_build_needed
-from hermes_cli.main_tui_launch import _find_bundled_tui, _make_tui_argv, _tui_need_rebuild
-root = Path(sys.argv[1])
-web, tui = root / "web", root / "ui-tui"
-web_stale = (web / "package.json").exists() and _web_ui_build_needed(web)
-tui_stale = _find_bundled_tui() is None and _tui_need_rebuild(tui)
-if web_stale or tui_stale:
-    print("${FRONTEND_BUILD_MARKER}", flush=True)
-ok = not web_stale or _build_web_ui(web)
-if tui_stale:
-    try:
-        _make_tui_argv(tui, False)
-    except SystemExit:
-        ok = False
-sys.exit(0 if ok else 1)
-`
+const WEBAPP_READY_TIMEOUT_MS = 2 * 60_000
+const WEBAPP_POLL_MS = 500
+const WEBAPP_BUILD_TAIL_LINES = 20
 
 export function hermesDashboardError(problem: HermesDashboardProblem, message: string): Error {
   return Object.assign(new Error(message), { problem })
@@ -84,11 +65,17 @@ export type HermesCli = { bin: string; env: NodeJS.ProcessEnv; cwd: string }
 
 export type HermesApiAccess = { baseUrl: string; headers: Record<string, string> }
 
-/** What the integration layer hears about the dashboard, which AIPG does not drive. */
+/** Where a caller wants the steps of starting the Webapp written. */
+export type HermesStepLog = (message: string, level?: 'info' | 'warn') => void
+
+/** `missing` and `stale` bundles need `hermes webapp --build-only` (install or update). */
+export type HermesWebappReadiness = 'serving' | 'starting' | 'missing' | 'stale' | 'stopped'
+
+/** What the integration layer hears about Hermes' Webapp, which AIPG does not drive. */
 export type HermesDashboardHooks = {
-  /** The dashboard's model picker wrote another `model.default`. */
+  /** Hermes' model picker wrote another `model.default`. */
   onModelPicked?: (id: string) => void
-  onDashboardRunning?: (running: boolean) => void
+  onWebappServing?: (serving: boolean) => void
 }
 
 export type HermesRunSettings = {
@@ -123,10 +110,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private readonly dashboardToken = randomBytes(32).toString('hex')
   private endpoints: HermesIntegrationEndpoints | null = null
   private endpointProvider: (() => Promise<HermesIntegrationEndpoints>) | null = null
-  private dashboard: { process: ChildProcess; url: string } | null = null
-  private dashboardStarting: Promise<string> | null = null
-  private dashboardGeneration = 0
-  private frontendBuild: ChildProcess | null = null
+  private webappBuild: ChildProcess | null = null
   private pendingToolCatalog = ''
   private gatewayToolCatalog: string | null = null
   private gatewayWorkspaceDir: string | undefined = undefined
@@ -137,7 +121,14 @@ export class HermesBackendService extends LongLivedPythonApiService {
   private pythonUpgradeTried = false
   private configWatcher: fs.FSWatcher | null = null
   private configWatchTimer: ReturnType<typeof setTimeout> | null = null
+  /** The gateway whose run the config watcher spans: Hermes' Webapp picks models in it. */
+  private configGateway: ChildProcess | null = null
   private dashboardHooks: HermesDashboardHooks = {}
+  /** Once per app run: a Webapp window's origin and sign-in must survive gateway restarts. */
+  private webappPort: number | undefined = undefined
+  private webappServing = false
+  private webappCheck: Promise<HermesWebappReadiness> | null = null
+  private webappEnsuring: Promise<HermesApiAccess> | null = null
 
   constructor(name: BackendServiceName, port: number, win: BrowserWindow, settings: LocalSettings) {
     super(name, port, win, settings)
@@ -168,10 +159,6 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.dashboardHooks = hooks
   }
 
-  dashboardIsRunning(): boolean {
-    return this.dashboard !== null && this.dashboard.process.exitCode === null
-  }
-
   /** The gateway's API server while it runs; undefined otherwise. */
   gatewayAccess(): HermesApiAccess | undefined {
     return this.currentStatus === 'running'
@@ -179,41 +166,174 @@ export class HermesBackendService extends LongLivedPythonApiService {
       : undefined
   }
 
-  /** The dashboard's REST API while it runs, authenticated with the token AIPG started it with. */
-  dashboardAccess(): HermesApiAccess | undefined {
-    return this.dashboardIsRunning() && this.dashboard
-      ? { baseUrl: this.dashboard.url, headers: { 'X-Hermes-Session-Token': this.dashboardToken } }
+  private fileLog(): HermesStepLog {
+    return (message, level = 'info') => this.appLogger[level](message, this.name, true)
+  }
+
+  webappUrl(): string | undefined {
+    return this.webappPort === undefined ? undefined : `http://127.0.0.1:${this.webappPort}`
+  }
+
+  /** The Webapp listener's REST API while the gateway serves it, as last checked. */
+  webappAccess(): HermesApiAccess | undefined {
+    const baseUrl = this.webappUrl()
+    return this.currentStatus === 'running' && this.webappServing && baseUrl
+      ? { baseUrl, headers: { 'X-Hermes-Session-Token': this.dashboardToken } }
       : undefined
   }
 
-  /** The model the dashboard shows between runs; a running dashboard is told at once. */
+  /** `/api/status` answers 503 until the gateway is ready; `/` 404s with no bundle, 503s if stale. */
+  async webappReadiness(): Promise<HermesWebappReadiness> {
+    const baseUrl = this.webappUrl()
+    if (this.currentStatus !== 'running' || !baseUrl) return 'stopped'
+    const statusOf = async (pathname: string) => {
+      try {
+        const response = await fetch(`${baseUrl}${pathname}`, {
+          signal: AbortSignal.timeout(GATEWAY_HEALTH_TIMEOUT_MS),
+        })
+        await response.body?.cancel()
+        return response.status
+      } catch {
+        return undefined
+      }
+    }
+    const status = await statusOf('/api/status')
+    const root = status === undefined || status === 503 ? undefined : await statusOf('/')
+    const readiness: HermesWebappReadiness =
+      root === 200 ? 'serving' : root === 404 ? 'missing' : root === 503 ? 'stale' : 'starting'
+    this.setWebappServing(readiness === 'serving')
+    return readiness
+  }
+
+  private setWebappServing(serving: boolean): void {
+    if (this.webappServing === serving) return
+    this.webappServing = serving
+    this.dashboardHooks.onWebappServing?.(serving)
+  }
+
+  /** Every start checks the Webapp in the background, so the integration hears it serve again. */
+  async start(): Promise<BackendStatus> {
+    const status = await super.start()
+    if (status === 'running' && !this.webappServing) {
+      this.webappCheck ??= this.waitForWebapp()
+        .catch((error): HermesWebappReadiness => {
+          this.appLogger.warn(`Hermes' Webapp check failed: ${error}`, this.name)
+          return 'stopped'
+        })
+        .finally(() => {
+          this.webappCheck = null
+        })
+    }
+    return status
+  }
+
+  /** Polls a starting gateway until its Webapp serves or cannot; `starting` after the timeout. */
+  async waitForWebapp(
+    options: { timeoutMs?: number; pollMs?: number } = {},
+  ): Promise<HermesWebappReadiness> {
+    const deadline = Date.now() + (options.timeoutMs ?? WEBAPP_READY_TIMEOUT_MS)
+    for (;;) {
+      const readiness = await this.webappReadiness()
+      if (readiness !== 'starting' || Date.now() >= deadline) {
+        if (readiness === 'missing' || readiness === 'stale') {
+          this.appLogger.warn(`Hermes' Webapp bundle is ${readiness}`, this.name)
+        }
+        return readiness
+      }
+      await pause(options.pollMs ?? WEBAPP_POLL_MS)
+    }
+  }
+
+  /**
+   * The Webapp's REST API, starting the gateway and building a missing or stale bundle first.
+   * Calls while it starts share one start, which tells the first caller what it waits on.
+   */
+  async ensureWebapp(
+    onPhase?: (phase: HermesDashboardPhase) => void,
+    log?: HermesStepLog,
+  ): Promise<HermesApiAccess> {
+    const access = this.webappAccess()
+    if (access) return access
+    this.webappEnsuring ??= this.startWebapp(onPhase, log).finally(() => {
+      this.webappEnsuring = null
+    })
+    return this.webappEnsuring
+  }
+
+  private async startWebapp(
+    onPhase?: (phase: HermesDashboardPhase) => void,
+    log: HermesStepLog = this.fileLog(),
+  ): Promise<HermesApiAccess> {
+    onPhase?.('gateway')
+    if (this.currentStatus !== 'running') {
+      if (!(await this.serviceIsSetUp())) {
+        throw hermesDashboardError('not-installed', 'Hermes Agent is not installed')
+      }
+      log('starting the gateway')
+      const status = await this.start()
+      if (status !== 'running') {
+        throw hermesDashboardError('gateway', `Hermes gateway did not start (${status})`)
+      }
+    }
+    log('gateway running')
+    let readiness = await this.waitForWebapp()
+    log(`Webapp readiness: ${readiness}`)
+    if (readiness === 'missing' || readiness === 'stale') {
+      onPhase?.('build')
+      log(`building the ${readiness} Webapp bundle`)
+      await this.buildWebapp(log).catch((error: Error) => {
+        throw hermesDashboardError('build', error.message)
+      })
+      readiness = await this.waitForWebapp()
+      log(`Webapp readiness: ${readiness}`)
+    }
+    const served = this.webappAccess()
+    if (readiness === 'serving' && served) return served
+    if (readiness === 'missing' || readiness === 'stale') {
+      throw hermesDashboardError(
+        'build',
+        `Hermes' Webapp bundle is still ${readiness} after a build`,
+      )
+    }
+    if (readiness === 'starting') {
+      // A Hermes older than the pin has no Webapp listener at all.
+      const installed = (await this.getInstalledVersion())?.version
+      if (installed !== undefined && installed !== this.revision) {
+        throw hermesDashboardError(
+          'outdated',
+          `Hermes ${installed} is not the pinned ${this.revision}`,
+        )
+      }
+      throw hermesDashboardError('timeout', "Hermes' Webapp did not get ready in time")
+    }
+    throw hermesDashboardError('stopped', 'Hermes was stopped while its Webapp started')
+  }
+
+  /** The model Hermes' UI shows between runs; a running gateway is told at once. */
   async showModel(model: string): Promise<void> {
     this.runSettings = { ...this.runSettings, model }
-    if (this.writtenModel === model || !this.dashboardIsRunning()) return
-    await this.resolveEndpoints()
+    if (this.writtenModel === model || this.currentStatus !== 'running') return
+    await this.resolveConfigInputs()
     if (this.endpoints) this.writeRuntimeConfig(this.runSettings)
   }
 
-  private async resolveEndpoints(): Promise<void> {
+  private async resolveConfigInputs(): Promise<void> {
     if (!this.endpoints && this.endpointProvider) this.endpoints = await this.endpointProvider()
+    this.webappPort ??= await getPort({ port: portNumbers(19200, 19299) })
   }
 
-  orphanSignatures(): ProcessSignature[] {
-    return [
-      [this.hermesBin, 'gateway'],
-      [this.hermesBin, 'dashboard'],
-      // The one a dashboard launches itself, detached, when it finds no gateway running.
-      [this.pythonEnvDir, 'hermes_cli.main', 'gateway'],
-      [this.venvPythonPath, FRONTEND_BUILD_MARKER],
-    ]
+  /**
+   * Anything run from Hermes' venv: besides the gateway and the Webapp build, the agents start
+   * their own (browser daemon, ad-hoc servers), and on Windows any of them locks the venv.
+   */
+  orphanExecutableDirs(): string[] {
+    return [this.pythonEnvDir]
   }
 
   ownedPids(): number[] {
-    return [
-      this.encapsulatedProcess?.pid,
-      this.dashboard?.process.pid,
-      this.frontendBuild?.pid,
-    ].filter((pid): pid is number => pid !== undefined)
+    return [this.encapsulatedProcess?.pid, this.webappBuild?.pid].filter(
+      (pid): pid is number => pid !== undefined,
+    )
   }
 
   async serviceIsSetUp(): Promise<boolean> {
@@ -267,16 +387,14 @@ export class HermesBackendService extends LongLivedPythonApiService {
       await syncUpstreamProject(this.serviceDir, { python: HERMES_PYTHON, extras: ['all'] })
       await this.updateCachedVersion()
 
-      currentStep = 'build dashboard'
+      currentStep = 'build webapp'
       yield {
         serviceName: this.name,
         step: currentStep,
         status: 'executing',
-        debugMessage: 'building the Hermes dashboard and its chat terminal',
+        debugMessage: "building Hermes' Webapp",
       }
-      if (!(await this.prepareFrontends())) {
-        this.appLogger.warn('Hermes frontends not prebuilt; Hermes builds them on use', this.name)
-      }
+      await this.buildWebapp()
 
       this.isSetUp = true
       this.setStatus('notYetStarted')
@@ -350,7 +468,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   /** Writes the next run's `config.yaml`, also used when the gateway has to start for it. */
   async prepareRun(run: HermesRunSettings): Promise<void> {
     this.runSettings = { ...run, model: run.model ?? this.runSettings.model }
-    await this.resolveEndpoints()
+    await this.resolveConfigInputs()
     this.writeRuntimeConfig(this.runSettings)
   }
 
@@ -367,9 +485,22 @@ export class HermesBackendService extends LongLivedPythonApiService {
       fileTools: run.fileTools,
       toolSearch: run.toolSearch,
       configVersion: this.configVersion(),
+      webappPort: this.webappPort,
     })
     this.writtenModel = run.model ?? HERMES_PROXY_MODEL
     fs.writeFileSync(path.join(this.hermesHome, 'config.yaml'), JSON.stringify(config, null, 2))
+  }
+
+  /** Written while no gateway runs: the gateway is the store's only other writer. */
+  private settleWelcomeSplash(): void {
+    const file = path.join(this.hermesHome, HERMES_UI_PREFERENCES_FILE)
+    try {
+      const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : undefined
+      const settled = settleHermesWelcomeSplash(text, () => randomBytes(8).toString('hex'))
+      if (settled !== undefined) fs.writeFileSync(file, settled)
+    } catch (error) {
+      this.appLogger.warn(`cannot settle Hermes' first-time splash: ${error}`, this.name)
+    }
   }
 
   /** Hermes' picker rewrites `config.yaml`, often by rename, so the folder is watched, not the file. */
@@ -394,6 +525,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
     this.configWatchTimer = null
     this.configWatcher?.close()
     this.configWatcher = null
+    this.configGateway = null
   }
 
   private readPickedModel(): void {
@@ -445,20 +577,22 @@ export class HermesBackendService extends LongLivedPythonApiService {
     didProcessExitEarlyTracker: Promise<boolean>
   }> {
     this.apiKey = randomBytes(32).toString('hex')
+    this.setWebappServing(false)
     this.gatewayToolCatalog = this.pendingToolCatalog
     this.gatewayWorkspaceDir = this.runSettings.workspaceDir
     this.gatewayToolSearch = this.runSettings.toolSearch
     await this.upgradeOutdatedPython()
-    await this.resolveEndpoints()
+    await this.resolveConfigInputs()
     fs.mkdirSync(this.hermesHome, { recursive: true })
     fs.writeFileSync(path.join(this.hermesHome, '.env'), buildHermesEnv(this.port, this.apiKey))
     this.writeRuntimeConfig(this.runSettings)
+    this.settleWelcomeSplash()
 
     // A leftover gateway on this home holds the host lock with a stale port and key; without
     // --replace, `gateway run` attaches to it and exits 0. Gateways of other homes are never touched.
     const apiProcess = spawnBackend(this.hermesBin, ['gateway', 'run', '--replace'], {
       cwd: this.hermesHome,
-      env: this.childEnv(),
+      env: { ...this.childEnv(), HERMES_DASHBOARD_SESSION_TOKEN: this.dashboardToken },
     })
     const didProcessExitEarlyTracker = new Promise<boolean>((resolve) => {
       apiProcess.on('error', (error) => {
@@ -467,139 +601,63 @@ export class HermesBackendService extends LongLivedPythonApiService {
       })
       apiProcess.on('exit', () => {
         this.appLogger.error(`encountered unexpected exit in ${this.name}.`, this.name)
+        if (this.configGateway === apiProcess) {
+          this.unwatchConfig()
+          this.setWebappServing(false)
+        }
         resolve(true)
       })
     })
+    this.configGateway = apiProcess
+    this.watchConfig()
     return { process: apiProcess, didProcessExitEarlyTracker }
   }
 
   /**
-   * Builds the dashboard and its chat terminal where they are stale. Unbuilt, the dashboard builds
-   * its page before it listens and its chat terminal only once a browser has connected, so the page
-   * shows a dead chat for minutes. False when a build failed; Hermes then retries on use.
+   * Builds the bundle the gateway serves as its Webapp; the gateway never builds it itself. Hermes'
+   * receipt skips a current build. Downloads only Hermes' own Node tooling.
    */
-  async prepareFrontends(onBuilding?: () => void): Promise<boolean> {
-    const child = spawnBackend(
-      this.venvPythonPath,
-      ['-c', PREPARE_FRONTENDS_SCRIPT, this.serviceDir],
-      { cwd: this.serviceDir, env: this.childEnv() },
-    )
-    this.frontendBuild = child
-    child.stdout?.on('data', (data: Buffer) => {
-      const text = data.toString()
-      if (text.includes(FRONTEND_BUILD_MARKER)) onBuilding?.()
-      this.appLogger.info(`frontends: ${text.trim()}`, this.name)
+  async buildWebapp(log: HermesStepLog = this.fileLog()): Promise<void> {
+    const startedAt = Date.now()
+    fs.mkdirSync(this.hermesHome, { recursive: true })
+    const child = spawnBackend(this.hermesBin, ['webapp', '--build-only'], {
+      cwd: this.hermesHome,
+      env: this.childEnv(),
     })
-    child.stderr?.on('data', (data: Buffer) =>
-      this.appLogger.warn(`frontends: ${data.toString().trim()}`, this.name),
-    )
+    this.webappBuild = child
+    let tail: string[] = []
+    const output = (data: Buffer, level: 'info' | 'warn') => {
+      const text = data.toString().trim()
+      if (!text) return
+      tail = [...tail, ...text.split(/\r?\n/)].slice(-WEBAPP_BUILD_TAIL_LINES)
+      this.appLogger[level](`webapp build: ${text}`, this.name)
+    }
+    child.stdout?.on('data', (data: Buffer) => output(data, 'info'))
+    child.stderr?.on('data', (data: Buffer) => output(data, 'warn'))
+    const seconds = () => `${((Date.now() - startedAt) / 1000).toFixed(1)} s`
     const timeout = setTimeout(
       () => void terminateProcessTree(child, { name: this.name, appLogger: this.appLogger }),
-      FRONTEND_BUILD_TIMEOUT_MS,
+      WEBAPP_BUILD_TIMEOUT_MS,
     )
     try {
-      return await new Promise<boolean>((resolve) => {
-        child.once('error', () => resolve(false))
-        child.once('exit', (code) => resolve(code === 0))
+      const outcome = await new Promise<string | null>((resolve) => {
+        child.once('error', (error) => resolve(String(error)))
+        child.once('exit', (code) => resolve(code === 0 ? null : `exit code ${code}`))
       })
+      if (outcome !== null) {
+        log(
+          `Webapp build failed after ${seconds()} (${outcome}); last output:\n${tail.join('\n')}`,
+          'warn',
+        )
+        const lastLine = tail.at(-1)
+        throw new Error(
+          `Hermes' Webapp build failed (${outcome})${lastLine ? `: ${lastLine}` : ''}`,
+        )
+      }
+      log(`Webapp build finished in ${seconds()}`)
     } finally {
       clearTimeout(timeout)
-      if (this.frontendBuild === child) this.frontendBuild = null
-    }
-  }
-
-  /** Starts `hermes dashboard` on first use, telling the first caller what it waits on. */
-  async ensureDashboard(onPhase?: (phase: HermesDashboardPhase) => void): Promise<string> {
-    if (this.dashboard && this.dashboard.process.exitCode === null) return this.dashboard.url
-    this.dashboardStarting ??= this.startDashboard(onPhase).finally(() => {
-      this.dashboardStarting = null
-    })
-    return this.dashboardStarting
-  }
-
-  private async startDashboard(onPhase?: (phase: HermesDashboardPhase) => void): Promise<string> {
-    const generation = this.dashboardGeneration
-    const throwIfStopped = () => {
-      if (generation !== this.dashboardGeneration) {
-        throw hermesDashboardError('stopped', 'Hermes was stopped while its dashboard started')
-      }
-    }
-    if (!(await this.serviceIsSetUp())) {
-      throw hermesDashboardError('not-installed', 'Hermes Agent is not installed')
-    }
-    // A dashboard that finds no gateway launches its own, detached and outside AIPG's control,
-    // which keeps the endpoints of the app run it started in and serves stale tools forever.
-    if (this.currentStatus !== 'running') {
-      onPhase?.('gateway')
-      if ((await this.start()) !== 'running') {
-        throw hermesDashboardError('gateway', 'Hermes gateway did not start')
-      }
-    }
-    onPhase?.('server')
-    const prebuilt = await this.prepareFrontends(() => onPhase?.('build'))
-    throwIfStopped()
-    if (!prebuilt) {
-      this.appLogger.warn('Hermes frontends not prebuilt; the dashboard builds them', this.name)
-    }
-    onPhase?.('server')
-    await this.resolveEndpoints()
-    this.writeRuntimeConfig(this.runSettings)
-    const port = await getPort({ port: portNumbers(19100, 19199) })
-    throwIfStopped()
-    const url = `http://127.0.0.1:${port}`
-    const child = spawnBackend(
-      this.hermesBin,
-      ['dashboard', '--no-open', '--host', '127.0.0.1', '--port', String(port)],
-      {
-        cwd: this.hermesHome,
-        env: { ...this.childEnv(), HERMES_DASHBOARD_SESSION_TOKEN: this.dashboardToken },
-      },
-    )
-    let deadline = Date.now() + DASHBOARD_READY_TIMEOUT_MS
-    child.stdout?.on('data', (data: Buffer) => {
-      const text = data.toString()
-      if (text.includes(DASHBOARD_BUILD_LINE) && this.dashboard?.process === child) {
-        deadline = Date.now() + FRONTEND_BUILD_TIMEOUT_MS
-        onPhase?.('build')
-      }
-      this.appLogger.info(`dashboard: ${text.trim()}`, this.name)
-    })
-    child.stderr?.on('data', (data: Buffer) =>
-      this.appLogger.warn(`dashboard: ${data.toString().trim()}`, this.name),
-    )
-    this.dashboard = { process: child, url }
-    child.once('exit', () => {
-      if (this.dashboard?.process !== child) return
-      this.dashboard = null
-      this.unwatchConfig()
-      this.dashboardHooks.onDashboardRunning?.(false)
-    })
-    while (Date.now() < deadline) {
-      if (child.exitCode !== null) {
-        throw hermesDashboardError('exited', 'Hermes dashboard exited during startup')
-      }
-      try {
-        if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) {
-          this.watchConfig()
-          this.dashboardHooks.onDashboardRunning?.(true)
-          return url
-        }
-      } catch {
-        // not listening yet
-      }
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-    }
-    await this.stopDashboard()
-    throw hermesDashboardError('timeout', 'Hermes dashboard did not start in time')
-  }
-
-  private async stopDashboard(): Promise<void> {
-    const dashboard = this.dashboard
-    this.dashboard = null
-    this.unwatchConfig()
-    if (dashboard) {
-      this.dashboardHooks.onDashboardRunning?.(false)
-      await terminateProcessTree(dashboard.process, { name: this.name, appLogger: this.appLogger })
+      if (this.webappBuild === child) this.webappBuild = null
     }
   }
 
@@ -642,7 +700,7 @@ export class HermesBackendService extends LongLivedPythonApiService {
   /**
    * Starts the gateway for the run {@link prepareRun} set up, restarting one that serves another
    * tool set or folder: Hermes discovers MCP tools and reads `terminal.cwd` only at startup. A
-   * restart first waits for the gateway's own work, such as a dashboard chat or post-turn review.
+   * restart first waits for the gateway's own work, such as a Webapp chat or post-turn review.
    */
   async startForRun(
     catalog: string,
@@ -674,10 +732,16 @@ export class HermesBackendService extends LongLivedPythonApiService {
   }
 
   async stop(): Promise<BackendStatus> {
-    this.dashboardGeneration += 1
-    const build = this.frontendBuild
-    if (build) await terminateProcessTree(build, { name: this.name, appLogger: this.appLogger })
-    await this.stopDashboard()
-    return super.stop()
+    if (this.webappBuild) {
+      await terminateProcessTree(this.webappBuild, { name: this.name, appLogger: this.appLogger })
+    }
+    const status = await super.stop()
+    this.unwatchConfig()
+    this.setWebappServing(false)
+    await killStaleProcesses(
+      [{ name: this.name, label: 'venv', executableDirs: this.orphanExecutableDirs() }],
+      { excludePids: this.ownedPids(), appLogger: this.appLogger },
+    )
+    return status
   }
 }

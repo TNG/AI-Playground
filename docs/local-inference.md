@@ -64,7 +64,7 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
 - `reasoning_effort` is sent only when the turn thinks — a turn without a trace has nothing to size.
 - Reasoning effort travels with the model, not the preset, and is set for the agent case (Qwen3.8
   recommends `low`) — an agent pays for thinking on every step, chat once per reply.
-- Hermes' own `reasoning_effort` (its default `medium`, or a level picked in its dashboard) is
+- Hermes' own `reasoning_effort` (its default `medium`, or a level picked in its Webapp) is
   dropped for local models and reaches only cloud ones — Qwen4's template rejects levels it does
   not take, and the model's recommended effort already rides `chat_template_kwargs`.
 
@@ -165,8 +165,8 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   submitted, so gateway start-up is left out, as Pi's footer leaves out session setup.
 - Hermes targets go through `copySamplingParams` with their backend, so llama.cpp gets
   `timings_per_token` there too.
-- A finished turn's target keeps serving the dashboard without its `onUsage`/`onCallTimings`
-  callbacks, so later dashboard chats don't report into that turn. A dashboard chat sent while a
+- A finished turn's target keeps serving the Webapp without its `onUsage`/`onCallTimings`
+  callbacks, so later Webapp chats don't report into that turn. A Webapp chat sent while a
   turn runs still does: the proxy can't tell it from the turn's own calls, and it's rare enough to
   accept.
 - Hermes call speeds stay out of Laminar: Hermes has no spans, and `recordAgentCallStats` would
@@ -175,21 +175,54 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   call competing with the turn for the single local model.
 - Hermes' config answers its "Help improve Hermes?" shared-metrics offer with No thanks
   (`offer_version` 2, Hermes' `OFFER_VERSION`): AIPG rewrites `config.yaml` every run, so a user's
-  answer would not survive and the dashboard banner would ask forever. A Hermes pin that bumps
+  answer would not survive and the Webapp would ask forever. A Hermes pin that bumps
   `OFFER_VERSION` brings the banner back until the constant follows.
 - Hermes' config sets `approvals.mode: manual`. Its default `smart` lets the local model approve
   `execute_code` and dangerous commands; `manual` asks the run's client, and AIPG turns deny
   (`denyApproval`), so nothing gated runs without a person.
 - The deny reads the run's `execution_generation` (`GET /v1/runs/{id}`) and sends it: a run on
   Hermes' session authority refuses an answer without it, and then waits out `approvals.timeout`.
-- "Open Hermes" opens the dashboard in an app window (`hermesDashboardWindow.ts`), not the OS
-  browser: its pages carry no session token, and a one-use launch link
-  (`/api/webapp/window-ticket`) signs the tab in but always lands on its start page, so the window
-  then loads the Session's `/chat?resume=` itself. The window has its own session partition: the
-  app's session rewrites every `Origin` to `*`, which fails Hermes' same-origin sign-in.
-- The dashboard window hides Hermes' "Web Dashboard is deprecated" banner with CSS on its
-  `data-testid`: AI Playground starts the dashboard itself, so the move to `hermes webapp` is ours
-  to make, not the user's.
+- Hermes' UI is the gateway's Webapp in an app window (ADR 0026, which also covers the launch
+  link, the start page and the kept "dashboard" internal names).
+- The Webapp's port (19200-19299) is picked once per app run, so a window keeps its origin and
+  sign-in across gateway restarts; Hermes allows no port 0.
+- The Webapp serves once `/api/status` stops answering 503 and `/` answers 200; 404 is a missing
+  bundle, 503 a stale one (`webappReadiness`).
+- Install and update run `hermes webapp --build-only` (Hermes' own Node tooling, no weights); a
+  failed build fails the install, since the gateway never builds the bundle.
+- "Open Hermes" (`ensureWebapp`) builds a missing or stale bundle itself and waits again: installs
+  at the current pin predate the build step, and the wizard offers them no update.
+- A Webapp still not answering after the 2-minute wait is `outdated` when the installed revision
+  is not the pin (an older Hermes has no Webapp listener), else `timeout`.
+- A 404 from `/api/webapp/window-ticket` is `outdated` too; its status is checked before the body
+  is parsed, so an HTML error page is no JSON parse error.
+- The Hermes window has its own session partition: the app's session rewrites every `Origin` to
+  `*`, which fails Hermes' same-origin sign-in.
+- The window lets the Webapp start on its start page (loaded, message box shown) before it sets
+  `location.hash` to the Session's route: starting directly on an API session's route crashes the
+  page process (white window). The route counts as open on `did-navigate-in-page`.
+- Each gateway start marks Hermes' first-time splash `not_applicable` in its home's
+  `ui-preferences.json`, which the Webapp loads before it renders: the splash makes the chat inert
+  until dismissed. Written only while the mark is missing, and before the gateway runs (its only
+  other writer).
+- AIPG sets `model.persist_switch_by_default: true`, or a model picked in the Webapp's chat
+  switches only that chat; a `model.default` equal to AIPG's last write is not a pick.
+- Webapp turns are mirrored by polling `/api/sessions` every 3 s while the Webapp serves; every
+  gateway start checks it in the background so the poll follows a restart. An AIPG turn moves the
+  watermark past its own rows, so they are never copied back.
+- Hermes' orphans are every process whose executable lives in its venv: agents start their own
+  there, and on Windows any survivor locks the venv so an update fails with EPERM. Matching the
+  executable, not the command line, spares processes that only name the venv.
+- The Turn Summary origin `'dashboard'` (a turn typed in the Webapp) stays: existing logs carry it.
+- Bug Reports cut Hermes' `gateway.log` to the Session's turn windows: the Webapp's chats log there.
+- Each "Open Hermes" step goes to the app log file as `hermes-open`, tagged with the Harness
+  Session id; info lines otherwise skip the file once the window is up. The Hermes window's console
+  warnings/errors, failed loads, crashes, hangs and navigations go there as `hermes-window`, written
+  straight to the file (the logger's echo to the app window's console would come back as
+  `renderer` lines) and capped at 10 console lines a second. Launch tickets are always redacted.
+- Bug Reports also keep `agent.log` / `gateway.log` lines within 3 minutes of each of the Session's
+  `hermes-open` lines, read back from the app log like Turn Summaries: an open that fails before
+  any turn has no turn window.
 - OVMS `num_assistant_tokens` is dropped while MTP is not armed (`llmServerMtpArmed`) — a server
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server

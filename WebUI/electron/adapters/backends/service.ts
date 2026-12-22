@@ -522,6 +522,8 @@ export interface ApiService {
    * directory, so a match cannot stray onto an unrelated system process.
    */
   orphanSignatures?(): ProcessSignature[]
+  /** Directories every process running from (by executable) belongs to this backend. */
+  orphanExecutableDirs?(): string[]
   /** Pids this service currently owns, which a sweep must spare. */
   ownedPids?(): number[]
   /** Loopback ports of the child servers it runs beside `port` (LLM, embedding, …). */

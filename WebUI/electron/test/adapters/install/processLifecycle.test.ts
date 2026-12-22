@@ -212,6 +212,28 @@ onPosix('killStaleProcesses', () => {
 
     expect(killed).toEqual([-111])
   })
+
+  it('sweeps by executable directory: whatever runs from the venv, nothing that only names it', async () => {
+    const venv = '/opt/AI Playground/hermes-agent/.venv'
+    scan.table = posixTable([
+      [101, 1, `${venv}/bin/python -m http.server 8765`],
+      [102, 1, `${venv}/bin/python ${venv}/bin/hermes gateway run`],
+      [201, 1, `/usr/bin/code ${venv}/lib/x.py`],
+      [202, 1, `/usr/local/bin/uv pip install --python ${venv}/bin/python x`],
+      [203, 1, '/opt/AI Playground/hermes-agent/.venv-old/bin/python -m x'],
+      [204, 1, '/opt/AI Playground/service/.venv/bin/python web_api.py'],
+      [205, 1, 'python3 -m http.server 8765'],
+    ])
+    const killed: number[] = []
+    vi.spyOn(process, 'kill').mockImplementation((pid) => {
+      killed.push(pid as number)
+      return true
+    })
+
+    await killStaleProcesses([{ name: 'test', executableDirs: [venv] }], { appLogger: logger })
+
+    expect(killed).toEqual([-101, -102])
+  })
 })
 
 describe('killStaleProcesses on Windows', () => {
@@ -257,6 +279,35 @@ describe('killStaleProcesses on Windows', () => {
     })
 
     expect(scan.commands).toContain('taskkill /PID 900 /T /F')
+  })
+
+  it('sweeps by the executable path, even when the command line omits the venv', async () => {
+    // Hermes puts the venv's Scripts first on PATH, so an agent's `python -m http.server`
+    // shows no venv path on its command line.
+    const venv = 'C:\\Program Files\\AI Playground\\hermes-agent\\.venv'
+    const python = `${venv}\\Scripts\\python.exe`
+    const row = (pid: number, ExecutablePath: string | null, CommandLine: string) => ({
+      ProcessId: pid,
+      ParentProcessId: 1,
+      ExecutablePath,
+      CommandLine,
+    })
+    scan.table = JSON.stringify([
+      row(101, python, 'python -m http.server 8765'),
+      row(102, python.toUpperCase(), `"${python}" -m browser_harness.daemon`),
+      row(201, 'C:\\VSCode\\Code.exe', `"C:\\VSCode\\Code.exe" ${venv}\\Lib\\x.py`),
+      row(202, 'C:\\uv\\uv.exe', `uv pip install --python ${python} x`),
+      row(203, `${venv}-old\\Scripts\\python.exe`, 'python -m x'),
+      row(204, 'C:\\AI\\service\\.venv\\Scripts\\python.exe', 'python web_api.py'),
+      row(205, 'C:\\Python312\\python.exe', 'python -m http.server 8765'),
+    ])
+
+    await killStaleProcesses([{ name: 'test', executableDirs: [venv] }], { appLogger: logger })
+
+    expect(scan.commands.filter((c) => c.startsWith('taskkill'))).toEqual([
+      'taskkill /PID 101 /T /F',
+      'taskkill /PID 102 /T /F',
+    ])
   })
 
   it('takes a single process-table snapshot however many backends are swept', async () => {

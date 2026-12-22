@@ -74,6 +74,11 @@ carrying its full context across its turns, plus a fresh one for each Agent Run,
 Follow-ups continue.
 _Avoid_: Pi session, agent session
 
+**Webapp**:
+Hermes Agent's web UI, served by the gateway AI Playground runs and shown in an AI Playground
+window by "Open Hermes". Turns typed there are mirrored into their Session.
+_Avoid_: dashboard
+
 **Turn**:
 One preset's run in a Session: a single prompt and everything it does until it settles. A Session
 has at most one Turn at a time.

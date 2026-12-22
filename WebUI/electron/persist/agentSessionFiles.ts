@@ -351,7 +351,7 @@ export async function removeAgentSessionMessagesOfTurn(id: string, turnId: strin
 }
 
 /**
- * Appends messages another surface produced (a Hermes dashboard turn); ids the record already
+ * Appends messages another surface produced (a turn typed in Hermes' Webapp); ids the record already
  * holds are skipped. Returns whether anything was written; a record that is absent stays absent.
  */
 export async function appendAgentSessionMessages(

@@ -8,8 +8,8 @@ import { connectKernelEventStream } from '@/assets/js/projection/kernelProjectio
 import type { KernelHermesModelPickedEvent } from '@/types/kernelEvents'
 
 /**
- * Keeps the open Hermes Session and Hermes' dashboard in step: a pick in the dashboard's model
- * picker becomes the Session's model, and the Session's model and tools serve the dashboard's chats.
+ * Keeps the open Hermes Session and Hermes' UI in step: a pick in Hermes' model picker becomes
+ * the Session's model, and the Session's model and tools serve the chats started in Hermes.
  */
 export const useHermesModelSync = defineStore('hermesModelSync', () => {
   const agentMode = useAgentMode()
@@ -65,7 +65,7 @@ export const useHermesModelSync = defineStore('hermesModelSync', () => {
         cloudMode.selectedProviderId,
         agentMode.workspaceDir,
         [...agentMode.capabilities].join(','),
-        // The dashboard's tools are built from these switches; a stale build would skip their gates.
+        // The Webapp's tools are built from these switches; a stale build would skip their gates.
         textInference.aipgToolsEnabled,
         textInference.toolDelegationEnabled,
         textInference.builtinToolEnablement,

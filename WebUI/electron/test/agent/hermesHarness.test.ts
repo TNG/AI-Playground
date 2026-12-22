@@ -104,7 +104,7 @@ describe('Hermes config toolsets', () => {
     expect(buildHermesConfig(base).auxiliary).toEqual({ background_review: { enabled: false } })
   })
 
-  it("answers Hermes' shared-metrics offer with No thanks, so the dashboard stops asking", () => {
+  it("answers Hermes' shared-metrics offer with No thanks, so the Webapp stops asking", () => {
     expect(buildHermesConfig(base).telemetry).toEqual({
       shared_metrics: { enabled: false, send: false, offer_version: 2 },
     })

@@ -171,7 +171,7 @@ export async function startHermesTurn(
     const command = typeof event.command === 'string' ? event.command : 'a command'
     translator.notice(
       `Hermes asked for approval to run ${command}. AI Playground cannot answer approvals yet, ` +
-        'so it was denied; run it from the Hermes dashboard instead.',
+        "so it was denied; run it in Hermes' Webapp instead (Open Hermes).",
     )
     if (!gateway || !runId) return
     const { baseUrl, key } = gateway
@@ -401,7 +401,7 @@ export async function startHermesTurn(
     integration?.proxy.setTarget(null)
     if (turnQueueHolder() === turnId) setTurnChatBackendLoad(null)
     finishTextRequest(turnId)
-    // Ahead of releasing the session, or the dashboard mirror would copy this turn back in.
+    // Ahead of releasing the session, or the Webapp mirror would copy this turn back in.
     const gatewayAccess = started ? service.gatewayAccess() : undefined
     if (gatewayAccess) {
       await markHermesSessionMirrored(

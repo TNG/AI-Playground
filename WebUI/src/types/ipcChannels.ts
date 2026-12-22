@@ -2131,7 +2131,7 @@ export const CHANNELS = {
     result: null as unknown as IpcMutationResult,
   },
   /**
-   * Open the Hermes Agent dashboard in an app window, starting it on first use; on the given
+   * Open Hermes' Webapp in an app window, starting the gateway on first use; on the given
    * Harness Session's chat when Hermes has it. Its progress is the `hermes-dashboard` kernel event.
    */
   'hermes:openDashboard': {
@@ -2141,8 +2141,8 @@ export const CHANNELS = {
     result: null as unknown as HermesOpenDashboardResult,
   },
   /**
-   * The open Hermes Session's model, which serves the dashboard's own chats between AIPG turns
-   * and is what the dashboard shows; null when no Hermes Session is open.
+   * The open Hermes Session's model, which serves the Webapp's own chats between AIPG turns
+   * and is what the Webapp shows; null when no Hermes Session is open.
    */
   'hermes:setIdleTarget': {
     kind: 'invoke',

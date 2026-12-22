@@ -22,8 +22,9 @@ import {
 } from './guideProfile'
 
 // Exercise 1 of the Getting Started guide: Hermes builds a blog page from a prompt sent in AI
-// Playground, then a prompt typed in the Hermes dashboard adds a title image made with the
-// Session's one image preset. The page and the image are files in the Session's Workspace.
+// Playground, then a prompt typed in Hermes' Webapp adds a title image made with the Session's
+// one image preset. The page and the image are files in the Session's Workspace, and the Webapp
+// turn with its image comes back into the AI Playground Session.
 
 const BLOG_PROMPT =
   'Build a webpage in the style of modern tech blog that summarizes recent AI news from the ' +
@@ -40,7 +41,7 @@ const titleImagePrompt = (preset: string) =>
 
 /** Hermes refuses a smaller window (HERMES_MIN_CONTEXT). */
 const HERMES_MIN_CONTEXT = 65_536
-const DASHBOARD_START = 5 * 60_000
+const WEBAPP_START = 5 * 60_000
 const CHAT_LIVE = 90_000
 const BLOG_TIMEOUT = 60 * 60_000
 const TITLE_IMAGE_TIMEOUT = 45 * 60_000
@@ -50,7 +51,7 @@ const AFTER_TURN_GRACE = 30_000
 const HTML = ['.html', '.htm']
 const IMAGES = ['.png', '.jpg', '.jpeg', '.webp']
 
-/** Click "Open Hermes" and wait until its window shows the chat, live. */
+/** Click "Open Hermes" and wait until its window shows the Webapp chat, live. */
 async function openHermes(
   app: AppDriver,
   electronApp: ElectronApplication,
@@ -58,7 +59,7 @@ async function openHermes(
 ): Promise<Page> {
   await app.settings.open('Attributes')
   await app.hermes.harness.openDashboardButton.click()
-  await expect(app.hermes.harness.openDashboardButton).toBeEnabled({ timeout: DASHBOARD_START })
+  await expect(app.hermes.harness.openDashboardButton).toBeEnabled({ timeout: WEBAPP_START })
   return expectDashboardChatLive(
     await dashboardChat(electronApp, CHAT_LIVE, { resumed }),
     CHAT_LIVE,
@@ -183,7 +184,7 @@ async function keepWorkspaceEvidence(
 }
 
 test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: '@guide' }, () => {
-  test('Hermes builds a local blog page, then titles it with an image asked for in its dashboard', async ({
+  test('Hermes builds a local blog page, then titles it with an image asked for in its Webapp', async ({
     app,
     window,
     electronApp,
@@ -227,10 +228,14 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
       app.hermes.harness.select('Hermes Agent'),
     )
 
-    await guideStep(window, '1b-ii-2/3. Click Open Hermes: its window opens on Chat', async () => {
-      const dashboard = await openHermes(app, electronApp, false)
-      await dashboard.close()
-    })
+    await guideStep(
+      window,
+      '1b-ii-2/3. Click Open Hermes: its window opens on the Webapp chat',
+      async () => {
+        const webapp = await openHermes(app, electronApp, false)
+        await webapp.close()
+      },
+    )
 
     await guideStep(
       window,
@@ -279,26 +284,24 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
 
     const imagesBefore = imageStamps(workspace)
     const shownBefore = await app.main.generatedImages.count()
-    let dashboard: Page | undefined
+    let webapp: Page | undefined
     try {
       const turnEnd = await guideStep(
         window,
-        `2a. Hermes: prompt a 16:9 title image made with ${image}`,
+        `2a. Hermes' Webapp: prompt a 16:9 title image made with ${image}`,
         async () => {
-          dashboard = await openHermes(app, electronApp, true)
-          expect(dashboard.url(), 'Open Hermes should load the current Session').toContain(
-            'resume=',
-          )
+          webapp = await openHermes(app, electronApp, true)
+          expect(webapp.url(), 'Open Hermes should load the current Session').toContain('/#/')
           const turnEnd = nextDashboardTurnEnd(electronApp, TITLE_IMAGE_TIMEOUT)
           turnEnd.catch(() => {})
-          await sendDashboardPrompt(dashboard, titleImagePrompt(image))
+          await sendDashboardPrompt(webapp, titleImagePrompt(image))
           return turnEnd
         },
       )
 
       await guideStep(window, '2b. Wait: the Hermes turn finishes', async () => {
         const end = await turnEnd
-        expect(end.outcome, 'the dashboard turn should complete').toBe('completed')
+        expect(end.outcome, 'the Webapp turn should complete').toBe('completed')
       })
 
       await guideStep(
@@ -327,7 +330,7 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
         },
       )
     } finally {
-      await dashboard?.close()
+      await webapp?.close()
     }
 
     await guideStep(
@@ -337,7 +340,7 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
         await app.settings.close()
         await expect
           .poll(() => app.main.generatedImages.count(), {
-            message: 'the dashboard turn should show its image in AI Playground too',
+            message: 'the Webapp turn should show its image in AI Playground too',
             timeout: MIRROR_TIMEOUT,
           })
           .toBeGreaterThan(shownBefore)

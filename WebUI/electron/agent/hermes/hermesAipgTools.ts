@@ -22,7 +22,7 @@ export type AipgTurnTools = {
   capabilityIds: string[]
 }
 
-/** Leaves out what only an Enable Request could switch on: the dashboard has nobody to ask. */
+/** Leaves out what only an Enable Request could switch on: the Webapp has nobody to ask. */
 export function withoutSwitchedOffMedia(config: AgentModeTurnConfig): AgentModeTurnConfig {
   if (!config.toolSpecs) return config
   return {

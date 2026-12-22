@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   cutHermesLocalLog,
-  cutHermesUtcLog,
   hermesTurnWindows,
   parseHermesLog,
   selectHermesAgentRecords,
@@ -127,7 +126,7 @@ describe('selectHermesAgentRecords', () => {
   })
 })
 
-describe('cutting gui.log and tui_gateway_crash.log to the turn windows', () => {
+describe('cutting gateway.log to the turn windows', () => {
   const windows = mergeTurnWindows([
     {
       startMs: Date.parse('2026-12-11T09:16:21.665Z'),
@@ -135,50 +134,20 @@ describe('cutting gui.log and tui_gateway_crash.log to the turn windows', () => 
     },
   ])
 
-  it('keeps the gui.log lines inside a window, read in local time', () => {
-    const gui = [
-      '2026-12-09 10:12:32,973 INFO tui_gateway.ws: ws accepted peer=127.0.0.1:64667',
-      '2026-12-11 10:16:31,564 INFO tui_gateway.ws: ws accepted peer=127.0.0.1:53330',
-      '2026-12-11 10:18:34,593 INFO tui_gateway.ws: ws closed peer=127.0.0.1:53330 reason=client_disconnect(code=1001,reason=) messages=11',
+  it('keeps the lines inside a window, read in local time', () => {
+    const gateway = [
+      '2026-12-09 10:12:32,973 INFO gateway.webapp_listener: Webapp serving on http://127.0.0.1:19200',
+      '2026-12-11 10:16:31,564 INFO gateway.session_api_turn: api turn accepted',
+      '2026-12-11 10:18:34,593 INFO gateway.run: response ready: platform=api_server',
     ].join('\n')
-    expect(cutHermesLocalLog(gui, windows, BERLIN_WINTER)).toBe(
-      '2026-12-11 10:16:31,564 INFO tui_gateway.ws: ws accepted peer=127.0.0.1:53330\n',
+    expect(cutHermesLocalLog(gateway, windows, BERLIN_WINTER)).toBe(
+      '2026-12-11 10:16:31,564 INFO gateway.session_api_turn: api turn accepted\n',
     )
-  })
-
-  it('keeps the crash log lines inside a window, read as UTC', () => {
-    const crash = [
-      '[tui-parent] 2026-12-09T09:12:46.422Z graceful-exit received signal=SIGHUP → killing gateway',
-      '[tui-parent] 2026-12-11T09:16:19.609Z [lifecycle] transport exit code=1012 reason=gateway websocket closed (1012)',
-      '  at reconnect (gateway.js:12)',
-      '[tui-parent] 2026-12-11T09:16:31.680Z graceful-exit received signal=SIGHUP → killing gateway',
-    ].join('\n')
-    expect(cutHermesUtcLog(crash, windows)).toBe(
-      [
-        '[tui-parent] 2026-12-11T09:16:19.609Z [lifecycle] transport exit code=1012 reason=gateway websocket closed (1012)',
-        '  at reconnect (gateway.js:12)',
-        '[tui-parent] 2026-12-11T09:16:31.680Z graceful-exit received signal=SIGHUP → killing gateway',
-        '',
-      ].join('\n'),
-    )
-  })
-
-  it("selects a summer turn's crash lines when the report is made in winter", () => {
-    const summer = [
-      "2026-07-01 12:00:00,000 INFO [aipg-agent-dc277a22] agent.turn_context: conversation turn: session=aipg-agent-dc277a22 msg='hi'",
-      '2026-07-01 12:01:00,000 INFO [aipg-agent-dc277a22] agent.conversation_loop: Turn ended: reason=text_response(finish_reason=stop)',
-    ].join('\n')
-    const summerWindows = mergeTurnWindows(
-      hermesTurnWindows(parseHermesLog(summer), new Set(['aipg-agent-dc277a22']), {
-        timeZone: 'Europe/Berlin',
-        utcOffsetMinutes: 60,
-      }),
-    )
-    const crash = '[tui-parent] 2026-07-01T10:00:30.000Z [lifecycle] transport exit code=1012'
-    expect(cutHermesUtcLog(crash, summerWindows)).toBe(`${crash}\n`)
   })
 
   it('cuts to nothing when no line falls in a window', () => {
-    expect(cutHermesUtcLog('[tui-parent] 2026-12-01T00:00:00.000Z start', windows)).toBe('')
+    expect(
+      cutHermesLocalLog('2026-12-01 00:00:00,000 INFO gateway.run: start', windows, BERLIN_WINTER),
+    ).toBe('')
   })
 })

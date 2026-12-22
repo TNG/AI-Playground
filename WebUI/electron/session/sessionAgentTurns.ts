@@ -49,7 +49,7 @@ export type AgentTurnInSession = {
   summariser?: Summariser
   /** The turn ran on a cloud model: the summary waits for the next local turn. */
   cloudTurn?: boolean
-  /** Media the turn saved before it was tracked: a Hermes dashboard turn is recorded afterwards. */
+  /** Media the turn saved before it was tracked: a Hermes Webapp turn is recorded afterwards. */
   mediaFiles?: string[]
 }
 

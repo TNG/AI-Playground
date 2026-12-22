@@ -343,7 +343,7 @@ export type KernelChannelQueuesEvent = {
   queues: ChannelQueuesState
 }
 
-/** The user picked another model in the Hermes dashboard; the open Hermes Session follows it. */
+/** The user picked another model in Hermes' Webapp; the open Hermes Session follows it. */
 export type KernelHermesModelPickedEvent = {
   type: 'hermes-model-picked'
   backend: 'llamaCPP' | 'openVINO' | 'cloud'
@@ -352,7 +352,7 @@ export type KernelHermesModelPickedEvent = {
   providerId?: string
 }
 
-/** Where opening the Hermes dashboard stands; every window shows the same. */
+/** Where opening Hermes' Webapp stands; every window shows the same. */
 export type KernelHermesDashboardEvent = {
   type: 'hermes-dashboard'
   state: HermesDashboardState

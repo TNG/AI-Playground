@@ -117,12 +117,16 @@ export class ApiServiceRegistryImpl implements ApiServiceRegistry {
    */
   async reapOrphansFromPreviousSession(): Promise<void> {
     const groups = this.registeredServices
-      .map((service) => ({
-        name: service.name,
-        label: 'orphan',
-        signatures: service.orphanSignatures?.() ?? [],
-      }))
-      .filter((group) => group.signatures.length > 0)
+      .map((service) => {
+        const executableDirs = service.orphanExecutableDirs?.() ?? []
+        return {
+          name: service.name,
+          label: 'orphan',
+          signatures: service.orphanSignatures?.() ?? [],
+          ...(executableDirs.length > 0 ? { executableDirs } : {}),
+        }
+      })
+      .filter((group) => group.signatures.length > 0 || group.executableDirs)
     const ownPids = this.registeredServices.flatMap((service) => service.ownedPids?.() ?? [])
     await killStaleProcesses(groups, { excludePids: ownPids })
   }

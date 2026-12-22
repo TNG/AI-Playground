@@ -1,6 +1,6 @@
 import type { AipgMcpToolResult } from './aipgMcpServer.ts'
 
-// What AIPG's tools produced for chats typed in Hermes' dashboard, held until the mirror records
+// What AIPG's tools produced for chats typed in Hermes' Webapp, held until the mirror records
 // the turn: Hermes' transcript only keeps a text preview of a tool result, and none of the media.
 
 type Pending = { results: Map<string, AipgMcpToolResult[]>; media: string[] }

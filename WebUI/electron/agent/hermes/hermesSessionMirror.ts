@@ -17,7 +17,7 @@ import { createHermesStreamTranslator, type HermesRunEvent } from './hermesStrea
 import { dashboardTurnExtras, type DashboardTurnExtras } from './hermesDashboardResults.ts'
 import { dashboardTurnSummary, writeTurnSummary } from '../turnSummary.ts'
 
-// Hermes keeps the turns typed in its dashboard in the same session AIPG runs, so the model
+// Hermes keeps the turns typed in its Webapp in the same session AIPG runs, so the model
 // already remembers them; this copies them into the AIPG Session that owns that session.
 
 const LOG_SOURCE = 'hermes-agent'
@@ -25,7 +25,7 @@ const PAGE = 200
 const MAX_PAGES = 10
 const PREVIEW_CHARS = 2000
 
-/** One row of `GET /api/sessions/{id}/messages`, from the dashboard or the gateway. */
+/** One row of `GET /api/sessions/{id}/messages`, from the Webapp listener or the gateway. */
 export type TranscriptRow = {
   id: number
   role: string
@@ -259,7 +259,7 @@ const promptCount = (messages: unknown[]) =>
 
 const inFlight = new Map<string, Promise<void>>()
 
-/** Copies the dashboard turns of one Hermes harness session that its AIPG Session lacks. */
+/** Copies the Webapp turns of one Hermes harness session that its AIPG Session lacks. */
 export function mirrorHermesSession(sessionId: string, access: HermesApiAccess): Promise<void> {
   const previous = inFlight.get(sessionId) ?? Promise.resolve()
   const next = previous

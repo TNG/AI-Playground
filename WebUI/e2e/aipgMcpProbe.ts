@@ -6,8 +6,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 
-// An MCP client on AIPG's `aipg` server (aipgMcpServer.ts), connected the way Hermes' dashboard
-// connects: what it lists between AIPG turns is what a dashboard chat is built with.
+// An MCP client on AIPG's `aipg` server (aipgMcpServer.ts), connected the way Hermes' gateway
+// connects: what it lists between AIPG turns is what a Webapp chat is built with.
 
 export type AipgMcpProbe = {
   toolNames(): Promise<string[]>

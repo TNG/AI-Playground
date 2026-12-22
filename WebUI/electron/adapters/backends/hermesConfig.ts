@@ -22,7 +22,7 @@ export type HermesConfigInput = {
   llm: HermesEndpoint
   mcp?: HermesEndpoint
   contextLength: number
-  /** The id the dashboard shows and its picker selects; the proxy routes by it, not Hermes. */
+  /** The id the Webapp shows and its picker selects; the proxy routes by it, not Hermes. */
   model?: string
   workspaceDir?: string
   /** Absent means on, which is what Pi gives a preset that does not own its prompt. */
@@ -38,6 +38,8 @@ export type HermesConfigInput = {
    * one stamped below its own re-runs migrations, and one above it as written by a newer Hermes.
    */
   configVersion?: number
+  /** The gateway's Webapp listener; Hermes accepts no port 0 and reads it only at startup. */
+  webappPort?: number
 }
 
 /** `hermes-acp` minus everything that reads or writes the disk or runs code. */
@@ -68,6 +70,8 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
       base_url: baseUrl,
       api_key: input.llm.key,
       context_length: Math.max(input.contextLength, HERMES_MIN_CONTEXT),
+      // Without it a pick in the Webapp switches only that chat, and never reaches the Session.
+      persist_switch_by_default: true,
     },
     providers: {
       [HERMES_PROXY_PROVIDER]: {
@@ -90,13 +94,17 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
     // model; plugin auto-updates install code unattended.
     compression: { prepare_ahead: false },
     plugins: { auto_apply: false },
-    // The rewrite on every run would drop a user's answer, so the dashboard would ask forever.
+    // The rewrite on every run would drop a user's answer, so the Webapp would ask forever.
     telemetry: {
       shared_metrics: { enabled: false, send: false, offer_version: HERMES_METRICS_OFFER_VERSION },
     },
     // Hermes' default `smart` lets the local model approve the code and commands it asked to run;
     // `manual` sends each one to the run's client, and AIPG turns deny what they are asked.
     approvals: { mode: 'manual' },
+  }
+  if (input.webappPort !== undefined) {
+    // Another host or any public_url turns on Hermes' sign-in gate, which refuses window tickets.
+    config.webapp = { enabled: true, host: '127.0.0.1', port: input.webappPort, public_url: '' }
   }
   if (input.workspaceDir) config.terminal = { cwd: input.workspaceDir }
   if (input.toolSearch === false) config.tools = { tool_search: { enabled: 'off' } }
@@ -125,6 +133,51 @@ export function configModelDefault(text: string): string | undefined {
   if (typeof model === 'string') return model || undefined
   const value = (model as { default?: unknown } | undefined)?.default
   return typeof value === 'string' && value ? value : undefined
+}
+
+/** Hermes' machine-level Webapp preferences, in its home (`hermes_cli/ui_preferences.py`). */
+export const HERMES_UI_PREFERENCES_FILE = 'ui-preferences.json'
+
+const GUIDANCE_LEDGER_KEY = 'hermes.desktop.guidance.v1'
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function parseRecord(text: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(text)
+    return isRecord(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * `ui-preferences.json` with Hermes' first-time splash settled, or undefined when it already is or
+ * the file is unreadable. The splash makes the chat inert until it is dismissed; the Webapp hydrates
+ * this store before its first render, so a mark here keeps every window off it.
+ */
+export function settleHermesWelcomeSplash(
+  text: string | undefined,
+  newGeneration: () => string,
+): string | undefined {
+  const store = text === undefined ? {} : parseRecord(text.replace(/^﻿/, ''))
+  if (!store) return undefined
+  const values = isRecord(store.values) ? store.values : {}
+  const stored = values[GUIDANCE_LEDGER_KEY]
+  const ledger = (typeof stored === 'string' && parseRecord(stored)) || {}
+  if (ledger.firstTimeSplash !== undefined) return undefined
+  return JSON.stringify({
+    ...store,
+    version: typeof store.version === 'number' ? store.version : 1,
+    revision: (typeof store.revision === 'number' ? store.revision : 0) + 1,
+    generation:
+      typeof store.generation === 'string' && store.generation ? store.generation : newGeneration(),
+    values: {
+      ...values,
+      [GUIDANCE_LEDGER_KEY]: JSON.stringify({ ...ledger, firstTimeSplash: 'not_applicable' }),
+    },
+  })
 }
 
 /** The `_config_version` default in the source of Hermes' `hermes_cli/config_defaults.py`. */

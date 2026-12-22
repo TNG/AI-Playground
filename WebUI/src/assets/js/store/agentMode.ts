@@ -1224,15 +1224,15 @@ export const useAgentMode = defineStore(
       })
     }
 
-    /** What the open Hermes Session would run a turn on, for the chats typed in Hermes' dashboard. */
+    /** What the open Hermes Session would run a turn on, for the chats typed in Hermes' Webapp. */
     async function hermesIdleTarget(): Promise<HermesIdleTargetRequest | null> {
       if (!sessionScoped.value || harness.value !== 'hermes') return null
       const sessionId = openSessionId.value
       try {
-        // The dashboard has nobody to ask an Enable Request, so switched-off presets stay unlisted.
+        // The Webapp has nobody to ask an Enable Request, so switched-off presets stay unlisted.
         return await liveTurnConfig(sessionId, { quiet: true, enableRequests: false })
       } catch {
-        // No backend is up yet; the dashboard keeps the model the last turn ran.
+        // No backend is up yet; the Webapp keeps the model the last turn ran.
         return null
       }
     }

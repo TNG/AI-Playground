@@ -76,14 +76,14 @@ const AGENT_LOG = [
   '',
 ].join('\n')
 
-const GUI_LOG = [
-  '2026-12-11 10:00:00,000 INFO tui_gateway.ws: ws accepted peer=127.0.0.1:50000',
-  '2026-12-11 10:17:12,992 INFO hermes_cli.web_server: pty accepted peer=127.0.0.1 mode=loopback cred=token',
+const GATEWAY_LOG = [
+  '2026-12-11 10:00:00,000 INFO gateway.webapp_listener: Webapp serving on http://127.0.0.1:19200',
+  '2026-12-11 10:17:12,992 INFO gateway.session_api_turn: api turn accepted for a Webapp chat',
   '',
 ].join('\n')
 
-const CRASH_LOG = [
-  '[tui-parent] 2026-12-09T09:12:46.422Z graceful-exit received signal=SIGHUP → killing gateway',
+const GATEWAY_LOG_1 = [
+  '2026-12-11 10:17:12,500 WARNING gateway.webapp_listener: window ticket refused',
   '',
 ].join('\n')
 
@@ -322,19 +322,97 @@ describe('Bug Report Hermes log', () => {
     expect(manifest).toMatch(/daylight saving\s+change inside the Session shifts them by an hour/)
   })
 
-  it('cuts gui.log to the turn windows and leaves out an empty crash log cut', async () => {
+  it("cuts the gateway's log and its rotations to the turn windows, oldest first", async () => {
     await createSessionFolder(sessionFile([OWN]))
     await saveHarness(OWN, 'hermes', Date.UTC(2026, 11, 11, 9, 17, 0))
     await writeHermesLogs({
       'agent.log': AGENT_LOG,
-      'gui.log': GUI_LOG,
-      'tui_gateway_crash.log': CRASH_LOG,
+      'gateway.log': GATEWAY_LOG,
+      'gateway.log.1': GATEWAY_LOG_1,
     })
 
     const zip = await report()
 
-    expect(hermesEntries(zip)).toEqual(['logs/hermes/agent.log', 'logs/hermes/gui.log'])
-    expect(zip.readAsText('logs/hermes/gui.log')).toBe(`${GUI_LOG.split('\n')[1]}\n`)
+    expect(hermesEntries(zip)).toEqual(['logs/hermes/agent.log', 'logs/hermes/gateway.log'])
+    expect(zip.readAsText('logs/hermes/gateway.log')).toBe(
+      `${GATEWAY_LOG_1.split('\n')[0]}\n${GATEWAY_LOG.split('\n')[1]}\n`,
+    )
+    expect(zip.readAsText('logs/manifest.txt')).toContain(
+      'Read: agent.log, gateway.log.1, gateway.log',
+    )
+  })
+
+  describe('around an Open Hermes of the Session', () => {
+    const OPEN_AGENT_LOG = [
+      ...AGENT_LOG.trimEnd().split('\n'),
+      '2026-12-11 10:36:00,000 INFO gateway.webapp_listener: too early',
+      '2026-12-11 10:41:30,000 ERROR gateway.webapp_listener: launch page failed',
+      '2026-12-11 10:49:00,000 INFO tools.web_tools: too late',
+      '2026-12-11 10:55:30,000 INFO gateway.webapp_listener: near the other Session',
+      '',
+    ].join('\n')
+    const OPEN_GATEWAY_LOG = [
+      '2026-12-11 10:38:00,000 WARNING gateway.webapp_listener: window ticket refused',
+      '2026-12-11 10:50:00,000 INFO gateway.webapp_listener: too late',
+      '',
+    ].join('\n')
+    const openLines = [
+      `2026-12-11T09:40:00.000Z|hermes-open|Open Hermes [${OWN}]: started`,
+      `2026-12-11T09:40:05.000Z|hermes-open|Open Hermes [${OWN}]: failed after 5.0 s: [build] boom`,
+      `2026-12-11T09:56:00.000Z|hermes-open|Open Hermes [${OTHER}]: started`,
+    ]
+
+    beforeEach(async () => {
+      await createSessionFolder(sessionFile([OWN]))
+      await saveHarness(OWN, 'hermes', Date.UTC(2026, 11, 11, 9, 17, 0))
+      await writeHermesLogs({ 'agent.log': OPEN_AGENT_LOG, 'gateway.log': OPEN_GATEWAY_LOG })
+    })
+
+    const kept = (zip: AdmZip, name: string) =>
+      zip.readAsText(`logs/hermes/${name}`).trimEnd().split('\n')
+
+    it('keeps the agent and gateway lines from a few minutes before to a few after', async () => {
+      await fs.mkdir(logsPrimary, { recursive: true })
+      await fs.writeFile(
+        path.join(logsPrimary, 'aip-2026-12-11.log'),
+        openLines.map((line) => `${line}\r\n`).join(''),
+      )
+
+      const zip = await report()
+
+      expect(kept(zip, 'agent.log')).toContain(OPEN_AGENT_LOG.split('\n')[10])
+      expect(kept(zip, 'agent.log').join('\n')).not.toMatch(/too early|too late|other Session/)
+      expect(kept(zip, 'gateway.log')).toEqual([OPEN_GATEWAY_LOG.split('\n')[0]])
+      expect(zip.readAsText('logs/manifest.txt')).toContain(
+        'Open Hermes attempts of this Session: 1 (2026-12-11T09:40:00.000Z)',
+      )
+    })
+
+    it("finds the attempts of this app run in the app's recent log too", async () => {
+      const entries = openLines.map((line) => {
+        const [time, source, message] = line.split('|')
+        return { time, level: 'info' as const, source, message }
+      })
+
+      const zip = await report({ recentLog: { entries, dropped: false } })
+
+      expect(kept(zip, 'gateway.log')).toEqual([OPEN_GATEWAY_LOG.split('\n')[0]])
+    })
+  })
+
+  it('no longer collects the logs of the dashboard and its chat terminal', async () => {
+    await createSessionFolder(sessionFile([OWN]))
+    await saveHarness(OWN, 'hermes', Date.UTC(2026, 11, 11, 9, 17, 0))
+    await writeHermesLogs({
+      'agent.log': AGENT_LOG,
+      'gui.log': '2026-12-11 10:17:12,992 INFO hermes_cli.web_server: pty accepted\n',
+      'tui_gateway_crash.log': '[tui-parent] 2026-12-11T09:17:13.000Z graceful-exit\n',
+    })
+
+    const zip = await report()
+
+    expect(hermesEntries(zip)).toEqual(['logs/hermes/agent.log'])
+    expect(zip.readAsText('logs/manifest.txt')).not.toMatch(/gui\.log|tui_gateway_crash/)
   })
 
   it("replaces the user's home folder with ~ in the Hermes log lines", async () => {
@@ -344,7 +422,7 @@ describe('Bug Report Hermes log', () => {
     const line = `2026-12-11 10:17:20,000 INFO [${OWN}] agent.tool_executor: tool read_file completed (0.01s, 12 chars) cwd=${cwd}`
     await writeHermesLogs({
       'agent.log': `${AGENT_LOG}${line}\n`,
-      'gui.log': `2026-12-11 10:17:21,000 INFO hermes_cli.web_server: serving ${cwd}\n`,
+      'gateway.log': `2026-12-11 10:17:21,000 INFO gateway.webapp_listener: serving ${cwd}\n`,
     })
 
     const zip = await report()
@@ -354,7 +432,7 @@ describe('Bug Report Hermes log', () => {
       `completed (0.01s, 12 chars) cwd=${path.join('~', 'AI-Playground', 'hermes')}`,
     )
     expect(agent).not.toContain(os.homedir())
-    expect(zip.readAsText('logs/hermes/gui.log')).toContain(
+    expect(zip.readAsText('logs/hermes/gateway.log')).toContain(
       `serving ${path.join('~', 'AI-Playground', 'hermes')}`,
     )
   })
@@ -459,6 +537,9 @@ describe('Bug Report Hermes log', () => {
     const readme = (await report()).readAsText('README.txt')
 
     expect(readme).toContain('logs/hermes/agent.log')
+    expect(readme).toContain('logs/hermes/gateway.log')
+    expect(readme).toMatch(/Open Hermes/)
+    expect(readme).not.toMatch(/dashboard|gui\.log|tui_gateway_crash/)
     expect(readme).toMatch(/another Session/)
     expect(readme).toMatch(/read in the reporter's time zone, each at its own\s+date's offset/)
     expect(readme).toMatch(/daylight\s+saving change inside the Session then shifts/)

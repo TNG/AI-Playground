@@ -178,6 +178,9 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   (`/api/webapp/window-ticket`) signs the tab in but always lands on its start page, so the window
   then loads the Session's `/chat?resume=` itself. The window has its own session partition: the
   app's session rewrites every `Origin` to `*`, which fails Hermes' same-origin sign-in.
+- The dashboard window hides Hermes' "Web Dashboard is deprecated" banner with CSS on its
+  `data-testid`: AI Playground starts the dashboard itself, so the move to `hermes webapp` is ours
+  to make, not the user's.
 - OVMS `num_assistant_tokens` is dropped while MTP is not armed (`llmServerMtpArmed`) — a server
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server

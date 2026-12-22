@@ -6,6 +6,9 @@ export type HermesDashboardTarget = { launch: string; chat?: string }
 const SIGN_IN_TIMEOUT_MS = 15_000
 // Its own session: the app's rewrites every Origin to `*`, which fails Hermes' same-origin sign-in.
 const PARTITION = 'persist:hermes-dashboard'
+// Hermes has no setting for it, and its dismiss button only lasts the browser session.
+const HIDE_DEPRECATION_BANNER =
+  '[data-testid="dashboard-deprecated-banner"] { display: none !important; }'
 
 let dashboard: { window: BrowserWindow; origin: string } | null = null
 
@@ -56,6 +59,9 @@ function createDashboardWindow(origin: string): BrowserWindow {
     if (new URL(url).origin === origin) return
     event.preventDefault()
     openOutside(url)
+  })
+  window.webContents.on('dom-ready', () => {
+    void window.webContents.insertCSS(HIDE_DEPRECATION_BANNER)
   })
   window.on('closed', () => {
     if (dashboard?.window === window) dashboard = null

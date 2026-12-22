@@ -11,9 +11,6 @@ const WEBAPP_START_TIMEOUT_MS = 30_000
 const WEBAPP_START_POLL_MS = 250
 // Its own session: the app's rewrites every Origin to `*`, which fails Hermes' same-origin sign-in.
 const PARTITION = 'persist:hermes-dashboard'
-// Hermes has no setting for it, and its dismiss button only lasts the browser session.
-const HIDE_DEPRECATION_BANNER =
-  '[data-testid="dashboard-deprecated-banner"] { display: none !important; }'
 const LOG_SOURCE = 'hermes-window'
 const CONSOLE_LOG_WINDOW_MS = 1000
 const MAX_CONSOLE_LOGS_PER_WINDOW = 10
@@ -68,9 +65,6 @@ function createDashboardWindow(origin: string): BrowserWindow {
     if (new URL(url).origin === origin) return
     event.preventDefault()
     openOutside(url)
-  })
-  window.webContents.on('dom-ready', () => {
-    void window.webContents.insertCSS(HIDE_DEPRECATION_BANNER)
   })
   window.on('closed', () => {
     if (dashboard?.window === window) dashboard = null

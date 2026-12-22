@@ -94,7 +94,7 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
     // model; plugin auto-updates install code unattended.
     compression: { prepare_ahead: false },
     plugins: { auto_apply: false },
-    // The rewrite on every run would drop a user's answer, so the dashboard would ask forever.
+    // The rewrite on every run would drop a user's answer, so the Webapp would ask forever.
     telemetry: {
       shared_metrics: { enabled: false, send: false, offer_version: HERMES_METRICS_OFFER_VERSION },
     },

@@ -175,32 +175,13 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   call competing with the turn for the single local model.
 - Hermes' config answers its "Help improve Hermes?" shared-metrics offer with No thanks
   (`offer_version` 2, Hermes' `OFFER_VERSION`): AIPG rewrites `config.yaml` every run, so a user's
-  answer would not survive and the dashboard banner would ask forever. A Hermes pin that bumps
+  answer would not survive and the Webapp would ask forever. A Hermes pin that bumps
   `OFFER_VERSION` brings the banner back until the constant follows.
 - Hermes' config sets `approvals.mode: manual`. Its default `smart` lets the local model approve
   `execute_code` and dangerous commands; `manual` asks the run's client, and AIPG turns deny
   (`denyApproval`), so nothing gated runs without a person.
 - The deny reads the run's `execution_generation` (`GET /v1/runs/{id}`) and sends it: a run on
   Hermes' session authority refuses an answer without it, and then waits out `approvals.timeout`.
-- "Open Hermes" opens the dashboard in an app window (`hermesDashboardWindow.ts`), not the OS
-  browser: its pages carry no session token, and a one-use launch link
-  (`/api/webapp/window-ticket`) signs the tab in but always lands on its start page, so the window
-  then loads the Session's `/chat?resume=` itself. The window has its own session partition: the
-  app's session rewrites every `Origin` to `*`, which fails Hermes' same-origin sign-in.
-- The dashboard window hides Hermes' "Web Dashboard is deprecated" banner with CSS on its
-  `data-testid`: AI Playground starts the dashboard itself, so the move to `hermes webapp` is ours
-  to make, not the user's.
-- Hermes' orphan signature is its whole venv directory, not a list of its own processes: agents
-  start processes there too (browser daemon, `http.server`), and on Windows any survivor locks the
-  venv's `python.exe` so an update or reinstall fails with EPERM. Stop (and so uninstall and
-  update) sweeps it after the tracked processes go; a gateway restart for a run does not.
-- Hermes' UI is the gateway's Webapp (ADR 0026); AIPG starts no `hermes dashboard` and builds
-  neither its page nor its chat terminal (`ui-tui`; AIPG runs no `hermes chat`). AIPG's
-  `config.yaml` has a `webapp` block on `127.0.0.1` with an empty `public_url` (either one
-  otherwise turns on Hermes' sign-in gate, which refuses window tickets). Hermes allows no port 0,
-  so AIPG picks one in 19200-19299 once per app run and keeps it across gateway restarts, so a
-  Webapp window keeps its origin and sign-in. The session token (`HERMES_DASHBOARD_SESSION_TOKEN`)
-  is in the gateway's environment.
 - Hermes' UI is the gateway's Webapp in an app window (ADR 0026, which also covers the launch
   link, the start page and the kept "dashboard" internal names).
 - The Webapp's port (19200-19299) is picked once per app run, so a window keeps its origin and

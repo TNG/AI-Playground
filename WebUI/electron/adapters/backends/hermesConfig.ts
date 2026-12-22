@@ -94,6 +94,9 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
     telemetry: {
       shared_metrics: { enabled: false, send: false, offer_version: HERMES_METRICS_OFFER_VERSION },
     },
+    // Hermes' default `smart` lets the local model approve the code and commands it asked to run;
+    // `manual` sends each one to the run's client, and AIPG turns deny what they are asked.
+    approvals: { mode: 'manual' },
   }
   if (input.workspaceDir) config.terminal = { cwd: input.workspaceDir }
   if (input.toolSearch === false) config.tools = { tool_search: { enabled: 'off' } }

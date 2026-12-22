@@ -177,6 +177,9 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   (`offer_version` 2, Hermes' `OFFER_VERSION`): AIPG rewrites `config.yaml` every run, so a user's
   answer would not survive and the dashboard banner would ask forever. A Hermes pin that bumps
   `OFFER_VERSION` brings the banner back until the constant follows.
+- Hermes' config sets `approvals.mode: manual`. Its default `smart` lets the local model approve
+  `execute_code` and dangerous commands; `manual` asks the run's client, and AIPG turns deny
+  (`denyApproval`), so nothing gated runs without a person.
 - "Open Hermes" opens the dashboard in an app window (`hermesDashboardWindow.ts`), not the OS
   browser: its pages carry no session token, and a one-use launch link
   (`/api/webapp/window-ticket`) signs the tab in but always lands on its start page, so the window

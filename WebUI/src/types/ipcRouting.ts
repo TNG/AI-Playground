@@ -440,6 +440,7 @@ export const DEVICE_PREFERENCE_SECTIONS: ReadonlySet<string> = new Set([
   'chatAware',
   'messageHiding',
   'mediaModes',
+  'audioPlayback',
   'developerSettings',
 ])
 

@@ -110,6 +110,10 @@ describe('Hermes config toolsets', () => {
     })
   })
 
+  it('asks the run before Hermes runs gated code or commands, instead of a model judging them', () => {
+    expect(buildHermesConfig(base).approvals).toEqual({ mode: 'manual' })
+  })
+
   it("stamps the checkout's schema version, or Hermes warns on every start that it is too old", () => {
     expect(buildHermesConfig({ ...base, configVersion: 53 })._config_version).toBe(53)
     expect(buildHermesConfig(base)).not.toHaveProperty('_config_version')

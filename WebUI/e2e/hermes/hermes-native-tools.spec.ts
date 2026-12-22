@@ -96,8 +96,8 @@ test.describe('Hermes native tools', { tag: '@hermes' }, () => {
     )
   })
 
-  // Hermes counts its API server as unattended, and `approvals.unattended_mode` (default deny)
-  // refuses arbitrary code there; AIPG has no approval UI to grant it. Pins that behaviour.
+  // With `approvals.mode: manual` Hermes asks the run's client before running arbitrary code, and
+  // AIPG denies every approval it is asked; no model judges the script harmless. Pins that behaviour.
   test('execute_code is offered but refused by Hermes in an unattended run', async ({ app }) => {
     test.setTimeout(60 * 60_000)
     await prepare(app)

@@ -101,7 +101,7 @@ test.describe('App shell', () => {
         'HuggingFace Settings',
         'Speech',
         'Permissions',
-        'Advanced',
+        'Developer',
       ].map((name) => panel.getByRole('region', { name, exact: true }))
       const tops: number[] = []
       for (const section of sections) {
@@ -113,8 +113,15 @@ test.describe('App shell', () => {
       const speech = panel.getByRole('region', { name: 'Speech', exact: true })
       await expect(speech.getByText('Enable Text-to-Speech endpoint in Chat')).toBeVisible()
       await expect(speech.getByText('Enable Speech-to-Text endpoint in Chat')).toBeVisible()
+      // The section holds its settings in three named cards. "Custom voices" renders
+      // only on the Qwen engine, and a previous suite run may have left Kokoro behind,
+      // so pin Qwen first.
+      await app.appSettings.selectTtsEngine('Qwen TTS')
+      for (const card of ['Text to Speech', 'Custom voices', 'Speech to Text']) {
+        await expect(speech.getByRole('region', { name: card, exact: true })).toBeVisible()
+      }
 
-      const advanced = panel.getByRole('region', { name: 'Advanced', exact: true })
+      const advanced = panel.getByRole('region', { name: 'Developer', exact: true })
       await expect(advanced.getByRole('button', { name: 'Setup Wizard' })).toBeVisible()
       await expect(advanced.getByRole('button', { name: 'Edit Settings JSON' })).toBeVisible()
       await expect(advanced.getByRole('button', { name: 'Restart', exact: true })).toBeVisible()
@@ -132,7 +139,7 @@ test.describe('App shell', () => {
           'Enable Speech-to-Text endpoint in Chat',
         ],
         'Prompt Bar': ['Media Modes'],
-        Advanced: ['Open Developer Console on Startup', 'Keep Models Loaded'],
+        Developer: ['Open Developer Console on Startup', 'Keep Models Loaded'],
       }
       for (const [section, names] of Object.entries(switches)) {
         const region = panel.getByRole('region', { name: section, exact: true })
@@ -168,7 +175,7 @@ test.describe('App shell', () => {
       await shell.openAppSettings()
       const advanced = shell
         .settingsPanel('App Settings')
-        .getByRole('region', { name: 'Advanced', exact: true })
+        .getByRole('region', { name: 'Developer', exact: true })
       const demoSwitch = advanced.getByRole('switch', { name: 'Shared Use Mode', exact: true })
       const needsPasscode = advanced.getByText('Set a demo passcode first to turn demo mode on.')
       const setPasscode = advanced.getByRole('button', { name: 'Set passcode…' })

@@ -59,7 +59,7 @@ All commands run from the **`WebUI/`** directory.
 
 ```bash
 npm install
-npm run dev                  # dev server + Electron (predev fetches Electron + native addons)
+npm run dev                  # dev server + Electron (predev fetches Electron)
 npm test                     # all Vitest tests once
 npx vitest run electron/test/adapters/hardware/deviceArch.test.ts   # one file
 npx vitest run --testNamePattern "getDeviceArch"                    # by name
@@ -223,6 +223,9 @@ a trace only when those are not enough.
 Prettier, EditorConfig and ESLint (`WebUI/eslint.config.ts`) enforce formatting: no semicolons,
 single quotes, 2 spaces, 100 columns. Prefix unused variables with `_` (names ending in `Schema`
 are exempt).
+
+`typescript` is aliased to `@typescript/typescript6`: TypeScript 7 ships no API, and
+typescript-eslint and vue-tsc import it. `tsc` is TypeScript 7 (`@typescript/native`).
 
 ### Comments
 
@@ -446,6 +449,10 @@ Details and reasons: `docs/local-inference.md`.
   (Administrative Control, `productMode`, `disabledBackends`, `preferredDevice`,
   `llamaCppBuildVariant`) live in HKLM (`electron/kernel/machineSettingsPolicy.ts`) and
   `loadSettings` overlays them; the Setup Wizard writes them on close, behind UAC.
+- **Shared resources** must work across accounts. Use `sharedUvEnv.ts` to copy packages and
+  require managed Python even under `UV_NO_CONFIG`. Pass `sharedUvChildEnv()` to ComfyUI so
+  Manager doesn't hardlink private cache files into the venv. Use `gitSafeDirectoryEnv` for Git calls
+  under the shared root so another account's checkout works without changing global Git config.
 - **`preferences.json`** (kernel-owned, one section per store, via `src/lib/fileBackedPreferences.ts`)
   holds per-user preferences. Active preset names stay Pinia-persisted because boot reads them
   synchronously.

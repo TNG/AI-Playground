@@ -10,18 +10,23 @@ import { contextSlackFor } from './piCompaction.ts'
 const CHARS_PER_TOKEN = 4
 const MIN_OUTPUT_TOKENS = 512
 
-function estimatedPromptTokens(body: Record<string, unknown>): number {
-  const text = JSON.stringify({ messages: body.messages, tools: body.tools }) ?? ''
-  return Math.ceil(text.length / CHARS_PER_TOKEN)
+/** The prompt's size as the budget estimates it: its messages and tools as JSON. */
+export function promptChars(body: Record<string, unknown>): number {
+  return (JSON.stringify({ messages: body.messages, tools: body.tools }) ?? '').length
 }
 
-/** What one step may generate: up to `maxTokens`, within what the window has left. */
+/**
+ * What one step may generate: up to `maxTokens`, within what the window has left. Without a
+ * measured `charsPerToken` the prompt is estimated at 4, which overcounts JSON-heavy prompts.
+ */
 export function outputBudgetFor(
   body: Record<string, unknown>,
   contextWindow: number,
   maxTokens: number,
+  charsPerToken = CHARS_PER_TOKEN,
 ): number {
-  const available = contextWindow - estimatedPromptTokens(body) - contextSlackFor(contextWindow)
+  const promptTokens = Math.ceil(promptChars(body) / charsPerToken)
+  const available = contextWindow - promptTokens - contextSlackFor(contextWindow)
   return Math.min(maxTokens, Math.max(MIN_OUTPUT_TOKENS, available))
 }
 

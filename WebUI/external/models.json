@@ -265,7 +265,7 @@
     "supportsThinkingToggle": true,
     "largeMoe": false,
     "maxContextSize": 262144,
-    "llamaCppArgs": "--spec-default --spec-type draft-mtp --spec-draft-n-max 2",
+    "llamaCppArgs": "--spec-default --spec-type draft-mtp --spec-draft-n-max 2 --chat-template-kwargs '{\"preserve_thinking\":true}'",
     "inferenceDefaults": {
       "topK": 20,
       "minP": 0,
@@ -294,7 +294,7 @@
     "supportsThinkingToggle": true,
     "largeMoe": false,
     "maxContextSize": 262144,
-    "llamaCppArgs": "--spec-default --spec-type draft-mtp --spec-draft-n-max 2",
+    "llamaCppArgs": "--spec-default --spec-type draft-mtp --spec-draft-n-max 2 --chat-template-kwargs '{\"preserve_thinking\":true}'",
     "inferenceDefaults": {
       "topK": 20,
       "minP": 0,
@@ -323,7 +323,7 @@
     "supportsThinkingToggle": true,
     "largeMoe": false,
     "maxContextSize": 262144,
-    "llamaCppArgs": "--spec-default --spec-type draft-mtp --spec-draft-n-max 2",
+    "llamaCppArgs": "--spec-default --spec-type draft-mtp --spec-draft-n-max 2 --chat-template-kwargs '{\"preserve_thinking\":true}'",
     "inferenceDefaults": {
       "topK": 20,
       "minP": 0,

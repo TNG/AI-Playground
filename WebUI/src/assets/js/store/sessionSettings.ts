@@ -11,6 +11,7 @@ import {
   useImageGenerationPresets,
 } from '@/assets/js/store/imageGenerationPresets'
 import { usesSessionSettings, type SettingsBag } from '@/lib/agentSessionSettings'
+import { flushPendingPreferences } from '@/lib/fileBackedPreferences'
 import {
   asSent,
   blockingProblems,
@@ -494,13 +495,30 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
   }
 
   /** "Reset to default": the Session takes the Default Settings again, repaired like a first use. */
-  function resetToDefault(): boolean {
+  async function resetToDefault(): Promise<boolean> {
     const active = activeBag()
     if (!active) return false
     update(active.preset.name, withoutBag(settings.value[active.preset.name], active.key))
     baseline = null
     if (active.preset.type === 'chat') textInference.loadSettingsForActivePreset()
     else imageGeneration.loadSettingsForActivePreset()
+    await whenWritten()
+    return true
+  }
+
+  /**
+   * "Restore factory defaults": the Default Settings return to their factory values and the open
+   * Session takes them too — dropping the held bag first, so the reset's reload re-seeds the
+   * Session from the cleared defaults instead of restoring what it last used. The two copies
+   * have two persistence owners, so success is honest only once both writes have settled.
+   */
+  async function restoreFactoryDefaults(resetDefaults: () => void): Promise<boolean> {
+    const active = activeBag()
+    if (!active) return false
+    update(active.preset.name, withoutBag(settings.value[active.preset.name], active.key))
+    baseline = null
+    resetDefaults()
+    await Promise.all([whenWritten(), flushPendingPreferences()])
     return true
   }
 
@@ -540,6 +558,7 @@ export const useSessionSettings = defineStore('sessionSettings', () => {
     markSent,
     saveAsDefault,
     resetToDefault,
+    restoreFactoryDefaults,
     whenLoaded,
     whenWritten,
     selectedPresetOf,

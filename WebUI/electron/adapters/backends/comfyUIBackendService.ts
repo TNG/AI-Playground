@@ -5,6 +5,7 @@ import fs from 'fs'
 import * as filesystem from 'fs-extra'
 import { spawnProcessAsync } from '../install/osProcessHelper.ts'
 import { restoreTreeWritePermissions } from '../install/tools.ts'
+import { gitSafeDirectoryEnv } from '../install/sharedGitSafeDirectory.ts'
 import {
   LongLivedPythonApiService,
   GitService,
@@ -24,6 +25,7 @@ import {
   installBackendWithExtra,
   installExtraWheels,
   pipInstallRequirementsFromFile,
+  sharedUvChildEnv,
   venvIsUsable,
 } from '../install/uvBasedBackends/uv.ts'
 import {
@@ -229,7 +231,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   readonly git = new GitService()
   healthEndpointUrl = `${this.baseUrl}/queue`
 
-  private readonly remoteUrl = 'https://github.com/comfyanonymous/ComfyUI.git'
+  private readonly remoteUrl = 'https://github.com/Comfy-Org/ComfyUI.git'
   private revision = getBundledComfyUiGitRefSync()
   private requestedRevision: string | null = null
   private environmentMismatchError: ErrorDetails | null = null
@@ -1432,6 +1434,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
         const managerNode = {
           username: 'Comfy-Org',
           repoName: 'ComfyUI-Manager',
+          gitRef: 'b10aa34f86330c69a60b86622031620aab84727b',
         }
         await downloadCustomNode(managerNode, this.serviceDir, {
           extraEnv: this.getTorchBackendEnv(),
@@ -1504,7 +1507,7 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
   }
 
   private get torchBackendValue(): string {
-    if (this.comfyUiVariant === 'cuda') return 'cu128'
+    if (this.comfyUiVariant === 'cuda') return 'cu132'
     if (this.comfyUiVariant === 'cpu') return 'cpu'
     if (process.platform === 'win32') return 'xpu'
     if (process.platform === 'linux' && linuxHasIntelGpuRuntime()) return 'xpu'
@@ -1538,8 +1541,10 @@ export class ComfyUiBackendService extends LongLivedPythonApiService {
       PIP_CONFIG_FILE: process.platform === 'win32' ? 'nul' : '/dev/null',
       UV_NO_CONFIG: '1',
       UV_TORCH_BACKEND: this.torchBackendValue,
+      ...sharedUvChildEnv(),
       // Consumed by the bundled aipg-auth ComfyUI custom_node middleware.
       AIPG_LOOPBACK_TOKEN: this.loopbackAuthToken,
+      ...gitSafeDirectoryEnv(this.baseDir),
     }
 
     // On Linux with the XPU variant, expose the Intel oneAPI runtime libraries so

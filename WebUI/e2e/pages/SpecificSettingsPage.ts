@@ -357,202 +357,6 @@ export class SpecificSettingsPage {
   }
 
   /**
-   * Create a custom ("designed") TTS voice from the Text-to-Speech preset's Attributes tab
-   * (SettingsTtsAttributes.vue "Create a custom voice" form): fill the name + description, then
-   * "Save & preview" — which synthesizes the voice's own introduction, plays it, and
-   * only then saves the voice with that WAV as its preview.
-   * Confirms it lands in the "Your voices" list. Saving makes the new voice the
-   * active one (see `saveCurrentVoice` → `applySavedVoice`), so the next synthesis uses
-   * it. Requires the Attributes tab shown with the "Text to Speech" preset active in the Audio mode.
-   *
-   * `expectOverwrite`: the name already exists, so saving raises the replace
-   * confirmation, which this then accepts.
-   *
-   * `resolveDownloads`: run after the save is submitted and before waiting for it to
-   * land. Voice design pulls its own weights at save time, so on a machine that
-   * hasn't got them the click raises the model-download dialog and the save cannot
-   * finish until it is confirmed — waiting for the form to clear first would just
-   * deadlock against a dialog nobody is going to answer. The caller owns the
-   * download policy (which models are acceptable, gated handling), so it passes the
-   * resolver in rather than this page object reaching for one.
-   */
-  async createTtsVoice(opts: {
-    name: string
-    description: string
-    expectOverwrite?: boolean
-    resolveDownloads?: () => Promise<unknown>
-  }): Promise<void> {
-    const panel = this.panel('Attributes')
-    // The form fields are the only inputs carrying these placeholders (name = "e.g.
-    // Tammy", description = the "…British man…" example), so they're stable handles
-    // that don't depend on label wiring.
-    await panel.getByPlaceholder('e.g. Tammy').fill(opts.name)
-    await panel.getByPlaceholder(/British man/).fill(opts.description)
-
-    const save = panel.getByRole('button', { name: 'Save & preview' })
-    await expect(
-      save,
-      'Save & preview is disabled until name + description are filled',
-    ).toBeEnabled()
-    await save.click()
-
-    if (opts.expectOverwrite) {
-      const dialog = this.page.getByRole('dialog', { name: 'Warning' })
-      await expect(dialog, 'saving over an existing voice must ask first').toBeVisible({
-        timeout: 15_000,
-      })
-      await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
-    }
-
-    // Before the wait below, never after — the save blocks on these downloads.
-    await opts.resolveDownloads?.()
-
-    // Wait for the *save* to land, not merely for a row to exist: overwriting an
-    // existing voice leaves its row on screen throughout, so a visibility check there
-    // passes instantly and lets the caller race ahead while the preview is still being
-    // synthesized -- which then clones the previous recording. The form is cleared only
-    // by a successful save (`resetVoiceForm`), so an empty name field is the
-    // unambiguous signal, and an idle button confirms the synthesis finished.
-    await expect(
-      panel.getByPlaceholder('e.g. Tammy'),
-      'the create-voice form is cleared once the save completes',
-    ).toHaveValue('', { timeout: 10 * 60_000 })
-    // Not `toBeEnabled` on the button: clearing the form is what disables it (the save
-    // needs a name and a description). Its *label* is the busy indicator, and the
-    // locator above already matches on the idle one.
-
-    // Saved voices render in the "Your voices" list; our new one proves the save landed.
-    // Match the name exactly and take the first hit: the active-voice dropdown also shows
-    // it (as "<name> (your voice)"), so a loose match would be ambiguous under strict mode.
-    await expect(
-      panel.getByText(opts.name, { exact: true }).first(),
-      'the newly created voice should appear in the "Your voices" list',
-    ).toBeVisible({ timeout: 30_000 })
-  }
-
-  /** The seed field on the create/edit-voice form (the shared RandomNumber row). */
-  private ttsSeedGroup(): Locator {
-    return this.panel('Attributes').getByRole('group', { name: 'Seed', exact: true })
-  }
-
-  private ttsSeedInput(): Locator {
-    return this.ttsSeedGroup().getByRole('textbox', { name: 'Seed', exact: true })
-  }
-
-  /** Read the seed currently on the create/edit-voice form. */
-  async ttsSeed(): Promise<string> {
-    return (await this.ttsSeedInput().inputValue()).trim()
-  }
-
-  /** Set the seed on the create/edit-voice form, pinning which speaker is drawn. */
-  async setTtsSeed(seed: number): Promise<void> {
-    await this.ttsSeedInput().fill(String(seed))
-    await expect(this.ttsSeedInput()).toHaveValue(String(seed))
-  }
-
-  /** Roll a different speaker for the same description (the seed row's dice). */
-  async rollTtsSeed(): Promise<string> {
-    const before = await this.ttsSeed()
-    await this.ttsSeedGroup().getByRole('button', { name: 'Regenerate' }).click()
-    await expect.poll(() => this.ttsSeed(), { timeout: 10_000 }).not.toEqual(before)
-    return this.ttsSeed()
-  }
-
-  /** A saved voice's row in the "Your voices" list. */
-  private savedVoiceRow(name: string): Locator {
-    return this.panel('Attributes').getByRole('listitem', { name, exact: true })
-  }
-
-  /** Play a saved voice's stored preview (no synthesis). */
-  async playSavedTtsVoice(name: string): Promise<void> {
-    await this.savedVoiceRow(name)
-      .getByRole('button', { name: `Play ${name}` })
-      .click()
-  }
-
-  /** Whether a saved voice offers playback — i.e. it has a stored preview WAV. */
-  async savedTtsVoiceHasPreview(name: string): Promise<boolean> {
-    return this.savedVoiceRow(name)
-      .getByRole('button', { name: `Play ${name}` })
-      .isEnabled()
-  }
-
-  /** Load a saved voice back into the create/edit form. */
-  async editSavedTtsVoice(name: string): Promise<void> {
-    await this.savedVoiceRow(name)
-      .getByRole('button', { name: `Edit ${name}` })
-      .click()
-    await expect(this.panel('Attributes').getByPlaceholder('e.g. Tammy')).toHaveValue(name)
-  }
-
-  /**
-   * The "Voice" picker in the Text-to-Speech attributes (SettingsTtsAttributes.vue): its row
-   * is a group named exactly "Voice", so it can't drift onto the "Your voices" list.
-   */
-  private ttsVoiceTrigger(): Locator {
-    return this.panel('Attributes')
-      .getByRole('group', { name: 'Voice', exact: true })
-      .getByRole('button')
-  }
-
-  /**
-   * Select an entry from the "Voice" picker — a built-in speaker (listed as
-   * "Ryan — English") or a saved one ("Tammy (your voice)"). Pass a regex to match a
-   * prefix. Requires the Attributes tab shown with the "Text to Speech" preset active in the Audio mode.
-   */
-  async selectTtsVoice(label: string | RegExp): Promise<void> {
-    await this.selectFromPicker(this.ttsVoiceTrigger(), label)
-  }
-
-  /**
-   * The Text-to-Speech engine ("Model") picker trigger in SettingsTtsInferencing. It's the only
-   * dropdown whose label shows the current engine, so we locate it by that text
-   * ("Qwen TTS" or "Kokoro …") rather than by the ambiguous "Model" row label (the
-   * fallback-endpoint form also has a "Model" field).
-   */
-  private ttsEngineTrigger(): Locator {
-    return this.panel()
-      .getByRole('button')
-      .filter({ hasText: /Qwen TTS|Kokoro/ })
-      .first()
-  }
-
-  /**
-   * Select the Text-to-Speech engine ("Qwen TTS" or "Kokoro (OpenVINO)") from the
-   * Text-to-Speech preset's Model dropdown. Requires the Inferencing tab shown with
-   * the "Text to Speech" preset active. The trigger's label reflects the choice once
-   * it lands.
-   */
-  async selectTtsEngine(label: string): Promise<void> {
-    await this.selectFromPicker(this.ttsEngineTrigger(), label)
-  }
-
-  /** Open a dropdown trigger, pick the entry matching `label`, and wait for the
-   *  trigger's own label to reflect the choice. */
-  private async selectFromPicker(trigger: Locator, label: string | RegExp): Promise<void> {
-    await trigger.click()
-    const menu = this.page.getByRole('menu')
-    await menu.getByRole('menuitem', { name: label }).first().click()
-    await menu.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
-    await expect(trigger).toContainText(label, { timeout: 15_000 })
-  }
-
-  /**
-   * Remove a saved TTS voice if it is listed, so a run that shares persisted app state
-   * with an earlier one still *creates* the voice rather than re-saving it. No-op when
-   * the voice isn't there.
-   */
-  async deleteTtsVoiceIfPresent(name: string): Promise<void> {
-    const row = this.savedVoiceRow(name)
-    if ((await row.count()) === 0) return
-    await row
-      .first()
-      .getByRole('button', { name: `Delete ${name}` })
-      .click()
-    await expect(row, `saved voice "${name}" should be gone after Delete`).toHaveCount(0)
-  }
-
-  /**
    * Set the active preset's context size. The preset ships the size its preferred
    * model is tuned for, which a smaller model on a smaller GPU cannot allocate a KV
    * cache for — llama.cpp then refuses to load with "not enough memory to run … with
@@ -613,13 +417,10 @@ export class SpecificSettingsPage {
 
   /**
    * The reset control every settings panel carries, "Reset <preset> to default" — the
-   * Session's reset, or the fallback when the Session does not hold the preset. Audio
-   * adds a "Reset <preset> speech settings to default" below it, hence the first match.
+   * Session's reset, or the fallback when the Session does not hold the preset.
    */
   private resetButton(): Locator {
-    return this.panel()
-      .getByRole('button', { name: /^Reset .+ to default$/ })
-      .first()
+    return this.panel().getByRole('button', { name: /^Reset .+ to default$/ })
   }
 
   /**
@@ -628,8 +429,8 @@ export class SpecificSettingsPage {
    * on, when that model is installed), context size, max tokens, tool selection.
    *
    * Must be called with the Inferencing tab shown. Returns false when the panel offers no
-   * reset (the Audio panel only renders one for the TTS/STT presets), so a caller
-   * driving another preset there isn't failed for it.
+   * reset — the Audio presets' panels don't (their only Session Settings are the device
+   * picks, ADR-0004), so a caller driving one there isn't failed for it.
    */
   async resetPresetDefaults(): Promise<boolean> {
     const button = this.resetButton()

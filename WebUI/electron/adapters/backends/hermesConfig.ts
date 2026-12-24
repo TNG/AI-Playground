@@ -50,6 +50,9 @@ const HERMES_TOOLSETS_WITHOUT_FILES = [
   'session_search',
 ]
 
+// Hermes' `OFFER_VERSION` (shared_metrics_consent.py): a "No thanks" stamped lower is asked again.
+const HERMES_METRICS_OFFER_VERSION = 2
+
 /**
  * Hermes' `config.yaml`. It copies `terminal.cwd` into its environment only at gateway startup,
  * so a run in another folder needs a restart (`startForRun`). JSON is valid YAML, so no YAML
@@ -74,12 +77,26 @@ export function buildHermesConfig(input: HermesConfigInput): Record<string, unkn
         transport: 'openai_chat',
       },
     },
+    // The after-turn skill/memory review is an invisible extra turn over the whole conversation:
+    // minutes of GPU per turn on a local model, an extra paid turn on a cloud one.
+    auxiliary: { background_review: { enabled: false } },
     platform_toolsets: {
       api_server: [
         ...(input.fileTools === false ? HERMES_TOOLSETS_WITHOUT_FILES : ['hermes-acp']),
         input.mcp ? HERMES_AIPG_MCP_SERVER : 'no_mcp',
       ],
     },
+    // A summary written ahead is an extra model call that competes with the turn for the one local
+    // model; plugin auto-updates install code unattended.
+    compression: { prepare_ahead: false },
+    plugins: { auto_apply: false },
+    // The rewrite on every run would drop a user's answer, so the dashboard would ask forever.
+    telemetry: {
+      shared_metrics: { enabled: false, send: false, offer_version: HERMES_METRICS_OFFER_VERSION },
+    },
+    // Hermes' default `smart` lets the local model approve the code and commands it asked to run;
+    // `manual` sends each one to the run's client, and AIPG turns deny what they are asked.
+    approvals: { mode: 'manual' },
   }
   if (input.workspaceDir) config.terminal = { cwd: input.workspaceDir }
   if (input.toolSearch === false) config.tools = { tool_search: { enabled: 'off' } }

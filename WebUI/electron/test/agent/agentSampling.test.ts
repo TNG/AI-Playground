@@ -131,10 +131,10 @@ describe('sampling on a local agent turn', () => {
       top_p: 0.95,
       chat_template_kwargs: { enable_thinking: true },
     }
-    const model = { ...registered!, samplingParams }
-
     const { jsonSchemaParameters, textResult } = await import('../../agent/piCustomTools.ts')
-    const { createSamplingExtension } = await import('../../agent/piSampling.ts')
+    const { createSamplingExtension, summarySampling } = await import('../../agent/piSampling.ts')
+    // As piSessionLifecycle builds it: compaction reads only the model's copy.
+    const model = { ...registered!, samplingParams: summarySampling(samplingParams) }
     const workspace = fs.mkdtempSync(path.join(tempRoot, 'ws-'))
     const resourceLoader = new pi.DefaultResourceLoader({
       cwd: workspace,
@@ -180,6 +180,20 @@ describe('sampling on a local agent turn', () => {
     expect(requests[0].top_p).toBe(0.95)
     expect(requests[0].chat_template_kwargs).toEqual({ enable_thinking: true })
     expect(requests[1].chat_template_kwargs).toEqual({ enable_thinking: false })
+
+    // Pi's compaction skips the extension hook; its summaries still must not think.
+    ;(samplingParams.chat_template_kwargs as Record<string, unknown>).enable_thinking = true
+    session.settingsManager.applyOverrides({ compaction: { keepRecentTokens: 1 } })
+    await session.prompt('and another thing')
+    await session.prompt('one more')
+    const summaries = requests.filter((request) => {
+      const first = (request.messages as { content?: unknown }[] | undefined)?.[0]
+      return String(first?.content).startsWith('You are a context summarization assistant.')
+    })
+    expect(summaries.length).toBeGreaterThanOrEqual(1)
+    for (const summary of summaries) {
+      expect(summary.chat_template_kwargs).toEqual({ enable_thinking: false })
+    }
   }, 30000)
 })
 

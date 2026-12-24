@@ -7,7 +7,7 @@ import type { HermesCli } from '../../adapters/backends/hermesBackendService.ts'
 // of its own, and the gateway refuses a second writer. Only the newest prompt is rewound, as on
 // Pi; a prompt sent after it refuses the rewind.
 const REWIND_SCRIPT = String.raw`
-import asyncio, json, sys, uuid
+import asyncio, json, sys, time, uuid
 from session_rules.turns import user_originated_turn_view
 
 def row_of(message):
@@ -46,10 +46,23 @@ async def rewind(endpoint, session_id, row_id):
             operation="rewind", payload={"target_message_id": target}) or {}
         answer({"rewound": int(receipt.get("rewound_count") or 0)})
 
-from hermes_cli.sessions_owner import live_owner
-endpoint = live_owner()
-if endpoint is None:
-    sys.exit("the Hermes gateway is not running")
+# /health answers before the gateway has recovered its sessions; Hermes' contract is to wait
+# for a starting or draining owner ("wait-owner"), never to start a second one.
+def ready_endpoint(deadline):
+    from hermes_cli.gateway_runtime import discover_gateway_endpoint
+    from hermes_constants import get_hermes_home
+    home = get_hermes_home().resolve()
+    while True:
+        found = discover_gateway_endpoint(home)
+        if found.state == "ready":
+            return found.endpoint
+        pending = found.state in ("starting", "draining") or found.reason_code == "control_timeout"
+        if not pending or time.monotonic() >= deadline:
+            reason = f", {found.reason_code}" if found.reason_code else ""
+            sys.exit(f"the Hermes gateway is not ready ({found.state}{reason})")
+        time.sleep(0.25)
+
+endpoint = ready_endpoint(time.monotonic() + 30)
 asyncio.run(rewind(endpoint, sys.argv[1], None if sys.argv[2] == "latest" else int(sys.argv[2])))
 `
 

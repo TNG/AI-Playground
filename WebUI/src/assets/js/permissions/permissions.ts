@@ -34,11 +34,12 @@ export { REMOTE_DOWNLOAD_GRANT, vramWarningGrantKey }
  * card instead of a progress dialog. On a Channel turn the request is answered in-channel
  * (mirrored on the desktop); the `download:remote-turns` pre-grant skips the
  * in-channel question — gated models are still declined, progress still
- * streams to the channel.
+ * streams to the channel. A panel passes `conversationKey: null` so its download
+ * is never attributed to a turn.
  */
 export async function requestDownload(
   models: DownloadModelParam[],
-  options?: { conversationKey?: string },
+  options?: { conversationKey?: string | null },
 ): Promise<void> {
   const api = window.electronAPI?.permissions
   if (!api?.requestDownload) {

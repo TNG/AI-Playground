@@ -17,7 +17,7 @@
   ],
   "droppedComfyUiParameters": ["--lowvram"],
   "requiredCustomNodes": [
-    "evanspearman/ComfyMath@939bb813f1c0ace959b62f20bb2da47190c4e211"
+    "evanspearman/ComfyMath@c01177221c31b8e5fbc062778fc8254aeb541638"
   ],
   "requiredPythonPackages": [],
   "requiredModels": [

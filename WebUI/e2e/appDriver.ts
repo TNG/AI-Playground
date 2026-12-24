@@ -7,6 +7,7 @@ import { SessionsPanelPage } from './pages/SessionsPanelPage'
 import { MainPage, type PromptBarMode } from './pages/MainPage'
 import { AgentModePage, type GameSummary } from './pages/AgentModePage'
 import { SpecificSettingsPage } from './pages/SpecificSettingsPage'
+import { AppSettingsPage } from './pages/AppSettingsPage'
 import { DownloadDialogPage } from './pages/DownloadDialogPage'
 import { ModelLibraryPage } from './pages/ModelLibraryPage'
 import { ComponentManagerPage } from './pages/ComponentManagerPage'
@@ -84,6 +85,7 @@ export class AppDriver {
   readonly main: MainPage
   readonly agent: AgentModePage
   readonly settings: SpecificSettingsPage
+  readonly appSettings: AppSettingsPage
   readonly downloads: DownloadDialogPage
   readonly models: ModelLibraryPage
   readonly components: ComponentManagerPage
@@ -99,6 +101,7 @@ export class AppDriver {
     this.main = new MainPage(window)
     this.agent = new AgentModePage(window)
     this.settings = new SpecificSettingsPage(window)
+    this.appSettings = new AppSettingsPage(window)
     this.downloads = new DownloadDialogPage(window)
     this.models = new ModelLibraryPage(window)
     this.components = new ComponentManagerPage(window)
@@ -738,13 +741,15 @@ export class AppDriver {
       this.selectModeAndPreset('Audio', 'Text to Speech'))
     expect(available, 'Preset "Text to Speech" must be available in this product mode').toBe(true)
 
-    await this.resetPresetDefaults()
+    // No preset-defaults reset here: a speech preset's session tabs hold nothing to
+    // reset any more — the engine and voice settings are machine-level (App Settings →
+    // Speech, ADR-0004) and the Session owns only its device pick.
 
     // The engine applies to every Session and outlives the run, so the Kokoro spec can leave
     // it on Kokoro, whose voice list has no Ryan.
     await test.step('Use the Qwen TTS engine', async () => {
-      await this.settings.open('Inferencing')
-      await this.settings.selectTtsEngine('Qwen TTS')
+      await this.appSettings.open()
+      await this.appSettings.selectTtsEngine('Qwen TTS')
     })
 
     await test.step('Start from a known voice selection', async () => {
@@ -754,9 +759,10 @@ export class AppDriver {
       // making "the default voice" a designed voice, skipping the preset-speaker path
       // entirely, and turning "create a voice" into "re-save the same voice". Pin a
       // built-in speaker and drop the leftover voice so both paths are exercised.
-      await this.settings.open('Attributes')
-      await this.settings.deleteTtsVoiceIfPresent(opts.newVoice.name)
-      await this.settings.selectTtsVoice(/^Ryan\b/)
+      await this.appSettings.deleteTtsVoiceIfPresent(opts.newVoice.name)
+      await this.appSettings.selectTtsVoice(/^Ryan\b/)
+      await this.appSettings.close()
+      // Selecting the preset left the Inferencing tab shown; the prompt bar is on the Viewport.
       await this.settings.close()
     })
 
@@ -768,13 +774,13 @@ export class AppDriver {
     })
 
     await test.step('Create a custom voice and synthesize a second audio with it', async () => {
-      await this.settings.open('Attributes')
+      await this.appSettings.open()
       // A created voice needs two checkpoints that the preset speakers don't: voice
       // design invents it, and the Base model clones it for everything it says later.
       // Saving is what offers both downloads, so those dialogs belong to THIS step —
       // and they have to be cleared *while* the save is in flight, since the save is
       // what is blocked on them.
-      await this.settings.createTtsVoice({
+      await this.appSettings.createTtsVoice({
         name: opts.newVoice.name,
         description: opts.newVoice.description,
         resolveDownloads: () =>
@@ -784,15 +790,15 @@ export class AppDriver {
       // "Save & preview" generated an introduction and kept it, so the card can be
       // played back without another synthesis.
       expect(
-        await this.settings.savedTtsVoiceHasPreview(opts.newVoice.name),
+        await this.appSettings.savedTtsVoiceHasPreview(opts.newVoice.name),
         'a voice saved via "Save & preview" should offer playback of its stored preview',
       ).toBe(true)
-      await this.settings.playSavedTtsVoice(opts.newVoice.name)
+      await this.appSettings.playSavedTtsVoice(opts.newVoice.name)
       expect(
         await this.downloads.resolve(),
         'playing a stored preview must not synthesize (and so never prompt for a model)',
       ).toBe('none')
-      await this.settings.close()
+      await this.appSettings.close()
 
       await this.main.sendPrompt(opts.newVoice.text)
       // …and therefore the first synthesis with the new voice must not need one:
@@ -840,28 +846,28 @@ export class AppDriver {
     })
 
     await test.step('Editing a voice loads it back into the form', async () => {
-      await this.settings.open('Attributes')
-      await this.settings.editSavedTtsVoice(opts.newVoice.name)
+      await this.appSettings.open()
+      await this.appSettings.editSavedTtsVoice(opts.newVoice.name)
       // Edit restores the whole voice, seed included — that is what makes the saved
       // speaker adjustable instead of only replaceable.
       expect(
-        await this.settings.ttsSeed(),
+        await this.appSettings.ttsSeed(),
         'editing a saved voice should load its pinned seed, not a fresh one',
       ).toMatch(/^\d+$/)
-      await this.settings.close()
+      await this.appSettings.close()
     })
 
     await test.step('Re-saving with a new seed draws a different speaker', async () => {
-      await this.settings.open('Attributes')
-      await this.settings.editSavedTtsVoice(opts.newVoice.name)
-      await this.settings.rollTtsSeed()
+      await this.appSettings.open()
+      await this.appSettings.editSavedTtsVoice(opts.newVoice.name)
+      await this.appSettings.rollTtsSeed()
       // Same name → the save must ask before replacing the existing voice.
-      await this.settings.createTtsVoice({
+      await this.appSettings.createTtsVoice({
         name: opts.newVoice.name,
         description: opts.newVoice.description,
         expectOverwrite: true,
       })
-      await this.settings.close()
+      await this.appSettings.close()
 
       await this.main.sendPrompt(opts.newVoice.text)
       expect(await this.downloads.resolve()).toBe('none')

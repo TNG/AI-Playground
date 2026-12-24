@@ -266,7 +266,7 @@ const { useAgentMode } = await import('@/assets/js/store/agentMode')
 const { useSessions } = await import('@/assets/js/store/sessions')
 const { useConfirmations } = await import('@/assets/js/store/confirmations')
 const { useI18N } = await import('@/assets/js/store/i18n')
-const { ENABLE_REQUEST_TOOL } = await import('@/types/agentCapabilities')
+const { ENABLE_REQUEST_TOOL, DEFAULT_CAPABILITY_IDS } = await import('@/types/agentCapabilities')
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -514,6 +514,54 @@ describe('Agent Session Settings', () => {
     expect(store.effectivePlanningThinkingOnly).toBe(false)
     expect(savedSettings(first)).toMatchObject({ planningThinkingOnly: false })
     expect(savedSettings(first)?.capabilities).toContain('mcp:blender')
+  })
+
+  it('restores the factory defaults while a Session holds the preset', async () => {
+    // Drifted Default Settings, as "Save as default" leaves them.
+    chat.state.settingsPerPreset.Assistant = {
+      ...chat.state.settingsPerPreset.Assistant,
+      agentCapabilities: ['web'],
+      agentPlanningThinkingOnly: false,
+    }
+    const store = await startedStore()
+    store.setCapabilityEnabled('mcp:blender', true)
+    await store.generate('first')
+    const first = store.openSessionId
+    expect(store.capabilities).toEqual(['web', 'mcp:blender'])
+
+    // The composed reset: the preset's bag clears, then the agent half runs.
+    chat.state.settingsPerPreset.Assistant = {}
+    chat.store.loadSettingsForActivePreset()
+    store.resetPresetSettings()
+
+    const factory = [...DEFAULT_CAPABILITY_IDS]
+    expect(store.capabilities).toEqual(factory)
+    expect(store.effectivePlanningThinkingOnly).toBe(true)
+    expect(store.defaultCapabilities).toEqual(factory)
+    expect(store.planningThinkingOnly).toBe(true)
+    expect(chat.state.settingsPerPreset.Assistant).toMatchObject({
+      agentCapabilities: factory,
+      agentPlanningThinkingOnly: true,
+    })
+    // The Session's own copy is retaken from the factory defaults, chat side included.
+    expect(savedSettings(first)).toMatchObject({
+      backend: 'llamaCPP',
+      capabilities: factory,
+      planningThinkingOnly: true,
+    })
+    expect(savedSettings(first)?.model).toBeFalsy()
+    expect(store.sessions[first]).toBeDefined()
+  })
+
+  it("restores the preset's declared capabilities for the Game Agent", async () => {
+    const store = await startedStore()
+    await presetSwitchingMock.switchPreset('Game Agent')
+    store.setCapabilities(['game-studio', 'media'])
+    expect(store.capabilities).toEqual(['game-studio', 'media'])
+
+    store.resetPresetSettings()
+
+    expect(store.capabilities).toEqual(['game-studio'])
   })
 
   it('sends the session capabilities and planning flag with a turn', async () => {

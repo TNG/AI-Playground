@@ -2,6 +2,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  describeCompletion,
   rewriteCompletionBody,
   startHermesLlmProxy,
   type HermesLlmProxy,
@@ -202,6 +203,51 @@ describe('Hermes LLM proxy', () => {
     ])
   })
 
+  it('resends tool-call arguments as the model generated them, not as Hermes re-sorted them', async () => {
+    const generated = '{"path":"a.html","content":"<p>hi</p>"}'
+    const bodies: Record<string, unknown>[] = []
+    const server = http.createServer(async (req, res) => {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      bodies.push(JSON.parse(raw) as Record<string, unknown>)
+      const call = {
+        id: 'call_1',
+        type: 'function',
+        function: { name: 'write_file', arguments: generated },
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', tool_calls: [call] } }] }))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    cleanup.push(() => new Promise((resolve) => server.close(() => resolve())))
+    const p = await proxy()
+    const { port } = server.address() as AddressInfo
+    p.setTarget({ baseUrl: () => `http://127.0.0.1:${port}`, model: 'm.gguf' })
+    const send = (messages: unknown[]) =>
+      fetch(`${p.url}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'aipg-local', messages }),
+      }).then((r) => r.text())
+
+    await send([{ role: 'user', content: 'Build a webpage' }])
+    const sorted = '{"content":"<p>hi</p>","path":"a.html"}'
+    await send([
+      { role: 'user', content: 'Build a webpage' },
+      {
+        role: 'assistant',
+        tool_calls: [
+          { id: 'call_1', type: 'function', function: { name: 'write_file', arguments: sorted } },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_1', content: 'written' },
+    ])
+
+    expect(bodies[1]).toMatchObject({
+      messages: [{}, { tool_calls: [{ function: { arguments: generated } }] }, {}],
+    })
+  })
+
   it("reports llama.cpp's timings of a JSON and a streamed completion", async () => {
     const upstream = await fakeServer('ok')
     cleanup.push(upstream.close)
@@ -276,12 +322,98 @@ describe('the output cap', () => {
     )
   })
 
+  it('sizes the cap with the measured rate, where 4 chars per token left a thinking model 512', () => {
+    // bug-20 got 512 at ~96k real tokens, Hermes compressing only at 98,304: >= 5.3 chars each
+    const nearlyFull = {
+      model: 'hermes',
+      tools: [{ type: 'function', function: { name: 'terminal', parameters: {} } }],
+      messages: [{ role: 'user', content: 'x'.repeat(96_000 * 5.5) }],
+    }
+    const capped = { ...target, maxOutputTokens: 32768 }
+    expect(rewriteCompletionBody(nearlyFull, capped).max_tokens).toBe(512)
+    const measured = rewriteCompletionBody(nearlyFull, capped, 5.5).max_tokens as number
+    expect(measured).toBeGreaterThan(30_000)
+    expect(96_000 + measured).toBeLessThanOrEqual(131072)
+  })
+
   it("keeps Hermes' own limit, and adds none without a cap", () => {
     const capped = { ...body, max_completion_tokens: 2000 }
     const rewritten = rewriteCompletionBody(capped, { ...target, maxOutputTokens: 32768 })
     expect(rewritten.max_completion_tokens).toBe(2000)
     expect(rewritten.max_tokens).toBeUndefined()
     expect(rewriteCompletionBody(body, target).max_tokens).toBeUndefined()
+  })
+})
+
+describe('the conversation slot', () => {
+  const target = { baseUrl: () => 'http://x', model: 'm', conversationSlot: () => 0 }
+  const tools = [{ type: 'function', function: { name: 'terminal', parameters: {} } }]
+  const history = [
+    { role: 'system', content: 'You are Hermes.' },
+    { role: 'user', content: 'Build a webpage.' },
+  ]
+  // The request shapes of bug-20: Hermes' main loop always declares tools, `call_llm` never does.
+  const turn = { model: 'hermes', stream: true, tools, messages: history }
+  const continuation = {
+    ...turn,
+    reasoning_effort: 'none',
+    messages: [
+      ...history,
+      {
+        role: 'user',
+        content:
+          '[System: Your previous response was truncated by the output length limit. Continue ' +
+          'exactly where you left off. Do not restart or repeat prior text. Finish the answer ' +
+          'directly.]',
+      },
+    ],
+  }
+  const compressionSummary = {
+    model: 'hermes',
+    messages: [
+      { role: 'system', content: 'You summarize conversations.' },
+      { role: 'user', content: 'Summarize these turns: ...' },
+    ],
+  }
+  const title = {
+    model: 'hermes',
+    reasoning_effort: 'none',
+    max_tokens: 512,
+    messages: [{ role: 'user', content: 'Title this conversation: Build a webpage.' }],
+  }
+
+  it('pins every conversation request to it, so it waits for a slot still being cancelled', () => {
+    expect(rewriteCompletionBody(turn, target).id_slot).toBe(0)
+  })
+
+  it('pins a thinking-off continuation, which resends the whole conversation', () => {
+    expect(rewriteCompletionBody(continuation, target).id_slot).toBe(0)
+  })
+
+  it('leaves side requests free, so they never replace the conversation in its slot', () => {
+    expect(rewriteCompletionBody(compressionSummary, target)).not.toHaveProperty('id_slot')
+    expect(rewriteCompletionBody(title, target)).not.toHaveProperty('id_slot')
+    expect(rewriteCompletionBody({ ...turn, tools: [] }, target)).not.toHaveProperty('id_slot')
+  })
+
+  it('names no slot when the target has none, or the live server cannot keep one', () => {
+    const { conversationSlot: _slot, ...cloud } = target
+    expect(rewriteCompletionBody(turn, cloud)).not.toHaveProperty('id_slot')
+    const unpinned = { ...target, conversationSlot: () => undefined }
+    expect(rewriteCompletionBody(turn, unpinned)).not.toHaveProperty('id_slot')
+  })
+
+  it('describes each request for the log', () => {
+    const capped = { ...target, maxOutputTokens: 32768 }
+    const rewritten = rewriteCompletionBody(continuation, capped, 5.2)
+    expect(describeCompletion(continuation, rewritten, 5.2)).toBe(
+      'completion: conversation (1 tools) -> slot 0, max_tokens 32768 (chars/token 5.2 measured), ' +
+        'thinking off',
+    )
+    expect(describeCompletion(title, rewriteCompletionBody(title, capped))).toBe(
+      'completion: side request (no tools) -> any slot, max_tokens 512 (chars/token 4 assumed), ' +
+        'thinking off',
+    )
   })
 })
 

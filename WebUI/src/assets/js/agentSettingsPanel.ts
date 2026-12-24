@@ -149,5 +149,19 @@ export function useAgentSettingsPanel() {
     void refreshCapabilityCatalog()
   }
 
-  return { binding, capabilityCatalog, refreshCapabilityCatalog, onPresetReset, readOnly }
+  /** "Restore factory defaults": the chat half's and the agent half's Default Settings together. */
+  function factoryReset() {
+    textInference.resetActivePresetSettings()
+    agentMode.resetPresetSettings()
+    void refreshCapabilityCatalog()
+  }
+
+  return {
+    binding,
+    capabilityCatalog,
+    refreshCapabilityCatalog,
+    onPresetReset,
+    factoryReset,
+    readOnly,
+  }
 }

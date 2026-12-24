@@ -41,6 +41,22 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
   /** User-created named voice directions, reusable from settings, chat, and the agent. */
   const savedVoices = ref<Qwen3TtsSavedVoice[]>([])
 
+  function freshVoiceDraft() {
+    return {
+      name: '',
+      instruct: '',
+      language: 'Auto' as Qwen3TtsLanguage,
+      seed: stableVoiceSeed('', ''),
+      seedTouched: false,
+      editingName: '',
+    }
+  }
+  /**
+   * The half-written voice being drafted in settings. It outlives the editor,
+   * which engine switches, settings tabs and dialog closes all unmount.
+   */
+  const voiceDraft = ref(freshVoiceDraft())
+
   // Step 8 (§6.1): the default voice and the saved voice list are kernel-owned
   // preferences (preferences.json), hydrated before mount.
   const prefs = makeFileBackedPreference({
@@ -78,15 +94,17 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
    * model-download popup only when that mode's model is missing. Custom-voice and
    * voice-design are separate models, so creating a designed voice never pulls the
    * custom-voice model and vice-versa. Resolves once installed; rejects if the user
-   * cancels or the download fails.
+   * cancels or the download fails. A settings panel passes `conversationKey: null`
+   * so its download is never attributed to a turn.
    */
   async function ensureModelInstalled(
     mode: Qwen3TtsSynthesisMode = defaultMode.value,
+    options?: { conversationKey?: string | null },
   ): Promise<void> {
     const models = useModels()
     const missing = await models.getMissingQwenTtsModels([modelRepoForMode(mode)])
     if (missing.length === 0) return
-    await requestDownload(missing).catch(
+    await requestDownload(missing, { conversationKey: options?.conversationKey }).catch(
       rethrowCancellationAs('Text To Speech model download was cancelled'),
     )
     await restartForDownloadedModel()
@@ -124,7 +142,7 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
     const info = backendServices.info.find((s) => s.serviceName === 'qwen3-tts-backend')
     if (!info?.isSetUp) {
       throw new Error(
-        'Text To Speech is not installed. Install it from Settings → Installation Management, then try again.',
+        'Text To Speech is not installed. Install it from App Settings → Component Manager, then try again.',
       )
     }
     await applySessionTtsDevice()
@@ -149,7 +167,7 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
           code: 'inference/tts-failed',
           userMessage:
             `Text To Speech failed to start — its environment may be incomplete. ` +
-            `Reinstall it from Settings → Installation Management, then try again.${hint}`,
+            `Reinstall it from App Settings → Component Manager, then try again.${hint}`,
         })
       }
     }
@@ -447,6 +465,7 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
     defaultMode.value = 'custom_voice'
     defaultInstruct.value = ''
     defaultVoiceName.value = ''
+    voiceDraft.value = freshVoiceDraft()
   }
 
   function resolveVoice(name: string): Qwen3TtsSavedVoice | undefined {
@@ -461,6 +480,7 @@ export const useQwen3TextToSpeech = defineStore('qwen3TextToSpeech', () => {
     defaultInstruct,
     defaultVoiceName,
     savedVoices,
+    voiceDraft,
     modelRepoForMode,
     synthesize,
     saveWavToDisk,

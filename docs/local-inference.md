@@ -102,12 +102,44 @@ the result as `samplingRequestBody`; agent turns get the same via `buildSampling
 - Don't add `--reasoning-preserve` — Pi already resends every stored thinking block as
   `reasoning_content`, and Qwen3.8's template keeps them when `preserve_thinking` is unset, which
   is exactly what the flag's default leaves it.
+- Qwen3.6's llama.cpp entries set `--chat-template-kwargs '{"preserve_thinking":true}'`, or its
+  template drops earlier thinking and every message re-reads the conversation; OVMS can't take it.
+- Qwen3.5 and gpt-oss drop earlier thinking with no switch and aren't trained to keep it; leave them.
+- `buildLlmServerArgs` merges every `--chat-template-kwargs` into one (later keys win), since
+  llama-server keeps only the last and a user's own would drop the model's.
 
 ### Prompt-prefix stability
 
 - Never rewrite history mid-prompt (dropping reasoning, re-summarizing, renumbering tool ids) — it
   moves the KV-cache divergence point to the front; at ~130 tok/s prefill (27B on Arc B390) a
   smaller rewritten prompt took longer than the full one that reused its cache.
+- Hermes re-sorts tool-call argument keys; the proxy swaps each call's original string back by id
+  when it parses to the same JSON (`toolCallArguments.ts`), so a written file isn't re-read.
+- The Hermes proxy pins its llama.cpp requests to slot 0 (`id_slot`), so a message sent while a
+  stopped request is still cancelling waits for that slot instead of re-reading in an empty one.
+- AIPG's Hermes config turns the after-turn background review off for every model
+  (`auxiliary.background_review.enabled: false`): an invisible extra turn over the whole
+  conversation that ran for minutes per step locally. Memories and skills are saved only when the
+  model does so in the turn.
+- Only requests that declare tools are pinned: Hermes' conversation, its background review and
+  its retries do; titles, compression summaries and vision/approval calls (`call_llm`) don't, so
+  they never replace slot 0. With `-np 1` they still evict it. All Hermes Sessions share slot 0.
+- A thinking-off retry ("continue where you left off") belongs to the conversation: unpinned, it
+  re-reads the whole prompt in another slot, and the shared KV cache then purges slot 0 as well.
+- The proxy logs one `LLM proxy completion:` line per request (slot, output cap, thinking), since
+  Hermes marks no request with its purpose.
+- llama-server runs with `--no-cache-idle-slots`, or any request empties the idle slots a pinned
+  request expects; Hermes pins only while the live server has it (`llmServerKeepsIdleSlots`).
+- A media swap saves filled idle slots to `userData/llm-slot-cache` and the next start restores
+  them (`llamaSlotCarryOver.ts`): 48k tokens restore in under 1 s instead of a ~5 min re-read.
+- Slot files are keyed by the full launch line and device, so any flag change discards them;
+  app start clears the folder, so it holds at most one server's slots (~4.8 GB at 99k tokens).
+- Slot files stay until the next server start, not the media run's end: a turn ending on an image
+  restarts the server only with the next message.
+- Since b12977 a slot file also holds the context checkpoints and MTP draft state, so a request
+  that diverges inside the restored tokens rolls back to a checkpoint; 99k tokens restore in ~10 s.
+- Non-debug llama-server lines go to `llama-server-YYYY-MM-DD.log` (50 MiB total) for the Bug
+  Report, since slot choice and cache reuse are info lines the app log drops.
 
 ## Pi agent requests
 
@@ -115,12 +147,16 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 (`reasoning: false`, `input` from vision support); the session is built in
 `piSessionLifecycle.ts`, which installs per-request `before_provider_request` extensions.
 
+- Pi appends a `<model>` section naming the registered model to every system prompt, even with
+  `systemPromptOverride`, and it cannot be turned off.
 - Sampling is merged by the extension in `piSampling.ts`, not taken from `Model.samplingParams` —
   Pi's agent path ignores that field; the model carries it only for pi-ai's own builders.
 - The sampling bag is read through a callback — a change between two steps of one turn (thinking
   switched off by the planning phase) reaches the very next request.
 - Compaction and branch-summary requests get `enable_thinking: false` — the summary needs no
-  reasoning and Pi holds the turn open until it finishes.
+  reasoning and Pi holds the turn open until it finishes. Pi's compaction calls the stream without
+  the `before_provider_request` hook, so the model's own `samplingParams` is that thinking-off copy
+  (`summarySampling`); agent requests get the live bag from the hook over it.
 - `copySamplingParams` (`piModelRuntime.ts`) copies the bag per session and adds
   `timings_per_token` on llama.cpp — the planning phase mutates it, and the turn config is the
   session-reuse key; timings feed the metrics footer and `piCallTiming.ts`.
@@ -135,6 +171,25 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   accept.
 - Hermes call speeds stay out of Laminar: Hermes has no spans, and `recordAgentCallStats` would
   stamp them on the next Pi span.
+- Hermes' config turns off `compression.prepare_ahead`: a summary written ahead is one more model
+  call competing with the turn for the single local model.
+- Hermes' config answers its "Help improve Hermes?" shared-metrics offer with No thanks
+  (`offer_version` 2, Hermes' `OFFER_VERSION`): AIPG rewrites `config.yaml` every run, so a user's
+  answer would not survive and the dashboard banner would ask forever. A Hermes pin that bumps
+  `OFFER_VERSION` brings the banner back until the constant follows.
+- Hermes' config sets `approvals.mode: manual`. Its default `smart` lets the local model approve
+  `execute_code` and dangerous commands; `manual` asks the run's client, and AIPG turns deny
+  (`denyApproval`), so nothing gated runs without a person.
+- The deny reads the run's `execution_generation` (`GET /v1/runs/{id}`) and sends it: a run on
+  Hermes' session authority refuses an answer without it, and then waits out `approvals.timeout`.
+- "Open Hermes" opens the dashboard in an app window (`hermesDashboardWindow.ts`), not the OS
+  browser: its pages carry no session token, and a one-use launch link
+  (`/api/webapp/window-ticket`) signs the tab in but always lands on its start page, so the window
+  then loads the Session's `/chat?resume=` itself. The window has its own session partition: the
+  app's session rewrites every `Origin` to `*`, which fails Hermes' same-origin sign-in.
+- The dashboard window hides Hermes' "Web Dashboard is deprecated" banner with CSS on its
+  `data-testid`: AI Playground starts the dashboard itself, so the move to `hermes webapp` is ours
+  to make, not the user's.
 - OVMS `num_assistant_tokens` is dropped while MTP is not armed (`llmServerMtpArmed`) — a server
   launched without the draft graph fails requests that ask for drafted tokens.
 - Test sampling against request bodies recorded by a fake server
@@ -149,6 +204,9 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
   must not rebuild a live session; `piCallTiming.ts` asks per request too.
 - `allocateLlmPort` takes the previous port back when it is free — `get-port` will not return a
   port it just handed out, so a restart would otherwise always move.
+- On Linux OVMS runs on a uv-managed CPython of the version it links (`ldd` on `bin/ovms` and,
+  since 2026.5, `lib/libovmspython.so`): the ubuntu24 build needs 3.12, ubuntu26 3.14. Never
+  hard-code it.
 
 ## Context window
 
@@ -172,3 +230,8 @@ Local agent turns run on Pi (`electron/agent/`). The model is registered by `piM
 - `piOutputBudget.ts` re-sizes `max_tokens` per local request with the window-scaled slack, floored
   at 512 — pi-ai subtracts a fixed 4096, so at 8k a ~4k prompt gets one token and the step ends
   empty with no error.
+- The Hermes proxy sizes that cap with the chars per token measured on the conversation's last
+  prompt (`usage.prompt_tokens`, `promptMeasure.ts`): the flat 4 overcounted its prompts by a third,
+  so just below Hermes' compression point (75%) a thinking model got 512 tokens, spent them
+  thinking, and Hermes' thinking-off retry followed. llama-server never rejects a fitting prompt
+  for its `max_tokens`; it stops at the window's end.

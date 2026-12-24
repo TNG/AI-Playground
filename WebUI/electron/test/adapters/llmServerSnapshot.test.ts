@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   llmServerAcceptsImages,
+  llmServerKeepsIdleSlots,
   llmServerMtpArmed,
   localLlmOnGpu,
   setLlmServiceLookup,
@@ -46,6 +47,31 @@ describe('llmServerAcceptsImages', () => {
     llamaCpp(null)
     expect(llmServerAcceptsImages('llamaCPP')).toBe(true)
     expect(llmServerAcceptsImages('openVINO')).toBe(true)
+  })
+})
+
+describe('llmServerKeepsIdleSlots', () => {
+  afterEach(() => setLlmServiceLookup(() => undefined))
+
+  const llamaCpp = (args: string[] | null) =>
+    setLlmServiceLookup((serviceName) =>
+      serviceName === 'llamacpp-backend'
+        ? { get_info: () => ({ devices: [] }), llmServerArgs: () => args }
+        : undefined,
+    )
+
+  it('follows the last of --no-cache-idle-slots and --cache-idle-slots', () => {
+    llamaCpp(['--no-cache-idle-slots'])
+    expect(llmServerKeepsIdleSlots()).toBe(true)
+    llamaCpp(['--no-cache-idle-slots', '--cache-idle-slots'])
+    expect(llmServerKeepsIdleSlots()).toBe(false)
+    llamaCpp([])
+    expect(llmServerKeepsIdleSlots()).toBe(false)
+  })
+
+  it('is false before a launch', () => {
+    llamaCpp(null)
+    expect(llmServerKeepsIdleSlots()).toBe(false)
   })
 })
 

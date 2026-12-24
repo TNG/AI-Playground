@@ -3,7 +3,14 @@ import fs from 'fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { assertSafeCustomNodeRepoId, parseCustomNodeSpec } from '@/lib/customNodeRepoId'
 
-const spawnProcessAsync = vi.hoisted(() => vi.fn(async () => ''))
+const spawnProcessAsync = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]): Promise<string> => ''),
+)
+const gitEnv = vi.hoisted(() => ({
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'safe.directory',
+  GIT_CONFIG_VALUE_0: '/tmp/aipg/*',
+}))
 
 vi.mock('electron', () => ({
   app: { isPackaged: false },
@@ -23,6 +30,10 @@ vi.mock('../../../adapters/install/uvBasedBackends/uv', () => ({
 
 vi.mock('../../../adapters/install/osProcessHelper', () => ({
   spawnProcessAsync,
+}))
+
+vi.mock('../../../adapters/install/sharedGitSafeDirectory.ts', () => ({
+  gitSafeDirectoryEnv: (root: string) => (root === '/tmp/aipg' ? gitEnv : {}),
 }))
 
 import {
@@ -158,17 +169,37 @@ describe('downloadCustomNode', () => {
       git,
       ['clone', `https://github.com/city96/${repoName}`, dest],
       expect.any(Function),
-      undefined,
+      gitEnv,
       undefined,
     )
     expect(spawnProcessAsync).toHaveBeenNthCalledWith(
       2,
       git,
-      ['checkout', SHA],
+      ['checkout', '--force', SHA],
       expect.any(Function),
-      undefined,
+      gitEnv,
       dest,
     )
+  })
+
+  it('updates an existing clone in place instead of deleting it', async () => {
+    const repoName = 'ComfyUI-GGUF'
+    const url = `https://github.com/city96/${repoName}`
+    const dest = path.resolve(COMFY_ROOT, 'custom_nodes', repoName)
+    vi.mocked(fs.existsSync).mockReturnValue(true)
+    vi.spyOn(fs, 'readFileSync').mockReturnValue('0'.repeat(40))
+    spawnProcessAsync.mockImplementation(async (_bin, args) =>
+      (args as string[])[0] === 'remote' ? `${url}.git` : '',
+    )
+    const ok = await downloadCustomNode({ username: 'city96', repoName, gitRef: SHA }, COMFY_ROOT, {
+      skipExtraWheels: true,
+    })
+    expect(ok).toBe(true)
+    const calls = spawnProcessAsync.mock.calls.map((call) => (call as unknown[])[1])
+    expect(calls).toContainEqual(['fetch', '--tags', url, '+refs/heads/*:refs/remotes/origin/*'])
+    expect(calls).toContainEqual(['checkout', '--force', SHA])
+    expect(calls.some((args) => (args as string[])[0] === 'clone')).toBe(false)
+    expect(fs.rmSync).not.toHaveBeenCalledWith(dest, expect.anything())
   })
 
   it('does not spawn git for a shell payload', async () => {

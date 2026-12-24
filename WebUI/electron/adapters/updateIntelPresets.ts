@@ -9,6 +9,7 @@ import {
 import { app } from 'electron'
 import { execSync } from 'node:child_process'
 import { packagedResourcesRoot } from '../kernel/aipgRoot.ts'
+import { gitSafeDirectoryEnv } from './install/sharedGitSafeDirectory.ts'
 
 const logger = appLoggerInstance
 const processLogHandler = (data: string) => {
@@ -27,6 +28,7 @@ const modesBaseDir = path.resolve(
 
 const gitExePath = path.join(resourcesBaseDir, 'portable-git', 'cmd', 'git.exe')
 const presetDirSpareGitRepoPath = path.join(modesBaseDir, '..', 'presets_intel')
+const gitEnv = () => gitSafeDirectoryEnv(resourcesBaseDir)
 
 const gitRef = app.getVersion()
 
@@ -102,9 +104,9 @@ async function fetchNewIntelPresets(remoteRepository: string, sparseCheckoutPatt
     throw new Error(`GitRefNotFound: ${gitRef}`)
   }
 
-  await spawnProcessAsync(gitExe, ['fetch', 'origin'], processLogHandler, {}, gitWorkDir)
-  await spawnProcessAsync(gitExe, ['checkout', gitRef], processLogHandler, {}, gitWorkDir)
-  await spawnProcessAsync(gitExe, ['pull'], processLogHandler, {}, gitWorkDir)
+  await spawnProcessAsync(gitExe, ['fetch', 'origin'], processLogHandler, gitEnv(), gitWorkDir)
+  await spawnProcessAsync(gitExe, ['checkout', gitRef], processLogHandler, gitEnv(), gitWorkDir)
+  await spawnProcessAsync(gitExe, ['pull'], processLogHandler, gitEnv(), gitWorkDir)
   logger.info(
     `cloned current intel presets from ${gitRef} into ${presetDirSpareGitRepoPath}`,
     logSourceName,
@@ -153,19 +155,19 @@ async function prepareSparseGitCheckout(
 ) {
   const sparseCheckoutConfigFile = path.join(workDir, '.git', 'info', 'sparse-checkout')
   if (!fs.existsSync(sparseCheckoutConfigFile)) {
-    await spawnProcessAsync(gitExe, ['init'], processLogHandler, {}, workDir)
+    await spawnProcessAsync(gitExe, ['init'], processLogHandler, gitEnv(), workDir)
     await spawnProcessAsync(
       gitExe,
       ['config', 'core.sparseCheckout', 'true'],
       processLogHandler,
-      {},
+      gitEnv(),
       workDir,
     )
     await spawnProcessAsync(
       gitExe,
       ['remote', 'add', '-f', 'origin', remoteRepoUrl],
       processLogHandler,
-      {},
+      gitEnv(),
       workDir,
     )
     await fs.promises.writeFile(sparseCheckoutConfigFile, sparseCheckoutPatterns, {
@@ -181,7 +183,7 @@ async function prepareSparseGitCheckout(
       gitExe,
       ['remote', 'set-url', 'origin', remoteRepoUrl],
       processLogHandler,
-      {},
+      gitEnv(),
       workDir,
     )
   }
@@ -198,7 +200,7 @@ async function checkGitRefExists(gitExe: string, workDir: string, ref: string): 
       gitExe,
       ['ls-remote', '--heads', '--tags', 'origin', ref],
       () => {},
-      {},
+      gitEnv(),
       workDir,
     )
 

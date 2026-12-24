@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import * as filesystem from 'fs-extra'
 import { app, type BrowserWindow } from 'electron'
 import { appLoggerInstance } from '../../observability/logger.ts'
+import { llamaServerLog } from '../../observability/llamaServerLogFile.ts'
 import { packagedResourcesRoot } from '../../kernel/aipgRoot.ts'
 import { createEnhancedErrorDetails, type ApiService, type ErrorDetails } from './service.ts'
 import { emitServiceUpdate } from '../../kernel/kernelBus.ts'
@@ -35,6 +36,13 @@ import * as llamaCppPhison from './llamaCppPhison.ts'
 import type { LlamaCppBuildVariant } from './llamaCppPhison.ts'
 import { mmprojPathFor } from '../vram/llamaCppVramInputs.ts'
 import { backendModelDir } from '../../kernel/pathsManager.ts'
+import {
+  removeOtherSavedSlots,
+  restoreSavedSlots,
+  saveIdleSlots,
+  slotCarryOverKey,
+  type SlotCarryOver,
+} from './llamaSlotCarryOver.ts'
 
 const execAsync = promisify(exec)
 const execFileAsync = promisify(execFile)
@@ -143,6 +151,11 @@ const SERVER_OUTPUT_TAIL_LINES = 12
 // dropped.
 export const SERVER_LOG_LEVEL_PATTERN = /^(?:[\d.:]+\s+)?([IWED])\s/
 
+function commandLine(args: string[]): string {
+  const shown = args.map((arg, i) => (/^--api-key/.test(args[i - 1] ?? '') ? '<redacted>' : arg))
+  return `command: llama-server ${shown.join(' ')}`
+}
+
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 
 /**
@@ -222,15 +235,17 @@ export function sanitizeUserLlamaCppParameters(
  * The LLM server's command line.
  *
  * Order carries meaning: llama-server lets a later occurrence of a flag win, so
- * the flags a model asks for (`models.json` `llamaCppArgs`) sit ahead of the
- * user's parameter box — a model can recommend speculative decoding, and a user
- * who typed a conflicting flag by hand still overrides it. `--host` is appended
- * last so nothing can move the server off loopback.
+ * the flags the app needs come first, then the flags a model asks for
+ * (`models.json` `llamaCppArgs`), then the user's parameter box — a model can
+ * recommend speculative decoding, and a user who typed a conflicting flag by
+ * hand still overrides it. `--host` is appended last so nothing can move the
+ * server off loopback.
  */
 export function buildLlmServerArgs(options: {
   modelPath: string
   port: number
   contextSize: number
+  appParameters: string[]
   modelParameters: string[]
   userParameters: string[]
 }): string[] {
@@ -241,11 +256,49 @@ export function buildLlmServerArgs(options: {
     options.port.toString(),
     '--ctx-size',
     options.contextSize.toString(),
-    ...options.modelParameters,
-    ...options.userParameters,
+    ...mergeChatTemplateKwargs([
+      ...options.appParameters,
+      ...options.modelParameters,
+      ...options.userParameters,
+    ]),
     '--host',
     '127.0.0.1',
   ]
+}
+
+const CHAT_TEMPLATE_KWARGS = '--chat-template-kwargs'
+
+/**
+ * llama-server keeps only the last `--chat-template-kwargs`, so a user's own would silently drop a
+ * model's `preserve_thinking`; merge them into one, later keys winning. Unparseable JSON is left alone.
+ */
+export function mergeChatTemplateKwargs(args: string[]): string[] {
+  const values: Record<string, unknown>[] = []
+  const rest: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const inline = args[i].startsWith(`${CHAT_TEMPLATE_KWARGS}=`)
+    if (args[i] !== CHAT_TEMPLATE_KWARGS && !inline) {
+      rest.push(args[i])
+      continue
+    }
+    const raw = inline ? args[i].slice(CHAT_TEMPLATE_KWARGS.length + 1) : args[++i]
+    const parsed = parseJsonObject(raw)
+    if (!parsed) return args
+    values.push(parsed)
+  }
+  if (values.length < 2) return args
+  return [...rest, CHAT_TEMPLATE_KWARGS, JSON.stringify(Object.assign({}, ...values))]
+}
+
+function parseJsonObject(raw: string | undefined): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(raw ?? '')
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined
+  } catch {
+    return undefined
+  }
 }
 
 interface LlamaServerProcess {
@@ -306,6 +359,8 @@ export class LlamaCppBackendService implements ApiService {
   private currentContextSize: number | null = null
   /** The model's own `llamaCppArgs` the running LLM server was launched with. */
   private currentModelArgs: string | null = null
+  /** Names the running LLM server's saved slots; null when it cannot save them. */
+  private llmSlotCarryOverKey: string | null = null
   /** The device the running servers were launched with; a device change relaunches them. */
   private currentLlmDeviceId: string | null = null
   /** The running LLM server is known to be on the CPU: the CPU device, or a build with no GPU. */
@@ -408,6 +463,12 @@ export class LlamaCppBackendService implements ApiService {
 
     this.syncSetupFlagsFromDisk()
     this.appLogger.info(`Service ${this.name} isSetUp: ${this.isSetUp}`, this.name)
+    // Saved slots outlive a run only after a crash, and a new run starts new conversations.
+    try {
+      filesystem.removeSync(this.slotCarryOverDir())
+    } catch (error) {
+      this.appLogger.warn(`Could not clear saved llama-server slots: ${error}`, this.name)
+    }
 
     // Repair configs written by older builds — a legacy key name, a debug log
     // path naming a drive that only ever existed on the machine that picked it,
@@ -1395,6 +1456,14 @@ export class LlamaCppBackendService implements ApiService {
   }
 
   async stop(): Promise<BackendStatus> {
+    return this.stopServers({ keepSlots: false })
+  }
+
+  async stopForMedia(): Promise<BackendStatus> {
+    return this.stopServers({ keepSlots: true })
+  }
+
+  private async stopServers(options: { keepSlots: boolean }): Promise<BackendStatus> {
     this.appLogger.info(
       `Stopping backend ${this.name}. It was in state ${this.currentStatus}`,
       this.name,
@@ -1403,11 +1472,34 @@ export class LlamaCppBackendService implements ApiService {
     this.setStatus('stopping')
 
     // Stop all model servers
-    await this.stopLlamaLlmServer()
+    await this.stopLlamaLlmServer(options)
     await this.stopLlamaEmbeddingServer()
 
     this.setStatus('stopped')
     return 'stopped'
+  }
+
+  // The aiDAPTIV fork may not know these flags, and an unknown flag aborts the launch.
+  private cacheParameters(): string[] {
+    if (llamaCppPhison.isSsdOffloadVariant(this.llamaCppBuildVariant)) return []
+    filesystem.ensureDirSync(this.slotCarryOverDir())
+    return ['--no-cache-idle-slots', '--slot-save-path', this.slotCarryOverDir()]
+  }
+
+  private slotCarryOverDir(): string {
+    return path.join(app.getPath('userData'), 'llm-slot-cache')
+  }
+
+  private slotCarryOver(port: number, key: string): SlotCarryOver {
+    return {
+      dir: this.slotCarryOverDir(),
+      key,
+      baseUrl: `http://127.0.0.1:${port}`,
+      log: (line) => {
+        llamaServerLog.append('[Slot carry-over]', line)
+        this.appLogger.info(line, this.name)
+      },
+    }
   }
 
   private selectedDevice(): InferenceDevice | undefined {
@@ -1534,6 +1626,7 @@ export class LlamaCppBackendService implements ApiService {
         modelPath,
         port,
         contextSize: ctxSize,
+        appParameters: this.cacheParameters(),
         modelParameters,
         userParameters,
       })
@@ -1547,6 +1640,7 @@ export class LlamaCppBackendService implements ApiService {
         )
       }
 
+      llamaServerLog.append('[LLM]', commandLine(args))
       const childProcess = spawnBackend(this.getActiveLlamaCppExePath(), args, {
         cwd: this.getActiveLlamaCppDir(),
         env: this.llamaModelServerEnv(launchDevice),
@@ -1659,6 +1753,14 @@ export class LlamaCppBackendService implements ApiService {
       this.currentLlmServerArgs = args
 
       this.appLogger.info(`LLM server ready for model: ${modelRepoId}`, this.name)
+      this.llmSlotCarryOverKey = args.includes('--slot-save-path')
+        ? slotCarryOverKey({ args, deviceId: launchDevice?.id ?? '' })
+        : null
+      if (this.llmSlotCarryOverKey) {
+        const carry = this.slotCarryOver(port, this.llmSlotCarryOverKey)
+        await removeOtherSavedSlots(carry)
+        await restoreSavedSlots(carry)
+      }
       return llamaProcess
     } catch (error) {
       this.appLogger.error(
@@ -1730,6 +1832,7 @@ export class LlamaCppBackendService implements ApiService {
         '127.0.0.1',
       ]
 
+      llamaServerLog.append('[Embedding]', commandLine(args))
       const childProcess = spawnBackend(this.getActiveLlamaCppExePath(), args, {
         cwd: this.getActiveLlamaCppDir(),
         env: this.llamaModelServerEnv(),
@@ -1791,9 +1894,15 @@ export class LlamaCppBackendService implements ApiService {
     }
   }
 
-  private async stopLlamaLlmServer(): Promise<void> {
+  private async stopLlamaLlmServer(options: { keepSlots?: boolean } = {}): Promise<void> {
     if (this.llamaLlmProcess) {
       this.appLogger.info(`Stopping LLM server for model: ${this.currentLlmModel}`, this.name)
+      const carryKey = this.llmSlotCarryOverKey
+      this.llmSlotCarryOverKey = null
+      const server = this.llamaLlmProcess
+      if (options.keepSlots && carryKey && server.isReady && !server.process.killed) {
+        await saveIdleSlots(this.slotCarryOver(server.port, carryKey))
+      }
       await terminateProcessTree(this.llamaLlmProcess.process, {
         name: this.name,
         label: 'LLM',
@@ -1901,6 +2010,7 @@ export class LlamaCppBackendService implements ApiService {
       if (tail.length > SERVER_OUTPUT_TAIL_LINES) tail.shift()
 
       const level = SERVER_LOG_LEVEL_PATTERN.exec(line)?.[1]
+      if (level !== 'D') llamaServerLog.append(label, line)
       if (level === 'E') {
         this.appLogger.error(`${label} ${line}`, this.name)
       } else if (level === 'W') {

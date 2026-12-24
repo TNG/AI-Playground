@@ -33,7 +33,7 @@
   "requiredCustomNodes": [
     "Lightricks/ComfyUI-LTXVideo@ced6bad92b82f90028e1e1fd5a37527302550fc5",
     "city96/ComfyUI-GGUF@6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
-    "evanspearman/ComfyMath@939bb813f1c0ace959b62f20bb2da47190c4e211"
+    "evanspearman/ComfyMath@c01177221c31b8e5fbc062778fc8254aeb541638"
   ],
   "requiredPythonPackages": [],
   "requiredModels": [

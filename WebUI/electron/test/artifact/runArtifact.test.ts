@@ -18,6 +18,9 @@ const lastError = ref<string | null>(null)
 const parentActivityId = ref<string | null>(null)
 const presetsFixture = ref<Preset[]>([])
 const activeVariantName = ref<Record<string, string>>({})
+const safetyCheckState = ref(true)
+const showPreviewState = ref(false)
+const deviceChoicesState = ref<Record<string, unknown> | undefined>(undefined)
 
 const runIpcMock = vi.fn<(payload: unknown) => Promise<unknown>>()
 const cancelIpcMock = vi.fn<(runId?: string) => Promise<void>>()
@@ -52,10 +55,10 @@ vi.mock('@/assets/js/store/imageGenerationPresets', () => ({
       parentActivityId.value = value
     },
     get safetyCheck() {
-      return true
+      return safetyCheckState.value
     },
     get showPreview() {
-      return false
+      return showPreviewState.value
     },
     updateImage: (item: MediaItem) => {
       const list = generatedImages.value
@@ -71,7 +74,7 @@ vi.mock('@/assets/js/store/imageGenerationPresets', () => ({
     failGeneration: failGenerationMock,
     trackArtifactRun: vi.fn(),
     untrackArtifactRun: vi.fn(),
-    runDeviceChoicesFor: () => undefined,
+    runDeviceChoicesFor: () => deviceChoicesState.value,
   }),
 }))
 
@@ -133,6 +136,9 @@ type RunPayload = {
   origin?: 'renderer' | 'agent'
   modelsConsented: boolean
   keepModelsLoaded: boolean
+  showPreview: boolean
+  safetyCheck: boolean
+  devices?: Record<string, unknown>
   summariser?: unknown
 }
 
@@ -220,6 +226,9 @@ describe('runArtifact', () => {
     lastError.value = null
     parentActivityId.value = null
     activeVariantName.value = {}
+    safetyCheckState.value = true
+    showPreviewState.value = false
+    deviceChoicesState.value = undefined
     runIpcMock.mockReset().mockImplementation(async (payload) => {
       // Electron ipcRenderer.invoke structured-clones; a Vue proxy must not survive here.
       structuredClone(payload)
@@ -259,6 +268,41 @@ describe('runArtifact', () => {
       height: 512,
       batchSize: 1,
     })
+  })
+
+  it('ships the settings the panel captured on the request, absent ones the live store', async () => {
+    presetsFixture.value = [comfyPreset({ name: 'Draft Image' })]
+    safetyCheckState.value = true
+    showPreviewState.value = false
+    deviceChoicesState.value = { 'comfyui-backend': { deviceId: 'gpu-2' } }
+
+    const { result } = await startAndAwaitSubmit({
+      kind: 'create-image',
+      workflow: 'Draft Image',
+      prompt: 'a castle',
+      safetyCheck: false,
+      showPreview: true,
+      devices: { 'comfyui-backend': { deviceId: 'gpu-1' } } as never,
+    })
+    expect((await result).state).toBe('completed')
+
+    let payload = runIpcMock.mock.calls[0][0] as RunPayload
+    expect(payload.safetyCheck).toBe(false)
+    expect(payload.showPreview).toBe(true)
+    expect(payload.devices).toEqual({ 'comfyui-backend': { deviceId: 'gpu-1' } })
+
+    // The chat media tools send no captured fields: they still read the store.
+    const { result: toolRun } = await startAndAwaitSubmit({
+      kind: 'create-image',
+      workflow: 'Draft Image',
+      prompt: 'again',
+    })
+    expect((await toolRun).state).toBe('completed')
+
+    payload = runIpcMock.mock.calls[1][0] as RunPayload
+    expect(payload.safetyCheck).toBe(true)
+    expect(payload.showPreview).toBe(false)
+    expect(payload.devices).toEqual({ 'comfyui-backend': { deviceId: 'gpu-2' } })
   })
 
   it('prefers request values over preset defaults over the fallback constants', async () => {

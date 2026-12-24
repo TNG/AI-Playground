@@ -125,9 +125,8 @@
           >
             <p v-if="!sttAvailable" class="text-sm text-warning">
               <template v-if="productModeStore.isNvidiaModeSelected">
-                Install the standalone Whisper backend from Settings → Installation Management, or
-                set an external transcription endpoint in this preset's settings, to transcribe
-                speech.
+                Install the standalone Whisper backend from App Settings → Component Manager, or set
+                an external transcription endpoint in this preset's settings, to transcribe speech.
               </template>
               <template v-else>
                 Install the OpenVINO backend or standalone Whisper backend, or set an external
@@ -255,7 +254,7 @@ import { isSamplePrompt } from '@/lib/demoSamplePrompts'
 import { useProductMode } from '@/assets/js/store/productMode'
 import { PaperClipIcon, MusicalNoteIcon, StopIcon, XMarkIcon } from '@heroicons/vue/24/outline'
 import { Label } from '@/components/ui/label'
-import { useDropZone, useEventListener, useNow } from '@vueuse/core'
+import { useDropZone, useEventListener, useIntervalFn, useNow } from '@vueuse/core'
 import { modelDownloads } from '@/assets/js/models/modelDownloadQueue'
 import ModelDownloadCard from '@/components/ModelDownloadCard.vue'
 import * as toast from '@/assets/js/toast'
@@ -531,7 +530,7 @@ const openSessionRunning = computed(
 const holdingForKmWarmup = computed(
   () => isChatLikeMode.value && textInference.kmWarmupBlocking && textInference.isPhisonKmRag,
 )
-const warmupClock = useNow({ interval: 1000 })
+const warmupClock = useNow({ scheduler: (tick) => useIntervalFn(tick, 1000) })
 const kmWarmupNote = computed(() =>
   holdingForKmWarmup.value && textInference.kmWarmupStatus
     ? kmWarmupLabel(textInference.kmWarmupStatus, warmupClock.value.getTime(), languages ?? {})

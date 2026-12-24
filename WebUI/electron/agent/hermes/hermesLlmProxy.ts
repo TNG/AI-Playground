@@ -3,9 +3,11 @@ import type { AddressInfo } from 'node:net'
 import { timingSafeEqual } from 'node:crypto'
 import { openAiApiBase } from '@/lib/inferenceApiBase'
 import { HERMES_PROXY_MODEL } from '../../adapters/backends/hermesConfig.ts'
-import { outputBudgetFor } from '../piOutputBudget.ts'
+import { outputBudgetFor, promptChars } from '../piOutputBudget.ts'
 import { callTimer } from '../callTiming.ts'
 import type { LlamaCppTimings } from '../../chat/turnEngine.ts'
+import { createToolCallArgumentMemory } from './toolCallArguments.ts'
+import { createPromptMeasure } from './promptMeasure.ts'
 
 // Hermes reads its `base_url` once, when the gateway starts, but AIPG's LLM server moves port on
 // every GPU swap. The proxy is the fixed address it is given; each request is re-rooted on the
@@ -24,6 +26,8 @@ export type HermesProxyTarget = {
   samplingParams?: Record<string, unknown>
   /** A local server, whose depth rides `chat_template_kwargs`; Hermes' own effort is dropped. */
   local?: boolean
+  /** The llama-server slot to pin the conversation to, asked per request; none leaves it free. */
+  conversationSlot?: () => number | undefined
   contextWindow?: number
   /** Output cap for a request that names none; Hermes sends none, so a looping model runs to n_ctx. */
   maxOutputTokens?: number
@@ -48,6 +52,8 @@ export type HermesIdleTarget = HermesProxyTarget & {
 export type HermesLlmProxyOptions = {
   /** Every model the dashboard's picker may offer, as Hermes ids. */
   listModels?: () => Promise<string[]>
+  /** One line per completion request: the slot and output cap it was given, and why. */
+  log?: (line: string) => void
 }
 
 export type HermesLlmProxy = {
@@ -91,10 +97,20 @@ async function readBody(req: http.IncomingMessage): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
+/**
+ * Hermes' conversation and its background review always declare tools; its side requests (titles,
+ * compression summaries, vision, approvals) go through `call_llm`, which declares none.
+ */
+function isConversationRequest(body: Record<string, unknown>): boolean {
+  return Array.isArray(body.tools) && body.tools.length > 0
+}
+
 /** Rewrites a completion body for the live server: real model id, then the model's sampling on top. */
 export function rewriteCompletionBody(
   body: Record<string, unknown>,
   target: HermesProxyTarget,
+  /** Measured on the conversation's last prompt; see `promptMeasure.ts`. */
+  charsPerToken?: number,
 ): Record<string, unknown> {
   const rewritten: Record<string, unknown> = {
     ...body,
@@ -109,13 +125,16 @@ export function rewriteCompletionBody(
       enable_thinking: false,
     }
   }
+  // A named slot waits while llama-server cancels a running request; an unnamed one starts empty.
+  const slot = isConversationRequest(body) ? target.conversationSlot?.() : undefined
+  if (slot !== undefined) rewritten.id_slot = slot
   // Hermes sends `medium` when no effort is configured, and templates that take only some levels
   // (Qwen4) reject it, costing a failed request per gateway start before Hermes drops the field.
   if (target.local) delete rewritten.reasoning_effort
   const uncapped = body.max_tokens === undefined && body.max_completion_tokens === undefined
   if (target.maxOutputTokens && uncapped) {
     rewritten.max_tokens = target.contextWindow
-      ? outputBudgetFor(body, target.contextWindow, target.maxOutputTokens)
+      ? outputBudgetFor(body, target.contextWindow, target.maxOutputTokens, charsPerToken)
       : target.maxOutputTokens
   }
   if (body.stream === true) {
@@ -123,6 +142,21 @@ export function rewriteCompletionBody(
     rewritten.stream_options = { ...options, include_usage: true }
   }
   return rewritten
+}
+
+/** The log line for one rewritten completion request. */
+export function describeCompletion(
+  body: Record<string, unknown>,
+  rewritten: Record<string, unknown>,
+  charsPerToken?: number,
+): string {
+  const tools = Array.isArray(body.tools) ? body.tools.length : 0
+  const kind = tools > 0 ? `conversation (${tools} tools)` : 'side request (no tools)'
+  const slot = rewritten.id_slot === undefined ? 'any slot' : `slot ${rewritten.id_slot}`
+  const cap = rewritten.max_tokens ?? rewritten.max_completion_tokens ?? 'none'
+  const thinking = body.reasoning_effort === 'none' ? 'off' : 'as configured'
+  const rate = charsPerToken ? `${charsPerToken.toFixed(1)} measured` : '4 assumed'
+  return `completion: ${kind} -> ${slot}, max_tokens ${cap} (chars/token ${rate}), thinking ${thinking}`
 }
 
 function usageOf(json: string): CompletionUsage | undefined {
@@ -222,6 +256,8 @@ export async function startHermesLlmProxy(
   // Serves the dashboard when no Session told the proxy what to load, as before idle targets.
   let lastTurnTarget: HermesProxyTarget | null = null
   const current = (): HermesIdleTarget | null => turnTarget ?? idleTarget ?? lastTurnTarget
+  const toolCallArguments = createToolCallArgumentMemory()
+  const promptMeasure = createPromptMeasure()
 
   const server = http.createServer(async (req, res) => {
     let release: (() => void) | undefined
@@ -251,11 +287,21 @@ export async function startHermesLlmProxy(
       }
 
       let payload: Buffer = body
+      let measurePrompt: ((usage: CompletionUsage) => void) | undefined
       const contentType = req.headers['content-type'] ?? ''
       if (body.length > 0 && contentType.includes('json')) {
         const parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>
         if (typeof parsed === 'object' && parsed !== null && 'model' in parsed) {
-          payload = Buffer.from(JSON.stringify(rewriteCompletionBody(parsed, target)))
+          const restored = toolCallArguments.restore(parsed)
+          const charsPerToken = promptMeasure.charsPerToken(target.model)
+          const rewritten = rewriteCompletionBody(restored, target, charsPerToken)
+          options.log?.(describeCompletion(restored, rewritten, charsPerToken))
+          payload = Buffer.from(JSON.stringify(rewritten))
+          if (isConversationRequest(restored)) {
+            const chars = promptChars(restored)
+            measurePrompt = (usage) =>
+              promptMeasure.record(target.model, chars, usage.prompt_tokens)
+          }
         }
       }
 
@@ -280,12 +326,21 @@ export async function startHermesLlmProxy(
       if (!upstream.body) return res.end()
       const completion = upstream.ok && upstreamPath.startsWith('/chat/completions')
       const streaming = (upstream.headers.get('content-type') ?? '').includes('event-stream')
+      const onUsage = target.onUsage
+      const reportUsage =
+        measurePrompt || onUsage
+          ? (usage: CompletionUsage) => {
+              measurePrompt?.(usage)
+              onUsage?.(usage)
+            }
+          : undefined
       const watchers = completion
         ? [
-            ...(target.onUsage ? [usageWatcher(streaming, guarded(target.onUsage))] : []),
+            ...(reportUsage ? [usageWatcher(streaming, guarded(reportUsage))] : []),
             ...(target.onCallTimings
               ? [timingWatcher(requestedAt, streaming, guarded(target.onCallTimings))]
               : []),
+            toolCallArguments.watch(streaming),
           ]
         : []
       for await (const chunk of upstream.body) {

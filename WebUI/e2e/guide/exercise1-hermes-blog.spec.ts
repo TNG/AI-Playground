@@ -6,11 +6,10 @@ import { test, expect } from '../fixtures'
 import type { AppDriver } from '../appDriver'
 import {
   captureOpenedPaths,
-  captureOpenedUrls,
+  dashboardChat,
   expectDashboardChatLive,
   nextDashboardTurnEnd,
   openedPaths,
-  openedUrls,
   sendDashboardPrompt,
 } from '../hermesDashboard'
 import {
@@ -51,15 +50,19 @@ const AFTER_TURN_GRACE = 30_000
 const HTML = ['.html', '.htm']
 const IMAGES = ['.png', '.jpg', '.jpeg', '.webp']
 
-/** Click "Open Hermes" and load the dashboard's chat at the URL it opened. */
-async function openHermes(app: AppDriver, electronApp: ElectronApplication): Promise<Page> {
-  const opened = (await openedUrls(electronApp)).length
+/** Click "Open Hermes" and wait until its window shows the chat, live. */
+async function openHermes(
+  app: AppDriver,
+  electronApp: ElectronApplication,
+  resumed: boolean,
+): Promise<Page> {
   await app.settings.open('Attributes')
   await app.hermes.harness.openDashboardButton.click()
   await expect(app.hermes.harness.openDashboardButton).toBeEnabled({ timeout: DASHBOARD_START })
-  await expect.poll(async () => (await openedUrls(electronApp)).length).toBe(opened + 1)
-  const url = (await openedUrls(electronApp))[opened]
-  return expectDashboardChatLive(electronApp, url, CHAT_LIVE)
+  return expectDashboardChatLive(
+    await dashboardChat(electronApp, CHAT_LIVE, { resumed }),
+    CHAT_LIVE,
+  )
 }
 
 const newestFirst = (files: string[]) =>
@@ -192,7 +195,6 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
     await guideStep(window, 'Setup: install the backends and Hermes Agent', async () => {
       await app.installAllBackends()
       await app.hermes.ensureInstalled()
-      await captureOpenedUrls(electronApp)
       await captureOpenedPaths(electronApp)
     })
 
@@ -226,7 +228,7 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
     )
 
     await guideStep(window, '1b-ii-2/3. Click Open Hermes: its window opens on Chat', async () => {
-      const dashboard = await openHermes(app, electronApp)
+      const dashboard = await openHermes(app, electronApp, false)
       await dashboard.close()
     })
 
@@ -283,7 +285,7 @@ test.describe('Getting Started — Exercise 1: AI blog post via Hermes', { tag: 
         window,
         `2a. Hermes: prompt a 16:9 title image made with ${image}`,
         async () => {
-          dashboard = await openHermes(app, electronApp)
+          dashboard = await openHermes(app, electronApp, true)
           expect(dashboard.url(), 'Open Hermes should load the current Session').toContain(
             'resume=',
           )

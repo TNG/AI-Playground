@@ -29,7 +29,6 @@ const props = defineProps<{
   bound?: boolean
   backend?: LlmBackend
   preset?: ModelChoicePreset | null
-  onNpu?: boolean
   modelValue?: string
   autoSelect?: boolean
   side?: 'top' | 'right' | 'bottom' | 'left'
@@ -109,7 +108,7 @@ const entries = computed(() => {
   const choices = llmModelChoices(textInference.llmModels, {
     backend: backend.value,
     preset: props.preset !== undefined ? props.preset : presetsStore.activePresetWithVariant,
-    onNpu: props.onNpu ?? textInference.runningOnOpenvinoNpu,
+    onNpu: textInference.runningOnOpenvinoNpu,
     phisonSsdDetected: backendServices.phisonSsdDetected,
   })
 

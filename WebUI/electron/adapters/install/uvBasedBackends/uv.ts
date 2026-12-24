@@ -19,7 +19,9 @@ export const buildResources = app.isPackaged
 // The fetch-external-resources script stores the uv binary as `uv.exe` on ALL
 // platforms (including Linux/macOS) for naming consistency — do not use binary().
 export const uvPath = path.join(buildResources, 'uv.exe')
-const uvEnv = (extraEnv: Record<string, string> = {}) =>
+const sharedUvCacheDir = () =>
+  isSharedAllUsersInstall() ? path.join(path.dirname(aipgBaseDir), 'uv-cache') : undefined
+const uvEnv = (uvCommand: string[], extraEnv: Record<string, string> = {}) =>
   withSharedUvEnv(
     {
       ...process.env,
@@ -29,12 +31,13 @@ const uvEnv = (extraEnv: Record<string, string> = {}) =>
       VIRTUAL_ENV: undefined,
       ...extraEnv,
     },
-    isSharedAllUsersInstall(),
+    sharedUvCacheDir(),
+    uvCommand.includes('--no-cache'),
   )
 
 /** uv settings for a backend process that may run uv itself; empty unless shared. */
 export const sharedUvChildEnv = (): Record<string, string> =>
-  withSharedUvEnv<Record<string, string>>({}, isSharedAllUsersInstall())
+  withSharedUvEnv<Record<string, string>>({}, sharedUvCacheDir(), true)
 
 const assertUv = async (logger: ReturnType<typeof loggerFor>) => {
   try {
@@ -66,7 +69,7 @@ const uv = (
   new Promise<void>((resolve, reject) => {
     logger.info(`Spawning UV process with command: ${uvCommand.join(' ')}`)
     const uvProcess = spawn(uvPath, uvCommand, {
-      env: uvEnv(extraEnv),
+      env: uvEnv(uvCommand, extraEnv),
     })
 
     const stdoutChunks: string[] = []
@@ -122,7 +125,7 @@ const uvWithJsonOutput = (
     (resolve, reject) => {
       logger.info(`Spawning UV process with command: ${uvCommand.join(' ')}`)
       const uvProcess = spawn(uvPath, uvCommand, {
-        env: uvEnv(extraEnv),
+        env: uvEnv(uvCommand, extraEnv),
       })
 
       let stdout = ''
@@ -187,7 +190,7 @@ const uvWithStdout = (
 ) =>
   new Promise<string>((resolve, reject) => {
     logger.info(`Spawning UV process with command: ${uvCommand.join(' ')}`)
-    const uvProcess = spawn(uvPath, uvCommand, { env: uvEnv(extraEnv) })
+    const uvProcess = spawn(uvPath, uvCommand, { env: uvEnv(uvCommand, extraEnv) })
     let stdout = ''
     let stderr = ''
     uvProcess.stdout.on('data', (data: Buffer) => {

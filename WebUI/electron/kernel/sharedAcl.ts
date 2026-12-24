@@ -8,8 +8,8 @@ const usersSid = 'S-1-5-32-545'
 // FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE, i.e. icacls "M".
 const modifyMask = 0x301bf
 
-// (OI)(CI) is inherited by a file created in the folder. Shared installs set
-// UV_LINK_MODE=copy so uv creates those files here instead of hardlinking them.
+// (OI)(CI) is inherited by a file created in the folder. Shared installs keep uv's
+// cache inside the shared tree, so the files uv hardlinks from it carry the grant too.
 // No /T: changing the folder's DACL already propagates the grant to existing files,
 // and a /T walk over a venv takes minutes and overflows spawnSync's output buffer.
 export function usersModifyIcaclsArgs(dir: string): string[] {
